@@ -204,14 +204,6 @@ function clientTarget(providerId: TorProviderId, gatewayUrl: string): { provider
 }
 
 /**
- * Providers whose specifier pins a bundle this build does not accept, and the
- * error each start then fails with. No retry gets past the pin until the
- * specifier or the build changes, so a refused provider starts nothing more
- * this session: no specifier read, no worker, no log line per call.
- */
-const pinRefusals = new Map<TorProviderId, TorUnavailableError>();
-
-/**
  * One web client, started and ready; `onStep` hears its steps after
  * 'loading'. A device's ReplacingWorker starts Arti itself.
  */
@@ -227,8 +219,6 @@ async function loadClient(
     if (at > reached) { reached = at; onStep?.(step); }
   };
 
-  const refusal = pinRefusals.get(provider.id);
-  if (refusal) throw refusal;
   let worker: BrowserHarness.AnonRpcWorker | undefined;
   let unfollow: (() => void) | undefined;
   try {
@@ -250,12 +240,11 @@ async function loadClient(
     return { fetch: (url, init) => started.fetch(url, init), close: () => started.close() };
   } catch (cause) {
     worker?.close();
-    if ((cause as { name?: unknown } | null)?.name === 'WorkerHashMismatchError') {
-      if (!pinRefusals.has(provider.id)) {
-        pinRefusals.set(provider.id, new TorUnavailableError('The anon-rpc client named on-chain is not the one this build accepts.', { cause }));
-        console.warn(`[anon-rpc] the ${provider.id} specifier pins a bundle this build does not accept; ${provider.id} stays off until reload`, cause);
-      }
-      throw pinRefusals.get(provider.id)!;
+    // Thrown as it is: the harness knows the refusal by its class, and then
+    // starts no other worker until its client closes (anon-rpc §5.1, §5.2).
+    if (isPinRefusal(cause)) {
+      console.warn(`[anon-rpc] the ${provider.id} specifier pins a bundle this build does not accept`, cause);
+      throw cause;
     }
     // Loud, so a device failure names its cause instead of only the message.
     console.warn('[anon-rpc] client start failed', cause);
@@ -266,6 +255,18 @@ async function loadClient(
   } finally {
     unfollow?.();
   }
+}
+
+/** Whether `error` is the harness's refusal of a specifier that pins another bundle. */
+function isPinRefusal(error: unknown): boolean {
+  return (error as { name?: unknown } | null)?.name === 'WorkerHashMismatchError';
+}
+
+/** A pin refusal as an error the user can read; null for any other failure. */
+function pinRefusalError(error: unknown): TorUnavailableError | null {
+  return isPinRefusal(error)
+    ? new TorUnavailableError('The anon-rpc client named on-chain is not the one this build accepts.', { cause: error })
+    : null;
 }
 
 /**
@@ -349,8 +350,15 @@ const operations = new Map<string, Operation>();
 
 const endedOperation = (): Operation => ({ ended: true, inFlight: 0, lifetime: new AbortController() });
 
+/** Close a group. A pool that refused its pin throws at the lookup, and has nothing to close. */
 function closeGroup(key: string): void {
-  void groups?.then((group) => group(key).close(), () => {});
+  void groups?.then((group) => {
+    try {
+      group(key).close();
+    } catch {
+      // Refused: no worker to close.
+    }
+  }, () => {});
 }
 
 const operationEnded = () => new TorUnavailableError('The operation this request belonged to has ended.');
@@ -469,14 +477,10 @@ const circuitMoves = new Map<string, number>();
 
 function groupSender(key: string): TorFetch {
   const operation = key.startsWith('operation:') ? operations.get(key) ?? endedOperation() : undefined;
-  const send: TorFetch = (input, init) => {
-    const refusal = pinRefusals.get(ACTIVE_TOR_SETTINGS.provider);
-    if (refusal) return Promise.reject(refusal);
-    return sendOver(() => {
-      const pending = groups ??= startGroups();
-      return { pending, drop: () => { if (groups === pending) groups = null; } };
-    }, key, input, init, operation?.lifetime.signal);
-  };
+  const send: TorFetch = (input, init) => sendOver(() => {
+    const pending = groups ??= startGroups();
+    return { pending, drop: () => { if (groups === pending) groups = null; } };
+  }, key, input, init, operation?.lifetime.signal);
   if (!operation) return send;
   // An operation's sender sends until the operation ends; one that ended
   // before its sender was made has nothing left to send. It reads each answer
@@ -518,7 +522,7 @@ function oneShotSender(key: string): TorFetch {
     try {
       return await read(key, await send(input, init));
     } finally {
-      void groups?.then((group) => group(key).close(), () => {});
+      closeGroup(key);
     }
   };
 }
@@ -542,13 +546,20 @@ async function sendOver(
   try {
     throwIfAborted(signal);
     const { pending, drop } = clients();
-    let client: TorClient;
+    let group: (key: string) => TorClient;
     try {
-      client = (await withAbort(pending, signal))(key);
+      group = await withAbort(pending, signal);
     } catch (error) {
       // The harness module failed to load: let the next call try again.
       if (!signal.aborted) drop();
-      throw error;
+      throw pinRefusalError(error) ?? error;
+    }
+    let client: TorClient;
+    try {
+      // A pool that met a pin refusal refuses later groups with it.
+      client = group(key);
+    } catch (error) {
+      throw pinRefusalError(error) ?? error;
     }
     // Read through arrayBuffer(), never `request.body`: React Native's Request
     // (whatwg-fetch) has no `.body`, and gating on it sent every RPC from a
@@ -561,13 +572,17 @@ async function sendOver(
     // ends a streamed body, so a timeout still ends a probe that has its
     // headers but not its answer. It sends one empty User-Agent in place of
     // the caller's (anon-rpc §9.1).
-    return await client.fetch(request.url, {
-      method: request.method,
-      headers: Object.fromEntries(request.headers.entries()),
-      body,
-      redirect: init?.redirect ?? request.redirect,
-      signal,
-    });
+    try {
+      return await client.fetch(request.url, {
+        method: request.method,
+        headers: Object.fromEntries(request.headers.entries()),
+        body,
+        redirect: init?.redirect ?? request.redirect,
+        signal,
+      });
+    } catch (error) {
+      throw pinRefusalError(error) ?? error;
+    }
   } finally {
     // Where release does anything (React Native), the native client has
     // already buffered the whole response, so no body is left to abort.
@@ -612,7 +627,8 @@ export function rpcTimeoutMs(configured: number | undefined): number | undefined
  * is dropped, so the next call tries again rather than the failure staying
  * pinned for the rest of the session: a gateway down at page load may be up.
  * A specifier that pins a bundle this build refuses is the exception: no
- * retry passes the pin, so the provider stays refused (pinRefusals).
+ * retry passes the pin, so the harness starts no other client until this one
+ * closes.
  *
  * `onStep` follows each client's start, for a Test, which also learns when a
  * client is ready ('checking').
@@ -750,7 +766,8 @@ export async function probeTorGateway(
     const verdict = await withAbort(response.json(), signal);
     if (verdict?.IsTor !== true) return { ok: false, message: 'The connection check did not confirm a Tor exit.' };
     return { ok: true };
-  } catch (error) {
+  } catch (caught) {
+    const error = pinRefusalError(caught) ?? caught;
     return {
       ok: false,
       message: error instanceof TorUnavailableError ? error.message
@@ -802,6 +819,8 @@ async function probeFetch(clients: TorClient, url: string, init: RequestInit, si
     } catch (error) {
       // A client that could not start is not retried: a gateway that is down
       // or a pin the chain does not match fails the same way again.
+      const refused = pinRefusalError(error);
+      if (refused) throw refused;
       if (signal.aborted || attempt >= PROBE_ATTEMPTS || error instanceof TorUnavailableError) throw error;
     }
   }

@@ -648,7 +648,7 @@ for (const provider of settings.TOR_PROVIDERS) test(`${provider.id}: a rejected 
         // As the harness does: read workerHash(), then refuse the mismatch
         // before fetching any bundle.
         this.ready = init.preExisting.rpcProvider.request({ method: 'eth_call', params: [{ to: init.address, data: '0x3898587d' }, 'latest'] })
-          .then(() => { throw Object.assign(new Error('specifier pins another bundle'), { name: 'WorkerHashMismatchError' }); });
+          .then(() => { throw new harness.WorkerHashMismatchError(`0x${'cd'.repeat(32)}`, `0x${'ab'.repeat(32)}`); });
       }
       close() { closed++; }
       fetch = async () => { relayed++; return Response.json({}); };
@@ -663,7 +663,7 @@ for (const provider of settings.TOR_PROVIDERS) test(`${provider.id}: a rejected 
   }
 });
 
-test('a rejected pin is final for the session: later calls fail at once without reading the specifier again', async () => {
+for (const provider of ['tor-js', 'nym'] as const) test(`${provider}: a rejected pin is final for the session: later calls fail at once without reading the specifier again`, async () => {
   const calls: string[] = [];
   let started = 0;
   const warn = console.warn;
@@ -680,11 +680,11 @@ test('a rejected pin is final for the session: later calls fail at once without 
       constructor(init: { address: string; preExisting: { rpcProvider: { request: (args: unknown) => Promise<unknown> } } }) {
         started++;
         this.ready = init.preExisting.rpcProvider.request({ method: 'eth_call', params: [{ to: init.address, data: '0x3898587d' }, 'latest'] })
-          .then(() => { throw Object.assign(new Error('specifier pins another bundle'), { name: 'WorkerHashMismatchError' }); });
+          .then(() => { throw new harness.WorkerHashMismatchError(`0x${'cd'.repeat(32)}`, `0x${'ab'.repeat(32)}`); });
       }
       close() {}
       fetch = async () => Response.json({});
-    } }));
+    } }), { provider, cores: 2 });
     const send = loaded.tor.torFetchIfActive()!;
     const message = 'The anon-rpc client named on-chain is not the one this build accepts.';
     await expect(send(MAINNET, { method: 'POST', body: '{}' })).rejects.toThrow(message);
