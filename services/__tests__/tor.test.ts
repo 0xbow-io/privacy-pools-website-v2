@@ -1210,12 +1210,14 @@ describe('isolation groups over the worker pool', () => {
     const send = loaded.tor.torFetchFor('rpc', '')!;
     expect(await (await send('https://rpc.example/stuck', { method: 'POST', body: '{}' })).json()).toEqual({ result: '0x1' });
     await send('https://rpc.example/after', {});
-    // The failed request went again on a new key, and the group stays on it.
-    expect(keys).toEqual(['public:rpc', 'public:rpc~1', 'public:rpc~1']);
+    // The failed request went again on a new random key, and the group stays on it.
+    expect(keys[0]).toBe('public:rpc');
+    expect(keys[1]).toMatch(/^[0-9a-f]{32}$/);
+    expect(keys.slice(2)).toEqual([keys[1]]);
     expect(starts).toBe(1);
     // A refusal is the destination's answer: the key stays, and nothing is resent.
     expect(String(await send('https://rpc.example/refused', {}).catch((e: unknown) => e))).toContain('refused');
-    expect(keys.slice(3)).toEqual(['public:rpc~1']);
+    expect(keys.slice(3)).toEqual([keys[1]]);
   });
 
   type AnonInit = RequestInit & { anonOptions?: { isolationKey?: string } };
@@ -1240,7 +1242,10 @@ describe('isolation groups over the worker pool', () => {
     draft.close();
     failures = 2;
     expect(await loaded.tor.probeTorGateway(GATEWAY, 5_000, 'tor-js')).toEqual({ ok: true });
-    expect(keys).toEqual(['draft:1', 'draft:1', 'draft:2', 'draft:2~1', 'draft:2~2']);
+    expect(keys.slice(0, 3)).toEqual(['draft:1', 'draft:1', 'draft:2']);
+    expect(keys).toHaveLength(5);
+    for (const key of keys.slice(3)) expect(key).toMatch(/^[0-9a-f]{32}$/);
+    expect(keys[3]).not.toBe(keys[4]);
   });
 
   test('a draft and a Test of a worker that takes no keys carry none, so the harness counts their calls toward its route', async () => {

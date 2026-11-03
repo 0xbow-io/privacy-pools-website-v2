@@ -434,16 +434,22 @@ async function startGroups(): Promise<Groups> {
  * isTorExitFailure on the `torKind` tor-js and the native Tor client report:
  * Arti keeps handing out a circuit whose exit stopped opening streams until it expires
  * as dirty, ten minutes on, so retrying on the same key fails the same way
- * (https://gitlab.torproject.org/tpo/core/arti/-/issues/1001). tor-js leaves
- * this to the application, and gives it `torKind` to decide by.
+ * (https://gitlab.torproject.org/tpo/core/arti/-/issues/1001). The harness
+ * leaves this to the application, and gives it `torKind` to decide by.
  */
 function isolationKeyFor(group: string): string {
-  const moves = circuitMoves.get(group);
-  return moves ? `${group}~${moves}` : group;
+  return circuitKeys.get(group) ?? group;
 }
 
+/**
+ * Move `group` to a new key: 16 random bytes in hex. Native isolation keys are
+ * 1 to 256 bytes, so a suffix on the group's own key could outgrow one.
+ */
 function moveToNewCircuit(group: string): void {
-  circuitMoves.set(group, (circuitMoves.get(group) ?? 0) + 1);
+  const random = (globalThis as { crypto?: { getRandomValues?: (b: Uint8Array) => Uint8Array } }).crypto;
+  if (!random?.getRandomValues) throw new TorUnavailableError('No secure random source for an isolation key.');
+  const bytes = random.getRandomValues(new Uint8Array(16));
+  circuitKeys.set(group, Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join(''));
 }
 
 /**
@@ -472,8 +478,8 @@ function keyedFetch(module: Harness, replacing: AnonFetcher, group: string): Tor
 /** A ReplacingWorker, which takes the harness's per-call options (anon-rpc §9.3). */
 type AnonFetcher = { fetch: BrowserHarness.AnonFetch };
 
-/** How many times each group has moved to a new circuit. */
-const circuitMoves = new Map<string, number>();
+/** The key each group has moved to after an exit failure. */
+const circuitKeys = new Map<string, string>();
 
 function groupSender(key: string): TorFetch {
   const operation = key.startsWith('operation:') ? operations.get(key) ?? endedOperation() : undefined;
