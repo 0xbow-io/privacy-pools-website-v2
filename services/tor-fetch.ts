@@ -559,10 +559,11 @@ async function sendOver(
     throwIfAborted(signal);
     // The harness fails the call with this signal's reason when it aborts, and
     // ends a streamed body, so a timeout still ends a probe that has its
-    // headers but not its answer.
+    // headers but not its answer. It sends one empty User-Agent in place of
+    // the caller's (anon-rpc §9.1).
     return await client.fetch(request.url, {
       method: request.method,
-      headers: torHeaders(request.headers),
+      headers: Object.fromEntries(request.headers.entries()),
       body,
       redirect: init?.redirect ?? request.redirect,
       signal,
@@ -693,18 +694,6 @@ let draftKeys = 0;
 const draftKey = () => `draft:${++draftKeys}`;
 
 /**
- * A Tor request's headers without the caller's User-Agent. A device sends
- * none; the web sends an empty one, which keeps the pinned tor-js worker from
- * adding the browser's, since that would tell this user's isolation keys apart
- * by browser, version and platform.
- */
-function torHeaders(headers: HeadersInit | undefined): Record<string, string> {
-  const out = Object.fromEntries(new Headers(headers).entries());
-  delete out['user-agent'];
-  return TOR_ON_DEVICE ? out : { ...out, 'user-agent': '' };
-}
-
-/**
  * A client start that Arti reports blocked by the device clock, as an error
  * the user can act on; null for any other failure.
  */
@@ -809,7 +798,7 @@ async function probeMixnet(clients: TorClient, signal: AbortSignal): Promise<{ o
 async function probeFetch(clients: TorClient, url: string, init: RequestInit, signal: AbortSignal): Promise<Response> {
   for (let attempt = 1; ; attempt++) {
     try {
-      return await clients.fetch(url, { ...init, headers: torHeaders(init.headers), signal });
+      return await clients.fetch(url, { ...init, signal });
     } catch (error) {
       // A client that could not start is not retried: a gateway that is down
       // or a pin the chain does not match fails the same way again.

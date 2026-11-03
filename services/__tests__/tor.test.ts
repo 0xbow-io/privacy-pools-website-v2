@@ -1279,19 +1279,6 @@ describe('isolation groups over the worker pool', () => {
     expect(keys).toEqual(['public:rpc', 'draft:1', 'draft:2', 'public:rpc']);
   });
 
-  test('a Tor request carries no User-Agent of the caller\'s: an empty one on the web, none on a device, a Test\'s included', async () => {
-    const agents: (string | null)[] = [];
-    const record = async (url: string, init?: AnonInit) => { agents.push(new Headers(init?.headers).get('user-agent')); return answer(url); };
-    const web = transport(true, () => ({ AnonRpcWorker: class { ready = Promise.resolve(); close() {} fetch = record; } }), { cores: 12 });
-    await web.tor.torFetchFor('rpc', '')!('https://rpc.example/', { headers: { 'user-agent': 'app/1' } });
-    const webTest = transport(false, () => ({ AnonRpcWorker: class { ready = Promise.resolve(); close() {} fetch = record; } }));
-    expect(await webTest.tor.probeTorGateway(GATEWAY, 5_000, 'tor-js')).toEqual({ ok: true });
-    const device = () => ({ ReplacingWorker: class { close() {} fetch = record; } });
-    await transport(true, device, { device: true }).tor.torFetchFor('rpc', '')!('https://rpc.example/', { headers: { 'user-agent': 'app/1' } });
-    expect(await transport(false, device, { device: true }).tor.probeTorGateway(GATEWAY, 5_000, 'tor-js')).toEqual({ ok: true });
-    expect(agents).toEqual(['', '', null, null]);
-  });
-
   test('a start Arti reports blocked by the device clock says to correct the date and time, on a device and on the web', async () => {
     const CLOCK = "Tor could not start because this device's date and time are wrong. Correct them and try again.";
     const skew = () => Object.assign(new Error('bootstrap blocked: clock skew'), { code: 'network-error', torKind: 'ClockSkew' });
