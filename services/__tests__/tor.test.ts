@@ -1208,7 +1208,8 @@ describe('isolation groups over the worker pool', () => {
     } };
     const loaded = transport(true, () => module, { cores: 12 });
     const send = loaded.tor.torFetchFor('rpc', '')!;
-    expect(await (await send('https://rpc.example/stuck', { method: 'POST', body: '{}' })).json()).toEqual({ result: '0x1' });
+    // As the app's RPC transport sends it: no redirect followed.
+    expect(await (await send('https://rpc.example/stuck', { method: 'POST', body: '{}', redirect: 'error' })).json()).toEqual({ result: '0x1' });
     await send('https://rpc.example/after', {});
     // The failed request went again on a new random key, and the group stays on it.
     expect(keys[0]).toBe('public:rpc');
@@ -1218,6 +1219,14 @@ describe('isolation groups over the worker pool', () => {
     // A refusal is the destination's answer: the key stays, and nothing is resent.
     expect(String(await send('https://rpc.example/refused', {}).catch((e: unknown) => e))).toContain('refused');
     expect(keys.slice(3)).toEqual([keys[1]]);
+    // A POST that follows redirects may have arrived through an earlier hop, so
+    // its exit failure moves the key but sends nothing again.
+    failures = 0;
+    expect(String(await send('https://rpc.example/stuck', { method: 'POST', body: '{}' }).catch((e: unknown) => e))).toContain('remote stream error');
+    expect(keys.slice(4)).toEqual([keys[1]]);
+    await send('https://rpc.example/after', {});
+    expect(keys[5]).toMatch(/^[0-9a-f]{32}$/);
+    expect(keys[5]).not.toBe(keys[1]);
   });
 
   type AnonInit = RequestInit & { anonOptions?: { isolationKey?: string } };

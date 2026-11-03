@@ -453,9 +453,20 @@ function moveToNewCircuit(group: string): void {
 }
 
 /**
+ * Whether a call can go out twice. A followed redirect is several requests, and
+ * an earlier one may have arrived when a later hop's exit fails, so a call
+ * that follows redirects goes again only when repeating it is harmless.
+ */
+function repeatable(init: RequestInit | undefined): boolean {
+  if (init?.redirect === 'error' || init?.redirect === 'manual') return true;
+  const method = (init?.method ?? 'GET').toUpperCase();
+  return method === 'GET' || method === 'HEAD';
+}
+
+/**
  * `replacing`'s fetch for `group`, under the group's isolation key. An exit
  * failure moves the group to a new key; a call whose exit failed goes once
- * more.
+ * more when it can go out twice.
  */
 function keyedFetch(module: Harness, replacing: AnonFetcher, group: string): TorClient['fetch'] {
   return async (url, init) => {
@@ -469,7 +480,7 @@ function keyedFetch(module: Harness, replacing: AnonFetcher, group: string): Tor
     } catch (error) {
       // An aborted call rejects with its caller's reason, untouched.
       if (init?.signal?.aborted) throw error;
-      if (!module.isTorExitFailure(error)) throw clockSkewError(error) ?? error;
+      if (!module.isTorExitFailure(error) || !repeatable(init)) throw clockSkewError(error) ?? error;
       return send();
     }
   };
