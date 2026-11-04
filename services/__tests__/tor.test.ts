@@ -1161,6 +1161,65 @@ describe('isolation groups over the worker pool', () => {
     ]);
   });
 
+  test('a Nym worker that answers nothing is closed at the first-answer deadline, and the next call starts a new worker; other providers wait the route deadline', async () => {
+    const tick = () => new Promise(resolve => setTimeout(resolve, 0));
+    const workers: { calls: number; closed: boolean }[] = [];
+    const script: ('hang' | 'ok')[] = ['hang', 'ok', 'hang'];
+    const module = { AnonRpcWorker: class {
+      ready = Promise.resolve();
+      record = { calls: 0, closed: false };
+      hanging: ((error: Error) => void)[] = [];
+      constructor() { workers.push(this.record); }
+      close() {
+        this.record.closed = true;
+        // As the harness's worker does, mark the error as the worker's failure.
+        for (const reject of this.hanging) reject(Object.assign(new Error('closed'), { code: 'closed', [Symbol.for('anon-rpc-rs.worker-failure')]: true }));
+      }
+      fetch = async () => {
+        this.record.calls++;
+        if (script.shift() === 'ok') return Response.json({ result: '0x1' });
+        return new Promise<Response>((_, reject) => { this.hanging.push(reject); });
+      };
+    } };
+    const first = transport(true, () => module, { provider: 'nym', cores: 12 }).tor;
+    const deadlines = heldDeadlines(first.NYM_FIRST_ANSWER_TIMEOUT_MS);
+    try {
+      const send = first.torFetchFor('rpc', '')!;
+      const hung = send('https://rpc.example/', {}).then(() => 'answered', (error: Error) => error.message);
+      for (let i = 0; i < 5 && deadlines.held.length === 0; i++) await tick();
+      expect(deadlines.held).toHaveLength(1);
+      deadlines.held[0]!();
+      expect(await hung).toContain('closed');
+      expect(workers.filter(worker => worker.closed).map(worker => worker.calls)).toEqual([1]);
+
+      // The group answers on a new worker, which from then on has no
+      // first-answer deadline.
+      expect((await send('https://rpc.example/', {})).status).toBe(200);
+      expect(workers.filter(worker => !worker.closed).map(worker => worker.calls)).toContain(1);
+      const held = deadlines.held.length;
+      void send('https://rpc.example/', {}).catch(() => {});
+      for (let i = 0; i < 5; i++) await tick();
+      expect(deadlines.held).toHaveLength(held);
+    } finally {
+      deadlines.restore();
+    }
+
+    for (const provider of ['nox', 'tor-js'] as const) {
+      const { tor } = transport(true, () => ({ AnonRpcWorker: class {
+        ready = Promise.resolve();
+        close() {}
+        fetch = async () => Response.json({ result: '0x1' });
+      } }), { provider, cores: 12 });
+      const other = heldDeadlines(tor.NYM_FIRST_ANSWER_TIMEOUT_MS);
+      try {
+        await tor.torFetchFor('rpc', '')!('https://rpc.example/', {});
+        expect(other.held).toHaveLength(0);
+      } finally {
+        other.restore();
+      }
+    }
+  });
+
   test('on the web one tor-js worker carries every group, each under its own isolation key, whatever the budget', async () => {
     const workers: { keys: (string | undefined)[]; closed: boolean }[] = [];
     const module = { AnonRpcWorker: class {

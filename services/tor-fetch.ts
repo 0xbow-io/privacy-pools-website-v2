@@ -418,7 +418,10 @@ async function startGroups(): Promise<Groups> {
     Object.assign((key: string) => ({ fetch: keyedFetch(module, replacing, key), close: () => {} }), { keyed: true });
   if (TOR_ON_DEVICE) return keyed(new (module as typeof NativeHarness).ReplacingWorker({ start: { tor: {} }, ...timeouts }));
   const web = module as typeof BrowserHarness;
-  const start = async (retired: AbortSignal) => ({ ...await loadClient(web, target, retired), ready: Promise.resolve() });
+  const start = async (retired: AbortSignal) => {
+    const client = await loadClient(web, target, retired);
+    return { ...target.provider.id === 'nym' ? firstAnswerDeadline(client) : client, ready: Promise.resolve() };
+  };
   if (web.knownWorker(target.provider.id).isolatesByKey) return keyed(new web.ReplacingWorker({ start, ...timeouts }));
   const pool = new web.WorkerPool({
     start,
@@ -426,6 +429,31 @@ async function startGroups(): Promise<Groups> {
     ...workerBudget(target.provider.id),
   });
   return Object.assign((key: string) => pool.group(budgetedGroup(key)), { keyed: false });
+}
+
+/**
+ * A Nym worker, closed when a call has gone NYM_FIRST_ANSWER_TIMEOUT_MS
+ * without the worker's first answer. A Nym exit can accept connections and
+ * then carry nothing (see replacingClient), which would otherwise cost a
+ * whole TOR_ROUTE_DEADLINE_MS. Closing fails the worker's calls, none of them
+ * answered, and the pool starts a new worker for the group's next call.
+ */
+function firstAnswerDeadline(client: TorClient): TorClient {
+  let answered = false;
+  return {
+    close: client.close,
+    fetch: async (url, init) => {
+      if (answered) return client.fetch(url, init);
+      const timer = setTimeout(() => { if (!answered) client.close(); }, NYM_FIRST_ANSWER_TIMEOUT_MS);
+      try {
+        const response = await client.fetch(url, init);
+        answered = true;
+        return response;
+      } finally {
+        clearTimeout(timer);
+      }
+    },
+  };
 }
 
 /**
@@ -718,7 +746,10 @@ async function draftClient(
     const group = await withAbort(page, signal);
     onStep?.('checking');
     // A pool gives each group a worker of its own: public reads share one.
-    return { fetch: group(group.keyed ? draftKey() : 'public:rpc').fetch, close: () => {} };
+    // The group is looked up on each call, since a pool can close it and
+    // start another under the same key.
+    const key = group.keyed ? draftKey() : 'public:rpc';
+    return { fetch: (url, init) => group(key).fetch(url, init), close: () => {} };
   }
   return replacingClient(gatewayUrl, providerId, signal, onStep);
 }
@@ -871,3 +902,10 @@ export const TOR_RPC_TIMEOUT_MS = 90_000;
  * nothing, gives up on it.
  */
 export const TOR_ROUTE_DEADLINE_MS = 85_000;
+
+/**
+ * How long a Nym worker waits for its first answer (see
+ * firstAnswerDeadline). A fresh Nym worker's slowest first answer was 25.1 s, on an Android Chrome emulator
+ * (2026-11-02).
+ */
+export const NYM_FIRST_ANSWER_TIMEOUT_MS = 30_000;
