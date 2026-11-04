@@ -183,6 +183,10 @@ export function startPublicFeeds(): void {
       // Explore's TVL / APY / 24h growth. The server's figures move hourly
       // (growth24h is a day-long window), so two minutes is plenty.
       intervalMs: 2 * MINUTE,
+      // The only source of Explore's summary and pool table: a failed first
+      // load retries on a 30s grid instead of leaving them empty until the
+      // next tick.
+      retryMs: 30_000,
       // 'all' is a supported scope, so this is one request for every chain and
       // the same request for every user. It used to run only while the Explore
       // page was mounted, which made its presence a statement about which page
@@ -193,6 +197,8 @@ export function startPublicFeeds(): void {
       key: FEED_GLOBAL_STATISTICS,
       // Landing-page totals. Nothing is decided from them; two minutes.
       intervalMs: 2 * MINUTE,
+      // Its error reaches the same pages, so a failed first load retries too.
+      retryMs: 30_000,
       // Protocol-wide totals with no chain breakdown and no caller scope. It
       // used to stop polling while a transaction was in flight, which told the
       // ASP exactly when this client was signing one.
