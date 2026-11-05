@@ -146,7 +146,7 @@ describe('Tor configuration', () => {
       expect(p.hint).not.toContain('\u2014');
     }
     expect(settings.torProvider('nym')!.workerConfig(GATEWAY)).toBeUndefined();
-    expect(settings.torProvider('nox')!.workerConfig('')).toBeUndefined();
+    expect(settings.torProvider('nox')!.workerConfig('')).toEqual({ tlsOpenTimeoutMs: 10_000 });
     expect(settings.DEFAULT_TOR_PROVIDER).toBe('tor-js');
     expect(settings.TOR_OFF.enabled).toBe(false);
   });
@@ -573,7 +573,7 @@ test('a Test canceled during a failing attempt starts no further attempt', async
   expect(calls).toBe(1);
 });
 
-test('Nox: no gateway, no config, specifier read on Sepolia, and the Test is an eth_chainId over the mixnet', async () => {
+test('Nox: no gateway, a tunnel open timeout for config, specifier read on Sepolia, and the Test is an eth_chainId over the mixnet', async () => {
   let init!: { address: string; specifierChainId: number; config: unknown; preExisting: { rpcProvider: { request: (a: { method: string; params?: unknown[] }) => Promise<unknown> } } };
   const sent: { url: string; body: unknown }[] = [];
   const loaded = transport(false, () => ({ AnonRpcWorker: class {
@@ -585,7 +585,7 @@ test('Nox: no gateway, no config, specifier read on Sepolia, and the Test is an 
   expect(await loaded.tor.probeTorGateway('', 5_000, 'nox')).toEqual({ ok: true });
   expect(init.address).toBe('0x35133267A8F7EC35046a83DCA0f4Ca8A6e1b7A9A');
   expect(init.specifierChainId).toBe(11155111);
-  expect(init.config).toBeUndefined();
+  expect(init.config).toEqual({ tlsOpenTimeoutMs: 10_000 });
   expect(sent).toEqual([{ url: loaded.tor.MIXNET_PROBE_URL, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'eth_chainId', params: [] }) }]);
   const realFetch = globalThis.fetch;
   const urls: string[] = [];

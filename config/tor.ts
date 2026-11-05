@@ -103,10 +103,11 @@ export type TorProvider = {
   /**
    * The worker's own config (anon-rpc §7.1). tor-js takes the user's gateway;
    * the others take none, which the harness passes as undefined, as the
-   * anon-rpc demo does for an entry without an exampleConfig. The harness
-   * takes only a plain value (anon-rpc §9.4).
+   * anon-rpc demo does for an entry without an exampleConfig. Nox takes a
+   * longer tunnel open timeout. The harness takes only a plain value (anon-rpc
+   * §9.4).
    */
-  workerConfig: (gatewayUrl: string) => { gateways: string[] } | undefined;
+  workerConfig: (gatewayUrl: string) => { gateways: string[] } | { tlsOpenTimeoutMs: number } | undefined;
 };
 
 /**
@@ -145,7 +146,10 @@ export const TOR_PROVIDERS: readonly TorProvider[] = ([
     needsGateway: false,
     webOnly: true,
     hint: 'A Sphinx mixnet. This is a demo network: it may be slow or go away.',
-    workerConfig: () => undefined,
+    // Nox skips an exit for 10 minutes when it misses this deadline, by default
+    // 5 s. On a loaded Android Chrome that lost 55 of 528 calls, and 10 s lost
+    // none (2026-11-05). A dead exit costs this long before the open moves on.
+    workerConfig: () => ({ tlsOpenTimeoutMs: 10_000 }),
   },
 ] satisfies TorProvider[]).filter((provider) => !(TOR_ON_DEVICE && provider.webOnly));
 
