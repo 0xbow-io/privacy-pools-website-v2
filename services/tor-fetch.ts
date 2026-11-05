@@ -382,12 +382,15 @@ type Groups = ((key: string) => TorClient) & { keyed: boolean };
  * device even when idle, and four left no headroom for first calls; tor-js
  * workers slowed past four on Android and not through six on desktop
  * (2026-10-21/22). An idle client costs as much as a busy one, so idle groups
- * close.
+ * close. Nym keeps no spare: a client that has carried no call answered 9 of 17
+ * first calls after 45 to 75 s ready and 0 of 14 after about two minutes, which
+ * cost 11 of 60 calls in bursts 150 s apart, and page loads didn't separate
+ * without one (2026-11-05).
  */
 function workerBudget(provider: TorProviderId): { maxWorkers: number; spare: number; idleCloseMs: number } {
   const cores = typeof navigator !== 'undefined' && navigator.hardwareConcurrency > 0 ? navigator.hardwareConcurrency : 4;
   const maxWorkers = Math.min(6, Math.max(1, Math.floor(cores / 2)));
-  return { maxWorkers, spare: maxWorkers >= 3 ? 1 : 0, idleCloseMs: provider === 'nym' ? 90_000 : 120_000 };
+  return { maxWorkers, spare: provider !== 'nym' && maxWorkers >= 3 ? 1 : 0, idleCloseMs: provider === 'nym' ? 90_000 : 120_000 };
 }
 
 /**

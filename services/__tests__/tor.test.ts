@@ -1028,6 +1028,14 @@ describe('isolation groups over the worker pool', () => {
     expect(servedBy('https://rpc.example/account')).toHaveLength(1);
   });
 
+  for (const [provider, started] of [['nym', 1], ['nox', 2]] as const) test(`${provider} starts ${started} worker(s) for a first group, with its spare`, async () => {
+    const { importer, workers } = pooled();
+    const loaded = transport(true, importer, { provider, cores: 12 });
+    await loaded.tor.torFetchFor('rpc', '{"method":"eth_blockNumber"}')!('https://rpc.example/public', { method: 'POST', body: '{}' });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(workers).toHaveLength(started);
+  });
+
   test('ending an operation closes its worker, and the next operation starts another', async () => {
     const { importer, workers, servedBy } = pooled();
     const loaded = transport(true, importer, { provider: 'nym', cores: 12 });
