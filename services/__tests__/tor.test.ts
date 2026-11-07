@@ -78,7 +78,7 @@ describe('Tor configuration', () => {
       const store = storage();
       store.setItem(settings.TOR_STORAGE_KEY, JSON.stringify({ enabled: true, gatewayUrl, provider: 'tor-js' as const }));
       const loaded = config('', store);
-      expect(loaded.ACTIVE_TOR_SETTINGS).toEqual(settings.TOR_OFF);
+      expect(loaded.ACTIVE_TOR_SETTINGS).toEqual(loaded.TOR_OFF);
       expect(loaded.TOR_IN_FORCE).toBe(false);
       expect(settings.torActive({ enabled: true, gatewayUrl, provider: 'tor-js' as const })).toBe(false);
       expect(settings.writeTorSettings(store, { enabled: true, gatewayUrl, provider: 'tor-js' as const })).toBe(false);
@@ -117,13 +117,19 @@ describe('Tor configuration', () => {
     const store = storage();
     store.setItem(settings.TOR_STORAGE_KEY, JSON.stringify({ enabled: true, gatewayUrl: GATEWAY, provider: 'i2p' }));
     const loaded = config('', store);
-    expect(loaded.ACTIVE_TOR_SETTINGS).toEqual(settings.TOR_OFF);
+    expect(loaded.ACTIVE_TOR_SETTINGS).toEqual(loaded.TOR_OFF);
     expect(loaded.saveTorSettings(settings.TOR_OFF)).toBe(true);
     expect(store.entries.size).toBe(0);
     // Nothing stored and nothing active: still no write needed.
     const empty = storage();
     const refusing = { ...empty, setItem() { throw new Error('blocked'); }, removeItem() { throw new Error('blocked'); } };
     expect(config('', refusing).saveTorSettings(settings.TOR_OFF)).toBe(true);
+  });
+
+  test('with no valid gateway to suggest, the web picker starts on Nym', () => {
+    expect(config('').TOR_OFF.provider).toBe('nym');
+    expect(config('bad').TOR_OFF.provider).toBe('nym');
+    expect(config(GATEWAY).TOR_OFF.provider).toBe('tor-js');
   });
 
   test('the tor-js provider takes the gateway as its config, as the harness requires', () => {
@@ -859,6 +865,7 @@ test('on a device the provider and the Test name Tor, not tor-js', () => {
     },
   }) as typeof settings;
   expect(device.TOR_ON_DEVICE).toBe(true);
+  expect(device.TOR_OFF.provider).toBe('tor-js');
   expect(device.TOR_PROVIDERS.map(p => [p.id, p.label])).toEqual([['tor-js', 'Tor']]);
   expect(settings.TOR_PROVIDERS.map(p => [p.id, p.label])).toEqual([['tor-js', 'tor-js'], ['nym', 'Nym'], ['nox', 'Nox (demo)']]);
   // Nym and Nox are anon-rpc workers; a device runs Arti, so a saved choice

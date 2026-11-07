@@ -174,8 +174,6 @@ export type TorSettings = {
   provider: TorProviderId;
 };
 
-export const TOR_OFF: TorSettings = { enabled: false, gatewayUrl: '', provider: DEFAULT_TOR_PROVIDER };
-
 export type TorRejection = 'empty' | 'unparseable' | 'proxy';
 
 export type TorValidation =
@@ -243,6 +241,16 @@ export const SUGGESTED_TOR_GATEWAY: string = (() => {
   if (!raw) return '';
   return validateTorGateway(raw).ok ? raw : '';
 })();
+
+/**
+ * Nothing saved. The picker starts here, so a web build that suggests no
+ * gateway starts on Nym, because tor-js can't run until the user supplies one.
+ */
+export const TOR_OFF: TorSettings = {
+  enabled: false,
+  gatewayUrl: '',
+  provider: TOR_ON_DEVICE || SUGGESTED_TOR_GATEWAY ? DEFAULT_TOR_PROVIDER : 'nym',
+};
 
 /**
  * Parse stored settings, refusing anything the form would have.
