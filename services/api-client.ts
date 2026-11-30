@@ -128,7 +128,8 @@ class APIClient {
   ): Promise<T> {
     const url = `${this.baseUrl}${path}`;
     const headers = new Headers(init?.headers);
-    if (!headers.has('content-type')) headers.set('content-type', 'application/json');
+    // Only a body needs it. On a GET it makes the browser send a CORS preflight first, one extra round trip.
+    if (init?.body != null && !headers.has('content-type')) headers.set('content-type', 'application/json');
     let response: Response;
     // Bound every ASP request. A connection that goes idle (a tab sitting on a
     // form for a couple of minutes) can be dropped by something in the middle

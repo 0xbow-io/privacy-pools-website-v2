@@ -142,6 +142,22 @@ describe('real request construction reaches the egress allowlist', () => {
     });
   });
 
+  test('a GET carries no Content-Type, so the browser sends it without a CORS preflight', async () => {
+    await capture(async (sent) => {
+      const api = new (loadApi(false).APIClient)(ASP);
+      await api.getGlobalStatistics();
+      await api.getAssetStatistics(11155111, ADDRESS);
+      await api.reportAddress({ address: ADDRESS, nonce: 'nonce', message: 'message', signature: HASH, reason: 'reason' });
+      await new FetchHTTPClient('asp', ASP).get(`${ASP}/association-set/root?chainId=11155111&entrypoint=${ADDRESS}`);
+      await new FetchHTTPClient('relayer', RELAYER).get(`${RELAYER}/v1/details`);
+
+      const contentType = (r: Captured) => new Headers(r.init?.headers).get('content-type');
+      const gets = sent.filter((r) => (r.init?.method ?? 'GET') === 'GET');
+      expect(gets.map(contentType)).toEqual([null, null, null, null]);
+      expect(sent.filter((r) => r.init?.method === 'POST').map(contentType)).toEqual(['application/json']);
+    });
+  });
+
   /**
    * Every URL the VENDORED SDK can build, read out of the installed bundle.
    *
