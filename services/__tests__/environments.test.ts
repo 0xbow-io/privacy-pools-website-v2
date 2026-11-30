@@ -4,7 +4,7 @@
 // asserted through its record.
 import { describe, expect, test } from 'bun:test';
 import { spawnSync } from 'node:child_process';
-import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { readdirSync, readFileSync, statSync , readFileSync as readSrcForBridges } from 'node:fs';
 import { join } from 'node:path';
 import {
   ACTIVE_DEPLOYMENTS,
@@ -18,6 +18,8 @@ import { PROD_CHAINS, PROD_RELAYER_URL, prodRelayerUrl } from '@/config/prod-dep
 import { VIEM_CHAIN_BY_ID } from '@/config/wagmi-chain-map';
 import { resolveEntrypointChainConfig } from '@/services/entrypoint-resolution';
 import { supportsColdStartClaim } from '@/config/cold-start';
+
+import { fileURLToPath as toPathForBridges } from 'node:url';
 
 // What the prod ASP feed advertised on 2026-09-02 (one address set, three chains).
 const PROD_ENTRYPOINT = '0xca1e072236d231130059eea6bfceb7f4e9a1f0c3';
@@ -532,9 +534,6 @@ describe('intent landing matrix with the prod registry', () => {
   }, 60_000);
 
 });
-
-import { readFileSync as readSrcForBridges } from 'node:fs';
-import { fileURLToPath as toPathForBridges } from 'node:url';
 
 describe('the bridge allowlist is e2e-only', () => {
   test('real builds leave the bridge to LiFi; only the cross-chain e2e sets Across', () => {

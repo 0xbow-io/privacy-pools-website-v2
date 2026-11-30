@@ -256,7 +256,7 @@ function legacy(symbol: string, address: string, decimals: number): [string, Tok
   return [address.toLowerCase(), { symbol, address, decimals, isNative: false, withdrawOnly: true }];
 }
 
-function registry(...entries: Array<[string, TokenMetadata]>): Record<string, TokenMetadata> {
+function registry(...entries: [string, TokenMetadata][]): Record<string, TokenMetadata> {
   return Object.fromEntries(entries);
 }
 

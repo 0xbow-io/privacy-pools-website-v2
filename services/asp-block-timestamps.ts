@@ -85,7 +85,7 @@ export function toHexSeconds(value: unknown): string | null {
  */
 export function recordAspBlockTimestamps(
   chainId: number,
-  rows: ReadonlyArray<{ blockNumber?: unknown; blockTimestamp?: unknown }>,
+  rows: readonly { blockNumber?: unknown; blockTimestamp?: unknown }[],
 ): number {
   let recorded = 0;
   let store = byChain.get(chainId);

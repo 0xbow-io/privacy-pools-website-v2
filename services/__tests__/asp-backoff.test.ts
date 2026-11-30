@@ -117,7 +117,7 @@ describe('the backoff window', () => {
 
   test('a window that runs out tells its listeners once; a cancelled one does not', () => {
     let now = 0;
-    const timers: Array<{ at: number; fn: () => void; live: boolean }> = [];
+    const timers: { at: number; fn: () => void; live: boolean }[] = [];
     const b = createAspBackoff({
       now: () => now,
       setTimeout: (fn, ms) => { const t = { at: now + ms, fn, live: true }; timers.push(t); return t; },
