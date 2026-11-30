@@ -34,7 +34,6 @@ run(join(root, 'node_modules', '.bin', 'expo'), exportArgs, exportEnv);
 
 run(bun, ['scripts/artifacts-offload.mjs'], versionEnv);
 run(bun, ['scripts/inject-social-meta.mjs']);
-run(bun, ['scripts/preload-web-fonts.mjs']);
 run(bun, ['scripts/split-web-bootstrap.mjs']);
 run(bun, ['scripts/render-landing-document.tsx']);
 if (mode === 'full') run(bun, ['scripts/sentry-sourcemaps.mjs']);

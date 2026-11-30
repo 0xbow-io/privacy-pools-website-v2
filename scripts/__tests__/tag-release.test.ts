@@ -30,7 +30,8 @@ const CHANGELOG = `# Changelog
 `;
 
 function git(args: string[], cwd?: string) {
-  const r = spawnSync('git', args, { cwd, encoding: 'utf8' });
+  // Fixture history is local and unsigned, regardless of the developer's signing defaults.
+  const r = spawnSync('git', ['-c', 'commit.gpgSign=false', '-c', 'tag.gpgSign=false', ...args], { cwd, encoding: 'utf8' });
   if (r.status !== 0) throw new Error(`git ${args.join(' ')}: ${r.stderr}`);
 }
 

@@ -48,10 +48,6 @@ not copy production values, and nothing below claims what production sets.
   `services/egress-policy.ts` refuses an undeclared request instead of reporting
   it. `scripts/release/static-files.test.mjs` fails if this key is missing or has
   any other value.
-- `EXPO_PUBLIC_MAX_DEPOSIT_USD` is not set. The deposit cap shown and checked in
-  the UI is the prod default of $100 (`config/environments.ts`). If production sets
-  another cap, the bundle shows $100 anyway. The ASP enforces its own cap
-  separately.
 - `EXPO_PUBLIC_YIELD_DEPOSITS_PAUSED` is not set, so no yield vault deposit is
   paused in the bundle. A pause set on Vercel does not reach the bundle. It is a
   build-time value, so a pause only applies to a bundle built with it.
