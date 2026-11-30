@@ -1,3 +1,5 @@
+import { FEED_PORTFOLIO_PRICES, fetchRecentPortfolioPrices } from '@/services/recent-portfolio-prices';
+import { FEED_PROTOCOL_TVL, loadProtocolTvlPages } from '@/services/protocol-tvl-history';
 import { feedSwapPreviewConfig, SWAP_PREVIEW_CONFIG_INTERVAL_MS } from '@/services/swap-preview-config';
 import { fetchSwapPreviewConfigs } from '@/services/swap-preview-config-feed';
 import { BULK_REGISTRY_INTERVAL_MS, refreshBulkKeystoreRegistry } from '@/services/keystore-bulk-feed';
@@ -59,7 +61,7 @@ import {
   RATE_HISTORY_INTERVAL_MS,
   YIELD_DEPOSITS_INTERVAL_MS,
 } from '@/services/yield-feed-grid';
-import { getConfiguredYieldDeployments } from '@/config/yield';
+import { getPinnedYieldDeployments } from '@/config/yield';
 import { getAllPrices, getTokenPrices } from '@/services/price-service';
 import { getChainConfig, STELLAR_OPT_IN, supportedEvmChainIds } from '@/config/chains';
 import {
@@ -132,7 +134,7 @@ import {
 /** One minute, the cadence the hand-rolled queries already used. */
 const MINUTE = 60_000;
 // Snapshot at page load: enabling debug or changing networks later cannot start polling.
-const STELLAR_FEED_ENABLED = !!getChainConfig(STELLAR_TESTNET_ID) && (STELLAR_OPT_IN || isDebugModeActive());
+export const STELLAR_FEED_ENABLED = !!getChainConfig(STELLAR_TESTNET_ID) && (STELLAR_OPT_IN || isDebugModeActive());
 
 export const FEED_ASSETS_STATS_ALL = 'assets-stats:all';
 export const FEED_GLOBAL_STATISTICS = 'global-statistics';
@@ -143,7 +145,6 @@ export const feedPriceMap = (chainId: number | string) => `price-map:${chainId}`
 export const feedViewingKeyRegistry = (chainId: number | string) => `viewing-key-registry:${chainId}`;
 export const feedNullifyingKeyHashRegistry = (chainId: number | string) => `nullifying-key-hash-registry:${chainId}`;
 
-let registered = false;
 let unsubscribeBackoff: (() => void) | undefined;
 
 /**
@@ -155,8 +156,9 @@ let unsubscribeBackoff: (() => void) | undefined;
  * Fast Refresh module replacement is not a production traffic guarantee.
  */
 export function startPublicFeeds(): void {
-  if (!registered) {
-    registered = true;
+  // This module owns the complete feed list. Fast Refresh can replace its
+  // declarations while the scheduler and its cached data are still mounted.
+  if (publicFeeds.registered().length === 0) {
     // A known supported endpoint owns recovery, never a caller racing for a
     // probe slot (which leaked user intent and let 404 feeds monopolise it).
     publicFeeds.register({
@@ -164,6 +166,15 @@ export function startPublicFeeds(): void {
       intervalMs: ASP_BACKOFF_PROBE_MS,
       fetch: () => probeAsp(ASP_URL),
     });
+    // Daily campaign prices are public and paginated from the same origin on every production client.
+    // Neither the connected identity, deposit date, holdings nor the chart controls select a request.
+    if (supportedEvmChainIds.includes(1) || supportedEvmChainIds.includes(11155111)) {
+      publicFeeds.register({ key: FEED_PROTOCOL_TVL, intervalMs: 24 * 60 * MINUTE,
+        fetch: () => loadProtocolTvlPages(since => apiClient.getProtocolTvlHistory(1, since)) });
+    }
+    if (supportedEvmChainIds.includes(1)) {
+      publicFeeds.register({ key: FEED_PORTFOLIO_PRICES, intervalMs: 24 * 60 * MINUTE, retryMs: 15 * MINUTE, retryOnError: true, fetch: fetchRecentPortfolioPrices });
+    }
     // All configured shares, held or not. UI cache reads cannot schedule RPCs.
     publicFeeds.register({ key: FEED_SHARE_RATE_BOOK, intervalMs: SHARE_RATE_INTERVAL_MS, fetch: fetchShareRateBook });
     publicFeeds.register({ key: FEED_SHARE_RATES, intervalMs: SHARE_RATE_INTERVAL_MS, fetch: fetchShareRates });
@@ -246,24 +257,6 @@ export function startPublicFeeds(): void {
         key: feedPriceMap(chainId),
         intervalMs: 5 * MINUTE,
         fetch: () => getAllPrices(String(chainId)),
-      });
-      // The pool's event snapshot: the whole payload once at page load, a
-      // delta on each instant after it (services/snapshot-source.ts). On the
-      // grid because every reader used to pull it on its own clock, and some
-      // of those clocks were the user's: a spend being prepared, a deposit
-      // confirming, a claim being pasted. Readers only ever read the copy.
-      publicFeeds.register<string>({
-        key: feedEventSnapshot(chainId),
-        intervalMs: EVENT_SNAPSHOT_INTERVAL_MS,
-        fetch: async () => (await refreshPoolEventSnapshot(chainId)).snapshotBlockNumber,
-      });
-      // Per-asset statistics for every catalogued asset of the chain. The pool
-      // page fetched its own asset's when it opened, which said which page this
-      // client had just opened and, in the X-Asset header, which asset.
-      publicFeeds.register<AssetStatisticsByToken>({
-        key: feedAssetStatistics(chainId),
-        intervalMs: ASSET_STATISTICS_INTERVAL_MS,
-        fetch: () => fetchAssetStatisticsFeed(chainId),
       });
       // The pool's state and keystore leaves, which every spend proof is built
       // against. Fetched while the proof was being prepared, they put a
@@ -421,7 +414,7 @@ export function startPublicFeeds(): void {
           fetch: () => fetchPointsFeed(chainId),
         });
       }
-      const yieldShares = getConfiguredYieldDeployments(chainId).map((d) => d.ppUSDC.toLowerCase());
+      const yieldShares = getPinnedYieldDeployments(chainId).map((d) => d.ppUSDC.toLowerCase());
       if (yieldShares.length > 0) {
         publicFeeds.register<YieldFeedResult<YieldDepositsResponse>>({
           key: feedYieldDeposits(chainId),
@@ -436,6 +429,28 @@ export function startPublicFeeds(): void {
           });
         }
       }
+    }
+
+    const poolDataChains = STELLAR_FEED_ENABLED ? [...supportedEvmChainIds, STELLAR_TESTNET_ID] : supportedEvmChainIds;
+    for (const chainId of poolDataChains) {
+      // Per-asset statistics for every catalogued asset of the chain. The pool
+      // page fetched its own asset's when it opened, which said which page this
+      // client had just opened and, in the X-Asset header, which asset.
+      publicFeeds.register<AssetStatisticsByToken>({
+        key: feedAssetStatistics(chainId),
+        intervalMs: ASSET_STATISTICS_INTERVAL_MS,
+        fetch: () => fetchAssetStatisticsFeed(chainId),
+      });
+      // The pool's event snapshot: the whole payload once at page load, a
+      // delta on each instant after it (services/snapshot-source.ts). On the
+      // grid because every reader used to pull it on its own clock, and some
+      // of those clocks were the user's: a spend being prepared, a deposit
+      // confirming, a claim being pasted. Readers only ever read the copy.
+      publicFeeds.register<string>({
+        key: feedEventSnapshot(chainId),
+        intervalMs: EVENT_SNAPSHOT_INTERVAL_MS,
+        fetch: async () => (await refreshPoolEventSnapshot(chainId)).snapshotBlockNumber,
+      });
     }
     // LiFi's verified token list, the Shield pay picker's spam signal next to
     // Alchemy's price. Fetched when the Shield tab opened, it said "this user
