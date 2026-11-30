@@ -32,8 +32,11 @@ const history = {
     target.dispatchEvent(new Event('popstate'));
   },
 };
-const previousWindow = globalThis.window;
-afterAll(() => { (globalThis as unknown as { window: unknown }).window = previousWindow; });
+const previousWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+afterAll(() => {
+  if (previousWindow) Object.defineProperty(globalThis, 'window', previousWindow);
+  else Reflect.deleteProperty(globalThis, 'window');
+});
 (globalThis as unknown as { window: unknown }).window = {
   location,
   history,
