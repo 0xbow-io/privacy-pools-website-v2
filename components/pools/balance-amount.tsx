@@ -10,22 +10,20 @@ import { estimatedUsdLabel } from '@/services/estimated-usd';
 // MAX retains the original exact shares. USD edits use an exact decimal price
 // in that same boundary. No other operation converts display back.
 import { Text, View } from 'react-native';
-import { ShareCountHint } from '@/components/pools/share-count-hint';
-import { ShareFigure } from '@/components/ui/share-figure';
+import { InlineFigureSkeleton, ShareFigure } from '@/components/ui/share-figure';
 import type { ShareBalanceDisplay } from '@/services/share-balance-display';
 
-export function BalanceAmount({ view, className, showUsd = false, showHint = true }: { view: ShareBalanceDisplay; className?: string; showUsd?: boolean; showHint?: boolean }) {
+export function BalanceAmount({ view, className, showUsd = false }: { view: ShareBalanceDisplay; className?: string; showUsd?: boolean }) {
   const amount = (
     <View className="flex-row items-center gap-[4px] shrink">
       <Text className={className}><ShareFigure view={view} /></Text>
-      {showHint && <ShareCountHint hint={view.hint} />}
     </View>
   );
-  const usd = showUsd && !view.loading ? estimatedUsdLabel(view.usd) : null;
-  return usd ? (
+  const usd = showUsd && !view.loading ? view.amount === 0 ? '$0.00' : estimatedUsdLabel(view.usd) : null;
+  return showUsd && (view.loading || usd) ? (
     <View className="items-end gap-[2px] shrink">
       {amount}
-      <Text className="text-[11px] text-text-secondary">{usd}</Text>
+      <Text className="text-[11px] leading-[16px] text-text-secondary">{view.loading ? <InlineFigureSkeleton width={44} label="Loading dollar value" /> : usd}</Text>
     </View>
   ) : amount;
 }

@@ -1,98 +1,42 @@
-import { View, Text } from 'react-native';
-import { Skeleton } from '@/components/ui/skeleton';
+import { CARD_CONTENT_INSET } from '@/components/ui/card';
+import { CompactMetricGrid, FinancialMetric } from '@/components/ui/asset-ledger';
+import { useMeasuredWidth } from '@/hooks/use-measured-width';
+import { useWindowDimensions, View } from 'react-native';
+import { PAGE_CONTENT_MAX_WIDTH } from '@/services/page-layout';
+
 
 export type StatItem = {
   label: string;
   value: string;
-  /** Secondary line under the value (e.g. the token amount behind a USD figure). */
+  /** Supporting equivalent below the value (e.g. USD beneath a token quantity). */
   sub?: string;
+  subLoading?: boolean;
   /** The value isn't known yet (prices/notes/sync still loading) — render a
-   *  pulsing skeleton in its place instead of a false 0 or a dash. */
+   *  stationary skeleton in its place instead of a false 0 or a dash. */
   loading?: boolean;
+  reserved?: boolean;
 };
 
-/**
- * Statistics as a compact list, in the activity feed's idiom: muted label on
- * the left, value right-aligned and emphasised, an optional quieter line under
- * it, hairline between rows.
- *
- * Replaces a 2-column grid of 24px bold figures. That grid had two problems
- * this shape does not: at 24px a value like "$326.58k" could not fit its half
- * of the card and broke onto a second line mid-number, and three 107px rows
- * plus a 360px floor made the card tall enough to be clipped on a phone.
- * Here the label absorbs the slack and the value never wraps, so one layout
- * serves every width.
- */
-export function StatRows({ items }: { items: StatItem[] }) {
-  return (
-    <View>
-      {items.map((item, index) => (
-        <View key={item.label}>
-          <View className="flex-row items-center justify-between gap-[14px] px-[16px] py-[10px]">
-            <Text numberOfLines={1} className="min-w-0 shrink font-pp-regular text-[12px] leading-[16px] text-text-secondary">
-              {item.label}
-            </Text>
-            <View className="shrink-0 items-end">
-              {item.loading ? (
-                // Same height as the value's line so the row doesn't shift.
-                <View className="h-[18px] justify-center">
-                  <Skeleton width={64} height={13} />
-                </View>
-              ) : (
-                <Text numberOfLines={1} className="font-pp-bold text-[14px] leading-[18px] text-text">
-                  {item.value}
-                </Text>
-              )}
-              {!!item.sub && (
-                <Text numberOfLines={1} className="font-pp-regular text-[12px] leading-[16px] text-text-secondary">
-                  {item.sub}
-                </Text>
-              )}
-            </View>
-          </View>
-          {index < items.length - 1 && <View className="h-[1px] self-stretch bg-border-light" />}
-        </View>
-      ))}
-    </View>
-  );
-}
-
-/**
- * The same figures as a single compact strip — value over label, wrapping.
- *
- * Used where the numbers are a summary above other content (My Privacy Pools)
- * rather than the content itself: five short figures read faster side by side
- * than as five stacked rows, and this costs roughly half the height of the
- * 24px-figure block it replaces.
- */
-export function StatStrip({ items }: { items: StatItem[] }) {
-  return (
-    <View className="flex-row flex-wrap items-stretch gap-y-[10px] px-[16px] py-[13px]">
-      {items.map((item, index) => (
-        <View
-          key={item.label}
-          className={`min-w-[84px] grow basis-0 gap-[2px] ${index > 0 ? 'border-l border-border-light pl-[12px]' : ''}`}
-        >
-          {item.loading ? (
-            // Same height as the value's line so the strip doesn't shift.
-            <View className="h-[20px] justify-center">
-              <Skeleton width={52} height={13} />
-            </View>
-          ) : (
-            <Text numberOfLines={1} className="font-pp-semi-bold text-[15px] leading-[20px] text-text">
-              {item.value}
-            </Text>
-          )}
-          <Text numberOfLines={1} className="font-pp-regular text-[11px] leading-[14px] text-text-muted">
-            {item.label}
-          </Text>
-          {!!item.sub && (
-            <Text numberOfLines={1} className="font-pp-regular text-[10.5px] leading-[14px] text-text-muted">
-              {item.sub}
-            </Text>
-          )}
-        </View>
-      ))}
-    </View>
-  );
+/** Spacious metric grid for pool and protocol overview surfaces. */
+export function StatGrid({ items, columns, groupCounts = false }: { items: StatItem[]; columns?: 3; groupCounts?: boolean }) {
+  const viewport = useWindowDimensions();
+  const { width, ref, onLayout } = useMeasuredWidth(Math.min(viewport.width - 40, PAGE_CONTENT_MAX_WIDTH));
+  const wideWidth = columns === 3 ? 640 : 48 + items.length * 180 + Math.max(0, items.length - 1) * 24;
+  const metric = (item: StatItem, compact: boolean) => item.reserved
+    ? <View key={item.label} aria-hidden className={compact ? "h-[44px] min-[640px]:h-[48px] min-[1024px]:h-[50px]" : "h-[50px] min-[640px]:h-[58px] min-[1024px]:h-[60px]"} />
+    : <FinancialMetric key={item.label} compact={compact} label={item.label} value={item.value} detail={item.sub} detailLoading={item.subLoading} loading={item.loading} />;
+  return <View testID="pool-stat-grid" ref={ref} onLayout={onLayout}>
+    {width < wideWidth ? <View className={`${CARD_CONTENT_INSET} gap-[12px] min-[640px]:gap-[20px] pb-[24px] pt-[16px]`}>
+      {groupCounts ? <>
+        <CompactMetricGrid>{items.slice(0, 2).map(item => metric(item, true))}</CompactMetricGrid>
+        <CompactMetricGrid columns={3}>{items.slice(2).map(item => metric(item, true))}</CompactMetricGrid>
+      </> : <CompactMetricGrid columns={width >= 480 ? 3 : 2}>
+        {items.map(item => metric(item, true))}
+      </CompactMetricGrid>}
+    </View> : <View className={`flex-row flex-wrap gap-x-[24px] gap-y-[24px] ${CARD_CONTENT_INSET} pb-[24px] pt-[16px]`}>
+      {items.map(item => <View key={item.label} className={columns === 3 ? "min-w-0 grow basis-[30%]" : "min-w-[180px] flex-1 basis-[180px]"}>
+        {metric(item, false)}
+      </View>)}
+    </View>}
+  </View>;
 }
