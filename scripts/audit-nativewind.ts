@@ -1,48 +1,17 @@
 /**
- * NativeWind-port AST audit tool — v3, FAIL MODE BY DEFAULT (P4).
+ * Ongoing styling audit: rejects StyleSheet references, unclassified inline
+ * styles, invalid nw-keep annotations, missing raw-DOM border styles and
+ * co-active conflicting classes. All application source directories are scanned.
+ * Dynamic styles retain a categorized, local explanation; no gallery exemptions.
  *
- * Inventories, per source file, every styling signal the port has to migrate
- * or classify:
- *   - StyleSheet.create usage + every other StyleSheet reference
- *     (absoluteFill, flatten, hairlineWidth, compose, absoluteFillObject);
- *   - every style sink: JSX `style` props (incl. Pressable-style function
- *     values), JSX spread attributes (`<View {...props} />` — spreads CAN
- *     carry `style`, so a spread-only file still needs a classification
- *     decision, typically nw-keep(forwarded-style-contract)),
- *     `contentContainerStyle`-family props (any prop ending in
- *     `Style`), navigation-options style keys inside object literals
- *     (tabBarStyle, headerStyle, ...), `createElement(..., { style })`,
- *     raw `React.CSSProperties` type references;
- *   - visual color props (SVG fill/stroke/stopColor, icon `color`,
- *     placeholderTextColor, ...);
- *   - raw color literals inside static style objects;
- *   - `nw-keep(<category>): <reason>` annotations, validated against the
- *     plan's category taxonomy (workflows/plans/nativewind-port.md).
- *
- * Output: machine-readable JSON (`--json <path>` or `--json -` for stdout)
- * plus a human summary. ENFORCEMENT (fail mode, the default): exit code 1
- * when the migration-debt tree contains any StyleSheet.create, any inline
- * style sink (object/array/function/conditional, incl. `cond && {...}`)
- * without an adjacent categorized nw-keep, any invalid nw-keep (unknown
- * category / empty reason), any raw-DOM border-width without border-style,
- * or any co-active conflicting-class pattern. Evidence-fixture harness files
- * (scripts/visual/gallery-*) stay in the report but are exempt. `--report`
- * keeps the historical informational-only behavior (never exits non-zero).
- *
- * Zero new dependencies: uses the TypeScript compiler API (devDependency).
- *
- * Usage:
- *   bun scripts/audit-nativewind.ts                  # human summary, exit 1 on violations
- *   bun scripts/audit-nativewind.ts --report         # informational only, never fails
- *   bun scripts/audit-nativewind.ts --json report.json
- *   bun scripts/audit-nativewind.ts --json -         # JSON to stdout
+ * bun scripts/audit-nativewind.ts [--report] [--json <path|->]
  */
 
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import ts from 'typescript';
 
-export const AUDIT_TOOL_VERSION = 3;
+export const AUDIT_TOOL_VERSION = 4;
 
 /** nw-keep category taxonomy — mirrors workflows/plans/nativewind-port.md. */
 export const NW_KEEP_CATEGORIES = [
@@ -61,23 +30,6 @@ export type NwKeepCategory = (typeof NW_KEEP_CATEGORIES)[number];
 
 /** Directories scanned relative to the repo root. */
 export const AUDIT_DIRS = ['app', 'components', 'constants', 'hooks', 'config', 'services', 'api'];
-
-/**
- * Evidence fixtures: files that render BOTH idioms (StyleSheet vs className)
- * side by side as harness ground truth for the visual diff. Their StyleSheet
- * halves are the fixture, not migration debt — "porting" them would destroy
- * what they measure. They STAY in the audit report (classification:
- * 'evidence-fixture') so the ownership gate sees them, but are excluded from
- * every migration-debt total. Each must be harness-owned (never under a
- * production route tree) and carries an owner + lifecycle rule in
- * workflows/plans/nativewind-manifest.json `evidenceFixtures`.
- */
-export const EVIDENCE_FIXTURES = new Set([
-  'scripts/visual/gallery-app/_layout.tsx',
-  'scripts/visual/gallery-app/index.tsx',
-  'scripts/visual/gallery-src/floating-probe.tsx',
-  'scripts/visual/gallery-src/floating-probe.web.tsx',
-]);
 
 /** Navigation-options style keys (object-literal properties, not JSX props). */
 const NAV_STYLE_KEYS = new Set([
@@ -250,14 +202,9 @@ export interface FileAudit {
   rawDomBorderIssues: RawDomBorderIssue[];
   /** Co-active conflicting-class issues (CSS-emission-order trap). */
   classConflicts: ClassConflict[];
-  /** Any styling signal at all — the manifest must own every such file. */
+  /** Any styling signal in this source file. */
   hasStyles: boolean;
-  /**
-   * 'app' = migration scope; 'evidence-fixture' = harness ground truth,
-   * owned via the manifest's evidenceFixtures section and excluded from
-   * migration-debt totals (but NOT from the report).
-   */
-  classification: 'app' | 'evidence-fixture';
+
 }
 
 export interface AuditReport {
@@ -281,8 +228,6 @@ export interface AuditReport {
     unclassifiedStyleSinks: number;
     /** Co-active conflicting-class occurrences. */
     classConflicts: number;
-    /** Count of evidence-fixture files present in the report (not debt). */
-    evidenceFixtureFiles: number;
   };
 }
 
@@ -806,7 +751,6 @@ export function auditSource(fileName: string, source: string): FileAudit {
     rawDomBorderIssues,
     classConflicts,
     hasStyles,
-    classification: 'app',
   };
 }
 
@@ -847,24 +791,11 @@ export function auditRepo(root: string): AuditReport {
       files.push({
         ...auditSource(rel, source),
         file: rel,
-        classification: EVIDENCE_FIXTURES.has(rel) ? 'evidence-fixture' : 'app',
       });
     }
   }
-  // Evidence fixtures live OUTSIDE the audited dirs (harness-owned) but stay
-  // in the report so the ownership gate sees them — audit them explicitly.
-  for (const rel of [...EVIDENCE_FIXTURES].sort()) {
-    if (files.some((f) => f.file === rel)) continue;
-    const abs = path.join(root, rel);
-    if (!fs.existsSync(abs)) continue;
-    const source = fs.readFileSync(abs, 'utf8');
-    files.push({ ...auditSource(rel, source), file: rel, classification: 'evidence-fixture' });
-  }
   files.sort((a, b) => a.file.localeCompare(b.file));
 
-  // Migration-DEBT totals exclude evidence fixtures (their StyleSheet halves
-  // are the fixture); ownership/report coverage does NOT exclude them.
-  const debtFiles = files.filter((f) => f.classification !== 'evidence-fixture');
   const sinksByKind: Record<string, number> = {};
   let colorPropsTotal = 0;
   let colorLiteralsTotal = 0;
@@ -875,7 +806,7 @@ export function auditRepo(root: string): AuditReport {
   let rawDomBorderTotal = 0;
   let unclassifiedSinks = 0;
   let classConflictTotal = 0;
-  for (const f of debtFiles) {
+  for (const f of files) {
     createCalls += f.styleSheetCreateCount;
     for (const s of f.sinks) {
       sinksByKind[s.kind] = (sinksByKind[s.kind] ?? 0) + 1;
@@ -897,8 +828,8 @@ export function auditRepo(root: string): AuditReport {
     fileCount: files.length,
     files,
     totals: {
-      filesWithStyles: debtFiles.filter((f) => f.hasStyles).length,
-      filesWithStyleSheetCreate: debtFiles.filter((f) => f.styleSheetCreateCount > 0).length,
+      filesWithStyles: files.filter((f) => f.hasStyles).length,
+      filesWithStyleSheetCreate: files.filter((f) => f.styleSheetCreateCount > 0).length,
       styleSheetCreateCalls: createCalls,
       sinksByKind,
       colorProps: colorPropsTotal,
@@ -909,7 +840,6 @@ export function auditRepo(root: string): AuditReport {
       rawDomBorderIssues: rawDomBorderTotal,
       unclassifiedStyleSinks: unclassifiedSinks,
       classConflicts: classConflictTotal,
-      evidenceFixtureFiles: files.filter((f) => f.classification === 'evidence-fixture').length,
     },
   };
 }
@@ -919,7 +849,7 @@ export function auditRepo(root: string): AuditReport {
 // ---------------------------------------------------------------------------
 
 export type ViolationKind =
-  | 'stylesheet-create'
+  | 'stylesheet-ref'
   | 'invalid-nw-keep'
   | 'unclassified-style-sink'
   | 'raw-dom-border'
@@ -933,10 +863,9 @@ export interface Violation {
 }
 
 /**
- * Every UNCLASSIFIED-styling violation in the report (migration-debt files
- * only; evidence fixtures and the gallery harness are exempt). An empty array
+ * Every styling violation in application source. An empty array
  * means the tree is fully classified — the fail-mode gate passes. Rules:
- *   - any StyleSheet.create (the port migrated all of them to className);
+ *   - any StyleSheet reference;
  *   - an inline style sink (object/array/function/conditional) with no
  *     adjacent nw-keep;
  *   - an invalid nw-keep (unknown category or empty reason);
@@ -947,11 +876,8 @@ export interface Violation {
 export function collectViolations(report: AuditReport): Violation[] {
   const out: Violation[] = [];
   for (const f of report.files) {
-    if (f.classification === 'evidence-fixture') continue;
     for (const ref of f.styleSheetRefs) {
-      if (ref.kind === 'create') {
-        out.push({ kind: 'stylesheet-create', file: f.file, line: ref.line, detail: 'StyleSheet.create — migrate to className' });
-      }
+      out.push({ kind: 'stylesheet-ref', file: f.file, line: ref.line, detail: `StyleSheet.${ref.kind} — use className or a classified style` });
     }
     for (const s of f.sinks) {
       if (s.classified === false) {
@@ -1002,7 +928,6 @@ function printSummary(report: AuditReport): void {
   console.log(`  raw-DOM border-style issues   : ${t.rawDomBorderIssues}`);
   console.log(`  unclassified inline sinks     : ${t.unclassifiedStyleSinks}`);
   console.log(`  co-active class conflicts     : ${t.classConflicts}`);
-  console.log(`  evidence-fixture files        : ${t.evidenceFixtureFiles} (excluded from debt, not from ownership)`);
   const top = [...report.files]
     .filter((f) => f.hasStyles)
     .sort((a, b) => (b.sinks.length + b.styleSheetRefs.length) - (a.sinks.length + a.styleSheetRefs.length))

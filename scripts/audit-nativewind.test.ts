@@ -4,6 +4,7 @@ import { describe, expect, test } from 'bun:test';
 import {
   auditSource,
   auditRepo,
+  AUDIT_DIRS,
   collectViolations,
   classNameTokenCssProp,
   findCoActiveClassConflicts,
@@ -12,6 +13,8 @@ import {
   NW_KEEP_CATEGORIES,
 } from './audit-nativewind';
 import * as path from 'node:path';
+import * as fs from 'node:fs';
+const ROOT = path.resolve(new URL('.', import.meta.url).pathname, '..');
 
 describe('isColorLiteral', () => {
   test('hex forms', () => {
@@ -468,7 +471,12 @@ describe('auditSource — co-active conflict on a className template literal', (
 describe('collectViolations — the real repo is fully classified (fail mode exits 0)', () => {
   test('no StyleSheet.create / unclassified sink / invalid nw-keep / raw-DOM border / co-active conflict', () => {
     const root = path.resolve(new URL('.', import.meta.url).pathname, '..');
-    const violations = collectViolations(auditRepo(root));
+    const report = auditRepo(root);
+    const unclassifiedFiles = report.files.filter(file =>
+      file.sinks.length + file.colorProps.length > 0 && file.nwKeep.length === 0,
+    ).map(file => file.file);
+    expect(unclassifiedFiles).toEqual([]);
+    const violations = collectViolations(report);
     if (violations.length > 0) {
       throw new Error(
         `audit found ${violations.length} unclassified styling violation(s):\n` +
@@ -477,4 +485,55 @@ describe('collectViolations — the real repo is fully classified (fail mode exi
     }
     expect(violations).toEqual([]);
   });
+});
+
+  test('audit coverage: every top-level source dir is audited or explicitly excluded', () => {
+    // The audit only scans AUDIT_DIRS — a NEW app-code dir would make styled
+    // files invisible to both the audit and this gate. Fail loudly instead.
+    const EXCLUDED_TOP_LEVEL = new Set([
+      'scripts', // tooling (this gate's own fixtures are .test.ts, skipped by the audit)
+      'workflows', 'plans', 'docs', 'public', 'assets', 'types', 'tests',
+      'vendor', 'metro-shims', '.expo', '.github', '.vscode', '.pw-browsers', '.pwcheck',
+      'modules', // local Expo native modules (Kotlin/Swift/Rust), no styles
+    ]);
+    const SKIP_DESCEND = new Set(['node_modules', '__tests__', '__fixtures__', 'sui-witness']);
+    const hasSourceFiles = (dir: string): boolean => {
+      for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, e.name);
+        if (e.isDirectory()) {
+          if (SKIP_DESCEND.has(e.name) || e.name.startsWith('.')) continue;
+          if (hasSourceFiles(full)) return true;
+        } else if (/\.(ts|tsx)$/.test(e.name) && !e.name.endsWith('.d.ts') && !/\.test\.(ts|tsx)$/.test(e.name)) {
+          return true;
+        }
+      }
+      return false;
+    };
+    const unaudited: string[] = [];
+    for (const e of fs.readdirSync(ROOT, { withFileTypes: true })) {
+      if (!e.isDirectory() || e.name.startsWith('.') || e.name === 'node_modules') continue;
+      if (AUDIT_DIRS.includes(e.name) || EXCLUDED_TOP_LEVEL.has(e.name)) continue;
+      if (hasSourceFiles(path.join(ROOT, e.name))) unaudited.push(e.name);
+    }
+    expect(unaudited).toEqual([]); // new source dir — add it to AUDIT_DIRS (and re-run the manifest gate)
+  });
+
+test('all StyleSheet references remain forbidden without a migration manifest', () => {
+  const report = auditRepo(ROOT);
+  report.files = [auditSource('fixture.tsx', 'const style = StyleSheet.absoluteFill;')];
+  const violations = collectViolations(report);
+  expect(violations).toHaveLength(1);
+  expect(violations[0].kind).toBe('stylesheet-ref');
+  expect(violations[0].file).toBe('fixture.tsx');
+});
+
+
+test('shared control owners retain classified native styles and conflict-free classes', () => {
+  const owners = ['action-controls', 'form-controls', 'menu-controls', 'modal-parts'];
+  const report = auditRepo(ROOT);
+  report.files = owners.map(name => {
+    const file = `components/ui/${name}.tsx`;
+    return auditSource(file, fs.readFileSync(path.join(ROOT, file), 'utf8'));
+  });
+  expect(collectViolations(report)).toEqual([]);
 });

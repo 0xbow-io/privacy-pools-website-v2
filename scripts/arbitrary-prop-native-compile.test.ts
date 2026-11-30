@@ -11,6 +11,8 @@
 // that extraction never false-positives on comments or TS type annotations.
 import { describe, expect, test } from 'bun:test';
 import * as path from 'node:path';
+import { readFileSync } from 'node:fs';
+import { cssToReactNativeRuntime } from 'react-native-css-interop/dist/css-to-rn';
 import {
   compilesToNativeDeclaration,
   extractClassNameTexts,
@@ -19,6 +21,12 @@ import {
 } from './arbitrary-prop-native-compile';
 
 const ROOT = path.resolve(new URL('.', import.meta.url).pathname, '..');
+
+test('inline actions paint their native focus border only while focused', () => {
+  const css = readFileSync(path.join(ROOT, 'global.css'), 'utf8');
+  const rule = cssToReactNativeRuntime(css).rules?.['interaction-focus-border'];
+  expect(rule?.n?.map(entry => entry.pseudoClasses)).toEqual([{ focus: true }]);
+});
 
 describe('compilesToNativeDeclaration', () => {
   test('css-interop-mappable properties produce a native declaration', () => {
