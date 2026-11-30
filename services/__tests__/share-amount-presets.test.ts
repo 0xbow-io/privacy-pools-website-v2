@@ -33,7 +33,7 @@ test('Use maximum keeps an exact share string, without treating it as underlying
 
 test('both quick-preset surfaces label literals and convert presses; percentages and Send Max stay shares', () => {
   const withdraw = read('components/withdraw-modal-provider.tsx');
-  expect(withdraw).toContain('presetChipLabel(formatQuickAmount(preset), amountField.unitLabel)');
+  expect(withdraw).toContain('presetChipLabel(compactAmountLabel(preset), amountField.unitLabel)');
   expect(withdraw).not.toContain('balanceDisplay(preset, selectedToken');
   const hub = read('components/home/action-hub.tsx');
   expect(hub).toContain("const next = a === 'withdraw' ? amountField.toShares(preset) : preset;");
@@ -96,8 +96,9 @@ test('modal refuses an out-of-reach share preset before clamping and greys its c
   expect(setter).toContain('amountField.presetExceedsMax(value)');
   expect(setter).toContain('You can withdraw up to');
   expect(setter.indexOf('return;')).toBeLessThan(setter.indexOf('amountField.toShares(value)'));
-  expect(source).toContain('accessibilityState={{ disabled: outOfReach || spendabilityBlocked }}');
-  expect(source).toContain("outOfReach ? 'opacity-40'");
+  expect(source).toContain('disabled={spendabilityBlocked}');
+  expect(source).toContain('<AmountPreset');
+  expect(source).toContain('muted={outOfReach}');
   let writes = 0;
   let conversions = 0;
   let ceiling = '';

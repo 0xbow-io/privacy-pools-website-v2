@@ -202,12 +202,13 @@ describe('a relayed shortfall "needs" figure never reads low', () => {
 });
 
 describe('preset chip label', () => {
-  test('with a rate: figure then unit', () => {
-    expect(presetChipLabel('0.1', 'ETH')).toBe('0.1 ETH');
+  test('with a rate the chip shows only the figure', () => {
+    expect(presetChipLabel('0.1', 'ETH')).toBe('0.1');
+    expect(presetChipLabel('1k', 'USDC')).toBe('1k');
   });
 
   test('without a rate the approximate mark goes before the number', () => {
-    expect(presetChipLabel('0.1', '≈ ETH')).toBe('≈ 0.1 ETH');
-    expect(presetChipLabel('1,000', '≈ USDC')).toBe('≈ 1,000 USDC');
+    expect(presetChipLabel('0.1', '≈ ETH')).toBe('≈ 0.1');
+    expect(presetChipLabel('1k', '≈ USDC')).toBe('≈ 1k');
   });
 });

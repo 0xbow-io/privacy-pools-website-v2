@@ -22,7 +22,7 @@ function setup(client: RateHistoryClient, read = readShareRateSeries) {
   const env = {
     supportedChainIds: [CHAIN],
     getChainConfig: () => ({ chainType: 'evm', rpcUrls: ['https://rpc.invalid'], contracts: { fromBlock: START } }),
-    getConfiguredYieldDeployments: () => deployments,
+    getPinnedYieldDeployments: () => deployments,
     getKnownTokenMetadata: () => undefined,
     createPublicClient: () => client,
     fallback: (transports: unknown) => transports,

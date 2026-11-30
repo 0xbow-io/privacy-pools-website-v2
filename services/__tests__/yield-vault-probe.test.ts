@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 
 import {
   classifyVaultBytecode,
+  routerMatches,
   probeYieldVault,
   recordYieldVaultProbe,
   resetYieldVaultProbesForTests,
@@ -152,7 +153,7 @@ describe('per-share probe records (2026-09-04)', () => {
   const A = '0xC246aFb23482fF9596E9cee5f1f678eFe0EB1ad6';
   const B = '0xA4cF419558Ef36CC6FfB666195684dC963910426';
   test('each share carries its own verdict; the chain is usable when any share is', () => {
-    const { recordYieldVaultProbe, resetYieldVaultProbesForTests, yieldVaultUsable, yieldVaultProbeState } = require('../yield-vault-probe') as typeof import('../yield-vault-probe');
+
     resetYieldVaultProbesForTests();
     recordYieldVaultProbe(1, 'ok', A);
     recordYieldVaultProbe(1, 'missing', B);
@@ -169,7 +170,7 @@ describe('per-share probe records (2026-09-04)', () => {
 });
 
 describe('structural router verification (codex, 2026-09-04)', () => {
-  const { probeYieldVault, resetYieldVaultProbesForTests, routerMatches, yieldVaultUsable } = require('../yield-vault-probe') as typeof import('../yield-vault-probe');
+
   const dep = { ppUSDC: '0xC246aFb23482fF9596E9cee5f1f678eFe0EB1ad6', ppRouter: '0xe76E793d776c1e207aD7a7fa7C57d27420d85110' };
   const expected = { entrypoint: '0xca1e072236D231130059eeA6Bfceb7F4e9a1F0C3', poolVault: '0x0Eb42804BF897662aF851370eaeAdcDBEC1b97ed' };
   const good = { vault: dep.ppUSDC.toLowerCase(), entrypoint: expected.entrypoint.toUpperCase().replace('0X', '0x'), poolVault: expected.poolVault };

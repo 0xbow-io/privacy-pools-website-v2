@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
-import { parseYieldDeploymentMap, resolveYieldDeployment } from '../../config/yield';
+import * as yieldMod from '../../config/yield';
+import { mergeYieldDeploymentMaps, parseYieldDeploymentMap, resolveYieldDeployment } from '../../config/yield';
 
 const VALID = {
   ppRouter: '0x08e984a00E5575b366310f3dE7f53135e139F1b1',
@@ -103,7 +104,7 @@ describe('several deployments per chain (2026-09-04)', () => {
     underlyingSymbol: 'USDT',
   };
   const json = JSON.stringify({ 1: [VALID, SECOND], 56: SECOND });
-  const yieldMod = require('../../config/yield') as typeof import('../../config/yield');
+
 
   test('an array per chain parses every entry; an object still parses as one', () => {
     const map = yieldMod.parseYieldDeploymentsMap(json);
@@ -144,7 +145,7 @@ describe('several deployments per chain (2026-09-04)', () => {
 
 describe('mergeYieldDeploymentMaps', () => {
   test('the env JSON overrides per chain and never erases a chain it does not name', () => {
-    const { mergeYieldDeploymentMaps } = require('../../config/yield') as typeof import('../../config/yield');
+
     const D = VALID as unknown as import('../../services/sdk-types').YieldDeployment;
     const defaults = { 1: [D], 56: [{ ...D, underlyingSymbol: 'USDT' }] };
     const env = { 11155111: [{ ...D, underlyingSymbol: 'SEP' }], 56: [{ ...D, underlyingSymbol: 'ENV' }] };
@@ -158,7 +159,7 @@ describe('mergeYieldDeploymentMaps', () => {
 });
 
 describe('prod router allowlist + underlying uniqueness (codex, 2026-09-04)', () => {
-  const yieldMod = require('../../config/yield') as typeof import('../../config/yield');
+
   const D = VALID as unknown as import('../../services/sdk-types').YieldDeployment;
   test('an env entry for a locked chain is ignored unless it names the same router + share; unlocked chains still take the env', () => {
     const defaults = { 1: [D] };

@@ -140,7 +140,7 @@ describe('verified yield resolvers gate money, never naming', () => {
     // Named explicitly: these two are what broke, and a silent switch back to
     // the verified resolver here is the exact regression.
     expect(refCount('services/shield-pools.ts', 'getConfiguredYieldDepositDeploymentForUnderlying')).toBeGreaterThan(0);
-    expect(refCount('services/shield-pay-routing.ts', 'getConfiguredYieldDeploymentForAsset')).toBeGreaterThan(0);
+    expect(refCount('services/shield-pay-routing.ts', 'getPinnedYieldDeployments')).toBeGreaterThan(0);
     expect(refCount('config/tokens.ts', 'isConfiguredYieldUnderlying')).toBeGreaterThan(0);
     // By pay token since 2026-09-18: the native coin has no ERC-20 underlying to
     // look up, and the picker said nothing about yield next to ETH.

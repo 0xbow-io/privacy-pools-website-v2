@@ -90,18 +90,13 @@ export function useRedeemableYield(params: {
 
   // The covered set: one vault when scoped by asset, otherwise all configured
   // vaults on the chain. Classification does not depend on the transaction probe.
-  const scoped = getConfiguredYieldDeploymentForAsset(chainId, asset);
-  const all = getConfiguredYieldDeployments(chainId);
-  // The config resolvers rebuild their arrays on every render, so the memo is
-  // keyed on the stable address list rather than on object identity.
-  const deploymentsKey = asset
-    ? (scoped?.ppUSDC.toLowerCase() ?? '')
-    : all.map((d) => d.ppUSDC.toLowerCase()).join(',');
-  const deployments = useMemo(
-    () => (asset ? (scoped ? [scoped] : []) : all),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [chainId, deploymentsKey],
-  );
+  const deployments = useMemo(() => {
+    if (!asset) return getConfiguredYieldDeployments(chainId);
+    const scoped = getConfiguredYieldDeploymentForAsset(chainId, asset);
+    return scoped ? [scoped] : [];
+  }, [chainId, asset]);
+
+  const scoped = asset ? deployments[0] : undefined;
 
   // Shared public vault reads are independent of holdings and probe state.
   const { rateFor, loading } = useShareRates();

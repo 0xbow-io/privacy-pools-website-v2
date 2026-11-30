@@ -107,6 +107,27 @@ function toPaddedHex(value: string): Hex | null {
   }
 }
 
+/** Cache the normalization of an immutable public feed page separately for each share. */
+export function memoizeYieldFeed<T extends object, R>(
+  normalize: (response: T | null, share: string) => R | null,
+) {
+  const byResponse = new WeakMap<T, Map<string, R | null>>();
+  return (response: T | null, share: string): R | null => {
+    if (!response) return null;
+    let byShare = byResponse.get(response);
+    if (!byShare) {
+      byShare = new Map();
+      byResponse.set(response, byShare);
+    }
+    const key = share.toLowerCase();
+    const held = byShare.get(key);
+    if (held !== undefined) return held;
+    const value = normalize(response, key);
+    byShare.set(key, value);
+    return value;
+  };
+}
+
 /**
  * One share's rate history as the SDK's `YieldRateSeries`, the same reduction
  * the SDK's own `HttpASPDataProvider.getYieldRateSeries` does. Fails closed
@@ -325,6 +346,11 @@ export function yieldEarnedDisplay(entry: YieldEarnedEntry | undefined, symbol: 
     return { text: `${floored > 0n ? '+' : ''}${formatted}+ ${symbol}`, amount, lowerBound: true };
   }
   const amount = Number(formatUnits(value, entry.assetDecimals));
+  const digits = displayFractionDigits(symbol);
+  const step = 10n ** BigInt(Math.max(0, entry.assetDecimals - digits));
+  if (value > 0n && value + entry.maxUnderstatement < step) {
+    return { text: `<${formatUnits(step, entry.assetDecimals)} ${symbol}`, amount };
+  }
   const formatted = formatTokenBalance(amount, symbol);
   if (value === 0n) return { text: `${formatted} ${symbol}`, amount: 0 };
   if (formatted.startsWith('<')) return { text: `${formatted} ${symbol}`, amount };
@@ -444,6 +470,8 @@ export function totalYieldEarnedUsd(
     total += earned.amount * row.underlyingPriceUsd;
     counted += 1;
   }
+  // A known zero plus unfinished rows is still an unknown total.
+  if (loading && total === 0) return { state: 'loading' };
   if (counted === 0) return loading ? { state: 'loading' } : { state: 'unavailable' };
   return { state: 'ok', usd: total, partial, loading };
 }
@@ -493,6 +521,6 @@ export function pendingValueDisplay(params: {
   if (valueUnavailable) {
     return ratesLoading ? FIGURE_LOADING : { text: 'Value unavailable', loading: false };
   }
-  if (accountSyncing) return value > 0 ? { text: formatUsd(value), loading: true } : FIGURE_LOADING;
+  if (accountSyncing && value === 0) return FIGURE_LOADING;
   return { text: formatUsd(value), loading: false };
 }

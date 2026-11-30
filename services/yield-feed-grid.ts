@@ -37,9 +37,8 @@
  * resumes; see services/yield-feed-accumulator.ts for when that is allowed and
  * why a stale cursor is not.
  *
- * A dormant feed (404 on a chain with no yield token configured — today that
- * is Citrea, Optimism, Sepolia and all of staging) is `{status:'unavailable'}`,
- * not an error, and stays that way until the deployment appears. The grid
+ * A chain without a configured yield token returns 404. The feed reports
+ * `{status:'unavailable'}` until the deployment appears. The grid
  * keeps probing on its own cadence, which is what a component-mounted query
  * needed a bespoke `refetchInterval` to achieve.
  *
@@ -87,11 +86,32 @@ export const RATE_HISTORY_INTERVAL_MS = 10 * 60_000;
 /** Same cadence for the deposits feed: it moves when a yield deposit lands. */
 export const YIELD_DEPOSITS_INTERVAL_MS = 10 * 60_000;
 
+// One real ASP observation can validate a deposit-only position while the
+// rest of its public history downloads. It is never used to price a dated flow.
+const firstObservations = new Map<string, PpUsdcRateHistoryResponse>();
+const firstDepositPages = new Map<number, YieldDepositsResponse>();
+const observationListeners = new Set<() => void>();
+
+export function firstYieldObservation(chainId: number, share: string) {
+  return firstObservations.get(feedYieldRateHistory(chainId, share));
+}
+
+export function firstYieldDepositPage(chainId: number) {
+  return firstDepositPages.get(chainId);
+}
+
+export function subscribeFirstYieldObservation(listener: () => void) {
+  observationListeners.add(listener);
+  return () => { observationListeners.delete(listener); };
+}
+
 const rateAccumulators = new Map<string, YieldFeedAccumulator<PpUsdcRateSnapshot>>();
 const depositAccumulators = new Map<string, YieldFeedAccumulator<YieldDepositFact>>();
 
 /** Test seam: drop retained rows so one case cannot leak into the next. */
 export function resetYieldFeedAccumulators(): void {
+  firstObservations.clear();
+  firstDepositPages.clear();
   rateAccumulators.clear();
   depositAccumulators.clear();
 }
@@ -138,7 +158,14 @@ async function accumulateRateHistory(
     const prev = resumePoint(rateAccumulators.get(key), now, RATE_HISTORY_INTERVAL_MS);
 
     const drained = await drainYieldFeedPages<PpUsdcRateHistoryResponse, PpUsdcRateSnapshot>({
-      fetchPage: (cursor) => apiClient.getPpUsdcRateHistory(chainId, cursor, asset),
+      fetchPage: async (cursor) => {
+        const page = await apiClient.getPpUsdcRateHistory(chainId, cursor, asset);
+        if (asset && !cursor && page.snapshots[0] && page.ppUsdcAddress?.toLowerCase() === asset) {
+          firstObservations.set(feedYieldRateHistory(chainId, asset), { ...page, snapshots: [page.snapshots[0]] });
+          for (const notify of observationListeners) notify();
+        }
+        return page;
+      },
       rowsOf: (page) => page.snapshots,
       cursorOf: (page) => page.lastSyncedId,
       sinceId: prev.lastSyncedId ?? undefined,
@@ -190,7 +217,14 @@ export async function fetchYieldDepositsFeed(
     const prev = resumePoint(depositAccumulators.get(key), now, YIELD_DEPOSITS_INTERVAL_MS);
 
     const drained = await drainYieldFeedPages<YieldDepositsResponse, YieldDepositFact>({
-      fetchPage: (cursor) => apiClient.getYieldDeposits(chainId, cursor),
+      fetchPage: async (cursor) => {
+        const page = await apiClient.getYieldDeposits(chainId, cursor);
+        if (!cursor) {
+          firstDepositPages.set(chainId, page);
+          for (const notify of observationListeners) notify();
+        }
+        return page;
+      },
       rowsOf: (page) => page.deposits,
       cursorOf: (page) => page.lastSyncedId,
       sinceId: prev.lastSyncedId ?? undefined,

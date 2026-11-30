@@ -325,12 +325,7 @@ export function withoutShareNames(text: string | null | undefined, rateOf?: Shar
   return marked.replace(SHARE_WORD, (share: string) => SHARE_UNDERLYING[share.toUpperCase()]);
 }
 
-/**
- * A quick-amount chip: the preset figure and its unit. While the rate is
- * unknown the unit carries the approximate mark ("≈ ETH"), which belongs in
- * front of the number, so the chip reads "≈ 0.1 ETH", never "0.1 ≈ ETH".
- */
+/** The amount field names the asset. Keep the approximation cue when its share rate is pending. */
 export function presetChipLabel(figure: string, unitLabel: string): string {
-  const approx = /^[≈~]\s*/.exec(unitLabel);
-  return approx ? `≈ ${figure} ${unitLabel.slice(approx[0].length)}` : `${figure} ${unitLabel}`;
+  return /^[≈~]/.test(unitLabel) ? `≈ ${figure}` : figure;
 }

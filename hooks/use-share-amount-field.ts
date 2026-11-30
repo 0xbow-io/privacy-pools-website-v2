@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { formatUnits } from 'viem';
 import { useShareRates } from '@/hooks/use-share-rates';
 import { useAllChainsPriceMap } from '@/hooks/use-all-chains-price-map';
@@ -8,6 +8,8 @@ import { shareFieldFigure, shareRateSnapshotKey, shareUsdDisplayExact } from '@/
 import { parseTokenAmount, sanitizeAmountInput } from '@/services/token-amount';
 import { shareAmountFromUnderlying } from '@/services/share-amount-entry';
 import { underlyingFeedPrice } from '@/services/share-rates';
+
+const priceFormat = new Intl.NumberFormat('en-US', { useGrouping: false, maximumFractionDigits: 20 });
 
 // RULE (Pat 2026-10-21): displayed underlying never replaces exact share state.
 // Headlines use underlying. While the rate is unknown the field shows no figure
@@ -24,7 +26,7 @@ export function useShareAmountField(args: { amount: string; symbol: string; chai
   // par fallback: dollar ENTRY requires a real price from the grid.
   const price = rate ? underlyingFeedPrice(rate, prices) : undefined;
   const priceExact = typeof price === 'number' && Number.isFinite(price) && price > 0
-    ? price.toLocaleString('en-US', { useGrouping: false, maximumFractionDigits: 20 }) : undefined;
+    ? priceFormat.format(price) : undefined;
   const usdAvailable = shareUsdDisplayExact('0', rate, priceExact) !== null;
   // A share field with no rate yet: the exact amount is known, its worth is not.
   const waitingRate = !rate && underlyingEntry && isShareSymbol(symbol);
@@ -36,12 +38,18 @@ export function useShareAmountField(args: { amount: string; symbol: string; chai
   const [edit, setEdit] = useState<{ shares: string; text: string; rateKey: string; priceExact?: string; denomination: 'underlying' | 'usd'; tooSmall: boolean; fieldKey: string; maxSharesExact: string; capKnown: boolean; pending: boolean } | null>(null);
   // Rounded DOWN from the exact converted decimal (cubic on #324), the balance
   // view's own figure (shareFieldFigure): MAX reads what the balance reads.
-  const numericDisplay = (shares: string) => (rate ? shareFieldFigure(shares, rate) : shares);
-  const usdDisplay = (shares: string) => shareUsdDisplayExact(shares, rate, priceExact, { field: true }) ?? '';
+  const numericDisplay = useCallback((shares: string) => (rate ? shareFieldFigure(shares, rate) : shares), [rate]);
+  const usdDisplay = useCallback((shares: string) => shareUsdDisplayExact(shares, rate, priceExact, { field: true }) ?? '', [rate, priceExact]);
   const sameEdit = edit?.shares === amount && edit.rateKey === rateKey
     && edit.fieldKey === fieldKey && edit.maxSharesExact === maxSharesExact && edit.capKnown === capKnown;
   const pendingEdit = edit?.pending && edit.shares === amount && edit.fieldKey === fieldKey;
-  const toShares = (text: string, denomination: 'underlying' | 'usd' = 'underlying') => {
+  const toShares = useCallback((text: string, denomination: 'underlying' | 'usd' = 'underlying') => {
+    // Clearing a share draft is exact even while the rate or spending cap is pending.
+    if ((waitingRate || (rate && !capKnown)) && /^0*(?:\.0*)?$/.test(text)) {
+      const shares = text === '' ? '' : '0';
+      setEdit({ shares, text, rateKey, priceExact, denomination, tooSmall: false, fieldKey, maxSharesExact, capKnown, pending: false });
+      return shares;
+    }
     if (denomination === 'usd' && !usdAvailable) return amount;
     if (waitingRate) {
       // Kept as typed and converted by the effect below once the rate lands.
@@ -64,13 +72,16 @@ export function useShareAmountField(args: { amount: string; symbol: string; chai
     setEdit({ shares, text: shares && shares === cap && cap !== '0' ? clampedText : cleaned, rateKey, priceExact, denomination,
       tooSmall: /[1-9]/.test(text) && shares === '0', fieldKey, maxSharesExact, capKnown, pending: false });
     return shares;
-  };
+  }, [amount, usdAvailable, waitingRate, rate, capKnown, maxSharesExact, rateKey, priceExact, fieldKey, clampToMax, numericDisplay, usdDisplay]);
   useEffect(() => {
     // Only a deferred user edit may cross the boundary here. A refreshed cap,
     // rate or price must never reparse an already resolved edit or exact MAX.
     if (!pendingEdit || !capKnown || !rate || (edit.denomination === 'usd' && !usdAvailable)) return;
+    // Complete the deferred user edit when its external rate/cap becomes available.
+    // This updates the owning form as well as the local draft, after commit.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     onAmountResolved(toShares(edit.text, edit.denomination));
-  }, [pendingEdit, capKnown, maxSharesExact, rateKey, priceExact, edit, amount, onAmountResolved]);
+  }, [pendingEdit, capKnown, rate, usdAvailable, edit, onAmountResolved, toShares]);
   const draft = pendingEdit || sameEdit ? edit : null;
   return {
     value: draft?.denomination === 'underlying' ? draft.text : rate && amount ? numericDisplay(amount) : waitingRate ? '' : amount,

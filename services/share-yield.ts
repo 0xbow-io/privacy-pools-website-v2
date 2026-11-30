@@ -1,13 +1,9 @@
 // Live APY for the yield-bearing pool shares (ppUSDC / ppUSDT), read on chain.
 //
-// WHY THIS EXISTS: the prod pools' stablecoins are ERC-4626-style wrappers over
-// Aave v3 aTokens. The ASP's yield feeds (/:chainId/public/ppusdc-vault-metrics,
-// ppusdc-rate-history, yield-deposits) answer 404 "not enabled on this chain"
-// for every prod chain (checked 2026-09-04), and the app must never show a
-// fabricated figure on prod. The chain itself has everything needed for the
-// CURRENT rate:
+// The ASP vault metrics report realized APY over a trailing window. The current
+// supply APY uses the Aave reserve rate and the wrapper's fee:
 //
-//   share.asset()                        -> the Aave aToken the wrapper holds
+////   share.asset()                        -> the Aave aToken the wrapper holds
 //   share.feeBps()                       -> the protocol's cut of the yield
 //   aToken.UNDERLYING_ASSET_ADDRESS()    -> USDC / USDT
 //   aToken.POOL()                        -> the Aave v3 Pool
@@ -145,7 +141,9 @@ export function getYieldShareToken(
   return token?.yieldShare ? token : undefined;
 }
 
+const apyFormat = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
 /** "2.88" for 2.8834; the one place the figure is rounded for display. */
 export function formatApyPercent(percent: number): string {
-  return percent.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return apyFormat.format(percent);
 }
