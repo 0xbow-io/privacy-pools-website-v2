@@ -1,5 +1,6 @@
-import React, { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { Platform, Pressable, type View } from 'react-native';
+import { TOOLTIP_SURFACE } from '@/components/ui/tooltip-surface';
+import React, { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { Alert, Platform, Pressable, type View } from 'react-native';
 import { Fonts, FontWeights } from '@/constants/theme';
 import { TooltipPortal } from '@/components/ui/tooltip-portal';
 
@@ -20,22 +21,31 @@ import { TooltipPortal } from '@/components/ui/tooltip-portal';
  * card is static while hovered, and a press-opened bubble on touch closes on
  * the next tap or scroll.
  *
- * On native the portal is a no-op and the hint travels as accessibilityHint,
- * which is where a screen reader looks for it anyway.
+ * Native presses use the platform alert so sighted users and screen-reader
+ * users can both read the hint without shifting the surrounding layout.
  */
 export function HoverHint({
   hint,
   children,
+  content,
   testID,
   wrap = false,
+  maxWidth = 260,
+  accessibilityLabel,
 }: {
   /** Null or empty renders the children bare, no wrapper behaviour at all. */
   hint: string | null | undefined;
   children: ReactNode;
+  /** Optional structured, non-interactive content; hint remains the accessible description. */
+  content?: ReactNode;
   testID?: string;
-  /** Long hints wrap at 260px instead of running on one line. */
+  /** Reserve extra vertical space above the anchor for longer hints. */
   wrap?: boolean;
+  /** Upper bound for short labels; viewport clamping remains shared. */
+  maxWidth?: number;
+  accessibilityLabel?: string;
 }) {
+  const tooltipId = useId();
   const [anchor, setAnchor] = useState<{ x: number; top: number; bottom: number } | null>(null);
   const [shown, setShown] = useState(false);
   const nodeRef = useRef<View | null>(null);
@@ -69,9 +79,12 @@ export function HoverHint({
       if (el?.contains && e.target instanceof Node && el.contains(e.target)) return;
       close();
     };
+    const escape = (event: KeyboardEvent) => { if (event.key === 'Escape') close(); };
+    document.addEventListener('keydown', escape);
     document.addEventListener('pointerdown', outside, true);
     return () => {
       cancelAnimationFrame(raf);
+      document.removeEventListener('keydown', escape);
       document.removeEventListener('pointerdown', outside, true);
       window.removeEventListener('scroll', close, true);
       window.removeEventListener('resize', close);
@@ -88,39 +101,26 @@ export function HoverHint({
   // nw-keep(platform-css): web-only tooltip bubble, viewport-fixed off the measured
   // anchor rect, opacity transition, pointer-events; the node lives in <body> where
   // no className path reaches it.
+  const bubbleWidth = typeof window === 'undefined' ? maxWidth : Math.min(maxWidth, window.innerWidth - 24);
+  const bubbleLeft = typeof window === 'undefined' ? 12 : Math.max(12, Math.min((anchor?.x ?? 0) - bubbleWidth / 2, window.innerWidth - bubbleWidth - 12));
   const bubble: React.CSSProperties = {
     position: 'fixed',
-    left: anchor?.x ?? 0,
-    top: openAbove ? (anchor?.top ?? 0) - 4 : (anchor?.bottom ?? 0) + 4,
-    transform: openAbove ? 'translate(-50%, -100%)' : 'translate(-50%, 0)',
-    background: '#1A1B1D',
-    color: '#fff',
-    padding: '6px 10px',
-    borderRadius: 4,
+    boxSizing: 'border-box',
+    left: bubbleLeft,
+    top: openAbove ? (anchor?.top ?? 0) - 8 : (anchor?.bottom ?? 0) + 8,
+    transform: openAbove ? 'translateY(-100%)' : undefined,
+    ...TOOLTIP_SURFACE,
+    padding: '8px 10px',
     fontFamily: Fonts.medium,
     fontWeight: FontWeights.medium,
-    fontSize: 11,
-    lineHeight: '14px',
-    whiteSpace: wrap ? 'normal' : 'nowrap',
-    ...(wrap ? { width: 260, maxWidth: '80vw' } : null),
+    fontSize: 13,
+    lineHeight: '18px',
+    whiteSpace: 'normal',
+    width: bubbleWidth,
+    overflowWrap: 'anywhere',
     pointerEvents: 'none',
     opacity: shown ? 1 : 0,
-    transition: 'opacity 120ms ease',
-    zIndex: 100000,
-    boxShadow: '0 4px 12px rgba(0,0,0,0.18)',
-  };
-  // nw-keep(platform-css): CSS-triangle arrow (border trick) in the DOM island
-  const arrow: React.CSSProperties = {
-    position: 'absolute',
-    ...(openAbove
-      ? { top: '100%', borderTop: '5px solid #1A1B1D' }
-      : { bottom: '100%', borderBottom: '5px solid #1A1B1D' }),
-    left: '50%',
-    transform: 'translateX(-50%)',
-    width: 0,
-    height: 0,
-    borderLeft: '5px solid transparent',
-    borderRight: '5px solid transparent',
+    zIndex: 2000000,
   };
 
   return (
@@ -129,17 +129,24 @@ export function HoverHint({
         ref={nodeRef}
         onHoverIn={open}
         onHoverOut={close}
-        onPress={() => (anchor ? close() : open())}
+        onFocus={open}
+        onBlur={close}
+        {...(Platform.OS === 'web' ? { onKeyDown: (event: React.KeyboardEvent) => { if (event.key === 'Escape') close(); } } : {})}
+        onPress={Platform.OS === 'web' ? open : () => Alert.alert(accessibilityLabel ?? '', hint)}
+        hitSlop={6}
+        accessibilityRole="button"
+        accessibilityLabel={accessibilityLabel ?? hint}
         accessibilityHint={hint}
+        aria-describedby={anchor ? tooltipId : undefined}
         testID={testID}
         // Same flex contract as the inline text it wraps: may shrink, never grows the row.
-        className="min-w-0 shrink"
+        className="interaction-feedback rounded-control min-w-0 shrink"
       >
         {children}
       </Pressable>
       {Platform.OS === 'web' && anchor ? (
         <TooltipPortal>
-          {React.createElement('div', { style: bubble, role: 'tooltip' }, hint, React.createElement('div', { style: arrow }))}
+          {React.createElement('div', { id: tooltipId, style: bubble, role: 'tooltip', className: 'hover-hint-surface' }, content ?? hint)}
         </TooltipPortal>
       ) : null}
     </>
