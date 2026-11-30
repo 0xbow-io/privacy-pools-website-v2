@@ -1,3 +1,14 @@
+import { NoticeSurface } from '@/components/ui/notice-surface';
+import { cardAmount } from '@/services/my-pools-display';
+import { useCompactPhoneLayout } from '@/hooks/use-window-layout';
+import { OperationActions } from '@/components/ui/dialog-actions';
+import { FigureText, InlineFigureSkeleton } from '@/components/ui/share-figure';
+import { SupportingText } from '@/components/ui/typography';
+import { MenuSurface } from '@/components/ui/menu-controls';
+import { FieldFeedback, FieldSurface, RecipientField } from '@/components/ui/form-controls';
+import { ModalTitle, SummaryRow } from '@/components/ui/modal-parts';
+import { AmountPanel, AmountPanelHeader, AmountPanelLabel, ActionButton, AmountInput, SecondaryButton } from '@/components/ui/action-controls';
+import { AssetSelector } from '@/components/ui/asset-selector';
 import { selectStellarTransferForRelay, selectStellarInputs, maxStellarAmount } from '@/services/stellar-fee-selection';
 import { useShareAmountField } from '@/hooks/use-share-amount-field';
 // RULE (Pat 2026-10-21): underlying is DISPLAY ONLY. All maths, MAX,
@@ -12,7 +23,7 @@ import { sharesForUnderlyingCeil, underlyingOfSent, type ConvertedAtRate, type S
 import { preparedAmountData } from '@/services/prepared-amount-data';
 import { BalanceAmount } from '@/components/pools/balance-amount';
 import { crossFlowsEnabled } from '@/config/intent-lockdown';
-import { ExplorerPrivacyHint } from '@/components/ui/explorer-privacy-hint';
+import { ReceiptExplorerLink } from '@/components/ui/explorer-privacy-hint';
 import { usePools } from '@/components/pools-provider';
 import { hubTokenCatalog, heldSymbolsFor, preferredHubToken, emptySpendToken } from '@/services/hub-token-catalog';
 import { poolDisplayLabel } from '@/config/pool-paths';
@@ -26,18 +37,17 @@ import { reportErrorReport } from '@/services/error-reports';
 import { classifyFailure } from '@/services/error-reports-cause';
 import { stellarErrorReportStage, type ErrorReportStage } from '@/services/error-reports-failure';
 import { TEST_MODE } from '@/config/env';
-import { ProgressStages, progressStageIndex } from '@/components/ui/progress-stages';
-import { CheckCircleIcon, CloseIcon, SpinnerIcon } from '@/components/ui/modal-icons';
-import { DROPDOWN_SHADOW, WEB_FIXED_POSITION, WEB_BLUR_BACKDROP, WEB_NO_OUTLINE } from '@/components/ui/web-style-shims';
-import { View, Text, Pressable, Platform, useWindowDimensions, TextInput, Animated, Easing, Linking, ScrollView } from 'react-native';
-import type { TextStyle } from 'react-native';
-import Svg, { Path, Circle, Rect } from 'react-native-svg';
+
+
+import { View, Text, Pressable, Platform, Linking } from 'react-native';
+
+import Svg, { Path, Rect } from 'react-native-svg';
 import { useAccount, usePublicClient, useSendTransaction } from 'wagmi';
 import { formatUnits, isAddress, parseUnits } from 'viem';
 import type { Hex } from 'viem';
 import { NoteStatus } from '@/services/sdk-types';
 import { ceilFeeToDisplayGrain, netAfterReserve, splitRelayFee } from '@/services/relay-fee-split';
-import type { Note, Hash, Address as SdkAddress } from '@/services/sdk-types';
+import type { Note, Hash, Address as SdkAddress , Note as StellarUiNote } from '@/services/sdk-types';
 import { transferQuoteCounts } from '@/services/quote-note-counts';
 import { plainTransferRelayError, relayerTransferQuotes, relayTransferParams, relayWithReprove, requestTransferQuote, transferRelayExpectation, transferRelayFee, TRANSFER_QUOTE_EXPIRED_MESSAGE } from '@/services/relayed-transfer';
 import { expectTransferRelay } from '@/services/transfer-relay-outputs';
@@ -63,7 +73,7 @@ import { useSeedDerivationModal } from '@/components/seed-derivation-modal-provi
 // context is real here. That is why this is a plain hook and not the
 // module-level channel services/swap-handoff.ts needs for the swap modal,
 // which is mounted BELOW this provider and would read the no-op default.
-import { useWithdrawModal } from '@/components/withdraw-modal-provider';
+import { useOpenWithdrawModal } from '@/components/withdraw-modal-provider';
 import { useTransfer } from '@/hooks/use-transfer';
 import { useNotes } from '@/hooks/use-notes';
 import { useDebug } from '@/components/debug-provider';
@@ -72,7 +82,7 @@ import { getExplorerName, getExplorerTxUrl, getChainConfig, STELLAR_TESTNET_ID, 
 import { useStellarSession } from '@/hooks/use-stellar-session';
 import { describeStellarStage, stellarActionError, stellarUnlockErrorTitle } from '@/services/stellar/stellar-copy';
 import { isRelayOutcomeUnknown } from '@/services/stellar/stellar-relayer';
-import type { Note as StellarUiNote } from '@/services/sdk-types';
+import { SummaryDetails, OperationSummary } from '@/components/ui/operation-summary';
 import { FlowProgress } from '@/components/ui/flow-progress';
 import { fetchTransferFeeQuote } from '@/services/transfer-fee-quote';
 import { SwapPairCard } from '@/components/ui/swap-pair-card';
@@ -140,10 +150,9 @@ import type { SentNoteDisclosure } from '@/services/audit-receipt';
 import { onRelayedTxHash, onRelayCalled } from '@/services/relayed-receipt';
 import { RELAY_WAITING_BLOCK, RELAY_WAITING_RELAYER } from '@/services/relay-step-copy';
 import { useBackHandler } from '@/hooks/use-back-handler';
-import { useNativeMockBlock } from '@/hooks/use-native-mock-block';
 import { useFeePricing } from '@/hooks/use-fee-pricing';
 import { FeeWarning } from '@/components/fee-warning';
-import { relayedSpendBreakdown } from '@/services/fee-warning';
+import { relayedSpendBreakdown, tokenUsd } from '@/services/fee-warning';
 import { AddressAutocomplete } from '@/components/contacts/address-autocomplete';
 import { SHIELDED_TRANSFER_GAS } from '@/services/transfer-fee-estimate';
 import { useShareNameText, useShareRates } from '@/hooks/use-share-rates';
@@ -167,19 +176,13 @@ const TOKEN_DECIMALS: Record<string, number> = {
   '0xaa8e23fb1079ea71e0a56f48a2aa51851d8433d0': 6,
 };
 
-const TOKEN_SYMBOL_BY_ADDRESS: Record<string, string> = {
-  '0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee': 'ETH',
-  '0x1c7d4b196cb0c7b01d743fbc6116a902379c7238': 'USDC',
-  '0xaa8e23fb1079ea71e0a56f48a2aa51851d8433d0': 'USDT',
-};
+
 
 function getTokenDecimals(tokenId: string): number {
   return TOKEN_DECIMALS[tokenId.toLowerCase()] ?? 18;
 }
 
-function getTokenSymbol(tokenId: string): string {
-  return TOKEN_SYMBOL_BY_ADDRESS[tokenId.toLowerCase()] ?? 'ETH';
-}
+
 
 
 
@@ -205,10 +208,7 @@ export function thirdPartyReceiveTokens(destinationChainId: number, sourceChainI
   )), ...shares];
 }
 
-function truncateSecret(secret: string): string {
-  if (secret.length < 20) return secret;
-  return `${secret.slice(0, 10)}...${secret.slice(-8)}`;
-}
+
 
 // --- Icons ---
 
@@ -223,7 +223,7 @@ function truncateSecret(secret: string): string {
 // A stage therefore only reads as complete once the flow itself has posted a
 // message belonging to a later phase, and any failure drops straight out of
 // `step === 'loading'` so nothing keeps "progressing" behind an error.
-const TRANSFER_STAGES = ['Preparing transfer', 'Generating ZK proof', 'Submitting via relayer'] as const;
+
 
 /**
  * Phase index for a live status message. Prefix rules run BEFORE the
@@ -243,29 +243,9 @@ const TRANSFER_STAGES = ['Preparing transfer', 'Generating ZK proof', 'Submittin
 
 
 
-function CaretDownIcon({ color = '#000000' }: { color?: string }) {
-  return (
-    <Svg width={14} height={14} viewBox="0 0 16 16" fill="none">
-      <Path d="M4 6L8 10L12 6" stroke={color} strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" />
-    </Svg>
-  );
-}
 
-function CaretUpIcon({ color = '#000000' }: { color?: string }) {
-  return (
-    <Svg width={14} height={14} viewBox="0 0 16 16" fill="none">
-      <Path d="M4 10L8 6L12 10" stroke={color} strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" />
-    </Svg>
-  );
-}
 
-function SendIcon({ color = '#000000' }: { color?: string }) {
-  return (
-    <Svg width={20} height={20} viewBox="0 0 20 20" fill="none">
-      <Path d="M4 10H16M16 10L11 5M16 10L11 15" stroke={color} strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" />
-    </Svg>
-  );
-}
+
 
 // --- Context ---
 
@@ -352,6 +332,15 @@ function missingProvider(): never {
   throw new Error('useTransferModal must be used within a TransferModalProvider');
 }
 
+const TransferActionsContext = createContext<Pick<TransferModalContextType, 'openTransferModal' | 'openConsolidation'>>({
+  openTransferModal: missingProvider,
+  openConsolidation: missingProvider,
+});
+
+export function useTransferActions() {
+  return useContext(TransferActionsContext);
+}
+
 const TransferModalContext = createContext<TransferModalContextType>({
   openTransferModal: missingProvider,
   closeTransferModal: missingProvider,
@@ -411,8 +400,7 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
   const { colorScheme } = useTheme();
   const colors = Colors[colorScheme];
   const isDark = colorScheme === 'dark';
-  const { width } = useWindowDimensions();
-  const isMobile = width <= 540;
+  const isMobile = useCompactPhoneLayout();
   // On a phone the modal presents as a bottom sheet.
   const isSheet = isMobile;
   // Modal-less presentation for hub-opened flows (see withdraw provider).
@@ -501,9 +489,9 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
     clearSwapSendDraft();
   }, [draftIdentity]);
   const keysReadyRef = useRef(keysReady);
-  keysReadyRef.current = keysReady;
+  useLayoutEffect(() => { keysReadyRef.current = keysReady; });
   const { openSeedDerivationModal } = useSeedDerivationModal();
-  const { openWithdrawModal } = useWithdrawModal();
+  const openWithdrawModal = useOpenWithdrawModal();
   const publicClient = usePublicClient({ chainId });
   const { noteManager, keystoreManager, exportAccount, ensureInitialized, getCommittedManagers } = usePoolSession();
   const { transfer, prepareRelayed } = useTransfer();
@@ -545,7 +533,6 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
   const [recipientAddress, setRecipientAddress] = useState('');
   const [resolvedRecipientName, setResolvedRecipientName] = useState<string | null>(null);
   const [recipientEnsResolving, setRecipientEnsResolving] = useState(false);
-  const [recipientEnsError, setRecipientEnsError] = useState<string | null>(null);
   // Updated by each input writer before React commits the next render, so an
   // ENS result cannot replace a newer address while effect cleanup is pending.
   const recipientInputRef = useRef('');
@@ -561,7 +548,6 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
     setRecipientAddress('');
     setResolvedRecipientName(null);
     setRecipientEnsResolving(false);
-    setRecipientEnsError(null);
   }, [connectedAddress, isOpen, step]);
   // DEV-237: default-anonymous. Unchecking submits the transfer directly from
   // the connected wallet (no relayer, no relayer fee), so the sender's wallet
@@ -616,6 +602,9 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
       });
     }
   }, [errorToast, connectedAddress, amount, chainId, isSui]);
+  // Notifications use current display context without restarting session work.
+  const reportTransferErrorRef = useRef(reportTransferError);
+  useLayoutEffect(() => { reportTransferErrorRef.current = reportTransferError; }, [reportTransferError]);
   const [loadingMessage, setLoadingMessage] = useState('Preparing transfer...');
   // Set after a successful out-of-band transfer (recipient never
   // registered, no on-chain Note event) so the success step can show
@@ -687,7 +676,7 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
     if (receiptLifecycle !== 'at-risk') setIndeterminateAttempt(false);
   }, [receiptLifecycle]);
   const receiptLifecycleRef = useRef(receiptLifecycle);
-  receiptLifecycleRef.current = receiptLifecycle;
+  useLayoutEffect(() => { receiptLifecycleRef.current = receiptLifecycle; });
   /**
    * Which identity the pending one-time receipt belongs to.
    *
@@ -739,7 +728,7 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
     if (!sourceTokens.some((t) => t.symbol === selectedToken) || (sourceHoldings.ready && !sourceHoldings.symbols.has(selectedToken.toUpperCase()) && !!defaultSourceSymbol && sourceHoldings.symbols.has(defaultSourceSymbol.toUpperCase()))) {
       if (defaultSourceSymbol && selectedToken !== defaultSourceSymbol) setSelectedToken(defaultSourceSymbol);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+
   }, [activeEvmChainId, isSui, selectedToken, sourceTokens, sourceHoldings, defaultSourceSymbol]);
   const [tokenDropdownOpen, setTokenDropdownOpen] = useState(false);
   // "Receive as" on Send — the recipient is paid in a DIFFERENT token via the
@@ -758,7 +747,6 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
   // another chain rides the same swap route with a destination, so it is the
   // same exit-the-pool trade-off one hop further, and the copy says so.
   const [sendChainId, setSendChainId] = useState<number>(chainId);
-  const spinAnim = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
     if (!isOpen || identityMode !== 'key' || keysReady || isInitializing) return;
@@ -773,23 +761,10 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
         return;
       }
       log('error', 'Transfer', `Account-key session initialization failed: ${message}`, err);
-      reportTransferError(`Couldn't initialize the account-key session: ${message}`);
+      reportTransferErrorRef.current(`Couldn't initialize the account-key session: ${message}`);
     });
   }, [isOpen, identityMode, keysReady, isInitializing, ensureInitialized, log]);
 
-  // Entrance animation: bottom drawer slide-up on mobile, settle-in on desktop.
-  const sheetAnim = useRef(new Animated.Value(0)).current;
-  useEffect(() => {
-    if (isOpen) {
-      sheetAnim.setValue(0);
-      Animated.timing(sheetAnim, {
-        toValue: 1,
-        duration: 300,
-        easing: Easing.out(Easing.cubic),
-        useNativeDriver: Platform.OS !== 'web',
-      }).start();
-    }
-  }, [isOpen, sheetAnim]);
   // Optional callback fired with the txHash after a successful transfer (used
   // by Payroll to mark a salary line paid).
   const transferOnSentRef = useRef<TransferPrefill['onSent'] | null>(null);
@@ -869,14 +844,14 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
   // another row, token or rate) reads with it. A ref, so the callback reads the
   // current values without a new dependency.
   const sentReadBackRef = useRef<() => SentReadBack>(() => ({ share: false, liveRate: null, converted: null }));
-  sentReadBackRef.current = () => {
+  useLayoutEffect(() => { sentReadBackRef.current = () => {
     const share = !isSui && isShareSymbol(selectedSymbol);
     return {
       share,
       liveRate: share ? shareRateFor(activeEvmChainId, getTokenMetadataBySymbol(selectedSymbol, activeEvmChainId)?.address) : null,
       converted: convertedAtRef.current,
     };
-  };
+  }; });
   // The note being sent, for sdkErrorText: a transfer's figures (fees, the
   // value the selected notes hold) are all in it. A ref, so the confirm
   // callback reads the current units without a new dependency.
@@ -1261,7 +1236,6 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
     setRecipientInput(value);
     if (nextEnsName && nextEnsName === recipientEnsName) return;
     setResolvedRecipientName(null);
-    setRecipientEnsError(null);
     setRecipientEnsResolving(false);
     setRecipientAddress(nextAddress);
   }, [recipientEnsName, isSui, isStellar]);
@@ -1273,7 +1247,6 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
     setRecipientAddress('');
     setResolvedRecipientName(null);
     setRecipientEnsResolving(false);
-    setRecipientEnsError(ENS_UNSUPPORTED_MESSAGE);
   }, [recipientEnsName]);
 
   useEffect(() => {
@@ -1281,16 +1254,6 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
     setRecipientIsRegistered(null);
     setRecipientRegistrationCheck(null);
   }, [chainId, recipientAddress]);
-
-  const totalSelectedValue = useMemo(() => {
-    let total = 0n;
-    for (const note of selectedNotes) {
-      total += BigInt(note.value);
-    }
-    return total;
-  }, [selectedNotes]);
-
-  const totalSelectedFormatted = formatUnits(totalSelectedValue, selectedDecimals);
 
   // Validation
   const enteredAmount = parseFloat(amount) || 0;
@@ -1477,15 +1440,17 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
   // estimate the Withdraw tab shows for a receive-as exit).
   const swapSendPreview = useSwapPreview({
     enabled: isSwapSend && !!receiveAsset && enteredAmountWei > 0n,
+    draftEnded: !receiveAsset || !amount || step === 'success',
+    paused: !isOpen || step !== 'select-notes',
     chainId,
     toChainId: crossChainSend ? sendChainId : chainId,
     fromToken: selectedTokenId,
     toToken: receiveAsset?.address ?? null,
     fromAmountWei: enteredAmountWei,
-    fromAddress: getSwapProcessorAddress(chainId) ?? connectedAddress ?? null,
+    fromAddress: getSwapProcessorAddress(chainId) ?? null,
   });
   const swapSendPreviewText = swapSendPreview.status === 'ok' && receiveAsset
-    ? `~${formatSwapExitEstimate(swapSendPreview.toAmount, receiveAsset.decimals, receiveAsset.symbol)}`
+    ? `${formatSwapExitEstimate(swapSendPreview.toAmount, receiveAsset.decimals, receiveAsset.symbol)}`
     : null;
   // The net/gross rule itself lives in services/relay-fee-split.ts so it is
   // unit-tested rather than only exercised by driving the UI.
@@ -1495,9 +1460,6 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
     grain: feeDisplayGrain,
     sendExact: sendExactActive,
   });
-  // Stellar's remainder uses the estimate; selection also covers the shared fee allowance.
-  const reviewDebitWei = isStellar ? (stellarFeeEstimate === null ? null : enteredAmountWei + stellarFeeEstimate) : enteredAmountWei;
-  const reviewRemainingWei = reviewDebitWei === null ? null : (isSui ? suiChosen.sum : totalSelectedValue) - reviewDebitWei;
   const relayFeeReserveWei = feeSplit.reserveWei;
   /** What the recipient actually receives (send-exact nets the fee out of it). */
   const recipientAmountWei = feeSplit.recipientWei;
@@ -1514,7 +1476,7 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
     return view.text.endsWith(view.symbol) ? view.text.slice(0, view.text.length - view.symbol.length).trim() : view.text;
   };
   /** The same amount as text with its coin ("1,018.40 USDT"). */
-  const coinText = (units: bigint): string => balanceDisplay(formatUnits(units, selectedDecimals), selectedSymbol, chainId).text;
+
   /** The fee would swallow the whole transfer: the one send-exact failure mode. */
   const sendExactBelowFee = feeSplit.belowFee;
   // Fee-on-top overflow. Not a condition in send-exact mode: there the typed
@@ -1623,27 +1585,24 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
   const selectedRate = isSui || isStellar ? undefined : rateFor(activeEvmChainId, selectedTokenId);
   const fieldDisplay = amountField.display;
   const noteFigure = useCallback((wei: bigint, cap?: { enteredWei: bigint }) => (
-    noteFigureText(wei, { symbol: selectedSymbol, decimals: selectedDecimals }, selectedRate, {
+    cardAmount(noteFigureText(wei, { symbol: selectedSymbol, decimals: selectedDecimals }, selectedRate, {
       shareFigure: isShareSymbol(selectedSymbol) ? fieldDisplay : undefined,
       cap,
-    })
+    }))
   ), [selectedSymbol, selectedDecimals, selectedRate, fieldDisplay]);
-  // An estimate ("~"), unless the figure already says so or is still loading.
-  const noteFigureAbout = useCallback((wei: bigint) => {
-    const text = noteFigure(wei);
-    return /^[~≈…]/.test(text) ? text : `~${text}`;
-  }, [noteFigure]);
   // A FEE never reads low: a share fee is converted rounding UP and written with
   // the cost formatter (formatShortfallAmount, up), not the field's rounded-down
   // writer.
   const feeFigure = useCallback((wei: bigint) => (
     // A plain stablecoin fee is 2 decimals rounded up too (DEV-621); another plain token keeps its exact figure.
-    relayFeeText(wei, { symbol: selectedSymbol, decimals: selectedDecimals }, selectedRate, noteFigureAbout)
-  ), [selectedSymbol, selectedDecimals, selectedRate, noteFigureAbout]);
+    cardAmount(relayFeeText(wei, { symbol: selectedSymbol, decimals: selectedDecimals }, selectedRate, noteFigure))
+  ), [selectedSymbol, selectedDecimals, selectedRate, noteFigure]);
 
+  const notesPending = (!isSui && isLoadingNotes);
   const amountError = (() => {
     if (!amount || enteredAmount === 0) return null;
     if (enteredAmount < 0) return 'Amount must be positive';
+    if (notesPending) return null;
     // No account, no balance to measure against: every limit below reads 0 and
     // told a visitor with no wallet that the most they could send was 0.0000
     // (Mike, 2026-09-24). The button already asks them to connect. Stellar
@@ -1707,7 +1666,7 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
     if (!trimmed || isAddress(trimmed, { strict: false })) return null;
     if (isPotentialEnsName(trimmed)) return ENS_UNSUPPORTED_MESSAGE;
     return 'Invalid Ethereum address';
-  }, [recipientInput, recipientEnsError, isSui, isStellar]);
+  }, [recipientInput, isSui, isStellar]);
 
   const recipientHelperText = useMemo(() => {
     if (recipientEnsResolving) return 'Resolving ENS name...';
@@ -1726,31 +1685,12 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
     : selectedNotes.length > 0 && enteredAmount > 0 && !amountError && !!recipientAddress && !recipientError && !recipientEnsResolving
       && (!sendExactActive || relayFeeCeiled != null);
 
-  // Spinner animation
-  useEffect(() => {
-    if (step === 'loading') {
-      const loop = Animated.loop(
-        Animated.timing(spinAnim, {
-          toValue: 1,
-          duration: 1000,
-          easing: Easing.linear,
-          useNativeDriver: Platform.OS !== 'web',
-        })
-      );
-      loop.start();
-      return () => loop.stop();
-    } else {
-      spinAnim.setValue(0);
-    }
-  }, [step, spinAnim]);
 
-  const spinInterpolate = spinAnim.interpolate({
-    inputRange: [0, 1],
-    outputRange: ['0deg', '360deg'],
-  });
+
 
   // Transfer flow
   const handleConfirmUnlocked = useCallback(async () => {
+
     transferPhaseRef.current = 'validate';
     if (isConsolidating && consolidationError) {
       reportTransferError(consolidationError);
@@ -1970,7 +1910,7 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
       setStep('loading');
       reportTransferError(null);
       transferPhaseRef.current = 'validate';
-      setLoadingMessage('Reconstructing Merkle proofs + proving...');
+      setLoadingMessage('Preparing private notes…');
       try {
         // Select active Sui notes covering the amount from ONE lineage —
         // value conservation is per-label, so mixing lineages is invalid.
@@ -2044,6 +1984,7 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
         suiBroadcastAttempted = true;
         const result = await suiSession.transferOrWithdraw({
           shouldContinue: live,
+          onProgress: (message) => { if (live()) setLoadingMessage(message); },
           inputNotes: chosen,
           outputNotes: change > 0n
             ? [
@@ -2271,7 +2212,7 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
         // rather than padding twice.
         const net = netAfterReserve(enteredAmountWei, feeBudget, feeDisplayGrain);
         if (net <= 0n) {
-          throw new Error(`The relayer fee (~${formatUnits(feeBudget, selectedDecimals)} ${displayTokenSymbol(selectedSymbol)}) is at least the amount you entered, so nothing would reach the recipient. Send a little more.`);
+          throw new Error(`The estimated relayer fee (${formatUnits(feeBudget, selectedDecimals)} ${displayTokenSymbol(selectedSymbol)}) is at least the amount you entered, so nothing would reach the recipient. Send a little more.`);
         }
         setSentAmountWei(net);
         setSentUnits({ symbol: selectedSymbol, decimals: selectedDecimals, rate: selectedRate });
@@ -2364,7 +2305,7 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
           : verifiedInputCommitments
       ));
       transferPhaseRef.current = 'proof';
-      setLoadingMessage('Generating proof...');
+      setLoadingMessage(hideAddress ? 'Preparing transfer…' : 'Generating transfer proof…');
       let amountHex = `0x${sendAmountWei.toString(16)}` as Hex;
 
       // Use the *exact* tokenId from the input note instead of the canonical
@@ -2657,7 +2598,7 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
           // back; the share "needs" figure is a cost, converted and written
           // rounding UP (costShareText), so it never reads low.
           const amt = (v: bigint, up: boolean) => (isShareSymbol(selectedSymbol)
-            ? (up ? costShareText(v, { symbol: selectedSymbol, decimals: selectedDecimals }, selectedRate) : noteFigure(v))
+            ? (up ? cardAmount(costShareText(v, { symbol: selectedSymbol, decimals: selectedDecimals }, selectedRate)) : noteFigure(v))
             : tokenAmountLabel(formatShortfallAmount(v, selectedDecimals, up, selectedSymbol), selectedSymbol));
           // The guard checks the notes picked for this amount, not the account:
           // only call the balance short when the one-transfer cap is short too
@@ -2680,7 +2621,7 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
         };
         let relayerOption = await freshRelayerOption();
         transferPhaseRef.current = 'submit';
-        setLoadingMessage('Submitting via relayer…');
+        setLoadingMessage('Proving and submitting via relayer…');
         log('info', 'Transfer', 'Submitting transfer via SDK relayer', {
           relayer: relayerOption.selectedQuote.relayerInfo.name,
           processor: relayerOption.selectedQuote.relayerInfo.processorAddress,
@@ -3551,27 +3492,10 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
   ]);
 
   // Same-tick double-press guard — see hooks/use-op-lock.ts.
-  const handleConfirm = useMemo(() => withOpLock(handleConfirmUnlocked), [withOpLock, handleConfirmUnlocked]);
+  const handleConfirm = useCallback(() => withOpLock(handleConfirmUnlocked)(), [withOpLock, handleConfirmUnlocked]);
 
   // Note selection toggle — enforce same tokenId across all selected notes
-  const toggleNoteSelection = useCallback((commitment: Hash) => {
-    setSelectedNoteCommitments((prev) => {
-      if (prev.includes(commitment)) {
-        return prev.filter((c) => c !== commitment);
-      }
-      // When adding a note, check if its tokenId matches the already-selected notes
-      const noteToAdd = activeNotes.find((n) => n.commitment === commitment);
-      if (!noteToAdd) return prev;
-      if (prev.length > 0) {
-        const firstSelected = activeNotes.find((n) => n.commitment === prev[0]);
-        if (firstSelected && String(noteToAdd.tokenId).toLowerCase() !== String(firstSelected.tokenId).toLowerCase()) {
-          // Different token — replace selection with only this note
-          return [commitment];
-        }
-      }
-      return [...prev, commitment];
-    });
-  }, [activeNotes]);
+
 
   // Modal open/close
   // Inline mode: the hub's amount input IS the transfer amount.
@@ -3589,13 +3513,10 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
     setAmount((a) => sanitizeAmountInput(a, meta.decimals));
   }, [isSui, sourceTokens]);
 
-  // Native mock mode: no real flow starts from the pretend account.
-  const blockMockFlow = useNativeMockBlock();
-  const openTransferModal = useCallback((prefill?: TransferPrefill) => {
+  const openTransferModal = useCallback(function openTransferModal(prefill?: TransferPrefill) {
     // A new flow never inherits the last one's stage (a stale 'confirm' would
     // mark a pre-send error as broadcast).
     transferPhaseRef.current = 'unknown';
-    if (blockMockFlow()) return;
     if (isOpen && isConsolidating) return;
     // The wallet-picker and seed-derivation gates are EVM session concerns; the
     // Sui session derives its keys from a wallet signature at submit time.
@@ -3668,7 +3589,6 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
     setRecipientAddress(prefilledRecipient && prefilledValid ? prefilledRecipient : '');
     setResolvedRecipientName(null);
     setRecipientEnsResolving(false);
-    setRecipientEnsError(null);
     // Receive-as is a per-send choice, and a picker left open from a previous
     // send must not be showing over the fresh form.
     setReceiveAsset(swapSendDraft?.receiveAsset ?? null);
@@ -3710,7 +3630,7 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
     setInlinePreferred(!forcedFromPrefill && !!prefill?.inline);
     setIsOpen(true);
     log('debug', 'Transfer', 'Transfer modal opened', { prefilled: !!prefill });
-  }, [blockMockFlow, log, ensureConnected, identityMode, openSeedDerivationModal, isSui, isStellar, activeEvmChainId, chainId, reportTransferError, connectedAddress, isOpen, isConsolidating]);
+  }, [log, ensureConnected, identityMode, openSeedDerivationModal, isSui, isStellar, activeEvmChainId, chainId, reportTransferError, connectedAddress, isOpen, isConsolidating]);
 
   const showConsolidationAssets = useCallback(() => {
     setConsolidationContext(null);
@@ -3719,14 +3639,15 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
     setStep('choose-asset');
   }, [reportTransferError]);
   const openConsolidation = useCallback(() => {
-    if (blockMockFlow() || (isOpen && isConsolidating)) return;
+    if ((isOpen && isConsolidating)) return;
     opEpochRef.current += 1;
     setInlinePreferred(false);
     showConsolidationAssets();
     setIsOpen(true);
-  }, [blockMockFlow, isOpen, isConsolidating, showConsolidationAssets]);
+  }, [isOpen, isConsolidating, showConsolidationAssets]);
 
   const closeTransferModal = useCallback(() => {
+    setReceiveAsset(null);
     // A picker left open would otherwise survive the flow it belongs to.
     opEpochRef.current += 1;
     setReceiveSelectorOpen(false);
@@ -3759,15 +3680,26 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
     }
     closeTransferModal();
   }, [step, recipientImportUrl, recipientImportPayload, closeTransferModal]);
-  const copyPendingReceipt = useCallback(async (): Promise<boolean> => {
-    const value = recipientImportUrl ?? recipientImportPayload;
+  const copyReceipt = useCallback(async (value: string | null): Promise<boolean> => {
     if (!value) return false;
     const { copyText } = await import('@/services/copy-text');
     if (!(await copyText(value))) return false;
     receiptLifecycleRef.current = 'secured';
     setReceiptLifecycle((prev) => (prev === 'at-risk' ? 'secured' : prev));
     return true;
-  }, [recipientImportUrl, recipientImportPayload]);
+  }, []);
+  const JsonReceiptButton = recipientImportUrl ? SecondaryButton : ActionButton;
+  const copyPendingReceipt = useCallback(() => copyReceipt(recipientImportUrl ?? recipientImportPayload), [copyReceipt, recipientImportUrl, recipientImportPayload]);
+  const copyReceiptForSharing = async (format: 'link' | 'json') => {
+    const copied = await copyReceipt(format === 'link' ? recipientImportUrl : recipientImportPayload);
+    if (!copied) {
+      errorToast({ title: 'Could not copy the receipt.', variant: 'destructive' });
+      return;
+    }
+    const showCopied = format === 'link' ? setCopiedUrl : setCopiedPayload;
+    showCopied(true);
+    setTimeout(() => showCopied(false), 2000);
+  };
   // Leave (copied or not): drop the receipt from this screen and close, so
   // the hub reopens on a new, empty Send form. Leaving uncopied is a choice
   // the confirm has already put to the user, with the recovery route named.
@@ -3797,13 +3729,14 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
   }, [connectedAddress]);
 
   useEffect(() => {
-    if (!isOpen || Platform.OS !== 'web') return;
+    // The modal shell owns Escape. Only the inline widget needs a listener.
+    if (!isOpen || !inlineHubActive || Platform.OS !== 'web') return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') requestCloseTransferModal();
     };
     document.addEventListener('keydown', handleKeyDown);
     return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, requestCloseTransferModal]);
+  }, [isOpen, inlineHubActive, requestCloseTransferModal]);
   useBackHandler(isOpen, requestCloseTransferModal);
 
   // Frozen chain decides BOTH the URL and the label — branching on live isSui
@@ -3852,8 +3785,40 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
 
   const TransferShell = consolidationShell ? ConsolidationShell : OpShell;
 
+  const contextValue = useMemo(() => ({
+    openTransferModal,
+    closeTransferModal,
+    isOpen,
+    isConsolidating: consolidationShell,
+    openConsolidation,
+    inlineActive: isOpen && inlineHubActive,
+    syncInlineAmount,
+    inlineToken: selectedToken,
+    syncInlineToken,
+    maxSend,
+    getTransferMaxWei,
+    inlineStep: step,
+    inlineAmount: amount,
+  }), [
+    openTransferModal,
+    closeTransferModal,
+    isOpen,
+    consolidationShell,
+    openConsolidation,
+    inlineHubActive,
+    syncInlineAmount,
+    selectedToken,
+    syncInlineToken,
+    maxSend,
+    getTransferMaxWei,
+    step,
+    amount,
+  ]);
+
+  const actions = useMemo(() => ({ openTransferModal, openConsolidation }), [openTransferModal, openConsolidation]);
   return (
-    <TransferModalContext.Provider value={{ openTransferModal, closeTransferModal, isOpen, isConsolidating: consolidationShell, openConsolidation, inlineActive: isOpen && inlineHubActive, syncInlineAmount, inlineToken: selectedToken, syncInlineToken, maxSend, getTransferMaxWei, inlineStep: step, inlineAmount: amount }}>
+    <TransferActionsContext.Provider value={actions}>
+    <TransferModalContext.Provider value={contextValue}>
       {children}
       <LinkLeaveConfirm
         visible={receiptLeaveOpen}
@@ -3863,12 +3828,10 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
         onCancel={() => setReceiptLeaveOpen(false)}
         testID="receipt-leave-confirm"
       />
-      {isOpen && (
-        <TransferShell
+      <TransferShell visible={isOpen}
           inline={inlineHubActive}
           isSheet={isSheet}
           isDark={isDark}
-          sheetAnim={sheetAnim}
           onClose={requestCloseTransferModal}
           onCrashClose={closeTransferModal}
           cardClassName={`relative items-center overflow-hidden border border-border bg-card-background ${step === 'select-notes' ? 'gap-[16px]' : 'gap-[20px]'} ${(step === 'loading' || step === 'success') ? 'justify-center' : ''} ${
@@ -3879,17 +3842,7 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
                 : `w-[504px] max-w-[95%] rounded-card ${step === 'select-notes' ? 'px-[24px] py-[36px]' : 'p-[40px]'}`
           }`}
         >
-            {/* nw-keep(data-color): sheet grabber fill is a runtime theme token (no class value) */}
-            {isSheet && !inlineHubActive && !consolidationShell && <View className="absolute top-[10px] self-center w-[44px] h-[4px] rounded-[2px] z-[10]" style={{ backgroundColor: colors.border }} />}
-            {/* Close Button — hidden inline: the hub's tabs are the exit. */}
-            {!inlineHubActive && !consolidationShell && (
-              <>
-                <Pressable className="absolute top-[11px] right-[11px] w-[24px] h-[24px] items-center justify-center z-[10]" onPress={requestCloseTransferModal}>
-                  <CloseIcon color={colors.text} />
-                </Pressable>
-              </>
-            )}
-
+          {isOpen && <>
             {step === 'choose-asset' && (
               <ConsolidationAssetList onStart={openTransferModal} onClose={requestCloseTransferModal} />
             )}
@@ -3912,43 +3865,75 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
               <>
                 {/* Title — hidden inline: the hub tab bar already says Send. */}
                 {!inlineHubActive && (<>
-                <Text className="text-[24px] text-center w-full text-text font-pp-sans-bold">
+                <ModalTitle>
                   Send Privately
-                </Text>
-                <Text className="text-[14px] text-center text-[#737373] font-pp-regular">
-                  Select notes to spend and enter transfer amount
-                </Text>
+                </ModalTitle>
                 </>)}
 
                 {!isSui && <PendingRelayNotice chainId={chainId} owner={connectedAddress} />}
 
                 {/* Asset selector — hidden inline with the title above (the
                     hub card carries token pills + the big amount input). */}
-                {!inlineHubActive && (
-                <View className="relative w-full z-[20] mb-[12px]">
+
+
+                {/* Overlay modal only: inline, the notice landed between the
+                    hub card and the pair chip, breaking the straddle (and the
+                    hub's balance row already tells the story). */}
+                {!inlineHubActive && isStellar && stellarLocked ? (
                   <Pressable
-                    className="flex-row items-center justify-between px-[14px] py-[10px] border border-border rounded-control gap-[8px] w-full bg-card-background"
-                    onPress={() => setTokenDropdownOpen(!tokenDropdownOpen)}
+                    onPress={() => { stellarSession.unlock().catch((caught: unknown) => { errorToast({ title: stellarUnlockErrorTitle(caught), variant: 'destructive' }); }); }}
+                    accessibilityRole="button"
+                    className="interaction-control items-center p-[20px]"
                   >
-                    <View className="flex-row items-center gap-[8px] flex-1">
-                      <TokenMark symbol={selectedSymbol} size={18} />
-                      <Text className="text-[14px] flex-1 text-text font-pp-regular">
-                        {poolDisplayLabel(selectedSymbol, activeEvmChainId)}
-                      </Text>
-                    </View>
-                    {tokenDropdownOpen ? <CaretUpIcon color={colors.text} /> : <CaretDownIcon color={colors.text} />}
+                    <Text className="text-[14px] text-center text-text font-pp-medium">Sign in to use your shielded XLM</Text>
                   </Pressable>
+                ) : !inlineHubActive && !notesPending && (isStellar ? stellarActiveNotes.length === 0 : isSui ? suiActiveNotes.length === 0 : activeNotes.length === 0) && (
+                  <Text className="text-[14px] text-center text-text-secondary font-pp-regular p-[20px]">
+                    No active {isStellar ? 'Stellar ' : isSui ? 'Sui ' : ''}notes available for transfer.
+                  </Text>
+                )}
+
+                {/* Amount input — the box is the hub's input when inline;
+                    the validation lines below always render. Inline with
+                    nothing to show, the wrapper itself must not render: an
+                    empty View still occupies a gap slot, which pushed the
+                    pair chip ~16px below its seam. */}
+                {(!inlineHubActive || !!amountError || (enteredAmount > 0 && enteredAmountWei > maxSpendableWei)) && (
+                <View className="w-full gap-[4px]">
+                  {!inlineHubActive && (
+                  <AmountPanel compact={isMobile} className="w-full" invalid={!!amountError} focusWithin>
+                    <AmountPanelHeader>
+                      <AmountPanelLabel>You send</AmountPanelLabel>
+                      {!!connectedAddress && !isStellar && !isSui && (keysReady || notesPending) && <Text className="font-pp-sans text-[14px] leading-[20px] text-text-secondary">
+                        Available {notesPending ? <InlineFigureSkeleton width={64} label="Loading shielded notes" /> : <FigureText text={noteFigure(maxSpendableWei)} />}
+                      </Text>}
+                    </AmountPanelHeader>
+                    <View className="flex-row items-center justify-between gap-[8px]">
+                    <AmountInput
+                      compact={isMobile} className="min-w-0 flex-1"
+                      // nw-keep(platform-css): web-only outlineStyle:none removes the focus ring; empty on native
+
+                      value={amountField.value}
+                      onChangeText={(text) => setAmount(sanitizeAmountInput(amountField.toShares(text), selectedDecimals))}
+                      testID="transfer-amount-input"
+                      // The exact amount the send prepares (shares for a share),
+                      // for the browser smoke to check against the rate. Web only.
+                      {...preparedAmountData(amount)}
+                    />
+                <View className="relative z-[20]">
+                  <AssetSelector symbol={selectedSymbol} chainId={activeEvmChainId}
+                    onPress={() => setTokenDropdownOpen(!tokenDropdownOpen)} accessibilityLabel="Choose asset to send" />
                   {tokenDropdownOpen && (
-                    <View
-                      className="absolute top-[42px] left-0 right-0 z-[100] overflow-hidden rounded-control border border-border bg-menu-background"
+                    <MenuSurface
+                      className="absolute top-[48px] right-0 min-w-[220px] z-[100] overflow-hidden "
                       // nw-keep(platform-css): the shared dropdown shadow (web box-shadow, native elevation)
-                      style={DROPDOWN_SHADOW}
+
                     >
-                      {(isSui ? [altSymbol] : sourceTokens.map((t) => t.symbol)).map((token, idx, arr) => {
+                      {(isSui ? [altSymbol] : sourceTokens.map((t) => t.symbol)).map((token) => {
                         return (
                           <Pressable
                             key={token}
-                            className={`flex-row items-center gap-[8px] px-[16px] py-[10px] ${idx < arr.length - 1 ? 'border-b' : 'border-b-0'} border-b-border-light ${selectedSymbol === token ? 'bg-primary-soft' : 'bg-transparent'}`}
+                            className={`flex-row items-center gap-[8px] px-[16px] py-[10px] ${selectedSymbol === token ? 'bg-primary-soft' : 'bg-transparent'}`}
                             onPress={() => {
                               // SUI is the only Sui asset; the EVM list drives the
                               // selectedToken state.
@@ -3969,62 +3954,18 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
                           </Pressable>
                         );
                       })}
-                    </View>
+                    </MenuSurface>
                   )}
                 </View>
-                )}
-
-                {/* Overlay modal only: inline, the notice landed between the
-                    hub card and the pair chip, breaking the straddle (and the
-                    hub's balance row already tells the story). */}
-                {!inlineHubActive && isStellar && stellarLocked ? (
-                  <Pressable
-                    onPress={() => { stellarSession.unlock().catch((caught: unknown) => { errorToast({ title: stellarUnlockErrorTitle(caught), variant: 'destructive' }); }); }}
-                    accessibilityRole="button"
-                    className="items-center p-[20px] active:opacity-70"
-                  >
-                    <Text className="text-[14px] text-center text-text font-pp-medium">Sign in to use your shielded XLM</Text>
-                  </Pressable>
-                ) : !inlineHubActive && (isStellar ? stellarActiveNotes.length === 0 : isSui ? suiActiveNotes.length === 0 : activeNotes.length === 0) && (
-                  <Text className="text-[14px] text-center text-[#737373] font-pp-regular p-[20px]">
-                    No active {isStellar ? 'Stellar ' : isSui ? 'Sui ' : ''}notes available for transfer.
-                  </Text>
-                )}
-
-                {/* Amount input — the box is the hub's input when inline;
-                    the validation lines below always render. Inline with
-                    nothing to show, the wrapper itself must not render: an
-                    empty View still occupies a gap slot, which pushed the
-                    pair chip ~16px below its seam. */}
-                {(!inlineHubActive || !!amountError || (enteredAmount > 0 && enteredAmountWei > maxSpendableWei)) && (
-                <View className="w-full gap-[4px]">
-                  {!inlineHubActive && (
-                  <View className={`w-full h-[48px] border rounded-control px-[16px] flex-row items-center justify-between bg-card-background ${amountError ? 'border-[#E53935]' : 'border-border-light'}`}>
-                    <TextInput
-                      className={`text-[18px] flex-1 p-0 m-0 font-pp-regular ${amount ? 'text-text' : 'text-[#999999]'}`}
-                      // nw-keep(platform-css): web-only outlineStyle:none removes the focus ring; empty on native
-                      style={WEB_NO_OUTLINE}
-                      value={amountField.value}
-                      placeholder="0.0"
-                      placeholderTextColor="#999999"
-                      onChangeText={(text) => setAmount(sanitizeAmountInput(amountField.toShares(text), selectedDecimals))}
-                      keyboardType="numeric"
-                      testID="transfer-amount-input"
-                      // The exact amount the send prepares (shares for a share),
-                      // for the browser smoke to check against the rate. Web only.
-                      {...preparedAmountData(amount)}
-                    />
-                    <Text className="text-[14px] ml-[8px] text-[#737373] font-pp-medium">
-                      {amountField.unitLabel}
-                    </Text>
-                  </View>
+                    </View>
+                  </AmountPanel>
                   )}
                   <BalanceAmount view={balanceDisplay(amount || '0', selectedSymbol, chainId)} className="text-[12px] text-text-secondary" />
-                  {amountField.error ? <Text className="text-[12px] text-danger">{shareText(amountField.error)}</Text> : null}
+                  {amountField.error ? <FieldFeedback>{shareText(amountField.error)}</FieldFeedback> : null}
                   {amountError && (
-                    <Text className="text-[12px] text-[#E53935] font-pp-regular">
+                    <FieldFeedback>
                       {shareText(amountError)}
-                    </Text>
+                    </FieldFeedback>
                   )}
                   {/* The fee rides on top, so an amount just under the cap (a
                       rounded 36.5 against 36.502932) overflows it. One tap takes
@@ -4059,7 +4000,7 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
                   {!!connectedAddress && enteredAmount > 0 && enteredAmountWei > maxSpendableWei && (
                     // Only when the note caps are what binds (DEV-437).
                     overCapReason(eligibleTotalWei, maxSpendableWei) === 'note-caps' &&
-                    <Text className="text-[12px] mt-[4px] text-[#737373] font-pp-regular">
+                    <Text className="text-[12px] mt-[4px] text-text-secondary font-pp-regular">
                       One transfer combines up to {TRANSFER_MAX_INPUTS} notes from{' '}
                       {TRANSFER_MAX_LABELS} deposits; the most you can send at once is{' '}
                       {noteFigure(maxSpendableWei, { enteredWei: enteredAmountWei })}.
@@ -4075,25 +4016,33 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
                     warning rides the card's caption. */}
                 {receiveAsVisible ? (
                   <SwapPairCard
+                    expanded={receiveSelectorOpen}
+                    borderless={inlineHubActive}
                     label="Recipient receives"
                     symbol={isSwapSend && receiveAsset ? receiveAsset.symbol : selectedSymbol}
                     chainId={sendChainId}
-                    straddle={inlineHubActive}
-                    icon="send-outline"
                     onPress={() => { if (receiveAsAvailable) setReceiveSelectorOpen(true); }}
                     disabled={!receiveAsAvailable}
                     testID="send-receive-as"
                     // Send-exact: this card is the recipient's side, so it shows
                     // the NET, not the figure typed into the amount card above.
-                    figure={isSwapSend && receiveAsset
-                      ? (swapSendPreviewText ?? '—')
-                      : (parseFloat(amount) || 0) > 0
-                        ? (sendExactActive
-                          ? (relayFeeCeiled != null ? `~${isShareSymbol(selectedSymbol) ? coinFigure(recipientAmountWei) : formatUnits(recipientAmountWei, selectedDecimals)}` : '—')
-                          // A pool unit is not the coin: the card shows what the recipient's amount is worth (DEV-622).
-                          : isShareSymbol(selectedSymbol) ? coinFigure(enteredAmountWei) : amount)
-                        : '0'}
-                    figureMuted={(isSwapSend && !!receiveAsset) || (parseFloat(amount) || 0) <= 0}
+                    figure={enteredAmount === 0 ? '0' : isSwapSend && receiveAsset
+                      ? (swapSendPreview.status === 'loading' ? '…' : swapSendPreview.status === 'none' ? 'Unavailable' : swapSendPreviewText)
+                      : sendExactActive
+                        ? (relayFeeCeiled == null ? null : isShareSymbol(selectedSymbol) ? coinFigure(recipientAmountWei) : formatUnits(recipientAmountWei, selectedDecimals))
+                        : isShareSymbol(selectedSymbol) ? coinFigure(enteredAmountWei) : amount}
+                    outputUsd={(() => {
+                      if (enteredAmountWei === 0n) return 0;
+                      if (isSwapSend && receiveAsset) return swapSendPreview.status === 'ok'
+                        ? tokenUsd(swapSendPreview.toAmount, receiveAsset.decimals, feePricing.tokenUsdOf(sendChainId, receiveAsset.address, receiveAsset.symbol))
+                        : null;
+                      if (sendExactActive && relayFeeCeiled == null) return null;
+                      const net = sendExactActive ? recipientAmountWei : enteredAmountWei;
+                      if (net === 0n) return 0;
+                      const view = balanceDisplay(formatUnits(net, selectedDecimals), selectedSymbol, chainId, selectedTokenId);
+                      return view.usd > 0 ? view.usd : null;
+                    })()}
+                    usdLoading={enteredAmountWei > 0n && isSwapSend && swapSendPreview.status === 'loading'}
                     captionTone="secondary"
                     caption={isSwapSend && receiveAsset
                       ? (privateSwapSend
@@ -4111,7 +4060,7 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
                             : 'Enter a valid recipient to choose the swap route.')
                       : !receiveAsAvailable
                         ? `Paying in another token needs the swap route, which isn't live on this network yet. This sends ${displayTokenSymbol(selectedSymbol)} privately.`
-                        : `Pick a different token to pay the recipient via swap.`}
+                        : null}
                   />
                 ) : null}
 
@@ -4125,21 +4074,18 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
                     testID="send-recipient"
                   >
                     {(bind) => (
-                  <View className={`w-full h-[48px] border rounded-control px-[16px] flex-row items-center justify-between bg-card-background ${recipientError ? 'border-[#E53935]' : 'border-border-light'}`}>
-                    <TextInput
+                  <FieldSurface action invalid={!!(recipientError)} className="w-full px-[16px] flex-row items-center justify-between">
+                    <RecipientField
                       {...bind}
-                      className={`text-[14px] flex-1 p-0 m-0 font-pp-regular ${recipientInput ? 'text-text' : 'text-[#999999]'}`}
+                      embedded invalid={!!recipientError}
                       // nw-keep(platform-css): web-only outlineStyle:none removes the focus ring; empty on native
-                      style={WEB_NO_OUTLINE}
+
                       value={recipientInput}
                       placeholder={isStellar ? "Recipient Stellar address (G…)" : "Recipient 0x address"}
-                      placeholderTextColor="#999999"
                       onChangeText={handleRecipientInputChange}
-                      autoCapitalize="none"
-                      autoCorrect={false}
                       testID="send-recipient-input"
                     />
-                  </View>
+                  </FieldSurface>
                     )}
                   </AddressAutocomplete>
                   {isSwapSend && publicSwapPayout ? (
@@ -4158,12 +4104,12 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
                     </Text>
                   ) : null}
                   {recipientError && (
-                    <Text className="text-[12px] text-[#E53935] font-pp-regular">
+                    <FieldFeedback>
                       {recipientError}
-                    </Text>
+                    </FieldFeedback>
                   )}
                   {!recipientError && recipientHelperText && (
-                    <Text className="text-[12px] mt-[4px] text-[#737373] font-pp-regular">
+                    <Text className="text-[12px] mt-[4px] text-text-secondary font-pp-regular">
                       {recipientHelperText}
                     </Text>
                   )}
@@ -4194,7 +4140,7 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
                     // the toggle is moot: state the real semantics (as Withdraw does).
                     <Text className="text-[12px] leading-[16px] text-text-secondary font-pp-regular" testID="send-fee-comes-out">
                       {relayFeeCeiled != null
-                        ? `The relayer fee comes out of this amount. The recipient receives ${noteFigureAbout(recipientAmountWei)}.`
+                        ? `The relayer fee comes out of this amount. The recipient receives about ${noteFigure(recipientAmountWei)}.`
                         : 'The relayer fee comes out of this amount.'}
                     </Text>
                   ) : !isSui && !isSwapSend && hideAddress ? (
@@ -4212,7 +4158,7 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
                           const fee = shownFeeWei != null && enteredAmountWei > 0n ? ` (${feeFigure(shownFeeWei)})` : '';
                           return receiveExact
                             ? `The relayer fee${fee} is added on top of the amount you entered.`
-                            : `Sends exactly what you entered: the relayer fee${fee} comes out of it, so the recipient receives ${relayFeeCeiled != null && enteredAmountWei > 0n ? noteFigureAbout(recipientAmountWei) : 'a little less'}.`;
+                            : `Sends exactly what you entered: the relayer fee${fee} comes out of it, so the recipient receives ${relayFeeCeiled != null && enteredAmountWei > 0n ? noteFigure(recipientAmountWei) : 'a little less'}.`;
                         })()}
                       </Text>
                     </View>
@@ -4230,12 +4176,10 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
                     2026-08-23). Send was the only tab with a negative value
                     here; every other CTA sits inside its container. */}
                 {/* nw-keep(measured-or-inset): auto top margin pins the CTA to the zone bottom */}
-                <View className="w-full" style={inlineHubActive ? { marginTop: 'auto', marginBottom: 3 } : undefined}>
-                  <Pressable
+                <OperationActions inline={inlineHubActive} className="w-full" style={inlineHubActive ? { marginTop: 'auto', marginBottom: 3 } : undefined}>
+                  <ActionButton
                     accessibilityRole="button"
-                    className={inlineHubActive
-                      ? `w-full items-center justify-center rounded-inner py-[16px] bg-button-primary ${canProceedToReview || needsConnect ? 'active:bg-button-primary-pressed' : 'opacity-50'}`
-                      : `w-full h-[44px] border rounded-control items-center justify-center bg-card-background ${canProceedToReview || needsConnect ? 'border-[#B8BBBF] opacity-100' : 'border-[#E6E6E6] opacity-50'}`}
+                    className="w-full"
                     onPress={async () => {
                       if (needsConnect) { ensureConnected(); return; }
                       if (!canProceedToReview || keystoreCheckPending) return;
@@ -4351,17 +4295,18 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
                     }}
                     disabled={!needsConnect && (!canProceedToReview || keystoreCheckPending)}
                   >
-                    <Text className={inlineHubActive ? 'font-pp-sans-semi-bold text-[16px] tracking-[0.1px] text-button-primary-text' : 'text-[14px] text-text font-pp-medium'}>
+
                       {needsConnect
                         ? 'Connect wallet'
+                        : !(enteredAmount > 0) ? 'Enter an amount'
                         : keystoreCheckPending
                         ? 'Checking recipient…'
                         // Named for what it does: the next screen is the swap
                         // review, not the transfer review.
                         : isSwapSend ? (publicSwapPayout ? 'Continue in Withdraw' : privateSwapSend ? 'Review Private Swap' : 'Continue in Swap') : 'Review Transfer'}
-                    </Text>
-                  </Pressable>
-                </View>
+
+                  </ActionButton>
+                </OperationActions>
               </>
             )}
 
@@ -4369,16 +4314,16 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
             {/* Step: Unregistered recipient confirmation */}
             {step === 'unregistered-confirm' && (
               <>
-                <Text className="text-[24px] text-center w-full text-text font-pp-sans-bold">
-                  Recipient Not Registered
-                </Text>
+                <ModalTitle>
+                  Recipient needs a claim receipt
+                </ModalTitle>
 
-                <View className="w-full border rounded-control p-[12px] border-warning bg-warning-bg">
-                  <Text className="text-[12px] leading-[18px] font-pp-regular text-warning">
+                <NoticeSurface tone="warning" className="w-full p-[12px]">
+                  <FieldFeedback tone="warning">
                     {truncateAddress(recipientAddress)}
                     <CopyIconButton value={recipientAddress} />
-                    {' '}hasn&apos;t registered a viewing key with the pool, so they can&apos;t auto-discover this transfer. You can still send. Afterwards we&apos;ll show a one-time receipt you must share with them so they can claim the funds.
-                  </Text>
+                    {' '}needs a one-time receipt to claim this transfer. Send it to them after you confirm.
+                  </FieldFeedback>
                   {/* The same explainer the Shield card's hint opens: what the
                       link is, what the recipient does with it, and the fee. */}
                   <Pressable
@@ -4388,13 +4333,13 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
                     className="mt-[8px]"
                     testID="transfer-unregistered-learn-more"
                   >
-                    <Text className="text-[12px] leading-[18px] font-pp-medium text-warning underline">{LEARN_MORE_UNREGISTERED_LABEL}</Text>
+                    <FieldFeedback tone="warning" className="underline">{LEARN_MORE_UNREGISTERED_LABEL}</FieldFeedback>
                   </Pressable>
-                </View>
+                </NoticeSurface>
 
-                <View className="flex-row gap-[12px] w-full">
-                  <Pressable
-                    className="flex-1 h-[44px] border rounded-control items-center justify-center border-[#B8BBBF] bg-card-background"
+                <OperationActions inline={inlineHubActive} className="flex-row gap-[12px] w-full">
+                  <SecondaryButton
+                    className="flex-1"
                     onPress={() => {
                       setRecipientIsRegistered(null);
                       setRecipientRegistrationCheck(null);
@@ -4403,19 +4348,12 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
                       setStep('select-notes');
                     }}
                   >
-                    <Text className="text-[14px] text-text font-pp-medium">
+
                       Cancel
-                    </Text>
-                  </Pressable>
-                  <Pressable
-                    className="flex-1 h-[44px] border rounded-control items-center justify-center border-[#B8BBBF] bg-card-background"
-                    onPress={() => setStep('review')}
-                  >
-                    <Text className="text-[14px] text-text font-pp-medium">
-                      Send one time link
-                    </Text>
-                  </Pressable>
-                </View>
+
+                  </SecondaryButton>
+                  <ActionButton className="flex-1" onPress={() => setStep('review')}>Review transfer</ActionButton>
+                </OperationActions>
               </>
             )}
 
@@ -4423,117 +4361,61 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
             {/* Step: Review */}
             {step === 'review' && isConsolidating && (
               <View className="w-full gap-[16px]" testID="consolidation-confirmation">
-                <Text className="font-pp-bold text-[22px] leading-[28px] text-text pr-[28px]">Review consolidation</Text>
+                <ModalTitle>Review consolidation</ModalTitle>
                 <Text className="font-pp-regular text-[14px] leading-[20px] text-text-secondary">Consolidate the selected notes on {chainDisplayName}. Your funds stay private, minus the relayer fee.</Text>
                 <ConsolidationGroupSummary groups={consolidationNoteGroups} selected={forcedInputs ?? []} fee={consolidationFee} />
                 <ConsolidationSummary total={consolidationTotal} fee={consolidationFee} decimals={selectedDecimals} symbol={selectedSymbol} />
                 <FeeWarning breakdown={relayedFeeBreakdown(consolidationTotal, consolidationFee)} testID="consolidation-fee-warning" />
                 {new Set(consolidationSelection?.map((note) => note.label.toLowerCase())).size > 1 && (
-                  <Text className="font-pp-regular text-[12px] leading-[18px] text-text-secondary">Each deposit stays separate, but the selected groups share one on-chain transaction.</Text>
+                  <SupportingText size="small">Each deposit stays separate, but the selected groups share one on-chain transaction.</SupportingText>
                 )}
                 {(transferError || consolidationError) && <Text accessibilityRole="alert" className="text-[13px] text-warning font-pp-regular">{shareText(transferError ?? consolidationError)}</Text>}
-                <View className="flex-row gap-[10px]">
-                  <Pressable accessibilityRole="button" className="h-[46px] px-[18px] border border-border rounded-control items-center justify-center" onPress={backToConsolidationNotes}>
-                    <Text className="font-pp-medium text-[14px] text-text">Back</Text>
-                  </Pressable>
-                  <Pressable accessibilityRole="button" testID="consolidation-confirm" disabled={!!consolidationError} onPress={handleConfirm} className={`flex-1 h-[46px] rounded-control bg-button-primary items-center justify-center ${consolidationError ? 'opacity-50' : ''}`}>
-                    <Text className="font-pp-medium text-[14px] text-button-primary-text">Consolidate notes</Text>
-                  </Pressable>
-                </View>
+                <OperationActions inline={inlineHubActive} className="flex-row gap-[10px]">
+                  <SecondaryButton accessibilityRole="button" onPress={backToConsolidationNotes}>
+                    Back
+                  </SecondaryButton>
+                  <ActionButton accessibilityRole="button" testID="consolidation-confirm" disabled={!!consolidationError} onPress={handleConfirm} className="flex-1">
+                    Consolidate notes
+                  </ActionButton>
+                </OperationActions>
               </View>
             )}
             {step === 'review' && !isConsolidating && (
               <>
-                <Text className="text-[24px] text-center w-full text-text font-pp-sans-bold">
-                  Review Transfer
-                </Text>
+                {!inlineHubActive && <ModalTitle>Review Transfer</ModalTitle>}
 
                 {!isSui && <PendingRelayNotice chainId={chainId} owner={connectedAddress} />}
 
-                {/* Transfer details */}
-                <View className="w-full gap-[2px]">
-                  <Text className="text-[14px] leading-[24px]">
-                    <Text className="text-[14px] text-[#737373] font-pp-bold">From: </Text>
-                    <Text className="text-[14px] text-[#737373] font-pp-regular">
-                      {fromAddress ? truncateAddress(fromAddress) : '—'}
-                    </Text>
-                    {fromAddress ? <CopyIconButton value={fromAddress} /> : null}
-                  </Text>
-                  <Text className="text-[14px] leading-[24px]">
-                    <Text className="text-[14px] text-[#737373] font-pp-bold">To: </Text>
-                    <Text className="text-[14px] text-[#737373] font-pp-regular">
-                      {truncateAddress(recipientAddress)}
-                    </Text>
-                    <CopyIconButton value={recipientAddress} />
-                  </Text>
-                  <Text className="text-[14px] leading-[24px]">
-                    <Text className="text-[14px] text-[#737373] font-pp-bold">Amount: </Text>
-                    <Text className="text-[14px] text-[#737373] font-pp-regular">
-                      {transferAmountFormatted}
-                    </Text>
-                  </Text>
-                  <Text className="text-[14px] leading-[24px]">
-                    <Text className="text-[14px] text-[#737373] font-pp-bold">Chain: </Text>
-                    <Text className="text-[14px] text-[#737373] font-pp-regular">
-                      {chainDisplayName}
-                    </Text>
-                  </Text>
+                <OperationSummary label="Recipient gets" amount={transferAmountFormatted} />
+                <SummaryDetails>
+                  <SummaryRow label="To">
+                      <View className="flex-row items-center gap-[6px]">
+                        <Text className="font-pp-sans-medium text-[14px] leading-[20px] text-text">{truncateAddress(recipientAddress)}</Text>
+                        <CopyIconButton value={recipientAddress} />
+                      </View>
+                    </SummaryRow>
+                  <SummaryRow label="Chain">
+                      <Text className="font-pp-sans-medium text-[14px] leading-[20px] text-text">{chainDisplayName}</Text>
+                    </SummaryRow>
                   {shownFeeWei != null && (
-                    <Text className="text-[14px] leading-[24px]">
-                      <Text className="text-[14px] text-[#737373] font-pp-bold">Relayer fee: </Text>
-                      <Text className="text-[14px] text-[#737373] font-pp-regular" testID="transfer-review-fee">
-                        {feeFigure(shownFeeWei)}
-                      </Text>
-                    </Text>
-                  )}
-                  {/* Recipient amount + the labeled fee, nothing else (DEV-622). */}
-                  {shownFeeWei != null && (
-                    <Text className="text-[14px] leading-[24px]">
-                      <Text className="text-[14px] text-[#737373] font-pp-bold">Total from your balance: </Text>
-                      <Text className="text-[14px] text-[#737373] font-pp-regular" testID="transfer-review-total">
-                        {feeFigure(feeSplit.totalDebitWei)}
-                      </Text>
-                    </Text>
+                    <SummaryRow label="Relayer fee">
+                      <Text className="font-pp-sans-medium text-[14px] leading-[20px] text-text" testID="transfer-review-fee">{feeFigure(shownFeeWei)}</Text>
+                    </SummaryRow>
                   )}
                   {relayFeeCeiled != null && (
                     <FeeWarning breakdown={relayedFeeBreakdown(enteredAmountWei, relayFeeEstimate)} testID="transfer-fee-warning" />
                   )}
                   {/* Stellar: the relayer's fee comes on top of the amount. */}
                   {isStellar && (
-                    <Text className="text-[14px] leading-[24px]">
-                      <Text className="text-[14px] text-[#737373] font-pp-bold">Relayer fee: </Text>
-                      <Text className="text-[14px] text-[#737373] font-pp-regular" testID="stellar-transfer-fee">
-                        {stellarFeeEstimate === null ? 'Estimate unavailable' : `~${formatUnits(stellarFeeEstimate, altDecimals)} ${altSymbol}`}
-                      </Text>
-                    </Text>
+                    <SummaryRow label="Relayer fee">
+                      <Text className="font-pp-sans-medium text-[14px] leading-[20px] text-text" testID="stellar-transfer-fee">{stellarFeeEstimate === null ? 'Estimate unavailable' : `${formatUnits(stellarFeeEstimate, altDecimals)} ${altSymbol}`}</Text>
+                    </SummaryRow>
                   )}
-                  {/* DEV-368: the "Notes: 1 input note" line lived here. Dropped
-                      on Mike's call: the note count is UTXO-model internals the
-                      user has no use for while confirming a transfer. */}
-                  {(reviewRemainingWei === null || reviewRemainingWei > 0n) && (
-                    <Text className="text-[14px] leading-[24px]">
-                      {/* DEV-368: "Remaining", not "Change" — the latter reads
-                          as either cash-register change or an edit action. */}
-                      <Text className="text-[14px] text-[#737373] font-pp-bold">Remaining: </Text>
-                      <Text className="text-[14px] text-[#737373] font-pp-regular">
-                        {reviewRemainingWei === null ? 'Estimate unavailable' : noteFigure(reviewRemainingWei)}
-                      </Text>
-                    </Text>
-                  )}
-                </View>
-
-                {/* Warning */}
-                <View className="w-full border rounded-control p-[12px] border-warning bg-warning-bg">
-                  <Text className="text-[12px] leading-[18px] font-pp-regular text-warning">
-                    No funds leave the pool. This is a private in-pool transfer.
-                  </Text>
-                </View>
-
+                </SummaryDetails>
 
                 {/* Buttons */}
-                <View className="flex-row gap-[12px] w-full">
-                  <Pressable
-                    className="flex-1 h-[44px] border rounded-control items-center justify-center border-[#B8BBBF] bg-card-background"
+                <OperationActions inline={inlineHubActive} className="flex-row gap-[12px] w-full">
+                  <SecondaryButton
                     onPress={() => {
                       reportTransferError(null);
                       setSentAmountWei(null);
@@ -4541,20 +4423,20 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
                       setStep('select-notes');
                     }}
                   >
-                    <Text className="text-[14px] text-text font-pp-medium">
+
                       Back
-                    </Text>
-                  </Pressable>
-                  <Pressable
-                    className="flex-1 h-[44px] border rounded-control items-center justify-center border-[#B8BBBF] bg-card-background"
+
+                  </SecondaryButton>
+                  <ActionButton
+                    className="flex-1"
                     onPress={handleConfirm}
                     accessibilityRole="button"
                   >
-                    <Text className="text-[14px] text-text font-pp-medium">
+
                       Confirm Transfer
-                    </Text>
-                  </Pressable>
-                </View>
+
+                  </ActionButton>
+                </OperationActions>
               </>
             )}
 
@@ -4563,28 +4445,19 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
               isConsolidating ? (
                 <View className="w-full justify-center gap-[10px] px-[16px] py-[18px]">
                   <Text className="text-center font-pp-sans-semi-bold text-[15px] text-text">
-                    Consolidating {transferAmountFormatted}
+                    Consolidating {cardAmount(transferAmountFormatted)}
                   </Text>
                   <FlowProgress message={consolidationAwaitingConfirmation ? 'Waiting for on-chain confirmation…' : loadingMessage} chainId={chainId} />
                   {consolidationAwaitingConfirmation && <Text className="text-center font-pp-regular text-[13px] text-text-secondary">Confirmation is taking longer than usual. You can close this modal; your balance and history update when the result is known.</Text>}
                 </View>
               ) : (
                 <>
-                  <Text className="text-[24px] text-center w-full text-text font-pp-sans-bold">
+                  <ModalTitle>
                     Processing Transfer
-                  </Text>
+                  </ModalTitle>
 
-                  {/* Same horizontal staged indicator the shield flow uses —
-                      it derives its phase from the live loading message. */}
-                  <View className="w-full items-center justify-center gap-[16px] py-[16px]">
-                    <FlowProgress message={loadingMessage} chainId={chainId} />
-                  </View>
-
-                  <View className="items-center gap-[4px]">
-                    <Text className="text-center text-text font-pp-regular text-[24px]">
-                      {transferAmountFormatted}
-                    </Text>
-                  </View>
+                  <OperationSummary label="Transfer amount" amount={transferAmountFormatted} />
+                  <FlowProgress message={loadingMessage} chainId={chainId} />
                 </>
               )
             )}
@@ -4592,11 +4465,13 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
             {/* Step: Success */}
             {step === 'success' && isConsolidating && relayPending === 'other-spend' && (
               <View className="w-full gap-[16px]">
-                <Text className="font-pp-bold text-[22px] leading-[28px] text-text pr-[28px]">Selected notes already spent</Text>
+                <ModalTitle>Selected notes already spent</ModalTitle>
                 <Text className="font-pp-regular text-[14px] leading-[20px] text-text-secondary">These notes were spent by an earlier operation. Nothing was spent twice. Press Back to choose from the updated notes.</Text>
-                <Pressable accessibilityRole="button" onPress={backToConsolidationNotes} className="self-start h-[46px] px-[18px] border border-border rounded-control items-center justify-center">
-                  <Text className="font-pp-medium text-[14px] text-text">Back</Text>
-                </Pressable>
+                <OperationActions inline={inlineHubActive}>
+                  <SecondaryButton accessibilityRole="button" onPress={backToConsolidationNotes} className="self-start">
+                  Back
+                  </SecondaryButton>
+                </OperationActions>
               </View>
             )}
             {step === 'success' && !consolidationAwaitingConfirmation && !(isConsolidating && relayPending === 'other-spend') && (
@@ -4609,60 +4484,51 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
                     celebration. */}
                 {outcomeUnknown ? (
                   <>
-                    <Text className="text-[24px] text-center w-full text-text font-pp-sans-bold">
+                    <ModalTitle>
                       {isConsolidating ? 'Consolidation outcome unknown' : 'Transfer outcome unknown'}
-                    </Text>
-                    <View className="w-full border rounded-control p-[12px] border-warning bg-warning-bg">
-                      <Text className="text-[13px] leading-[19px] font-pp-medium text-warning">
+                    </ModalTitle>
+                    <NoticeSurface tone="warning" className="w-full p-[12px]">
+                      <FieldFeedback tone="warning">
                         {isConsolidating ? 'This consolidation may still complete. Check your balance and history before trying again.' : 'The transfer may or may not have gone through. Keep the receipt below until you have verified it. If it did not land, your balance is unchanged after a sync and you can send again.'}
-                      </Text>
-                    </View>
+                      </FieldFeedback>
+                    </NoticeSurface>
                   </>
                 ) : relayPending === 'pending' ? (
                   <>
-                    <Text className="text-[24px] text-center w-full text-text font-pp-sans-bold">
+                    <ModalTitle>
                       {isConsolidating ? 'Consolidation pending' : 'Transfer pending'}
-                    </Text>
-                    <View className="w-full border rounded-control p-[12px] border-warning bg-warning-bg">
-                      <Text className="text-[13px] leading-[19px] font-pp-medium text-warning">
-                        {isConsolidating ? 'Your consolidation is waiting to be included in a block. Your balance and history update automatically when it completes. Do not consolidate these notes again while it is pending.' : 'The relayer accepted this transfer, but it has not been included in a block yet. It has not failed and can still land. This screen, your balance and your history update on their own when it does. Do not send it again: the funds are held for this transfer until it settles.'}
-                      </Text>
-                    </View>
+                    </ModalTitle>
+                    <NoticeSurface tone="warning" className="w-full p-[12px]">
+                      <FieldFeedback tone="warning">
+                        {isConsolidating ? 'Your consolidation is waiting to be included in a block. Your balance and history update automatically when it completes. Do not consolidate these notes again while it is pending.' : 'The relayer accepted the transfer. Your balance and history update when it confirms. The funds are reserved. Avoid sending again.'}
+                      </FieldFeedback>
+                    </NoticeSurface>
                   </>
                 ) : relayPending === 'other-spend' ? (
                   <>
-                    <Text className="text-[24px] text-center w-full text-text font-pp-sans-bold">
+                    <ModalTitle>
                       Funds already spent
-                    </Text>
-                    <View className="w-full border rounded-control p-[12px] border-warning bg-warning-bg">
-                      <Text className="text-[13px] leading-[19px] font-pp-medium text-warning">
+                    </ModalTitle>
+                    <NoticeSurface tone="warning" className="w-full p-[12px]">
+                      <FieldFeedback tone="warning">
                         {isConsolidating ? 'These notes were already spent by an earlier operation. Nothing was spent twice. Press Back to choose from the updated notes.' : 'An earlier attempt spent the funds this transfer used, so this attempt cannot land. Nothing was spent twice. Check your history for the result of the earlier transfer.'}
-                      </Text>
-                    </View>
+                      </FieldFeedback>
+                    </NoticeSurface>
                   </>
                 ) : (
                   <>
-                    <Text className="text-[24px] text-center w-full text-text font-pp-sans-bold">
-                      {isConsolidating ? 'Consolidation complete' : 'Transfer Successful'}
-                    </Text>
+                    <ModalTitle>
+                      {isConsolidating ? 'Consolidation complete' : 'Transfer submitted'}
+                    </ModalTitle>
 
-                    <View className={`items-center justify-center gap-[16px] ${isConsolidating ? 'py-[20px]' : 'py-[16px]'}`}>
-                      <CheckCircleIcon color={colors.success} />
-                      <Text className="text-[16px] text-center text-success font-pp-medium">
-                        {isConsolidating ? 'Transaction confirmed' : 'Transaction submitted'}
-                      </Text>
-                    </View>
                   </>
                 )}
 
-                <View className={`items-center ${isConsolidating ? 'gap-[5px]' : 'gap-[4px]'}`}>
-                  <Text className="text-center text-text font-pp-regular text-[24px]">
-                    {settledAmountFormatted}
+                <OperationSummary receipt amount={settledAmountFormatted}>
+                  <Text className="font-pp-sans text-[14px] leading-[20px] text-text-secondary">
+                    {isConsolidating ? 'In your private account' : <>{outcomeUnknown || relayPending ? 'addressed privately to' : 'sent privately to'} {truncateAddress(recipientAddress)}<CopyIconButton value={recipientAddress} /></>}
                   </Text>
-                  <Text className="text-[14px] text-[#737373] text-center font-pp-regular">
-                    {isConsolidating ? 'in your private account' : <>{outcomeUnknown || relayPending ? 'addressed privately to' : 'sent privately to'} {truncateAddress(recipientAddress)}<CopyIconButton value={recipientAddress} /></>}
-                  </Text>
-                </View>
+                </OperationSummary>
 
                 {/* One-time receipt — only shown when the recipient
                     didn't have a viewing key registered, so the SDK
@@ -4671,127 +4537,45 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
                     BOTH a shareable link (preferred) and the raw JSON
                     (fallback / paranoid mode). */}
                 {recipientImportPayload && (
-                  <View className="w-full gap-[12px]">
-                    <View className="w-full border rounded-control p-[12px] border-[#E53935] bg-danger-bg">
-                      <Text className="text-[12px] leading-[18px] font-pp-bold text-danger">
-                        IMPORTANT: Share this one-time receipt with the recipient. Shown only here. We can&apos;t recover it.
-                      </Text>
-                      <Text className="text-[12px] leading-[18px] mt-[4px] font-pp-regular text-danger">
-                        {isSui && !isStellar
-                          ? 'Send the JSON below. They paste it in Actions → Payments → Import Note to claim.'
-                          : 'Send the link below. They open it on this site to claim the funds.'}
-                      </Text>
-                    </View>
-
+                  <View className="w-full gap-[10px]">
+                    <Text className="font-pp-sans text-[14px] leading-[20px] text-text">
+                      {recipientImportUrl
+                        ? 'Send the claim link to the recipient.'
+                        : 'Send the JSON receipt to the recipient to import under Payments → Import Note.'}
+                      {!receiptStoredRef.current && receiptLifecycle === 'at-risk' && ' Save a copy before leaving. This device has no backup.'}
+                    </Text>
                     {recipientImportUrl && (
-                      <View className="w-full border border-border-light rounded-control p-[12px] gap-[8px] bg-background-secondary">
-                        {/* DEV-216 hid this box's contents entirely, because the
-                            payload IS the claim secret and printing it hands the
-                            money to anyone who can see the screen. That left the
-                            box looking empty and broken, and gave the sender no
-                            way to see they were about to share the right thing.
-                            Middle ground (Pat, 2026-08-31): the domain and path
-                            in full, then an ellipsis. It shows NO payload
-                            characters - the first version kept eight, but every
-                            real receipt begins with the same `eyJub3Rl`, so they
-                            identified nothing and only implied they did. Not
-                            selectable, and Copy remains the only route to the
-                            real link. */}
-                        <Text
-                          selectable={false}
-                          numberOfLines={1}
-                          className="w-full font-pp-regular text-[12px] text-text-secondary"
-                          testID="transfer-receipt-link-preview"
-                        >
-                          {previewNoteReceiptUrl(recipientImportUrl)}
-                        </Text>
-                        <Pressable
-                          className="w-full items-center py-[11px] px-[12px] rounded-control border border-[#B8BBBF] active:opacity-60"
-                          onPress={async () => {
-                            if (Platform.OS === 'web' && typeof navigator !== 'undefined' && navigator.clipboard) {
-                              try {
-                                await navigator.clipboard.writeText(recipientImportUrl);
-                                setCopiedUrl(true);
-                                // Receipt secured — the close warning can stand down.
-                                setReceiptLifecycle((prev) => (prev === 'at-risk' ? 'secured' : prev));
-                                setTimeout(() => setCopiedUrl(false), 2000);
-                              } catch (e) {
-                                log('warn', 'Transfer', 'Clipboard write failed', {
-                                  err: e instanceof Error ? e.message : String(e),
-                                });
-                              }
-                            }
-                          }}
-                        >
-                          <Text className="text-[12px] text-text font-pp-medium">
-                            {copiedUrl ? 'Copied!' : 'Copy Link'}
-                          </Text>
-                        </Pressable>
-                      </View>
+                      <>
+                        <Text selectable={false} numberOfLines={1} className="font-pp-sans text-[13px] text-text-secondary"
+                          testID="transfer-receipt-link-preview">{previewNoteReceiptUrl(recipientImportUrl)}</Text>
+                        <ActionButton onPress={() => void copyReceiptForSharing('link')}>
+                          {copiedUrl ? 'Copied ✓' : 'Copy claim link'}
+                        </ActionButton>
+                      </>
                     )}
-
-                    {/* Stellar: the link is the claim route; no JSON import exists there. */}
                     {!isStellar && (
-                    <View className="w-full border border-border-light rounded-control p-[12px] gap-[8px] bg-background-secondary">
-                      <Text className="text-[12px] leading-[18px] mb-[4px] text-text-secondary font-pp-regular">
-                        {isSui
-                          ? 'Share the raw JSON (recipient pastes it into Actions → Payments → Import Note):'
-                          : 'Or share the raw JSON (recipient pastes it into Actions → Privacy & keys → Import Notes):'}
-                      </Text>
-                      {/* DEV-216: content hidden — share via the Copy button only. */}
-                      <Pressable
-                        className="w-full items-center py-[11px] px-[12px] rounded-control border border-[#B8BBBF] active:opacity-60"
-                        onPress={async () => {
-                          if (Platform.OS === 'web' && typeof navigator !== 'undefined' && navigator.clipboard) {
-                            try {
-                              await navigator.clipboard.writeText(recipientImportPayload);
-                              setCopiedPayload(true);
-                              // Receipt secured — the close warning can stand down.
-                              setReceiptLifecycle((prev) => (prev === 'at-risk' ? 'secured' : prev));
-                              setTimeout(() => setCopiedPayload(false), 2000);
-                            } catch (e) {
-                              log('warn', 'Transfer', 'Clipboard write failed', {
-                                err: e instanceof Error ? e.message : String(e),
-                              });
-                            }
-                          }
-                        }}
-                      >
-                        <Text className="text-[12px] text-text font-pp-medium">
-                          {copiedPayload ? 'Copied!' : 'Copy JSON'}
-                        </Text>
-                      </Pressable>
-                    </View>
+                      <JsonReceiptButton onPress={() => void copyReceiptForSharing('json')}>
+                        {copiedPayload ? 'Copied ✓' : 'Copy JSON receipt'}
+                      </JsonReceiptButton>
                     )}
                   </View>
                 )}
 
                 {txHash && explorerUrl ? (
-                  <View className="flex-row items-center gap-[6px]">
-<Pressable onPress={() => Linking.openURL(explorerUrl)}>
-                    <Text className={`text-[14px] underline font-pp-medium ${isConsolidating ? 'text-[#3B82F6]' : 'text-[#627EEA]'}`}>
-                      {explorerIsSui ? 'View on Explorer' : `View on ${getExplorerName(explorerChainId)}`}
-                    </Text>
-                  </Pressable>
-                    <ExplorerPrivacyHint explorerName={explorerIsSui ? 'SuiVision' : getExplorerName(explorerChainId)} />
-                  </View>
+                  <ReceiptExplorerLink url={explorerUrl} label={explorerIsSui ? 'View on Explorer' : `View on ${getExplorerName(explorerChainId)}`}
+                    explorerName={explorerIsSui ? 'SuiVision' : getExplorerName(explorerChainId)} />
                 ) : null}
 
-                <Pressable
-                  className={isConsolidating
-                    ? 'border rounded-control px-[20px] py-[10px] items-center justify-center border-[#B8BBBF] bg-card-background'
-                    : 'w-full h-[44px] border rounded-control items-center justify-center border-[#B8BBBF] bg-card-background'}
-                  onPress={requestCloseTransferModal}
-                >
-                  <Text className="text-[14px] text-text font-pp-medium">
-                    Done
-                  </Text>
-                </Pressable>
+                <OperationActions inline={inlineHubActive}>
+                  {recipientImportPayload
+                    ? <SecondaryButton className="w-full" onPress={requestCloseTransferModal}>Done</SecondaryButton>
+                    : <ActionButton className="w-full" onPress={requestCloseTransferModal}>Done</ActionButton>}
+                </OperationActions>
               </>
             )}
 
+          </>}
         </TransferShell>
-      )}
 
       {/* "Receive as" picker — the same sheet the Shield tab uses, with its
           route chips suppressed (they describe entering the pool, not leaving
@@ -4855,5 +4639,6 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
         </HubErrorBoundary>
       )}
     </TransferModalContext.Provider>
+    </TransferActionsContext.Provider>
   );
 }
