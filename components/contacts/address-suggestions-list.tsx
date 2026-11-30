@@ -1,5 +1,7 @@
-import { ActivityIndicator, Pressable, Text, View } from 'react-native';
-import Ionicons from '@expo/vector-icons/Ionicons';
+import { SuggestionPlaceholder } from './suggestion-placeholder';
+import { MenuSurface, MENU_SURFACE_CLASS } from '@/components/ui/menu-controls';
+import { AppIcon } from '@/components/ui/app-icon';
+import { Pressable, Text, View } from 'react-native';
 import { Colors } from '@/constants/theme';
 import { useTheme } from '@/components/theme-provider';
 import { shortAddress } from '@/services/address-book-core';
@@ -34,18 +36,17 @@ export function AddressSuggestionsList({ open, empty, loading, suggestions, onSe
   const colors = Colors[colorScheme];
   if (loading) {
     return (
-      <View className="mt-[6px] flex-row items-center gap-[10px] rounded-[14px] border border-border-light bg-menu-background px-[12px] py-[10px]" testID={testID ? `${testID}-loading` : undefined}>
-        <ActivityIndicator size="small" color={colors.textMuted} />
-        <Text className="font-pp-regular text-[12.5px] text-text-muted">{LOADING_TITLE}</Text>
-      </View>
+      <MenuSurface className="mt-[6px] flex-row items-center gap-[10px]  px-[12px] py-[10px]" testID={testID ? `${testID}-loading` : undefined}>
+        <SuggestionPlaceholder label={LOADING_TITLE} />
+      </MenuSurface>
     );
   }
   if (empty) {
     return (
-      <Pressable onPress={onClose} className="mt-[6px] flex-row items-center gap-[10px] rounded-[14px] border border-border-light bg-menu-background px-[12px] py-[10px]" accessibilityRole="text" testID={testID ? `${testID}-empty` : undefined}>
+      <Pressable onPress={onClose} className={`${MENU_SURFACE_CLASS} interaction-feedback mt-[6px] flex-row items-center gap-[10px] px-[12px] py-[10px]`} accessibilityRole="text" testID={testID ? `${testID}-empty` : undefined}>
         <View className="h-[30px] w-[30px] items-center justify-center rounded-full bg-background-secondary">
           {/* nw-keep(data-color): glyph is the muted text token (vector-icon sink) */}
-          <Ionicons name="people-outline" size={14} color={colors.textMuted} />
+          <AppIcon name="users" size={14} color={colors.textMuted} />
         </View>
         <View className="min-w-0 flex-1">
           <Text className="font-pp-sans-medium text-[13px] text-text">{EMPTY_TITLE}</Text>
@@ -56,12 +57,12 @@ export function AddressSuggestionsList({ open, empty, loading, suggestions, onSe
   }
   if (!open || suggestions.length === 0) return null;
   return (
-    <View className="mt-[6px] overflow-hidden rounded-[14px] border border-border-light bg-menu-background" testID={testID ? `${testID}-suggestions` : undefined}>
+    <MenuSurface className="mt-[6px] overflow-hidden " testID={testID ? `${testID}-suggestions` : undefined}>
       {suggestions.slice(0, 5).map((s, i) => (
-        <View key={s.key} className={`flex-row items-center ${i > 0 ? 'border-t border-border-light' : ''}`}>
+        <View key={s.key} className={`flex-row items-center ${i > 0 ? 'border-t border-control-border' : ''}`}>
           <Pressable
             onPress={() => onSelect(s)}
-            className="min-h-[52px] flex-1 flex-row items-center gap-[10px] px-[12px] py-[8px] active:bg-background-secondary"
+            className="min-h-[52px] flex-1 flex-row items-center gap-[10px] px-[12px] py-[8px] interaction-surface active:bg-control-pressed"
             accessibilityRole="button"
             accessibilityLabel={s.name ? `${s.name}, ${s.address}` : s.address}
             testID={testID ? `${testID}-suggestion-${i}` : undefined}
@@ -71,7 +72,7 @@ export function AddressSuggestionsList({ open, empty, loading, suggestions, onSe
                 <Text className="font-pp-sans-semi-bold text-[12px] text-primary">{Array.from(s.name)[0]!.toUpperCase()}</Text>
               ) : (
                 // nw-keep(data-color): glyph is the primary theme token (vector-icon sink)
-                <Ionicons name="person-outline" size={14} color={colors.primary} />
+                <AppIcon name="user" size={14} color={colors.primary} />
               )}
             </View>
             <View className="min-w-0 flex-1">
@@ -82,20 +83,20 @@ export function AddressSuggestionsList({ open, empty, loading, suggestions, onSe
           <Pressable
             onPress={() => onEdit(s)}
             hitSlop={6}
-            className="h-[52px] w-[48px] items-center justify-center active:opacity-[0.6]"
+            className="interaction-control h-[52px] w-[48px] items-center justify-center"
             accessibilityRole="button"
             accessibilityLabel={s.name ? `Edit name for ${s.name}` : 'Name this address'}
             testID={testID ? `${testID}-suggestion-${i}-edit` : undefined}
           >
             {/* nw-keep(data-color): pencil glyph is the secondary text token (vector-icon sink) */}
-            <Ionicons name="pencil-outline" size={16} color={colors.textSecondary} />
+            <AppIcon name="pencil" size={16} color={colors.textSecondary} />
           </Pressable>
         </View>
       ))}
-      <Pressable onPress={onClose} className="items-center border-t border-border-light py-[8px] active:opacity-[0.6]" accessibilityRole="button" accessibilityLabel="Hide suggestions">
+      <Pressable onPress={onClose} className="interaction-control items-center border-t border-control-border py-[8px]" accessibilityRole="button" accessibilityLabel="Hide suggestions">
         {/* nw-keep(data-color): chevron glyph is the muted text token (vector-icon sink) */}
-        <Ionicons name="chevron-up" size={16} color={colors.textMuted} />
+        <AppIcon name="chevron-up" size={16} color={colors.textMuted} />
       </Pressable>
-    </View>
+    </MenuSurface>
   );
 }
