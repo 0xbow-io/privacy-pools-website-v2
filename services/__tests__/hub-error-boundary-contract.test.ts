@@ -94,19 +94,27 @@ describe('the modal shells mounted in app/_layout.tsx have the same boundary', (
     expect(read('components/transfer-modal-provider.tsx')).toContain('<HubErrorBoundary onRetry={() => setReceiveSelectorOpen(false)}>');
   });
 
-  // These three draw their own fixed overlay View, not OpShell: the boundary is
-  // INSIDE that View so the fallback keeps the overlay.
-  for (const [file, close] of [
-    ['components/ragequit-modal-provider.tsx', 'closeRagequitModal'],
-    ['components/wallet-connect-modal-provider.tsx', 'close'],
-    ['components/deposit-modal-provider.tsx', 'closeDepositModal'],
-  ] as Array<[string, string]>) test(`${file}: boundary is inside the fixed overlay View`, () => {
+  // The error fallback must remain inside the presenting overlay.
+  for (const [file, close, shell] of [
+    ['components/wallet-connect-modal-provider.tsx', 'close', '<UtilityDialog'],
+    ['components/deposit-modal-provider.tsx', 'closeDepositModal', 'WEB_FIXED_POSITION'],
+  ] as [string, string, string][]) test(`${file}: boundary is inside the overlay`, () => {
     const source = read(file);
     const boundary = source.indexOf(`<HubErrorBoundary onRetry={${close}}>`);
     expect(boundary).toBeGreaterThan(-1);
     const before = source.slice(Math.max(0, boundary - 700), boundary);
-    expect(before).toContain('WEB_FIXED_POSITION');
+    expect(before).toContain(shell);
     expect(source.indexOf('</HubErrorBoundary>', boundary)).toBeGreaterThan(boundary);
+  });
+
+  test('Exit keeps its crash boundary inside the shared modal shell', () => {
+    const source = read('components/ragequit-modal-provider.tsx');
+    const shell = source.indexOf('<UtilityDialog');
+    const boundary = source.indexOf('<HubErrorBoundary onRetry={closeRagequitModal}>');
+    expect(shell).toBeGreaterThan(-1);
+    expect(boundary).toBeGreaterThan(shell);
+    expect(source.indexOf('</HubErrorBoundary>', boundary)).toBeLessThan(source.indexOf('</UtilityDialog>', shell));
+    expect(read('components/ui/utility-dialog.tsx')).toContain('<Modal visible={visible}');
   });
 
   test('the boundary takes an optional onRetry that cannot trap the fallback', () => {

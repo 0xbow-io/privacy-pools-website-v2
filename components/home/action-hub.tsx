@@ -1,10 +1,18 @@
+import { estimatedUsdLabel } from '@/services/estimated-usd';
+import { NoticeSurface } from '@/components/ui/notice-surface';
+import { useWindowLayout } from '@/hooks/use-window-layout';
+import { cardAmount } from '@/services/my-pools-display';
+import { DialogTitle } from '@/components/ui/dialog-typography';
+import { DIALOG_HEADER_TOP, DIALOG_HEADER_BOTTOM, ModalCloseButton } from '@/components/ui/modal-parts';
+import { useReducedMotion } from '@/hooks/use-reduced-motion';
+import { FieldFeedback, RecipientField } from '@/components/ui/form-controls';
+import { ActionTabButton, AmountPanel, AmountPanelHeader, AmountPanelLabel, ActionButton, AmountPreset, AmountValue, AmountMetadata, AmountInput, AmountFigure, RecipientToggle, SecondaryButton } from '@/components/ui/action-controls';
+import { AppIcon } from '@/components/ui/app-icon';
 import { usePublicFeed } from '@/hooks/use-public-feed';
 import { feedSwapPreviewConfig, readSwapPreviewConfigs, swapPreviewConfigKey, type SwapPreviewConfigs } from '@/services/swap-preview-config';
 import { nativeSwapDepositSupported } from '@/services/native-swap-executor';
 import { estimateReshieldFee, estimateSwapNote } from '@/services/swap-note-preview';
-import { estimatedUsdLabel } from '@/services/estimated-usd';
-import { useAssetStatistics } from '@/hooks/use-asset-statistics';
-import { DEPOSIT_FAQ_URL } from '@/config/support';
+import { AmountUnitSwitch, OutputAmount } from '@/components/ui/output-usd';
 import { spendableBalanceLabel } from '@/services/spendable-balance-label';
 import { pendingPoolReopenStep, type PendingPoolReopen } from '@/services/pool-pick-reopen';
 import { useShareAmountField } from '@/hooks/use-share-amount-field';
@@ -12,12 +20,11 @@ import { preparedAmountData } from '@/services/prepared-amount-data';
 import { quotedNetFigure } from '@/services/swap-quoted-net';
 import { formatUsdBalance } from '@/services/format-fiat';
 import { useBalanceDisplay } from '@/hooks/use-balance-display';
-import { ShareCountHint } from '@/components/pools/share-count-hint';
-import { FigureText } from '@/components/ui/share-figure';
+import { FigureText, InlineFigureSkeleton } from '@/components/ui/share-figure';
 import { Skeleton } from '@/components/ui/skeleton';
 import { SWAP_DEPOSIT_REFUND_NOTE } from '@/services/swap-deposit-copy';
 import { ENS_UNSUPPORTED_MESSAGE, isPotentialEnsName } from '@/services/ens';
-import { ExplorerPrivacyHint, explorerNameFromUrl } from '@/components/ui/explorer-privacy-hint';
+import { ReceiptExplorerLink } from '@/components/ui/explorer-privacy-hint';
 import { getPoolPath, isSupersededLegacyPool, poolDisplayLabel } from '@/config/pool-paths';
 import { mustLeavePoolPageToSwitch } from '@/services/pool-page-chain-switch';
 import { poolHubTabPath, registerPoolHubHandoff, takePoolHubHandoff, type PoolHubHandoff } from '@/services/pool-hub-handoff';
@@ -25,19 +32,16 @@ import { presetExceedsWithdrawMax } from '@/services/withdraw-preset-guard';
 import { shieldHeadroomRoomText } from '@/services/shield-headroom-copy';
 import { policedHttp } from '@/services/egress-transport';
 import { UNSAVED_CLAIM_WARNING } from '@/services/unsaved-claim-warning-copy';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createContext, memo, useCallback, useContext, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { CARD_SHADOW, WEB_NO_OUTLINE } from '@/components/ui/web-style-shims';
 import { HoverHint } from '@/components/ui/hover-hint';
-import { ActivityIndicator, Animated, Easing, Linking, Platform, Pressable, ScrollView as RNScrollView, Text, TextInput, useWindowDimensions, View, type ViewStyle } from 'react-native';
-import Ionicons from '@expo/vector-icons/Ionicons';
+import { Animated, Linking, Platform, Pressable, ScrollView as RNScrollView, Text, View, type ViewStyle } from 'react-native';
 import { useIsFocused, useLocalSearchParams, useNavigation, usePathname, useRouter } from 'expo-router';
 import { useAccount, useBalance, useEstimateFeesPerGas, usePublicClient, useReadContract } from 'wagmi';
 import { useConnectWallet, useSuiClientQuery, useWallets } from '@mysten/dapp-kit';
 import { createPublicClient, erc20Abi, formatUnits, parseUnits } from 'viem';
-import { Colors, Glow, TokenHues } from '@/constants/theme';
-import { TAB_HIGHLIGHT_MOTION } from '@/constants/motion';
+import { Colors, TokenHues } from '@/constants/theme';
 import { useTheme } from '@/components/theme-provider';
-import { StellarWalletOption } from '@/components/stellar-wallet-option';
 import { usePools } from '@/components/pools-provider';
 import { getActionableTokens, getDepositableTokens, getDepositComingSoonTokens, getKnownTokenMetadata, getTokenMetadataBySymbol, NATIVE_ASSET_ADDRESS } from '@/config/tokens';
 import {
@@ -55,12 +59,9 @@ import {
   type EntrypointAssetConfig,
 } from '@/services/entrypoint-assets';
 import { useQuery } from '@tanstack/react-query';
-import { useAllChainsPriceMap } from '@/hooks/use-all-chains-price-map';
+import { useChainPrices } from '@/hooks/use-all-chains-price-map';
 import { resolveConfiguredEntrypoint } from '@/services/pool-entrypoint';
-import { MoreWalletsButton, useWalletConnectModal, useWalletPicker, WalletConnectQr, WalletDeepLinkList, WalletLinksPreparing, WalletNotOpened, WalletOptionContent } from '@/components/wallet-connect-modal-provider';
-import { PasskeySignInPanel } from '@/components/passkey-sign-in-panel';
-import { usePasskeyAccount } from '@/components/passkey-account-context';
-import { AccountKeySignIn } from '@/components/account-key-sign-in';
+import { useOpenWalletPicker, useWalletPicker, WalletPickerBody, walletPickerTitle } from '@/components/wallet-connect-modal-provider';
 import { usePoolSession } from '@/hooks/use-pool-session';
 import { useSeedDerivationModal } from '@/components/seed-derivation-modal-provider';
 import { useWithdrawModal } from '@/components/withdraw-modal-provider';
@@ -82,7 +83,7 @@ import { payWrapsIntoPool as payWrapsIntoPoolRule } from '@/services/shield-pay-
 import { swapSurfaceEnabled } from '@/config/intent-lockdown';
 import { formatDepositMinimum, PREVIEW_MINT_ABI, requiredUnderlyingForMinShares, scaleUnits } from '@/services/deposit-limits';
 import { conversionBelowMinimum, conversionFundingUnits } from '@/services/shield-conversion-units';
-import { fitAmountFontSize, sanitizeAmountInput, parseTokenAmount } from '@/services/token-amount';
+import { sanitizeAmountInput, parseTokenAmount } from '@/services/token-amount';
 import { fiatEntryAvailable, formatUsdLabel, sanitizeUsdInput, shieldDestinationLabel, tokenToUsdText, usdChipLabel, usdToTokenAmount } from '@/services/hub-fiat-entry';
 import { getUiParam, pushUiParamEntry, retireUiParamEntry, rebaseUiParamEntry, subscribeUiUrl } from '@/components/ui-url-events';
 import { useShareYield } from '@/hooks/use-share-yield';
@@ -90,15 +91,18 @@ import { useYieldVaultProbeVersion } from '@/hooks/use-yield-vault-probe';
 import { displayTokenSymbol, isShareSymbol, presetChipLabel } from '@/services/share-display';
 import { sameSymbol } from '@/services/symbol-match';
 import { amountInputDisplay, compactAmountLabel, formatCopyAmount, formatTokenBalance, groupThousands, isStablecoin, stripAmountSeparators } from '@/services/token-format';
-import { conversionFundingToken, targetAcceptsConversion } from '@/config/intent-targets';
+import { conversionFundingToken, intentTargetRefusal, targetAcceptsConversion } from '@/config/intent-targets';
 import { getYieldShareToken } from '@/services/share-yield';
 import { compactPhoneLayout } from '@/services/header-nav';
 import { ctaRevealDelta } from '@/services/action-hub-fit';
 import { ShieldYieldSummary } from '@/components/home/shield-yield-summary';
+import { DepositReceipt } from '@/components/ui/deposit-receipt';
+import { DepositSwapSummary, OperationSummary } from '@/components/ui/operation-summary';
 import { FlowProgress } from '@/components/ui/flow-progress';
+import { SelectorArrow } from '@/components/ui/selector-trigger';
 import { AssetSelector } from '@/components/ui/asset-selector';
-import { TokenMark, TokenNetworkIcon } from '@/components/ui/token-network-icon';
-import { PairArrow } from '@/components/ui/pair-arrow';
+import { TokenMark } from '@/components/ui/token-network-icon';
+import { PairOutput } from '@/components/ui/pair-arrow';
 import { holdingsChainName, isHoldingsOnlyChain, WALLET_ROW_CHAIN_IDS, type WalletToken } from '@/services/wallet-tokens';
 import { useWalletTokens } from '@/components/wallet-tokens-provider';
 import { listShieldPools, defaultPoolFor, type ShieldPool } from '@/services/shield-pools';
@@ -109,7 +113,7 @@ import { useShareRates, useShareNameText } from '@/hooks/use-share-rates';
 import { previewReshieldInput, previewInputAmount, previewIsIdentity, previewOutputUsd, redeemedSwapInputToken } from '@/services/swap-preview-input';
 import { sizeConvertingDeposit } from '@/services/cross-pay-sizing';
 import { useTxActivity } from '@/components/tx-activity-provider';
-import { INLINE_OP_HOST_ID } from '@/components/inline-op-portal';
+import { InlineOpHost } from '@/components/inline-op-portal';
 import { requestTokenSheet } from '@/services/token-sheet-host';
 import { registerSwapTabHandoff, clearSwapSendDraft, type SwapTabHandoffRequest } from '@/services/swap-handoff';
 import { swapTabRecipientRoute } from '@/services/swap-tab-recipient';
@@ -124,8 +128,6 @@ import { useWalletUnlockGate } from '@/hooks/use-wallet-unlock-gate';
 import { StellarLabelRetryNotice } from '@/components/stellar-label-retry';
 import { isStellarAccountAddress } from '@/services/stellar/stellar-request';
 import { useBackHandler } from '@/hooks/use-back-handler';
-import { NATIVE_MOCK_ACTIVE } from '@/constants/native-mock';
-import { getNativeMockWalletBalance } from '@/services/native-mock-data';
 import { maxShieldAmountWei } from '@/services/wallet-tx-fees';
 import { createLayoutPassBudget, createWidthDamper } from '@/services/layout-pass-budget';
 import { Pill } from '@/components/ui/pill';
@@ -145,7 +147,7 @@ import { pagerResyncTarget } from '@/services/hub-pager-sync';
 //
 // Measured (1440px, disconnected): Swap is the tallest tab, at 440 with a
 // RelaySwaps processor configured. Without one the tab is not offered at all.
-const HUB_ZONE_MIN_H = 440;
+
 // Gap between pager pages — visible only mid-swipe (it lives in the card's
 // clipped overflow, so a settled page shows no inset at all).
 const PAGE_GUTTER = 28;
@@ -193,16 +195,8 @@ const SWAP_ADDRESS_RE = /^0x[0-9a-fA-F]{40}$/;
 /** The zero address is well-formed but is never a real destination. */
 const SWAP_ZERO_ADDRESS = '0x0000000000000000000000000000000000000000';
 
-// RN-Web 0.21 DOES convert inline shadow* to a web box-shadow (preprocess →
-// createBoxShadowValue), so the StyleSheet baseline renders the card/CTA glows
-// on web too — gating them native-only drops a real (but sub-tolerance:
-// radius 20-32 at 0.1-0.25 alpha) web shadow; accepted and documented in
-// workflows/plans/nativewind-p2-gates.md. The selected-tab glow below is the
-// one that crossed tolerance, so it gets an explicit web boxShadow instead.
-const NATIVE_SHADOW = Platform.OS !== 'web';
+// Card and CTA elevation is native-only. Selected tabs use the shared solid fill.
 const WEB = Platform.OS === 'web';
-const PICKER_TRANSITION_MS = 220;
-
 /**
  * The front door. One centered card, Uniswap-shaped: pick an action, pick a
  * token, type a number, press the big green button. Everything heavier
@@ -214,8 +208,129 @@ function destinationPoolSymbol(symbol: string, payChain: number): string {
   try { return defaultPoolFor(symbol, payChain).symbol; } catch { return getChainConfig(payChain)?.nativeCurrency.symbol ?? symbol; }
 }
 
+const ActiveActionPage = createContext(false);
+const ActionPageRenderer = createContext<(action: Action) => React.ReactNode>(() => null);
+
+function ActiveInlineOpHost({ needsConnection }: { needsConnection: boolean }) {
+  return <InlineOpHost active={useContext(ActiveActionPage)} needsConnection={needsConnection} />;
+}
+
+/** Keep swipe previews mounted. Reconcile offscreen forms after the active input paints. */
+function ActionPageContent({ action, active }: {
+  action: Action;
+  active: boolean;
+}) {
+  // Paint the selected form before building the four offscreen swipe previews.
+  const render = useContext(ActionPageRenderer);
+  const deferredRender = useDeferredValue(render, null);
+  const renderPage = active ? render : deferredRender;
+  return useMemo(() => renderPage?.(action) ?? null, [action, renderPage]);
+}
+
+const ActionPagerPages = memo(function ActionPagerPages({ visibleActions, action, pagerW, pageRefs, isFocused, setPageHeights }: {
+  visibleActions: typeof ACTIONS; action: Action; pagerW: number; isFocused: boolean;
+  pageRefs: ReadonlyMap<Action, (node: View | null) => void>;
+  setPageHeights: React.Dispatch<React.SetStateAction<Partial<Record<Action, number>>>>;
+}) {
+  return visibleActions.map((x) => (
+    <View
+      key={x.key}
+      testID={`hub-page-${x.key}`}
+      ref={pageRefs.get(x.key)}
+      /* nw-keep(measured-or-inset): each page is exactly one measured pager width */
+      style={{ width: pageStride(pagerW), paddingLeft: PAGE_EDGE, paddingRight: PAGE_GUTTER, alignSelf: 'flex-start' }}
+      onLayout={WEB ? undefined : (event) => {
+        const height = event.nativeEvent.layout.height;
+        if (height <= 0) return;
+        setPageHeights((previous) => previous[x.key] === height ? previous : { ...previous, [x.key]: height });
+      }}
+      className="gap-[12px]"
+      // Every page stays mounted (the pager scrolls between them),
+      // so a screen reader on the Send tab could still walk the
+      // Shield page's off-screen text. Hide inactive pages from the
+      // a11y tree on every platform; visuals are untouched.
+      aria-hidden={x.key !== action}
+      accessibilityElementsHidden={x.key !== action}
+      importantForAccessibility={x.key === action ? 'auto' : 'no-hide-descendants'}
+    >
+      <ActiveActionPage.Provider value={isFocused && x.key === action}>
+        <ActionPageContent action={x.key} active={action === x.key} />
+      </ActiveActionPage.Provider>
+    </View>
+  ));
+});
+
+function InlineWalletPicker({ picker, open, onClose, error }: {
+  open: boolean;
+  picker: ReturnType<typeof useWalletPicker>;
+  onClose: () => void;
+  error?: string | null;
+}) {
+  const [showAccountKey, setShowAccountKey] = useState(false);
+  if (!open && showAccountKey) setShowAccountKey(false);
+  return (
+    <>
+      <View className={`flex-row items-center gap-[12px] ${DIALOG_HEADER_BOTTOM}`}>
+        <View className="min-w-0 flex-1"><DialogTitle>{walletPickerTitle(picker, showAccountKey)}</DialogTitle></View>
+        <ModalCloseButton onPress={onClose} accessibilityLabel="Close wallet picker" />
+      </View>
+      <WalletPickerBody picker={picker} showAccountKey={showAccountKey} setShowAccountKey={setShowAccountKey} onClose={onClose} error={error} />
+    </>
+  );
+}
+
+/** The active face sets the card's natural height. Desktop fit observes its outer box. */
+function ActionCardFrame({ surface, isFocused, onTargetHeight, children }: {
+  surface: ViewStyle;
+  isFocused: boolean;
+  onTargetHeight?: (height: number) => void;
+  children: React.ReactNode;
+}) {
+  const { colorScheme } = useTheme();
+  // The card clips its faces (overflow hidden, height pinned to the active
+  // face), yet a browser still scrolls a clipped box to bring a focused
+  // descendant into view. Pressing Withdraw did exactly that and slid the tab
+  // bar out of the card. A clip box should never scroll, so undo it.
+  const hubCardRef = useRef<View>(null);
+  useEffect(() => {
+    if (!WEB) return;
+    const node = hubCardRef.current as unknown as HTMLElement | null;
+    if (!node) return;
+    const unscroll = () => { if (node.scrollTop !== 0) node.scrollTop = 0; };
+    node.addEventListener('scroll', unscroll);
+    return () => node.removeEventListener('scroll', unscroll);
+  }, []);
+
+  useLayoutEffect(() => {
+    if (!WEB || !isFocused || !onTargetHeight) return;
+    const card = hubCardRef.current as unknown as HTMLElement | null;
+    if (!card) return;
+    const observer = new ResizeObserver(([entry]) => {
+      const height = entry.borderBoxSize?.[0]?.blockSize ?? card.offsetHeight;
+      if (height > 0) onTargetHeight(height);
+    });
+    observer.observe(card, { box: 'border-box' });
+    return () => observer.disconnect();
+  }, [isFocused, onTargetHeight]);
+
+  return (
+    // nw-keep(platform-css): the active surface and shared card shadow follow the theme.
+    <View
+      testID="hub-card"
+      ref={hubCardRef}
+      className="w-full overflow-hidden rounded-card border"
+      style={[
+        surface,
+        // The shared soft shadow every card and dropdown wears.
+        CARD_SHADOW[colorScheme],
+      ]}
+    >
+      {children}
+    </View>
+  );
+}
+
 export function ActionHub({
-  landing = false,
   onEngage,
   onInputFocus,
   onInputBlur,
@@ -227,8 +342,6 @@ export function ActionHub({
    * instead of the chain's first token (a USDC pool page used to open on ETH).
    */
   pool?: { symbol: string; chainId: number };
-  /** Simplify visitor controls and captions; entered amounts expand the Shield form. */
-  landing?: boolean;
   onEngage?: () => void;
   /**
    * The amount field's own focus/blur pair. Kept separate from onEngage, which
@@ -239,9 +352,7 @@ export function ActionHub({
   onInputFocus?: () => void;
   onInputBlur?: () => void;
   /**
-   * The height the card is settling to, reported once per change. On web the
-   * card animates its height, so a layout measurement can catch a frame of the
-   * face it is leaving; this value never does.
+   * Natural border-box height of the active card, before desktop scaling.
    */
   onTargetHeight?: (height: number) => void;
 }) {
@@ -249,21 +360,19 @@ export function ActionHub({
   const colors = Colors[colorScheme];
   const { data, isLoading: poolsLoading } = usePools();
   const { openDepositModal, startInlineDeposit, resetInlineDeposit, flow: depositFlow } = useDepositModal();
-  const { width: winWidth } = useWindowDimensions();
+  const isFocused = useIsFocused();
+  const winWidth = useWindowLayout(size => size.width, isFocused);
   // Phone web (the bottom tab bar is up): a tighter widget so the primary
   // button lands above the fold at 360x740 and up (Ameen, 2026-10-15).
   // Desktop and native keep their spacing.
-  const tight = Platform.OS === 'web' && compactPhoneLayout(winWidth);
-  const heroText = tight ? 'text-[34px] leading-[42px]' : 'text-[44px] leading-[52px]';
-  const outText = tight ? 'text-[26px] leading-[32px]' : 'text-[44px] leading-[52px]';
-  const outCard = tight ? 'gap-[6px] px-[16px] py-[12px]' : 'gap-[12px] px-[16px] py-[20px]';
+  const tight = compactPhoneLayout(winWidth);
   const { openWithdrawModal, closeWithdrawModal, inlineActive: withdrawInline, isOpen: withdrawIsOpen, inlineStep: withdrawStep, syncInlineAmount: syncWithdrawAmount, inlineAmount: withdrawAmount, inlineToken: withdrawToken, syncInlineToken: syncWithdrawToken, spendabilityLoading: withdrawSpendabilityLoading, spendabilityError: withdrawSpendabilityError, retrySpendability, getSpendableBalanceWei: getWithdrawSpendableBalanceWei, getWithdrawMaxWei } = useWithdrawModal();
   const { openTransferModal, closeTransferModal, inlineActive: transferInline, isOpen: transferIsOpen, syncInlineAmount: syncTransferAmount, getTransferMaxWei, inlineStep: transferStep, inlineAmount: transferAmount, inlineToken: transferToken, syncInlineToken: syncTransferToken } = useTransferModal();
   const { openSwapModal, closeSwapModal, isOpen: swapIsOpen, inlineActive: swapInline, inlineStep: swapStep, inlineIsQuoting: swapIsQuoting, inlineSend: swapInlineSend, inlineRecipientRegistration: swapRecipientRegistration, syncInlineForm: syncSwapForm, inlineQuotedNet: swapQuotedNetRaw, inlineSlippage: swapSlippage } = useSwapModal();
   const {
     openRequestPaymentModal, closePaymentRequestModal,
     inlineActive: requestInline, isOpen: requestIsOpen,
-    requestToken, requestAmount, requestCreated, requestRateLoading,
+    requestToken, requestAmount, requestCreated, isBusy: requestBusy,
     syncInlineRequestForm: syncRequestForm,
   } = usePaymentRequestModal();
   // Desktop web runs every operation INSIDE this card (modal-less); the
@@ -286,7 +395,6 @@ export function ActionHub({
   // recording, 2026-09-04; codex reproduced 29 open/close cycles in 1.5s with
   // two hubs, 1 open and 0 closes with these guards). Only the focused hub may
   // open, close or host a flow.
-  const isFocused = useIsFocused();
   const navigation = useNavigation();
   const params = useLocalSearchParams<{ action?: string | string[]; hubAction?: string | string[]; hubHandoff?: string | string[] }>();
   const rawHubAction = Array.isArray(params.hubAction) ? params.hubAction[0] : params.hubAction;
@@ -333,12 +441,63 @@ export function ActionHub({
   }, []);
   // Each page's amount field width, so a long exact figure (Max on an
   // 18-decimals pool) shrinks to fit beside the pool pill instead of clipping.
-  const [amountFieldWidths, setAmountFieldWidths] = useState<Partial<Record<Action, number>>>({});
 
   // Pager callbacks read these through refs so the scroll handler stays
   // stable while the resolved action/setter live later in the component.
   const actionRef = useRef<Action>('shield');
   const setActionRef = useRef<(a: Action) => void>(() => {});
+  const { identityMode, keysReady, sessionAddress } = usePoolSession();
+  // Per-tab amounts (QA 2026-08-18): each action keeps its own entry — 0.1
+  // typed on Shield must not prefill Withdraw. One map, keyed by the live
+  // action (via actionRef so functional updates hit the tab that's showing).
+  const [amounts, setAmounts] = useState<Partial<Record<Action, string>>>({});
+  const setAmount = useCallback((next: string | ((prev: string) => string)) => {
+    setAmounts((m) => {
+      const key = actionRef.current;
+      const prev = m[key] ?? '';
+      const value = typeof next === 'function' ? next(prev) : next;
+      return value === prev ? m : { ...m, [key]: value };
+    });
+  }, []);
+  // Same write, for a tab named explicitly. The flows below settle and get
+  // reopened while the user may be looking at another tab, so those writes
+  // must not land on whichever card happens to be visible.
+  const setAmountFor = useCallback((key: Action, value: string) => {
+    setAmounts((m) => ((m[key] ?? '') === value ? m : { ...m, [key]: value }));
+  }, []);
+
+  /**
+   * The last amount the HUB pushed into each provider.
+   *
+   * The card and the inline flow keep two copies of the figure, and the mirror
+   * effects below adopt the provider's copy. They used to adopt it only while
+   * the card's own copy was empty, which meant anything the PROVIDER computed
+   * after the first keystroke never reached the card: QA #4, where the 75% tab
+   * moved the receive box while the big number stayed on the full balance. Max
+   * and the presets had the same hole.
+   *
+   * Dropping that guard outright would fight the user's typing instead: each
+   * keystroke pushes down, the provider echoes back a keystroke late, and the
+   * echo would overwrite what they had just typed. So the guard becomes "ignore
+   * the echo of my own push", which blocks exactly the loop and nothing else.
+   *
+   * The echo is CONSUMED (the ref is cleared) the moment it is matched. Left
+   * set, the ref kept the last typed text forever, and a later figure the
+   * provider computed on its own (Max, a preset, the 75% escape) that happened
+   * to equal it was thrown away as "my echo" (codex, 2026-09-04).
+   */
+  const pushedWithdrawRef = useRef<string | null>(null);
+  const pushedTransferRef = useRef<string | null>(null);
+  const pushWithdrawAmount = useCallback((text: string) => {
+    pushedWithdrawRef.current = text;
+    syncWithdrawAmount(text);
+  }, [syncWithdrawAmount]);
+  const pushTransferAmount = useCallback((text: string) => {
+    pushedTransferRef.current = text;
+    syncTransferAmount(text);
+  }, [syncTransferAmount]);
+
+  const refetchWalletBalanceRef = useRef<() => void>(() => {});
   const setAction = (a: Action) => {
     if (tabsDisabled) return;
     // A pager-settle callback queued before this route lost focus must not
@@ -359,7 +518,7 @@ export function ActionHub({
       resetInlineDeposit();
       if (depositFlow.step === 'success') {
         setAmount('');
-        refetchWalletBalance();
+        refetchWalletBalanceRef.current();
       }
     }
     // A different tab's layout effect transfers ownership before paint.
@@ -379,27 +538,8 @@ export function ActionHub({
       ? { action: undefined, hubAction: a }
       : livePanel ? { action: a, hubAction: undefined, panel: livePanel } : { action: a, hubAction: undefined });
   };
-  setActionRef.current = setAction;
+  useLayoutEffect(() => { setActionRef.current = setAction; });
   const panel = useExplorePanel();
-  // Per-tab amounts (QA 2026-08-18): each action keeps its own entry — 0.1
-  // typed on Shield must not prefill Withdraw. One map, keyed by the live
-  // action (via actionRef so functional updates hit the tab that's showing).
-  const [amounts, setAmounts] = useState<Partial<Record<Action, string>>>({});
-  const setAmount = useCallback((next: string | ((prev: string) => string)) => {
-    setAmounts((m) => {
-      const key = actionRef.current;
-      const prev = m[key] ?? '';
-      const value = typeof next === 'function' ? next(prev) : next;
-      return value === prev ? m : { ...m, [key]: value };
-    });
-  }, []);
-  // Same write, for a tab named explicitly. The flows below settle and get
-  // reopened while the user may be looking at another tab, so those writes
-  // must not land on whichever card happens to be visible.
-  const setAmountFor = useCallback((key: Action, value: string) => {
-    setAmounts((m) => ((m[key] ?? '') === value ? m : { ...m, [key]: value }));
-  }, []);
-
   // Unified chain/wallet routing: the hub must treat a connected Sui wallet as
   // connected (wagmi alone reports Sui-only users as disconnected) and offer
   // the ACTIVE chain's asset list, not the EVM one.
@@ -410,7 +550,7 @@ export function ActionHub({
   // `isSuiChain` / `isStellar` explicitly.
   const isSui = isSuiChain || isStellar;
   const stellarWallet = useStellarWallet();
-  const { open: openStellarWalletPicker } = useWalletConnectModal();
+  const openStellarWalletPicker = useOpenWalletPicker();
   const { data: stellarBalance, refetch: refetchStellarBalance } = useStellarBalance(isStellar && stellarWallet.isConnected ? stellarWallet.address : null);
   const stellarDepositMax = useStellarDepositMax(stellarBalance?.spendable ?? 0n);
   const { toast } = useToast();
@@ -454,7 +594,7 @@ export function ActionHub({
   const { openFinishSetup } = useKeystoreRegistrationModal();
   // A hidden recipient must neither block Connect Wallet nor reach a deposit.
   // Stellar deposits for another REGISTERED Stellar account (G...); Sui has no depositFor.
-  const shieldRecipientEnabled = shieldRecipientOpen && !isSuiChain && (!landing || walletConnected);
+  const shieldRecipientEnabled = shieldRecipientOpen && !isSuiChain;
   const shieldRecipientInvalid = shieldRecipientEnabled
     && (isStellar
       ? !isStellarAccountAddress(shieldRecipient.trim())
@@ -469,7 +609,8 @@ export function ActionHub({
   // Gate the Swap tab on the chain the swap modal ACTS ON (the app's
   // selection) — gating on the wagmi store chain advertised a tab whose modal
   // then ran against a different chain whenever the two split.
-  const swapAvailable = intentSwapsEnabledForChain(activeChainId) && !isSui;
+  const swapAvailable = useMemo(() => !isSui && intentSwapsEnabledForChain(activeChainId)
+    && hubTokenCatalog('swap', activeChainId, NO_HOLDINGS).length > 0, [activeChainId, isSui]);
   // A chain without a working intent route has no Swap destination to offer.
   const swapSurface = swapSurfaceEnabled();
   const swapVisible = swapSurface && swapAvailable;
@@ -487,7 +628,7 @@ export function ActionHub({
   const panelSelection = pool ? null : (panel?.selection ?? null);
   const [assetSelection, setAssetSelection] = useState(() => ({
     byAction: {
-      shield: landing ? 'USDC' : 'ETH',
+      shield: 'ETH',
       ...(panelSelection?.assetSymbol ? { [action]: panelSelection.assetSymbol } : {}),
     } as Partial<Record<Action, string>>,
     panelSelection,
@@ -500,7 +641,7 @@ export function ActionHub({
       panelSelection,
     });
   }
-  const token = assetSelection.byAction[action] ?? (action === 'shield' && landing ? 'USDC' : action === 'withdraw' || action === 'send' ? emptySpendToken(activeChainId)?.symbol ?? 'ETH' : 'ETH');
+  const token = assetSelection.byAction[action] ?? (action === 'withdraw' || action === 'send' ? emptySpendToken(activeChainId)?.symbol ?? 'ETH' : 'ETH');
   const setToken = useCallback((symbol: string) => {
     setAssetSelection((previous) => ({
       ...previous,
@@ -539,7 +680,7 @@ export function ActionHub({
   ]);
 
   // --- Pager wiring (tabs switch in place; touch pans) ---
-  actionRef.current = action;
+  useLayoutEffect(() => { actionRef.current = action; });
   const amount = amounts[action] ?? '';
 
   // DEV-553 (Mike, Android MetaMask webview): with an amount typed, a
@@ -550,6 +691,7 @@ export function ActionHub({
   const [ctaRevealTick, setCtaRevealTick] = useState(0);
   // After blur the page leaves typing mode and grows back below the hub over
   // the next renders; until then there is nothing to scroll.
+  const reducedMotion = useReducedMotion();
   const CTA_REVEAL_DELAY_MS = 300;
   useEffect(() => {
     if (!WEB || !tight || amountFieldFocused.current) return;
@@ -575,11 +717,11 @@ export function ActionHub({
           if ((overflowY === 'auto' || overflowY === 'scroll') && scroller.scrollHeight > scroller.clientHeight) break;
           scroller = scroller.parentElement;
         }
-        (scroller ?? document.scrollingElement ?? document.documentElement).scrollBy({ top: delta, behavior: 'smooth' });
+        (scroller ?? document.scrollingElement ?? document.documentElement).scrollBy({ top: delta, behavior: reducedMotion ? 'instant' : 'smooth' });
       });
     }, CTA_REVEAL_DELAY_MS);
     return () => { clearTimeout(timer); cancelAnimationFrame(raf); };
-  }, [tight, action, amount, ctaRevealTick]);
+  }, [tight, action, amount, ctaRevealTick, reducedMotion]);
 
   // A completed send leaves the form on screen (the flow closes on Done and the
   // hub reopens it below), and the reopen carries the hub's amount straight back
@@ -593,6 +735,7 @@ export function ActionHub({
   // discards a completed amount before the provider resets its step.
   useEffect(() => {
     if (transferStep !== 'success' || transferIsOpen) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- Consume the provider's completion/close transition once. Subsequent user edits must remain intact.
     setAmountFor('send', '');
   }, [transferStep, transferIsOpen, setAmountFor]);
 
@@ -618,6 +761,7 @@ export function ActionHub({
   // settles and adopts the same way. Its form step is called 'withdraw'.
   useEffect(() => {
     if (withdrawStep !== 'success' || withdrawIsOpen) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- Consume the provider's completion/close transition once. Subsequent user edits must remain intact.
     setAmountFor('withdraw', '');
   }, [withdrawStep, withdrawIsOpen, setAmountFor]);
   useEffect(() => {
@@ -627,41 +771,10 @@ export function ActionHub({
     if (withdrawAmount === withdrawEcho) return; // our own echo, consumed (see Send above)
     setAmounts((m) => (m.withdraw === withdrawAmount ? m : { ...m, withdraw: withdrawAmount }));
   }, [withdrawInline, withdrawStep, withdrawAmount]);
-  /**
-   * The last amount the HUB pushed into each provider.
-   *
-   * The card and the inline flow keep two copies of the figure, and the mirror
-   * effects below adopt the provider's copy. They used to adopt it only while
-   * the card's own copy was empty, which meant anything the PROVIDER computed
-   * after the first keystroke never reached the card: QA #4, where the 75% tab
-   * moved the receive box while the big number stayed on the full balance. Max
-   * and the presets had the same hole.
-   *
-   * Dropping that guard outright would fight the user's typing instead: each
-   * keystroke pushes down, the provider echoes back a keystroke late, and the
-   * echo would overwrite what they had just typed. So the guard becomes "ignore
-   * the echo of my own push", which blocks exactly the loop and nothing else.
-   *
-   * The echo is CONSUMED (the ref is cleared) the moment it is matched. Left
-   * set, the ref kept the last typed text forever, and a later figure the
-   * provider computed on its own (Max, a preset, the 75% escape) that happened
-   * to equal it was thrown away as "my echo" (codex, 2026-09-04).
-   */
-  const pushedWithdrawRef = useRef<string | null>(null);
-  const pushedTransferRef = useRef<string | null>(null);
-  const pushWithdrawAmount = useCallback((text: string) => {
-    pushedWithdrawRef.current = text;
-    syncWithdrawAmount(text);
-  }, [syncWithdrawAmount]);
-  const pushTransferAmount = useCallback((text: string) => {
-    pushedTransferRef.current = text;
-    syncTransferAmount(text);
-  }, [syncTransferAmount]);
-
   const [pagerW, setPagerW] = useState(0);
   // Continuous scroll position drives the shared tab-highlight pill, so the
   // highlight flows between titles in sync with the page under the finger.
-  const pagerScrollX = useRef(new Animated.Value(0)).current;
+  const [pagerScrollX] = useState(() => new Animated.Value(0));
   const [tabsW, setTabsW] = useState(0);
   // Per-tab measured x + width. The tabs are content-proportional (see the tab
   // strip below), so the sliding highlight can no longer be derived from one
@@ -681,57 +794,68 @@ export function ActionHub({
   }, []);
   const pagerRef = useRef<RNScrollView | null>(null);
   const actionIndex = visibleActions.findIndex((x) => x.key === action);
+  const selectionThumb = useMemo(() => {
+    if (!tabsW || !pagerW || !visibleActions.length) return null;
+    const n = visibleActions.length;
+    // Every tab must have reported its geometry, and a stale array from a
+    // previous tab count would place the pill on the wrong label.
+    const laid = tabLayouts.slice(0, n);
+    if (laid.length < n || laid.some((l) => !l)) return null;
+    const cells = laid as { x: number; w: number }[];
+    const stride = pageStride(pagerW);
+    // n === 1 would collapse the interpolation range; the single tab's
+    // own geometry is the answer.
+    const input = n > 1 ? cells.map((_, i) => i * stride) : [0, 1];
+    // Match interaction-tab: 2px horizontal inset leaves 4px between surfaces.
+    const xs = n > 1 ? cells.map((c) => c.x + 2) : [cells[0].x + 2, cells[0].x + 2];
+    const ws = n > 1 ? cells.map((c) => c.w - 4) : [cells[0].w - 4, cells[0].w - 4];
+    return (
+      // nw-keep(animated): pill x and width ride the pager scroll (Animated interpolate)
+      <Animated.View
+        pointerEvents="none"
+        className={`absolute rounded-control bg-selection-surface`}
+        style={[
+          // left: 0 pins the translateX base to the row's border box —
+          // without it an absolute child keeps its STATIC flex position
+          // (after the 4px padding), shifting the pill right by 4px at
+          // every index. The measured x is already row-relative and
+          // includes that padding.
+          { top: 10, bottom: 10, left: 0 },
+          {
+            width: pagerScrollX.interpolate({ inputRange: input, outputRange: ws, extrapolate: 'clamp' }),
+            transform: [{
+              translateX: pagerScrollX.interpolate({ inputRange: input, outputRange: xs, extrapolate: 'clamp' }),
+            }],
+          },
+        ]}
+      />
+    );
+  }, [tabsW, pagerW, visibleActions, tabLayouts, pagerScrollX]);
   // Clicks/history own the selected tab. Scroll events may change it only
   // after a real drag or wheel gesture: layout reflow and scroll-snap also
   // emit scroll events, and must never turn Send into Request on resize.
-  const reducedMotion = WEB && typeof window !== 'undefined'
-    && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const pillPlacedForW = useRef(0);
-  const previousActionIndex = useRef(actionIndex);
   const pagerUserScrolling = useRef(false);
   const pagerScrollTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   // RN Web can deliver its trailing scroll event through an older callback.
   // Resolve that event against the current geometry, not the old page width.
   const pagerGeometry = useRef({ pagerW, visibleActions });
-  pagerGeometry.current = { pagerW, visibleActions };
+  useLayoutEffect(() => { pagerGeometry.current = { pagerW, visibleActions }; });
   useLayoutEffect(() => {
     if (!isFocused) return;
-    const wasGesture = pagerUserScrolling.current;
-    let contentFade: Animation | undefined;
-    const actionChanged = previousActionIndex.current !== actionIndex;
-    previousActionIndex.current = actionIndex;
     pagerUserScrolling.current = false;
     if (pagerScrollTimer.current) clearTimeout(pagerScrollTimer.current);
     if (pagerW > 0 && actionIndex >= 0) {
       const target = actionIndex * pageStride(pagerW);
-      const firstLayoutAtWidth = pillPlacedForW.current !== pagerW;
       // A tab click changes the form in place. Only direct gestures pan the
       // pages; programmatic scroll events never get to select another tab.
       pagerRef.current?.scrollTo({ x: target, animated: false });
-      // Keep the form visible throughout: a small opacity settle softens the
-      // replacement without flashing blank or travelling between pages.
-      const frame = WEB ? pagerFrameNode.current as unknown as HTMLElement | null : null;
-      if (actionChanged && !wasGesture && !firstLayoutAtWidth && !reducedMotion && frame?.animate) {
-        contentFade = frame.animate([{ opacity: 0.85 }, { opacity: 1 }], { duration: 160, easing: 'ease-out' });
-      }
-      pillPlacedForW.current = pagerW;
-      if (firstLayoutAtWidth || reducedMotion || !actionChanged) {
-        pagerScrollX.setValue(target);
-      } else {
-        Animated.timing(pagerScrollX, {
-          toValue: target,
-          duration: TAB_HIGHLIGHT_MOTION.duration,
-          easing: TAB_HIGHLIGHT_MOTION.easing,
-          useNativeDriver: false,
-        }).start();
-      }
+      pagerScrollX.setValue(target);
     }
     return () => {
-      contentFade?.cancel();
       pagerScrollX.stopAnimation();
       if (pagerScrollTimer.current) clearTimeout(pagerScrollTimer.current);
     };
-  }, [actionIndex, pagerW, pagerScrollX, reducedMotion, visibleActions, isFocused]);
+  }, [actionIndex, pagerW, pagerScrollX, visibleActions, isFocused]);
   const onPagerScroll = useCallback((e: { nativeEvent: { contentOffset: { x: number } } }) => {
     const x = e.nativeEvent.contentOffset.x;
     // The selected tab is the only truth: a scroll the user did not make (the
@@ -832,8 +956,7 @@ export function ActionHub({
     setToken(fallback.symbol);
     // A spent amount means nothing in another asset.
     setAmount((a) => (spending ? '' : sanitizeAmountInput(a, fallback.decimals)));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isSui, token, action, tokens, evmTokens, holdings, spendTokenPinned]);
+  }, [isSui, token, action, tokens, evmTokens, holdings, spendTokenPinned, setAmount, setToken]);
 
   const tokenMeta = tokens.find((t) => t.symbol === token) ?? tokens[0];
   // The Sui shape (HubToken) carries no address, and needs none: that chain has
@@ -847,7 +970,8 @@ export function ActionHub({
   // Wallet balance for the Shield tab (the max you can deposit). wagmi v3's
   // useBalance is native-only, so ERC-20s read balanceOf directly — same
   // pattern as the deposit modal. Sui reads the dapp-kit balance instead.
-  const { address: connectedAddress } = useAccount();
+  const { address: walletAddress } = useAccount();
+  const connectedAddress = walletAddress;
   // The chain whose assets this form represents = the selected pool's chain.
   const chainId = activeChainId;
   // A pool page pins its own chain, so a pick from another chain switching in
@@ -923,9 +1047,7 @@ export function ActionHub({
       .filter((id) => id === chainId || crossChainReshieldSupported(chainId, id));
     return allowed.includes(chainId) ? allowed : [chainId, ...allowed];
   }, [chainId, isSui]);
-  useEffect(() => {
-    if (!swapDestinations.includes(swapDestChoice)) setSwapDestChoice(chainId);
-  }, [swapDestinations, swapDestChoice, chainId]);
+  if (!swapDestinations.includes(swapDestChoice)) setSwapDestChoice(chainId);
   // Destinations that can actually receive this sale, in list order. On a chain
   // whose only swap asset is the one being spent (prod mainnet: ETH) the pool
   // chain offers nothing, and the button stayed disabled with "Select token"
@@ -976,24 +1098,22 @@ export function ActionHub({
     // token's decimals rather than carrying an impossible fraction over.
     setAmount((current) => sanitizeAmountInput(current, swapReverseTarget.decimals));
     setSwapOutAddress(previousIn);
-  }, [swapReverseTarget, tokenMeta.symbol, chainId]);
+  }, [swapReverseTarget, tokenMeta.symbol, chainId, setAmount, setToken]);
   // Default to the first candidate, and drop a selection the current input or
   // chain has invalidated — otherwise switching the input to the token you were
   // buying would leave a swap pointing at itself.
-  useEffect(() => {
-    if (swapOutCandidates.length === 0) {
-      if (swapOutAddress !== null) setSwapOutAddress(null);
-      return;
-    }
-    if (!swapOutToken) setSwapOutAddress(swapOutCandidates[0].address);
-  }, [swapOutCandidates, swapOutToken, swapOutAddress]);
+  if (swapOutCandidates.length === 0) {
+    if (swapOutAddress !== null) setSwapOutAddress(null);
+  } else if (!swapOutToken) {
+    setSwapOutAddress(swapOutCandidates[0].address);
+  }
 
   // The Swap tab's flow draws under this card and validates/quotes what the
   // card shows: push every card edit (amount, pair, destination, recipient)
   // into it. Idempotent, and the provider ignores it past the input step.
   useEffect(() => {
-    // The Send tab's swap-send keeps the pair the Send form chose.
-    if (!swapInline || swapInlineSend || swapStep !== 'input') return;
+    // Retained routes share the provider. Only the visible Swap form owns its inputs.
+    if (!isFocused || action !== 'swap' || !swapInline || swapInlineSend || swapStep !== 'input') return;
     syncSwapForm({
       amount,
       tokenAddress: tokenMetaAddress,
@@ -1005,23 +1125,27 @@ export function ActionHub({
       recipient: swapRecipientOpen ? swapRecipient.trim() : '',
       recipientOpen: swapRecipientOpen && swapRecipient.trim() !== '',
     });
-  }, [swapInline, swapInlineSend, swapStep, syncSwapForm, amount, tokenMetaAddress, tokenMeta.symbol, swapOutToken, swapDestChainId, swapRecipientOpen, swapRecipient]);
+  }, [isFocused, action, swapInline, swapInlineSend, swapStep, syncSwapForm, amount, tokenMetaAddress, tokenMeta.symbol, swapOutToken, swapDestChainId, swapRecipientOpen, swapRecipient]);
   // A settled private swap-send spent the Send amount, the same as a settled
   // transfer: the Send form it returns to starts empty.
   useEffect(() => {
     if (swapInlineSend && swapStep === 'success') {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- Settle the external swap-send completion and retire its persisted draft together.
       setAmountFor('send', '');
       clearSwapSendDraft();
     }
   }, [swapInlineSend, swapStep, setAmountFor]);
   // A settled Swap tab payment closes its recipient row too, so the next swap
   // goes to your own account unless the row is opened again.
-  useEffect(() => {
-    if (!swapInlineSend && swapStep === 'success') {
+  const recipientCompletion = !swapInlineSend && swapStep === 'success';
+  const [previousRecipientCompletion, setPreviousRecipientCompletion] = useState(recipientCompletion);
+  if (recipientCompletion !== previousRecipientCompletion) {
+    setPreviousRecipientCompletion(recipientCompletion);
+    if (recipientCompletion) {
       setSwapRecipientOpen(false);
       setSwapRecipient('');
     }
-  }, [swapInlineSend, swapStep]);
+  }
   // Send gets the same live token push (DEV-469). Opening once was not enough:
   // the flow opened on the home chain's token, the provider snapped that to
   // its own default on the wallet's chain, and the pill (BNB) and the spent
@@ -1042,11 +1166,16 @@ export function ActionHub({
     });
     if (next) syncWithdrawToken(next);
   }, [isFocused, action, withdrawInline, withdrawStep, isSui, tokenMeta.symbol, withdrawToken, tokens, syncWithdrawToken]);
-  // Leaving the inline success panel clears the amount, like withdraw.
-  useEffect(() => {
-    if (swapStep !== 'success' || swapIsOpen) return;
-    setAmountFor('swap', '');
-  }, [swapStep, swapIsOpen, setAmountFor]);
+  // A dismissed Swap starts empty, including when the hub immediately reopens
+  // its inline provider. Review/Back stays inside the same open form.
+  const swapForm = action !== 'swap' ? 'away' : swapIsOpen ? 'open' : 'closed';
+  const [previousSwapForm, setPreviousSwapForm] = useState(swapForm);
+  if (previousSwapForm !== swapForm) {
+    setPreviousSwapForm(swapForm);
+    if (swapForm === 'away' || (previousSwapForm === 'open' && swapForm === 'closed')) {
+      setAmountFor('swap', '');
+    }
+  }
   // Estimate the note locally from public cached fee/config/rate inputs and
   // the existing routed market quote. Review replaces it with SDK sizing.
   const feePricing = useFeePricing(chainId);
@@ -1084,6 +1213,7 @@ export function ActionHub({
     enabled: action === 'swap' && !isSui && !!swapOutToken && swapAmountWei > 0n
       && swapPreviewInWei !== null && swapPreviewInWei > 0n && !swapPreviewIdentity
       && intentSwapInputSupported(chainId, swapFromAddress),
+    draftEnded: !amounts.swap || swapStep === 'success',
     paused: swapStep !== 'input' || swapIsQuoting,
     chainId,
     toChainId: swapDestChainId,
@@ -1140,7 +1270,7 @@ export function ActionHub({
   // (services/swap-tab-recipient.ts, a plain pick mapped to its pool share
   // first). Anything else is refused, never a quiet note of your own.
   const swapTabHandoffRef = useRef<(req: SwapTabHandoffRequest) => boolean>(() => false);
-  swapTabHandoffRef.current = (req) => {
+  useLayoutEffect(() => { swapTabHandoffRef.current = (req) => {
     if (!inlineOps || !swapAvailable || isSui || tabsDisabled) return false;
     if (req.tokenSymbol && !intentSwapInputSupported(chainId, getTokenMetadataBySymbol(req.tokenSymbol, chainId)?.address ?? '')) return false;
     const dest = req.destinationChainId !== undefined
@@ -1182,7 +1312,7 @@ export function ActionHub({
     setSwapOutAddress(output?.address ?? null);
     setAction('swap');
     return true;
-  };
+  }; });
   useEffect(() => registerSwapTabHandoff((req) => swapTabHandoffRef.current(req)), []);
 
   // --- Deposit-centric Shield tab (2026-08-18 redesign) ---
@@ -1236,8 +1366,7 @@ export function ActionHub({
       setToken(fallback.symbol);
       setAmount((a) => (spending ? '' : sanitizeAmountInput(a, fallback.decimals)));
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [walletAndPasted, token, tokens, action, isSui, spendTokenPinned]);
+  }, [walletAndPasted, token, tokens, action, isSui, spendTokenPinned, setAmount, setToken]);
   // Apply the pool pick after both token validity checks. On a chain switch
   // they can still see the previous chain's token and queue a native fallback.
   // A handoff from the previous page is applied a tick later and still wins.
@@ -1332,7 +1461,6 @@ export function ActionHub({
     : tokenMeta;
 
   const payTokenAddr = extPayToken?.address ?? getTokenMetadataBySymbol(payMeta.symbol, chainId)?.address;
-  const { identityMode, keysReady, sessionAddress } = usePoolSession();
   const shieldPools = useMemo(() => {
     return [...listShieldPools().filter((pool) => {
       if (isSupersededLegacyPool(pool.symbol, pool.chainId)) return false;
@@ -1370,15 +1498,28 @@ export function ActionHub({
   }, [isSui, shieldPoolPick, shieldPools, poolPickEnabled, payMeta.symbol, chainId, hubYieldProbeVersion]);
   // Share destination presentation without enabling EVM conversion paths for Stellar.
   const shieldDisplayPool = isStellar ? stellarWidgetPools()[0] ?? null : shieldPool;
+  const shieldPoolSuggestion = (() => {
+    if (!shieldPoolPick || !shieldDisplayPool || isStellar) return null;
+    try {
+      const pool = defaultPoolFor(payMeta.symbol, chainId);
+      return pool.symbol === payMeta.symbol && (pool.chainId !== shieldDisplayPool.chainId || pool.symbol !== shieldDisplayPool.symbol) ? pool : null;
+    } catch { return null; }
+  })();
   // Live on-chain APY when the Shield target is a yield-bearing share
   // (ppUSDC / ppUSDT on prod). Null for every plain asset.
   const shieldShareYield = useShareYield({ chainId: shieldPool?.chainId, tokenAddress: shieldPool?.address });
   const shieldHasYield = !!getYieldShareToken(shieldPool?.chainId, shieldPool?.address);
-  // The scheduler already holds all catalogued assets, independent of this tab.
-  const { assetStats: shieldAssetStats } = useAssetStatistics({
-    chainId: shieldPool?.chainId ?? chainId,
-    tokenAddress: shieldPool?.address,
-  });
+  // An explicit pool pick is FULLY sticky (QA 2026-08-18: 'don't switch pool
+  // automatically if I change it once manually') — only another manual pick
+  // replaces it. The defaulting rule covers the no-pick state; a pick parked
+  // on a different chain than the active one renders a caption and blocks
+  // confirm until the network matches.
+  // Pay ≠ pool asset ⇒ the deposit converts via LiFi. Only offered where
+  // flow 1 can route (master flag + assets) and on the pool's own chain.
+  // Read here rather than further down: the cross-chain gate below needs the
+  // identity mode, and the deposit flow refuses a key-owned cross-chain shield
+  // (the session owns the note while the wallet only pays, so the LiFi route
+  // would be quoted against the wrong address).
   // The Swap tab's recipient row, decided against the real route lists
   // (DEV-510). The flow re-checks all of it, plus registration at Review.
   const swapRecipientRoute = swapTabRecipientRoute({
@@ -1412,7 +1553,7 @@ export function ActionHub({
   // The grid has no refetch and no enabled, so a component cannot cause a
   // request at all (hooks/use-all-chains-price-map.ts), which kills the class
   // rather than this one instance.
-  const hubPriceMap = useAllChainsPriceMap(chainId);
+  const { prices: hubPriceMap, pending: pendingPriceChains } = useChainPrices(chainId);
   const balanceDisplay = useBalanceDisplay(chainId);
   // A share has no row of its own in the feed, so every lookup here reads the
   // underlying, as the withdraw and dollar-entry paths below already do.
@@ -1440,7 +1581,7 @@ export function ActionHub({
   // tab. The share amount already reads as ≈ underlying everywhere
   // (tokenAmountLabel), so a dollar figure at the underlying's price is the
   // same approximation the rest of the surface makes.
-  const fiatAsset = action === 'shield' ? payMeta.symbol : action === 'request' ? requestToken.symbol : tokenMeta.symbol;
+  const fiatAsset = action === 'shield' ? payMeta.symbol : action === 'request' ? displayTokenSymbol(requestToken.symbol) : tokenMeta.symbol;
   const fiatSymbol = displayTokenSymbol(fiatAsset);
   // The Request figure is an amount of the COIN (the provider converts it to
   // shares at creation), so it is priced as the coin; the spend tabs hold share
@@ -1452,36 +1593,27 @@ export function ActionHub({
   // opened Withdraw and sent a token-prices request right then. Off the grid it
   // is a map read, so no tab switch, pool pick or token change can emit
   // anything.
-  const shareFiatEntry = isShareSymbol(fiatAsset) && (action === 'withdraw' || action === 'send');
+  const shareFiatEntry = isShareSymbol(fiatAsset) && (action === 'withdraw' || action === 'send' || action === 'swap');
   const fiatShareRate = isShareSymbol(fiatAsset) ? shareRateFor(chainId, getTokenMetadataBySymbol(fiatAsset, chainId)?.address) : undefined;
   const fiatTokenPrice = (fiatShareRate
     ? hubPriceMap[fiatShareRate.underlying.toLowerCase()] ?? hubPriceMap[fiatShareRate.underlyingSymbol] ?? hubPriceMap[fiatSymbol]
     : hubPriceMap[fiatSymbol]) ?? 0;
   const fiatPrice = action === 'shield' ? shieldPayPrice : fiatTokenPrice;
-  const fiatAvailable = isShareSymbol(fiatAsset)
+  const fiatAvailable = shareFiatEntry
     ? !!fiatShareRate && fiatShareRate.assetsPerShare > 0n && Number.isFinite(fiatPrice) && fiatPrice > 0
-    : fiatEntryAvailable({ symbol: fiatSymbol, priceUsd: fiatPrice, isSui });
+    : fiatEntryAvailable({ priceUsd: fiatPrice, isSui });
   // One switch for the whole hub: someone who thinks in dollars thinks in
-  // dollars on every tab. A stablecoin tab simply shows no line (and types
-  // the token), and the choice is waiting on the next priced asset.
+  // dollars on every tab, including when entering a priced stablecoin.
   const [fiatMode, setFiatMode] = useState(false);
   const fiatEntry = fiatAvailable && fiatMode && (!isShareSymbol(fiatAsset) || shareFiatEntry);
-  const [usdInput, setUsdInput] = useState('');
-  // What the last dollar keystroke derived, AND the price it derived it at.
-  // The amount text alone is not enough: switching the token keeps the amount
-  // string (the switch only truncates decimals), so a guard on text alone
-  // early-returns on the new price and leaves the headline reading the old
-  // asset's dollars. The figure submitted is right, the dollars shown are a
-  // lie, and on Withdraw nothing else catches it.
-  const fiatDerived = useRef<{ amount: string; price: number } | null>(null);
   const activeAmountText = action === 'request' ? requestAmount : amount;
-  useEffect(() => {
-    if (fiatDerived.current?.amount === activeAmountText && fiatDerived.current.price === fiatPrice) return;
-    fiatDerived.current = null;
-    setUsdInput(isShareSymbol(fiatAsset)
-      ? tokenToUsdText(String(balanceDisplay(activeAmountText || '0', fiatAmountAsset, chainId).usd), 1)
-      : tokenToUsdText(activeAmountText, fiatPrice));
-  }, [activeAmountText, fiatPrice, fiatAsset, fiatAmountAsset, chainId, balanceDisplay]);
+  // Preserve partially typed dollars only for the asset, price and amount that
+  // produced them. Other edits can render their equivalent immediately.
+  const [usdDraft, setUsdDraft] = useState<{ action: Action; chainId: number; asset: string; price: number; amount: string; text: string } | null>(null);
+  const sameDraft = usdDraft?.action === action && usdDraft.chainId === chainId && usdDraft.asset === fiatAsset
+    && usdDraft.price === fiatPrice && usdDraft.amount === activeAmountText;
+  if (usdDraft && !sameDraft) setUsdDraft(null);
+  const usdInput = sameDraft ? usdDraft.text : fiatEntry && !shareFiatEntry ? tokenToUsdText(activeAmountText, fiatPrice) : '';
   const { openSeedDerivationModal } = useSeedDerivationModal();
   // A wallet identity whose keystore is not derived yet. An account-key identity
   // initializes itself, so it is never "locked" in this sense.
@@ -1535,19 +1667,20 @@ export function ActionHub({
   // through the PPRouter, directly), no conversion may target it (codex,
   // 2026-09-04). Paying from another chain means the bridge executes that call,
   // which a plain native coin cannot take (services/entrypoint-only-route.ts).
-  const shieldPoolClosed = !!shieldPool
-    && !targetAcceptsConversion(
-      getKnownTokenMetadata(shieldPool.address, shieldPool.chainId),
+  const shieldRouteRefusal = shieldPool ? intentTargetRefusal(
+      shieldPool.address,
       shieldPool.chainId,
       isSupersededLegacyPool(shieldPool.symbol, shieldPool.chainId),
       shieldPool.chainId !== chainId,
-    );
+    ) : null;
   // Vault deposits paused (EXPO_PUBLIC_YIELD_DEPOSITS_PAUSED): the destination
   // keeps its identity (the vault pool, never another pool), and the Shield CTA
   // is dead with a one-line reason instead.
+  const directVaultDisabled = payWrapsIntoPool && !!shieldPool
+    && !getConfiguredYieldDeploymentForAsset(shieldPool.chainId, shieldPool.address);
   const shieldDepositsPaused = !!shieldPool
     && getKnownTokenMetadata(shieldPool.address, shieldPool.chainId)?.depositPaused === true;
-  const crossPayAllowed = !!shieldPool && !shieldPoolClosed
+  const crossPayAllowed = !!shieldPool && !shieldRouteRefusal
     && (crossChainShield
       || (shieldPool.chainId === chainId && swapDepositEnabledForChain(chainId)));
   // A deposit for someone else works with the pool's own token, yield pools
@@ -1581,6 +1714,7 @@ export function ActionHub({
     return fresh ? rawShieldQuote : { status: 'loading' as const };
   }, [rawShieldQuote, shieldQuoteKey]);
   const shieldQuoteSeqRef = useRef(0);
+  /* eslint-disable react-hooks/set-state-in-effect -- Start and cancel the debounced external quote as one lifecycle. Its request key prevents stale amounts before paint. */
   useEffect(() => {
     const seq = ++shieldQuoteSeqRef.current;
     if (!crossPayShield || !crossPayAllowed || !shieldPool || !connectedAddress || !payTokenAddr) {
@@ -1621,7 +1755,8 @@ export function ActionHub({
       });
     }, 450);
     return () => { clearTimeout(timer); controller.abort(); };
-  }, [crossPayShield, crossPayAllowed, shieldPool, connectedAddress, payTokenAddr, amount, payMeta.decimals, chainId, shieldQuoteKey]);
+  }, [crossPayShield, crossPayAllowed, shieldPool, connectedAddress, payTokenAddr, amount, payMeta.symbol, payMeta.decimals, chainId, shieldQuoteKey]);
+  /* eslint-enable react-hooks/set-state-in-effect */
   // The pool picker sheet — shared by two surfaces: the Shield tab's
   // DESTINATION pool row and the Withdraw tab's SOURCE pool pill (2026-08-18:
   // withdraw mirrors shield's chain/pool logic).
@@ -1638,47 +1773,6 @@ export function ActionHub({
   // Display headlines use underlying through shareBalanceDisplay; shares appear
   // only in the (i) hint, in fields labelled with the share symbol, or while the
   // rate is unknown. Never print a share count under the underlying symbol.
-  // What the "Shielded" figure describes: the DESTINATION pool on the Shield
-  // tab (the pay token may not even have a pool), the card token elsewhere.
-  const shieldTargetSymbol = action === 'shield' && !isSui && shieldPool ? shieldPool.symbol : tokenMeta.symbol;
-  // Which chain the "Shielded" figure describes: the destination pool's on the
-  // Shield tab (it can sit on another chain), else the chain being acted on.
-  const shieldFigureChainId = action === 'shield' && !isSui && shieldPool ? shieldPool.chainId : activeChainId;
-  const shielded = useMemo(() => {
-    // Chain-matched: the Shielded figure and its tap-to-max describe the
-    // chain being acted on; myPools spans chains now.
-    const pool = data.myPools.find(
-      (p) => p.name.toUpperCase() === shieldTargetSymbol.toUpperCase() && p.chainId === shieldFigureChainId,
-    );
-    const balance = pool ? parseFloat(pool.balanceToken) || 0 : 0;
-    const pending = pool ? parseFloat(pool.pendingToken) || 0 : 0;
-    // Display uses the rounded floats; max-fill must use the exact decimal so
-    // a rounded-up 4dp figure can never overdraw the real note balance.
-    const exact = pool?.balanceTokenExact ?? '0';
-    // A dust balance (exact > 0) must not display as a bare 0 — "Shielded 0"
-    // next to a fillMax that would fill 0.00001 reads as a contradiction.
-    const dust = balance === 0 && /[1-9]/.test(exact);
-    return { balance, pending, exact, dust };
-  }, [data.myPools, shieldTargetSymbol, shieldFigureChainId]);
-  // Per-PAGE figures. The pager renders every visible tab, not just the live
-  // one, and the derivations above key off the LIVE `action`: on a converting
-  // Shield (pool USDC on Optimism, paying ETH) the Send/Swap pages painted
-  // "Shielded balance 0 ETH" and "+23.295 ETH pending" — the pool's figures
-  // under the card token — during every slide and permanently in the a11y
-  // tree (audit, 2026-08-29). Each page now derives its own target.
-  const pageFigures = useMemo(() => {
-    const out = {} as Record<Action, { symbol: string; chainId: number; shielded: { balance: number; pending: number; exact: string; dust: boolean } }>;
-    for (const a of ['shield', 'withdraw', 'send', 'swap', 'request'] as Action[]) {
-      const symbol = a === 'shield' && !isSui && shieldPool ? shieldPool.symbol : tokenMeta.symbol;
-      const cid = a === 'shield' && !isSui && shieldPool ? shieldPool.chainId : activeChainId;
-      const pool = data.myPools.find((p) => p.name.toUpperCase() === symbol.toUpperCase() && p.chainId === cid);
-      const balance = pool ? parseFloat(pool.balanceToken) || 0 : 0;
-      const pending = pool ? parseFloat(pool.pendingToken) || 0 : 0;
-      const exact = pool?.balanceTokenExact ?? '0';
-      out[a] = { symbol, chainId: cid, shielded: { balance, pending, exact, dust: balance === 0 && /[1-9]/.test(exact) } };
-    }
-    return out;
-  }, [data.myPools, isSui, shieldPool, tokenMeta.symbol, activeChainId]);
   // Withdraw's loading flag and max must describe the SAME association-set
   // answer. PoolsProvider has an independent readiness cycle and deliberately
   // trusts ACTIVE notes before it resolves, so pairing its number with the
@@ -1699,7 +1793,32 @@ export function ActionHub({
   const withdrawMaxExact = withdrawMaxWei === null
     ? '0'
     : formatUnits(withdrawMaxWei, tokenMeta.decimals);
-  const withdrawSpendableBalance = parseFloat(withdrawSpendableExact) || 0;
+
+
+  // Three faces show the same holding. Format it once when its pool or public
+  // rate changes. Shield may target another pool, and Withdraw shows only
+  // the amount its provider has proved spendable.
+  const shieldSymbol = !isSui && shieldPool ? shieldPool.symbol : tokenMeta.symbol;
+  const shieldChain = !isSui && shieldPool ? shieldPool.chainId : activeChainId;
+  const pageFigures = useMemo(() => {
+    const holding = (symbol: string, chain: number) => {
+      const pool = data.myPools.find(p => p.chainId === chain && p.name.toUpperCase() === symbol.toUpperCase());
+      const exact = pool?.balanceTokenExact ?? '0';
+      return {
+        symbol, exact, tokenAddress: pool?.tokenAddress,
+        pending: Number.parseFloat(pool?.pendingToken ?? '0') || 0,
+        balanceView: balanceDisplay(exact, symbol, chain, pool?.tokenAddress),
+        pendingView: balanceDisplay(pool?.pendingTokenExact ?? '0', symbol, chain, pool?.tokenAddress),
+      };
+    };
+    const common = holding(tokenMeta.symbol, activeChainId);
+    const shield = shieldSymbol === common.symbol && shieldChain === activeChainId
+      ? common : holding(shieldSymbol, shieldChain);
+    const withdraw = withdrawSpendableExact === common.exact ? common : {
+      ...common, balanceView: balanceDisplay(withdrawSpendableExact, common.symbol, activeChainId, common.tokenAddress),
+    };
+    return { shield, withdraw, send: common, request: common, swap: common };
+  }, [activeChainId, balanceDisplay, data.myPools, shieldChain, shieldSymbol, tokenMeta.symbol, withdrawSpendableExact]);
 
   const publishTokenSheet = useCallback(() => {
     if (!tokenSheetOpen) {
@@ -1931,7 +2050,7 @@ export function ActionHub({
       onClose: () => { setTokenSheetOpen(false); setPayNetwork(null); },
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the probe version is a change signal: an open Shield sheet republishes when a yield underlying verifies
-  }, [tokenSheetOpen, chainId, isSui, isStellar, stellarBalance, isFocused, tokenMeta.symbol, setToken, selectChain, openPoolPageFor, action, walletAndPasted, walletTokensOn, extPayToken, payNetwork, holdings, hubYieldProbeVersion, amount]);
+  }, [tokenSheetOpen, chainId, isSui, isStellar, stellarBalance, isFocused, tokenMeta.symbol, setToken, selectChain, openPoolPageFor, action, walletAndPasted, walletTokensOn, extPayToken, payNetwork, holdings, hubYieldProbeVersion, amount, setAmount, toast]);
 
   // The swap-output picker shares that host: rendered here its scrim would be
   // clipped to the widget for exactly the same reason.
@@ -1959,8 +2078,6 @@ export function ActionHub({
       networks: swapDestinationNetworks(
         swapDeliverableDestinations,
         supportedChainIds.filter((id) => getChainConfig(id)?.chainType === 'evm'),
-        chainId,
-        (id) => swapChainUnavailableReason(id, 'destination', chainId),
         (id) => getChainConfig(id)?.displayName ?? `Chain ${id}`,
       ),
       selectedAddress: swapOutToken?.address ?? '',
@@ -2016,14 +2133,15 @@ export function ActionHub({
   //   - balanceMode 'none': the creator's own holdings are irrelevant here, and
   //     a "—" against every other chain's asset read as "not available to you".
   const [pendingRequestPick, setPendingRequestPick] = useState<{ fromChainId: number; chainId: number; address: string } | null>(null);
+  const consumedRequestPick = useRef<typeof pendingRequestPick>(null);
   useEffect(() => {
-    if (!pendingRequestPick) return;
+    if (!pendingRequestPick || consumedRequestPick.current === pendingRequestPick) return;
     if (pendingRequestPick.chainId !== chainId) {
-      if (pendingRequestPick.fromChainId !== chainId) setPendingRequestPick(null);
+      if (pendingRequestPick.fromChainId !== chainId) consumedRequestPick.current = pendingRequestPick;
       return;
     }
+    consumedRequestPick.current = pendingRequestPick;
     if (!isStellar) syncRequestForm({ tokenAddress: pendingRequestPick.address as `0x${string}`, tokenChainId: chainId });
-    setPendingRequestPick(null);
   }, [pendingRequestPick, chainId, isStellar, syncRequestForm]);
 
   const publishRequestSheet = useCallback(() => {
@@ -2242,7 +2360,7 @@ export function ActionHub({
       onClose: () => { setPoolSheetOpen(false); setPoolSheetNetwork(null); },
     });
     return true;
-  }, [poolSheetOpen, poolSheetNetwork, poolSheetMode, shieldPools, shieldPool, payTokenAddr, chainId, isSui, isStellar, isFocused, selectChain, openPoolPageFor, tokenMeta.symbol, amount, withdrawInline, withdrawStep, reopenInlineFlow, transferInline, setToken, toast, data.myPools, identityMode]);
+  }, [poolSheetOpen, poolSheetNetwork, poolSheetMode, shieldPools, shieldPool, chainId, isSui, isStellar, isFocused, selectChain, openPoolPageFor, tokenMeta.symbol, amount, withdrawInline, withdrawStep, reopenInlineFlow, transferInline, setToken, toast, data.myPools, identityMode]);
 
   useEffect(() => {
     // One host, three possible sheets — whichever picker the user just tapped
@@ -2293,6 +2411,7 @@ export function ActionHub({
     // nothing an observer did not have (same reasoning as the EVM reads).
     if (isStellar) void refetchStellarBalance();
   }, [refetchNativeBalance, refetchErc20Balance, refetchSuiBalance, isStellar, refetchStellarBalance]);
+  useLayoutEffect(() => { refetchWalletBalanceRef.current = refetchWalletBalance; }, [refetchWalletBalance]);
 
   // Vetting fee for the picked asset — the info the modal's review used to
   // carry, now shown live on the form. Read from the entrypoint's on-chain
@@ -2521,14 +2640,12 @@ export function ActionHub({
   }, [depositFlow.step, refetchWalletBalance]);
   // Loading-state truth for the figures below: a query that is enabled but
   // has no data yet must render a dash, not a false zero.
-  // Native mock mode shows the mock account's public balance instead.
-  const mockWalletBalance = NATIVE_MOCK_ACTIVE && !isSui && !isStellar ? getNativeMockWalletBalance(payMeta.symbol) : null;
-  const walletBalanceLoading = mockWalletBalance != null ? false : isStellar
+  const walletBalanceLoading = (isStellar
     ? (stellarWallet.isConnected && stellarBalance == null)
     : isSui
     ? (!!unifiedAddress && suiBalanceData == null)
-    : (!!connectedAddress && (tokenAddress ? erc20BalanceRaw == null : nativeBalance == null));
-  const walletBalanceText = mockWalletBalance ?? (isStellar
+    : (!!connectedAddress && (tokenAddress ? erc20BalanceRaw == null : nativeBalance == null)));
+  const walletBalanceText = (isStellar
     ? (stellarBalance ? formatUnits(stellarBalance.spendable, 7) : '0')
     : isSui
     ? (suiBalanceData ? formatUnits(BigInt(suiBalanceData.totalBalance), 9) : '0')
@@ -2555,10 +2672,7 @@ export function ActionHub({
     if (action !== 'shield') return null;
     if (isStellar) return stellarDepositMax;
     if (isSui) return null;
-    // Native mock mode: size the max from the balance on screen.
-    const balanceWei = mockWalletBalance != null
-      ? parseUnits(mockWalletBalance, payMeta.decimals)
-      : tokenAddress
+    const balanceWei = tokenAddress
         ? ((erc20BalanceRaw as bigint | undefined) ?? 0n)
         : nativeBalance?.value ?? 0n;
     // ONE helper with the deposit check (DEV-542), so Max always passes it.
@@ -2570,7 +2684,7 @@ export function ActionHub({
       crossPay: crossPayShield,
       vettingFeeBps,
     });
-  }, [isSui, isStellar, stellarDepositMax, action, tokenAddress, erc20BalanceRaw, nativeBalance, crossPayShield, hubFeeData, vettingFeeBps, mockWalletBalance, payMeta.decimals, chainId]);
+  }, [isSui, isStellar, stellarDepositMax, action, tokenAddress, erc20BalanceRaw, nativeBalance, crossPayShield, hubFeeData, vettingFeeBps, chainId]);
   const shieldMaxText = shieldMaxWei != null ? formatUnits(shieldMaxWei, payMeta.decimals) : walletBalanceText;
 
   // Tap-to-max: the balance line is the max button. Shield fills the wallet
@@ -2593,8 +2707,8 @@ export function ActionHub({
     : action === 'withdraw'
       ? withdrawMaxExact
     : action === 'send'
-      ? (sendMaxText ?? shielded.exact)
-      : shielded.exact;
+      ? (sendMaxText ?? pageFigures[action].exact)
+      : pageFigures[action].exact;
   const amountField = useShareAmountField({ amount, symbol: tokenMeta.symbol, chainId, maxSharesExact: maxText, capKnown: action === 'withdraw' ? !withdrawBalanceBlocked && withdrawMaxWei !== null : action === 'send' ? sendMaxText !== null && !poolsLoading : true,
     onAmountResolved: (shares) => {
       setAmount(shares);
@@ -2623,10 +2737,8 @@ export function ActionHub({
     else if (transferInline) pushTransferAmount(next);
   };
 
-  // Measure natural content while the outer card animates to the active face.
+  // The active face supplies the card height while switching between the picker and form.
   const picker = useWalletPicker();
-  const { available: passkeyAvailable } = usePasskeyAccount();
-  const [showAccountKey, setShowAccountKey] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
   // Mobile: create the WalletConnect pairing as the picker opens.
   const preparePairing = picker.prepare;
@@ -2634,11 +2746,18 @@ export function ActionHub({
     if (pickerOpen) preparePairing();
   }, [pickerOpen, preparePairing]);
   const [pageHeights, setPageHeights] = useState<Partial<Record<Action, number>>>({});
-  const [formHeight, setFormHeight] = useState<number>();
-  const [pickerHeight, setPickerHeight] = useState<number>();
-  const cardHeight = pickerOpen ? pickerHeight : formHeight;
-  const formNode = useRef<View>(null);
-  const pickerNode = useRef<View>(null);
+  const bindFormFace = useCallback((node: View | null) => {
+    if (WEB && node) {
+      const face = node as unknown as HTMLElement;
+      if (face.inert !== pickerOpen) face.inert = pickerOpen;
+    }
+  }, [pickerOpen]);
+  const bindPickerFace = useCallback((node: View | null) => {
+    if (WEB && node) {
+      const face = node as unknown as HTMLElement;
+      if (face.inert !== !pickerOpen) face.inert = !pickerOpen;
+    }
+  }, [pickerOpen]);
   const pagerFrameNode = useRef<View>(null);
   // Focusing a picker after a network change can scroll the overflow-hidden
   // frame itself. Only the inner pager may scroll; keep its clip box fixed.
@@ -2652,7 +2771,21 @@ export function ActionHub({
   }, []);
 
   const pageNodes = useRef<Partial<Record<Action, View | null>>>({});
-  const [heightMotionReady, setHeightMotionReady] = useState(false);
+  // Keep native and web host refs attached across tab changes. On web each
+  // newly mounted page also needs its initial focusability before paint.
+  const pageRefs = useMemo(() => new Map(visibleActions.map(({ key }) => [key, (node: View | null) => {
+    pageNodes.current[key] = node;
+    if (!WEB || !node) return;
+    const element = node as unknown as HTMLElement;
+    if (element.inert !== (key !== actionRef.current)) element.inert = key !== actionRef.current;
+  }] as const)), [visibleActions]);
+  useLayoutEffect(() => {
+    if (!WEB) return;
+    for (const { key } of visibleActions) {
+      const element = pageNodes.current[key] as unknown as HTMLElement | null;
+      if (element && element.inert !== (key !== action)) element.inert = key !== action;
+    }
+  }, [action, visibleActions]);
 
   // Web onLayout is asynchronous. Resolve the initial pager and active face
   // before paint so the card never displays its tabs-only intermediate height.
@@ -2696,93 +2829,48 @@ export function ActionHub({
       const nextWidth = pagerWidthDamper.current.next(width, pagerW);
       if (nextWidth !== null) {
         if (takeMeasurePass()) setPagerW(nextWidth);
-        return;
       }
     }
-    const page = pageNodes.current[action] as unknown as HTMLElement | null;
-    if (!page) return;
-    const height = page.offsetHeight;
-    if (height <= 0) return;
-    if (height !== pageHeights[action]) {
-      if (takeMeasurePass()) setPageHeights(previous => (previous[action] === height ? previous : { ...previous, [action]: height }));
-      return;
-    }
-    const form = formNode.current as unknown as HTMLElement | null;
-    const back = pickerNode.current as unknown as HTMLElement | null;
-    if (form && form.offsetHeight > 0) setFormHeight(form.offsetHeight);
-    if (back && back.offsetHeight > 0) setPickerHeight(back.offsetHeight);
-  }, [pagerW, action, pageHeights, isFocused, withdrawInline, transferInline, requestInline, swapInline]);
-
-  useEffect(() => {
-    if (!WEB) return;
-    if (!isFocused) {
-      setHeightMotionReady(false);
-      return;
-    }
-    if (formHeight === undefined || heightMotionReady) return;
-    const frame = requestAnimationFrame(() => setHeightMotionReady(true));
-    return () => cancelAnimationFrame(frame);
-  }, [formHeight, heightMotionReady, isFocused]);
-
-  // The card clips its faces (overflow hidden, height pinned to the active
-  // face), yet a browser still scrolls a clipped box to bring a focused
-  // descendant into view. Pressing Withdraw did exactly that and slid the tab
-  // bar out of the card. A clip box should never scroll, so undo it.
-  const hubCardRef = useRef<View>(null);
-  useEffect(() => {
-    if (!WEB) return;
-    const node = hubCardRef.current as unknown as HTMLElement | null;
-    if (!node) return;
-    const unscroll = () => { if (node.scrollTop !== 0) node.scrollTop = 0; };
-    node.addEventListener('scroll', unscroll);
-    return () => node.removeEventListener('scroll', unscroll);
-  }, []);
-
-  const onTargetHeightRef = useRef(onTargetHeight);
+  }, [pagerW, winWidth, isFocused]);
   useLayoutEffect(() => {
-    onTargetHeightRef.current = onTargetHeight;
-  });
-  useEffect(() => {
-    // +2 for the card's border, matching its style height below.
-    if (WEB && isFocused && cardHeight !== undefined) onTargetHeightRef.current?.(cardHeight + 2);
-  }, [cardHeight, isFocused]);
-
-  const [pickerFade] = useState(() => new Animated.Value(0));
-  useEffect(() => {
-    const reduce = Platform.OS === 'web'
-      && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const animation = Animated.timing(pickerFade, {
-      toValue: pickerOpen ? 1 : 0,
-      duration: reduce ? 0 : PICKER_TRANSITION_MS,
-      easing: Easing.out(Easing.cubic),
-      useNativeDriver: Platform.OS !== 'web',
+    if (!WEB || !isFocused) return;
+    const frame = pagerFrameNode.current as unknown as HTMLElement | null;
+    const page = pageNodes.current[action] as unknown as HTMLElement | null;
+    if (!frame || !page) return;
+    // The browser lays out the active page before paint. Keep its clip frame in
+    // sync without sending measurements of all five forms back through React.
+    const fit = (height: number) => {
+      if (height > 0 && frame.style.height !== `${height}px`) frame.style.setProperty('height', `${height}px`);
+    };
+    // The initial observation also runs before paint and uses the completed layout.
+    const observer = new ResizeObserver(([entry]) => {
+      fit(entry.borderBoxSize?.[0]?.blockSize ?? page.offsetHeight);
     });
-    animation.start();
-    return () => animation.stop();
-  }, [pickerOpen, pickerFade]);
+    observer.observe(page, { box: 'border-box' });
+    return () => observer.disconnect();
+  }, [pagerW, action, isFocused]);
+
   // Any usable account acquired elsewhere in the app closes this picker too.
   const pickerAccountReady = walletConnected || (!isSui && identityMode === 'key');
+  const resetPicker = picker.reset;
   useEffect(() => {
     if (pickerAccountReady && pickerOpen) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- A newly acquired external account closes the picker and retires its URL intent together.
       setPickerOpen(false);
-      setShowAccountKey(false);
-      picker.reset();
+      resetPicker();
       retireUiParamEntry('connect');
     }
-  }, [pickerAccountReady, pickerOpen, picker.reset]);
-  const frontOpacity = pickerFade.interpolate({ inputRange: [0, 1], outputRange: [1, 0] });
-  const backOpacity = pickerFade;
-  const closePicker = () => {
+  }, [pickerAccountReady, pickerOpen, resetPicker]);
+  const closePicker = useCallback(() => {
     // Never gate this on pendingId: a rejected WalletConnect deep-link can
     // leave connectAsync hanging until the proposal expires, which would
     // wedge the back link. Abandoning the attempt is safe — reset() clears
     // the picker, and a late success still closes it via the isConnected
     // effect.
     setPickerOpen(false);
-    setShowAccountKey(false);
-    picker.reset();
+    resetPicker();
     retireUiParamEntry('connect');
-  };
+  }, [resetPicker]);
 
   // The wallet picker lives in the URL (`/?connect=1`, a marked entry):
   // browser back returns to the action form; forward reopens the picker.
@@ -2792,7 +2880,9 @@ export function ActionHub({
   const connectParamSeenRef = useRef(false);
   const lastConnectIntentRef = useRef(false);
   const isConnectedRef = useRef(walletConnected);
-  isConnectedRef.current = walletConnected;
+  useLayoutEffect(() => { isConnectedRef.current = walletConnected; });
+  const onEngageRef = useRef(onEngage);
+  useLayoutEffect(() => { onEngageRef.current = onEngage; });
   useEffect(() => {
     if (Platform.OS !== 'web') return;
     const sync = () => {
@@ -2801,10 +2891,9 @@ export function ActionHub({
       lastConnectIntentRef.current = wantsFlip;
       setPickerOpen(wantsFlip);
       // Notify the parent outside React's state updater, which runs during render.
-      if (wantsFlip) onEngage?.();
+      if (wantsFlip) onEngageRef.current?.();
       else {
-        setShowAccountKey(false);
-        picker.reset();
+        resetPicker();
       }
     };
     // A FRESH page load must not land on the wallet picker. `connect=1` sticks
@@ -2821,8 +2910,7 @@ export function ActionHub({
     if (getUiParam('connect') === '1' && !isConnectedRef.current) rebaseUiParamEntry('connect');
     sync();
     return subscribeUiUrl(sync);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [resetPicker]);
   useEffect(() => {
     if (Platform.OS !== 'web' || !pickerOpen || typeof window === 'undefined') return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -2830,8 +2918,7 @@ export function ActionHub({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pickerOpen]);
+  }, [pickerOpen, closePicker]);
   useBackHandler(pickerOpen, closePicker);
 
   const launch = () => {
@@ -2874,8 +2961,8 @@ export function ActionHub({
     }
     switch (action) {
       case 'shield': {
-        if (shieldDepositsPaused) {
-          toast({ title: VAULT_DEPOSITS_PAUSED_MESSAGE, variant: 'destructive' });
+        if (shieldDepositsPaused || directVaultDisabled) {
+          toast({ title: shieldDepositsPaused ? VAULT_DEPOSITS_PAUSED_MESSAGE : 'Vault deposits are disabled in this build.', variant: 'destructive' });
           return;
         }
         // An OPEN recipient field must hold a usable address before anything
@@ -2933,7 +3020,7 @@ export function ActionHub({
           // back pay-token input stays at or under what was typed, and the
           // consent card still shows the exact figures before signing.
           if (!crossPayAllowed) {
-            toast({ title: shieldPoolClosed ? 'Deposits into this pool are currently unavailable.' : `Converting ${displayTokenSymbol(payMeta.symbol)} isn't available on this network.`, variant: 'destructive' });
+            toast({ title: shieldRouteRefusal ?? `Converting ${displayTokenSymbol(payMeta.symbol)} isn't available on this network.`, variant: 'destructive' });
             return;
           }
           if (shieldQuote.status !== 'ok' || !shieldQuote.toAmountMin || !payTokenAddr) {
@@ -3062,15 +3149,14 @@ export function ActionHub({
         }
         break;
       case 'request':
-        openRequestPaymentModal({ inline: inlineOps });
+        openRequestPaymentModal({ inline: inlineOps, initialAmount: requestAmount || undefined });
         break;
     }
   };
 
   // The full operation form from the get-go: selecting a tab opens the flow
   // inline immediately when the session can (connected + keys derived).
-  // Locked/disconnected sessions keep the simple form; the CTA walks the
-  // gates and then lands inline. The previous tab's flow is already closed by
+  // The hub supplies the connect action for a visitor editing the same form. The previous tab's flow is already closed by
   // the time this runs (the one-flow invariant above handles every way the
   // tab can move), so this only ever opens the
   // flow for the tab that now owns the card.
@@ -3078,30 +3164,26 @@ export function ActionHub({
   // assets while a provider is becoming ready.
   const swapRefusedRef = useRef<{ key: string; at: number } | null>(null);
   const autoOpenLatest = useRef({
+    openWithdrawModal, openTransferModal, openRequestPaymentModal, openSwapModal,
     amount, tokenSymbol: tokenMeta.symbol, isSui,
     withdrawInline, withdrawIsOpen, withdrawStep, transferInline, transferIsOpen, transferStep, requestInline, requestIsOpen,
     swapInline, swapIsOpen, swapInlineSend, swapAvailable, chainId,
     swapOutAddress: swapOutToken?.address, swapDestChainId, swapCrossChain,
   });
-  autoOpenLatest.current = {
+  useLayoutEffect(() => { autoOpenLatest.current = {
+    openWithdrawModal, openTransferModal, openRequestPaymentModal, openSwapModal,
     amount, tokenSymbol: tokenMeta.symbol, isSui,
     withdrawInline, withdrawIsOpen, withdrawStep, transferInline, transferIsOpen, transferStep, requestInline, requestIsOpen,
     swapInline, swapIsOpen, swapInlineSend, swapAvailable, chainId,
     swapOutAddress: swapOutToken?.address, swapDestChainId, swapCrossChain,
-  };
+  }; });
   useLayoutEffect(() => {
     // An executing swap is NOT txPending (the swap flow has no beginTx), so
     // gate on it here too: a URL-driven tab change during its proving must
     // not mount a second inline flow next to it (two hosts, one id; Kimi bug 1).
     if (!inlineOps || txPending || pickerOpen || swapExecuting) return;
-    // An account-key session has no wallet but CAN run the relayed EVM flows.
-    // Bailing on `walletConnected` alone meant the inline flow never opened for
-    // one, so Withdraw and Send rendered the hub's amount card with no receive
-    // side, no recipient field and no exact-amount checkbox — the halves that
-    // live in the provider (Pat, 2026-09-01). Same EVM-only reasoning as
-    // launch(): shield still needs a wallet and has its own gate, and on Sui a
-    // key session must still connect a Sui wallet.
-    if (!walletConnected && !(!isSui && identityMode === 'key')) return;
+    // The editable form can mount before a wallet connects. The visitor face
+    // owns the connect action until the selected chain has a usable session.
     // Only the focused route opens flows into the shared provider.
     if (!isFocused) return;
     const tick = () => {
@@ -3111,15 +3193,15 @@ export function ActionHub({
       const latest = autoOpenLatest.current;
       // Watchdog retries use the currently selected action and form state.
       if (actionRef.current === 'withdraw' && !latest.withdrawInline && !latest.withdrawIsOpen) {
-        openWithdrawModal(undefined, { tokenSymbol: latest.tokenSymbol, amount: latest.withdrawStep === 'success' ? undefined : latest.amount || undefined, inline: true });
+        latest.openWithdrawModal(undefined, { tokenSymbol: latest.tokenSymbol, amount: latest.withdrawStep === 'success' ? undefined : latest.amount || undefined, inline: true });
       } else if (actionRef.current === 'send' && !latest.transferInline && !latest.transferIsOpen && !latest.swapInlineSend) {
-        openTransferModal({
+        latest.openTransferModal({
           ...(latest.isSui ? {} : { tokenSymbol: latest.tokenSymbol as 'ETH' | 'USDC' | 'USDT' }),
           amount: latest.transferStep === 'success' ? undefined : latest.amount || undefined,
           inline: true,
         });
       } else if (actionRef.current === 'request' && !latest.requestInline && !latest.requestIsOpen) {
-        openRequestPaymentModal({ inline: true });
+        latest.openRequestPaymentModal({ inline: true });
       } else if (actionRef.current === 'swap' && latest.swapAvailable && !latest.isSui && !latest.swapInline && !latest.swapIsOpen) {
         // The swap flow's slippage / review / result draw under the card; the
         // card owns the pair. Private-only: pinned to reshield.
@@ -3141,29 +3223,34 @@ export function ActionHub({
         const { initialAmount: _typedAmount, ...keyed } = request;
         const key = JSON.stringify({ chainId: latest.chainId, ...keyed });
         const refused = swapRefusedRef.current;
-        if (refused && refused.key === key && Date.now() - refused.at < 3000) return;
-        if (!openSwapModal(request)) swapRefusedRef.current = { key, at: Date.now() };
+        if (refused && refused.key === key && Date.now() - refused.at < 3000) return true;
+        if (!latest.openSwapModal(request)) swapRefusedRef.current = { key, at: Date.now() };
         else swapRefusedRef.current = null;
+      } else {
+        return false;
       }
+      return true;
     };
     // Mount the complete inline form before paint. Delaying the first open
     // exposed a temporary CTA, then an empty portal, then the actual inputs.
     // Keep the idempotent retry for provider readiness changes.
-    tick();
-    const watchdog = setInterval(tick, 600);
+    if (!tick()) return;
+    const watchdog = setInterval(() => {
+      if (!tick()) clearInterval(watchdog);
+    }, 600);
     return () => clearInterval(watchdog);
     // Deliberately NOT keyed on `amount`/token: those sync live below without
     // reopening (which would reset the flow while the user types).
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [requestedAction, inlineOps, txPending, pickerOpen, walletConnected, isSui, identityMode, withdrawInline, transferInline, requestInline, swapInline, swapInlineSend, swapStep, swapExecuting, isFocused, navigation]);
+  }, [action, inlineOps, txPending, pickerOpen, walletConnected, isSui, identityMode, withdrawInline, withdrawIsOpen, transferInline, transferIsOpen, requestInline, requestIsOpen, swapInline, swapIsOpen, swapAvailable, swapInlineSend, swapStep, swapExecuting, isFocused, navigation]);
 
   // Signing out returns the card to its visitor face, as the page does with its
   // panels: a settled flow (a success or error panel, a form) no longer belongs
-  // to anyone, and the opener above will not replace it while signed out. A
+  // to anyone. Reset to Shield before a visitor starts a new draft. A
   // flow still in flight is left to finish first. The reset is latched until it
   // can run, so a sign-out seen mid-flight or while unfocused is not lost.
   // Flows close by `isOpen`, not `inlineActive`: mobile shows the success panel
   // in a sheet, which reports as not inline.
+  const needsConnection = !walletConnected && (isSui || identityMode !== 'key');
   const signedIn = walletConnected || !!sessionAddress;
   const wasSignedInRef = useRef(signedIn);
   const signOutResetPendingRef = useRef(false);
@@ -3175,7 +3262,7 @@ export function ActionHub({
     if (!signOutResetPendingRef.current || tabsDisabled || !isFocused) return;
     signOutResetPendingRef.current = false;
     setAmounts({});
-    setUsdInput('');
+    setUsdDraft(null);
     setShieldRecipientOpen(false);
     setShieldRecipient('');
     setSwapRecipientOpen(false);
@@ -3197,45 +3284,91 @@ export function ActionHub({
     borderColor: colors.border,
   };
 
+  // Quote, balance and typing updates change form content much more often than
+  // pager geometry. Preserve the host elements and their layout handlers.
+  const { guardClaimLeave } = depositFlow;
+  const tabButtons = useMemo(() => visibleActions.map((a, i) => {
+    const selected = a.key === action;
+    return (
+      <ActionTabButton
+        key={a.key}
+        testID={`hub-tab-${a.key}`}
+        accessibilityRole="tab"
+        accessibilityState={{ selected, disabled: tabsDisabled }}
+        aria-selected={selected}
+        onPress={() => guardClaimLeave(() => setActionRef.current(a.key))}
+        disabled={tabsDisabled}
+        onLayout={(e) => setTabLayout(i, e.nativeEvent.layout.x, e.nativeEvent.layout.width)}
+        // Narrow native rows use the existing compact padding before reducing type.
+        selected={selected} compact={tight || (!WEB && winWidth < 390)} narrow={winWidth < 360}
+        // Equal share of the LEFTOVER space, not equal cells: with flex-1
+        // every tab was as wide as the widest label, so "Withdraw" (59px
+        // of text) filled its 60px cell edge to edge on a phone while
+        // "Send" floated in 14px of slack. Growing from the content
+        // instead gives all five the same gutter at every width.
+        // nw-keep(measured-or-inset): content-proportional flex, no class equivalent
+        style={{ flexGrow: 1, flexShrink: 1, flexBasis: 'auto' }}
+      >
+        {a.label}
+      </ActionTabButton>
+    );
+  }), [visibleActions, action, tabsDisabled, tight, winWidth, setTabLayout, guardClaimLeave]);
+
+
   const renderZone = (a: Action) => {
     // This page's own entry. Every page renders at once (the pager shows the
     // neighbours while swiping), and `amount` is the LIVE tab's: a Withdraw max
     // (a share count, 18 decimals) printed on the off-screen Shield page as
     // "Into the $USDC pool … 1752.504386443988721838 USDC" (QA on #72).
     const pageAmount = a === action ? amount : (amounts[a] ?? '');
-    const { symbol: pageTargetSymbol, chainId: pageChainId, shielded: pageShielded } = pageFigures[a];
-    const pagePool = data.myPools.find((p) => p.name.toUpperCase() === pageTargetSymbol.toUpperCase() && p.chainId === pageChainId);
-    const pageBalanceView = balanceDisplay(a === 'withdraw' ? withdrawSpendableExact : pageShielded.exact, pageTargetSymbol, pageChainId, pagePool?.tokenAddress);
-    const pagePendingView = balanceDisplay(pagePool?.pendingTokenExact ?? '0', pageTargetSymbol, pageChainId, pagePool?.tokenAddress);
+    const zeroInput = Number(pageAmount) === 0;
+    const { symbol: pageTargetSymbol, pending, balanceView: pageBalanceView, pendingView: pagePendingView } = pageFigures[a];
+    const privateBalanceLoading = poolsLoading || (keysReady && !data.holdingsReady) || pageBalanceView.loading;
+    const hasPendingShieldBalance = !privateBalanceLoading && pending > 0;
+    const shieldBalance = a === 'shield' && (
+      <HoverHint
+        hint={hasPendingShieldBalance ? (pagePendingView.loading ? 'Pending.' : `+${cardAmount(pagePendingView.text)} pending.`) : null}
+        testID="hub-shielded-pending-hint"
+      >
+        <AmountMetadata numberOfLines={1} testID="hub-shielded-inline" className="min-w-0 shrink">
+          Shielded{' '}
+          <AmountMetadata primary>
+            {/* The figure is looked up by the POOL asset (pageTargetSymbol),
+                so it must be labelled with it too. Labelling it with the
+                pay token read "0 ETH" for a USDC pool paid in ETH
+                (Pat, 2026-08-29). */}
+            {stellarLocked
+              ? 'sign in to view'
+              : privateBalanceLoading
+              ? <InlineFigureSkeleton width={60} height={12} label="Loading shielded balance" />
+              : <FigureText text={groupThousands(cardAmount(pageBalanceView.text))} />}
+          </AmountMetadata>
+          {hasPendingShieldBalance ? (
+            // The affordance: a pending amount exists, hover or tap for it.
+            <Text className="text-[13px] text-warning">{' ●'}</Text>
+          ) : null}
+        </AmountMetadata>
+      </HoverHint>
+    );
     // The single source for the CTA's dead state. It used to be written twice
     // inline (once for `disabled`, once for the opacity class), which is how a
     // condition can be added to the look and not to the behaviour.
     // Still pricing the conversion: a press could only answer "one moment",
     // so the CTA is dead until the quote lands.
-    const shieldPricing = crossPayShield && crossPayAllowed && shieldQuote.status === 'loading';
+    const shieldPricing = !zeroInput && crossPayShield && crossPayAllowed && shieldQuote.status === 'loading';
     const ctaDisabled = ((a === 'withdraw' || a === 'send') && !!amountField.error)
       || (a === 'swap' && (!swapOutToken || swapRecipientBlocks))
-      || (a === 'shield' && (shieldRecipientInvalid || shieldPricing || shieldDepositsPaused
+      || (a === 'shield' && (shieldRecipientInvalid || shieldPricing || shieldDepositsPaused || directVaultDisabled
         || (walletConnected && (!Number.isFinite(Number(pageAmount)) || Number(pageAmount) <= 0))));
-    const compactShield = landing && a === 'shield' && !pageAmount && !shieldRecipientEnabled;
     const active = ACTIONS.find((x) => x.key === a)!;
     // A settling deposit keeps the FORM on screen (input visible, disabled)
     // and swaps only the bottom half (presets/fee/info/CTA) for the progress
     // panel — a full swap left the tall zone mostly empty. A failed tx
     // bounces the provider's step back to the form, restoring the controls.
     const shieldBusy = a === 'shield' && depositFlow.inlineActive && winWidth > 540 && depositFlow.step === 'loading';
-    // Withdraw past the form (review/loading): the amount is locked into the
-    // quote/proof, so the card stays visible but inert.
-    const withdrawBusy = a === 'withdraw' && withdrawInline && (withdrawStep === 'review' || withdrawStep === 'loading');
-    // Swap past the form: the pair is frozen in the quote/proof; its review,
-    // progress and result draw in the host under the (inert) amount card.
+    // The provider owns the quote, amount and receipt after entry.
+    const withdrawBusy = a === 'withdraw' && withdrawInline && withdrawStep !== 'withdraw';
     const swapBusy = a === 'swap' && swapInline && !swapInlineSend && swapStep !== 'input';
-    // Send past the form: 'select-notes' IS the form (amount, recipient, note
-    // picker); every later step has the amount bound into the proof, so the
-    // card stays visible but inert. Same shape as swap. A failed transfer
-    // returns the provider to 'review', which is still past the form and still
-    // inert on purpose — the way back to the amount is that screen's Back,
-    // which sets 'select-notes' and restores the controls.
     const sendBusy = a === 'send' && ((transferInline && transferStep !== 'select-notes')
       // The private swap-send runs under the Send card with the pair and amount
       // the Send form chose; its Edit returns to that form.
@@ -3245,6 +3378,12 @@ export function ActionHub({
     // the header entry, so the receipt never points at a redirect. It also
     // decides which of the receipt's two buttons carries the border.
     const portfolioCtaShown = !isSui;
+    const ReceiptButton = depositFlow.claimReceiptUrl ? SecondaryButton : ActionButton;
+    const startNewDeposit = () => depositFlow.guardClaimLeave(() => {
+      resetInlineDeposit();
+      setAmount('');
+      refetchWalletBalance();
+    });
     const isRequestCard = a === 'request';
     // Whether this face shows the recommended-amount chips (the same test the
     // header slot runs); drives the header's alignment too, since the chips
@@ -3253,31 +3392,80 @@ export function ActionHub({
     // availability above are the ACTIVE tab's: only that face wears them, or
     // an offscreen Request face on USDC would show a dollar line meant for
     // Shield's ETH.
-    const zoneFiatAvailable = a === action && fiatAvailable && (!shareFiatEntry || amountField.usdAvailable);
+    const zoneFiatAvailable = a === action && fiatAvailable && (!isShareSymbol(fiatAsset) || shareFiatEntry) && (!shareFiatEntry || amountField.usdAvailable);
     const zoneFiatEntry = a === action && fiatEntry && (!shareFiatEntry || amountField.usdAvailable);
     // Send has no chips (Mike, 2026-09-18): a transfer is for the amount
     // someone is owed, not a privacy-shaped round figure.
-    const presetsShown = !compactShield && ((a === 'shield' && !shieldBusy) || a === 'withdraw') && !isSuiChain;
-    // The grey line under the figure in dollar mode: the token amount, worded
-    // the way this face words its asset (a share carries its ≈).
+    const presetsShown = ((a === 'shield' && !shieldBusy) || a === 'withdraw') && !isSuiChain;
+    // Dollar entry keeps the equivalent token amount beneath the figure.
     const fiatTokenLine = a === 'shield'
       ? `${amount || '0'} ${displayTokenSymbol(payMeta.symbol)}`
       : a === 'request'
         ? `${requestAmount || '0'} ${displayTokenSymbol(requestToken.symbol)}`
         : `${amountField.value || '0'} ${amountField.unitLabel}`;
     // A created request is frozen into its payload and its pay link: the figure
-    // stays visible but inert. The PILL stays live — switching the token is the
-    // documented way back to the form.
+    // belongs to the receipt until Done returns to the form.
     const requestFrozen = isRequestCard && requestCreated;
     // The overlay owns the form while it is up (a re-issue, or ?modal=request):
     // the card behind shows the same figures but cannot edit them.
-    const requestOverlayOwns = isRequestCard && requestIsOpen && !requestInline;
+    const requestOverlayOwns = isRequestCard && requestIsOpen && (!requestInline || requestBusy);
+    const equivalentPending = !zoneFiatAvailable && a === action && !isSui
+      && (pendingPriceChains.has(chainId) || (isShareSymbol(fiatAsset) && swapRatesLoading));
+    const showInputEquivalent = (zoneFiatAvailable || equivalentPending) && !zoneBusy && !requestFrozen && !requestOverlayOwns;
     // The amount presets, shared by Shield / Withdraw / Send. Built here so
     // the header can caption them without duplicating the chip. In dollar
     // mode a chip reads as dollars but still fills the token preset, which
     // the dollar text then follows.
-    const presetChips = (a === 'shield' ? shieldPresets : withdrawPresets).map((preset) => {
-      const activePreset = a === 'withdraw' && isShareSymbol(tokenMeta.symbol) ? amountField.value === preset : amount === preset;
+    const shieldRecipientFields = a === 'shield' && shieldRecipientOpen && <>
+          {shieldRecipientOpen ? (
+            <AddressAutocomplete value={shieldRecipient} onSelect={setShieldRecipient} formats={isStellar ? ['stellar'] : ['evm']} testID="hub-shield-recipient">
+            {(bind) => (
+            <RecipientField
+              {...bind}
+              invalid={!!(shieldRecipient && (isStellar ? !isStellarAccountAddress(shieldRecipient.trim()) : !SWAP_ADDRESS_RE.test(shieldRecipient.trim())))}
+              // nw-keep(platform-css): web-only outlineStyle:'none' removes the focus ring — no className path; empty on native
+              style={WEB_NO_OUTLINE}
+              value={shieldRecipient}
+              onChangeText={setShieldRecipient}
+              // Any EVM address: a registered one is announced to, an
+              // unregistered one gets a claim link (the hint below says which).
+              placeholder={isStellar ? 'Recipient Stellar address (G…)' : 'Recipient 0x address'}
+              // nw-keep(data-color): placeholder color is a TextInput sink (theme token, no className path)
+              placeholderTextColor={colors.textSecondary}
+              autoCapitalize="none"
+              autoCorrect={false}
+              testID="hub-shield-recipient-input"
+            />
+            )}
+            </AddressAutocomplete>
+          ) : null}
+          {/* DEV-570: no ENS on any recipient field (never looked up). */}
+          {shieldRecipientOpen && !isStellar && isPotentialEnsName(shieldRecipient) ? (
+            <FieldFeedback testID="hub-shield-recipient-ens">{ENS_UNSUPPORTED_MESSAGE}</FieldFeedback>
+          ) : null}
+          {shieldRecipientOpen && shieldRecipientConflict ? (
+            <FieldFeedback tone="warning" testID="hub-shield-recipient-conflict">
+              {shieldRecipientConflict}
+            </FieldFeedback>
+          ) : shieldRecipientOpen && shieldRecipientHint ? (
+            <View className="gap-[2px]" testID="hub-shield-recipient-hint">
+              <Text className={`font-pp-sans text-[14px] leading-[20px] ${shieldRecipientHint.tone === 'warning' ? 'text-warning' : 'text-text-muted'}`}>
+                {shieldRecipientHint.text}
+              </Text>
+              {shieldRecipientHint.learnMore ? (
+                <Pressable
+                  onPress={() => Linking.openURL(UNREGISTERED_DEPOSIT_DOCS_URL)}
+                  accessibilityRole="link"
+                  hitSlop={6}
+                  testID="hub-shield-recipient-learn-more"
+                >
+                  <Text className="font-pp-sans-medium text-[12px] leading-[17px] text-primary underline">{LEARN_MORE_UNREGISTERED_LABEL}</Text>
+                </Pressable>
+              ) : null}
+            </View>
+          ) : null}
+    </>;
+    const presetChips = presetsShown && (a === 'shield' ? shieldPresets : withdrawPresets).map((preset) => {
       // Withdraw: a preset above the spendable ceiling is greyed
       // and answers a tap with the ceiling instead of filling an
       // amount the form would only reject (QA 2026-09-18). An
@@ -3286,9 +3474,8 @@ export function ActionHub({
         && (amountField.presetExceedsMax(preset)
           ?? presetExceedsWithdrawMax(preset, withdrawPresetMaxWei, tokenMeta.decimals));
       return (
-        <Pressable
+        <AmountPreset
           key={preset}
-          accessibilityState={{ disabled: outOfReach || (a === 'withdraw' && withdrawBalanceBlocked) }}
           disabled={a === 'withdraw' && withdrawBalanceBlocked}
           onPress={() => {
             if (outOfReach && withdrawPresetMaxWei !== null) {
@@ -3300,64 +3487,35 @@ export function ActionHub({
             if (withdrawInline) pushWithdrawAmount(next);
             else if (transferInline) pushTransferAmount(next);
           }}
-          // nw-keep(data-color): active chip fill is a runtime tint token at ~13% alpha; minWidth keeps 1- and 3-digit chips the same box
-          style={[{ minWidth: 34 }, activePreset ? { backgroundColor: `${colors.tint}22` } : null]}
-          // bg-card-background, not transparent: inside the grey
-          // amount card a border-border-light-only chip disappears
-          // (the old row sat on the white page).
-          className={`items-center rounded-[6px] border px-[7px] py-[3px] ${activePreset ? 'border-tint' : 'border-border bg-card-background'} ${outOfReach ? 'opacity-40' : ''}`}
+          // nw-keep(measured-or-inset): minimum width keeps short presets balanced.
+
+          muted={outOfReach}
         >
-          <Text className={`text-[11px] font-pp-regular ${activePreset ? 'text-tint' : outOfReach ? 'text-text-secondary' : 'text-text'}`}>
+
             {zoneFiatEntry ? usdChipLabel(preset, fiatPrice) : (a === 'withdraw' && isShareSymbol(tokenMeta.symbol) ? presetChipLabel(compactAmountLabel(preset), amountField.unitLabel) : compactAmountLabel(preset))}
-          </Text>
-        </Pressable>
+
+        </AmountPreset>
       );
     });
     return (
       <>
       {a === 'shield' && depositFlow.inlineActive && winWidth > 540 && depositFlow.step === 'success' ? (
-        /* Inline deposit success (desktop, no modal): a minimal settled
-           state. All flow state lives in the deposit provider. Same
-           min-height as the form zone so the card never jumps. */
-        /* nw-keep(measured-or-inset): same shared zone height as the form above */
-        <View className="justify-center gap-[10px] rounded-inner bg-background-secondary px-[16px] py-[18px]" style={{ minHeight: HUB_ZONE_MIN_H }}>
-              <Text className="text-center font-pp-sans-semi-bold text-[15px] text-text">
-                Deposit submitted
-              </Text>
-              <Text className="text-center font-pp-sans text-[13px] leading-[19px] text-text-secondary">
-                {depositFlow.crossChainDestination && !depositFlow.recipientAddress
-                  ? `${depositFlow.depositAmountFormatted} is on its way to ${depositFlow.crossChainDestination}. It shows up in your ${depositFlow.crossChainDestination} balance once it arrives, then needs approval.`
-                  : depositFlow.recipientAddress
-                    // An unregistered recipient discovers NOTHING: the deposit
-                    // announced no note, so the link below is the only way they
-                    // ever see this money. Promising a next-sync discovery here
-                    // is the one sentence that would make a sender close this
-                    // card and lose it.
-                    ? depositFlow.claimReceiptUrl
-                      ? `${depositFlow.depositAmountFormatted} ${depositFlow.crossChainDestination ? `is on its way to ${depositFlow.crossChainDestination}` : 'was shielded'} for ${depositFlow.recipientAddress.slice(0, 6)}...${depositFlow.recipientAddress.slice(-4)}. They have not set up Privacy Pools yet, so send them the claim link below.`
-                      : `${depositFlow.depositAmountFormatted} ${depositFlow.crossChainDestination ? `is on its way to ${depositFlow.crossChainDestination}` : 'was shielded'} for ${depositFlow.recipientAddress.slice(0, 6)}...${depositFlow.recipientAddress.slice(-4)}. They can discover it on their next sync. Then it needs approval.`
-                    : `${depositFlow.depositAmountFormatted} is pending approval. Spendable once approved.`}
-              </Text>
-              <View className="flex-row flex-wrap items-center justify-center gap-[6px]">
-                <Text className="text-center font-pp-sans text-[12px] leading-[17px] text-text-secondary">
-                  0xbow&apos;s ASP reviews deposits before private use.
-                </Text>
-                <Pressable onPress={() => Linking.openURL(DEPOSIT_FAQ_URL)} accessibilityRole="link">
-                  <Text className="font-pp-sans-medium text-[12px] text-primary underline">About approval</Text>
-                </Pressable>
-              </View>
+        <View className="gap-[16px]">
+              <DepositReceipt amount={depositFlow.depositAmountFormatted}
+                destination={depositFlow.crossChainDestination} recipient={depositFlow.recipientAddress}
+                needsReview={!isSui} hasClaimLink={!!depositFlow.claimReceiptUrl} />
               {depositFlow.claimReceiptUrl ? (
                 /* The claim link leads this card (DEV-491); leaving it
                    uncopied asks first (depositFlow.guardClaimLeave). */
                 <View className="w-full gap-[8px] rounded-inner border border-border bg-card-background p-[12px]">
-                  <Text className="text-center font-pp-sans-medium text-[13px] leading-[19px] text-text">
+                  <Text className="font-pp-sans-medium text-[13px] leading-[19px] text-text">
                     {CLAIM_LINK_INSTRUCTION}
                   </Text>
-                  <Text numberOfLines={1} className="text-center font-pp-sans text-[12px] text-text-secondary" testID="hub-claim-link-preview">
+                  <Text numberOfLines={1} className="font-pp-sans text-[12px] text-text-secondary" testID="hub-claim-link-preview">
                     {previewNoteReceiptUrl(depositFlow.claimReceiptUrl)}
                   </Text>
-                  <Pressable
-                    className="w-full items-center justify-center rounded-inner bg-button-primary py-[14px] active:bg-button-primary-pressed"
+                  <ActionButton
+                    className="w-full"
                     testID="hub-copy-claim-link"
                     onPress={() => {
                       void (async () => {
@@ -3369,10 +3527,10 @@ export function ActionHub({
                       })();
                     }}
                   >
-                    <Text className="font-pp-sans-semi-bold text-[14px] text-button-primary-text">
+
                       {depositFlow.claimLinkCopied ? 'Copied ✓' : 'Copy claim link'}
-                    </Text>
-                  </Pressable>
+
+                  </ActionButton>
                 </View>
               ) : null}
               {depositFlow.stellarLabelRetry ? <StellarLabelRetryNotice retry={depositFlow.stellarLabelRetry.retry} /> : null}
@@ -3384,9 +3542,9 @@ export function ActionHub({
                   minutes. */}
               {depositFlow.bridgeProgress ? (
                 <Text
-                  className={`text-center font-pp-sans text-[12px] leading-[17px] ${
+                  className={`font-pp-sans text-[12px] leading-[17px] ${
                     depositFlow.bridgeProgress.tone === 'failed'
-                      ? 'text-[#E53935]'
+                      ? 'text-danger'
                       : depositFlow.bridgeProgress.tone === 'done'
                         ? 'text-success'
                         : 'text-text-muted'
@@ -3396,111 +3554,44 @@ export function ActionHub({
                 </Text>
               ) : null}
               {depositFlow.bridgeProgress?.explorerUrl ? (
-                <View className="flex-row items-center justify-center gap-[6px]">
-<Pressable
-                  className="items-center py-[2px]"
-                  onPress={() => Linking.openURL(depositFlow.bridgeProgress!.explorerUrl!)}
-                >
-                  <Text className="font-pp-sans-medium text-[13px] text-primary">Track transfer ↗</Text>
-                </Pressable>
-                  <ExplorerPrivacyHint explorerName={explorerNameFromUrl(depositFlow.bridgeProgress?.explorerUrl)} />
-                </View>
+                <ReceiptExplorerLink url={depositFlow.bridgeProgress.explorerUrl} label="Track transfer" />
               ) : null}
               {/* While the bridge runs: LI.FI Scan for the source tx, so a
                   slow delivery can be watched rather than feared. */}
               {depositFlow.bridgeProgress?.tone === 'pending' && depositFlow.bridgeProgress.lifiScanUrl ? (
-                <View className="flex-row items-center justify-center gap-[6px]">
-<Pressable
-                  className="items-center py-[2px]"
-                  onPress={() => Linking.openURL(depositFlow.bridgeProgress!.lifiScanUrl!)}
-                  testID="bridge-lifi-scan-link"
-                >
-                  <Text className="font-pp-sans-medium text-[13px] text-primary">Track on LI.FI Scan ↗</Text>
-                </Pressable>
-                  <ExplorerPrivacyHint explorerName={explorerNameFromUrl(depositFlow.bridgeProgress?.lifiScanUrl)} />
-                </View>
+                <ReceiptExplorerLink url={depositFlow.bridgeProgress.lifiScanUrl} label="Track on LI.FI Scan" testID="bridge-lifi-scan-link" />
               ) : null}
               {depositFlow.explorerUrl ? (
-                <View className="flex-row items-center justify-center gap-[6px]">
-<Pressable className="items-center py-[2px]" onPress={() => Linking.openURL(depositFlow.explorerUrl)}>
-                  <Text className="font-pp-sans-medium text-[13px] text-primary">View transaction ↗</Text>
-                </Pressable>
-                  <ExplorerPrivacyHint explorerName={explorerNameFromUrl(depositFlow.explorerUrl)} />
-                </View>
+                <ReceiptExplorerLink url={depositFlow.explorerUrl} label="View transaction" />
               ) : null}
-              {/* One primary, and it is the way onward: the Portfolio page is
-                  the balances-and-positions dashboard (Nathaniel, QA
-                  2026-09-04: "should have a button to go to dashboard"). It
-                  carries the border; "New deposit" and "View transaction" are
-                  text links beside it. Before this all three read alike and
-                  the bordered one was "New deposit", so the loudest thing on a
-                  receipt was starting over (Nathaniel, QA 2026-09-21).
-                  Where the portfolio gate is off (Sui, or the flag) there is
-                  no dashboard to send anyone to, so "New deposit" takes the
-                  border back rather than leaving the card with no primary. */}
-              <Pressable
-                className={portfolioCtaShown
-                  ? 'items-center py-[2px]'
-                  : 'items-center rounded-inner border border-border py-[12px] active:bg-background-secondary'}
-                onPress={() => depositFlow.guardClaimLeave(() => {
-                  resetInlineDeposit();
-                  setAmount('');
-                  refetchWalletBalance();
-                })}
-              >
-                <Text className={portfolioCtaShown
-                  ? 'font-pp-sans-medium text-[13px] text-primary'
-                  : 'font-pp-sans-semi-bold text-[14px] text-text'}>
-                  New deposit
-                </Text>
-              </Pressable>
-              {portfolioCtaShown ? (
-                <Pressable
-                  className="items-center rounded-inner border border-border py-[12px] active:bg-background-secondary"
-                  onPress={() => depositFlow.guardClaimLeave(() => router.push('/portfolio'))}
-                  testID="hub-deposit-success-portfolio"
-                >
-                  <Text className="font-pp-sans-semi-bold text-[14px] text-text">Go to portfolio</Text>
-                </Pressable>
-              ) : null}
+              <View className="flex-row flex-wrap items-center gap-[8px]">
+                {portfolioCtaShown && (
+                  <SecondaryButton onPress={startNewDeposit}>New deposit</SecondaryButton>
+                )}
+                <ReceiptButton className="grow"
+                  testID={portfolioCtaShown ? 'hub-deposit-success-portfolio' : undefined}
+                  onPress={portfolioCtaShown
+                    ? () => depositFlow.guardClaimLeave(() => router.push('/portfolio'))
+                    : startNewDeposit}>
+                  {portfolioCtaShown ? 'Go to portfolio' : 'New deposit'}
+                </ReceiptButton>
+              </View>
         </View>
       ) : (
       /* The zone hugs its content (the equal-height-across-tabs requirement
          was dropped 2026-08-18): the CTA sits right below the last row. */
-      <View className="gap-[16px]">
-      {/* While an operation settles the card stays visible but inert. */}
-        <View pointerEvents={zoneBusy ? 'none' : 'auto'} className={`${tight ? 'gap-[10px] py-[14px]' : 'gap-[14px] py-[20px]'} rounded-inner border border-border-light bg-surface-raised px-[16px]`}>
-          {/* With chips the right slot is two lines (caption + chips): the
-              label sits on the chip line, not centred between the two. */}
-          <View className={`flex-row flex-wrap ${presetsShown ? 'items-end' : 'items-center'} justify-between gap-[8px]`}>
-            <Text className="font-pp-sans-medium text-[14px] text-text-secondary">
-              {a === 'shield' ? 'Shield' : a === 'withdraw' ? 'Withdraw' : a === 'swap' ? 'You swap' : a === 'request' ? 'Request' : 'Amount to send'}
-            </Text>
+      <View className="gap-[8px]">
+      {!zoneBusy && !(isRequestCard && requestInline && requestFrozen) && <AmountPanel compact={tight} focused={amountFocused && a === action}>
+          {/* Role first; presets live below the amount and its metadata. */}
+          <AmountPanelHeader>
+            <AmountPanelLabel>
+              {a === 'shield' ? 'You shield' : a === 'withdraw' ? 'You withdraw' : a === 'swap' ? 'You swap' : a === 'request' ? 'You request' : 'You send'}
+            </AmountPanelLabel>
             <View className="flex-row flex-wrap items-center justify-end gap-[6px] shrink">
               {/* EVM amount tabs (2026-08-18 layout): the presets shrink into
                   the header slot; the selector pill rides the amount row
                   below, aligned with the figure. Swap has no presets. */}
-              {compactShield ? null : presetsShown ? (
-                // "Recommended amounts" caption over the chips (Mike,
-                // 2026-09-18): the chips are privacy suggestions, not a
-                // keypad, and nothing said what they were. The why is one
-                // hover away on the glyph.
-                <View className="items-end gap-[3px]">
-                  <View className="flex-row items-center gap-[3px]">
-                    <Text className="font-pp-sans text-[10.5px] text-text-muted">Recommended amounts</Text>
-                    <HoverHint
-                      hint="Common amounts can help you blend in. Timing and other activity still matter."
-                      testID="hub-recommended-amounts-hint"
-                    >
-                      {/* nw-keep(data-color): glyph colour is a runtime theme token (vector-icon sink) */}
-                      <Ionicons name="information-circle-outline" size={12} color={colors.textMuted} />
-                    </HoverHint>
-                  </View>
-                  <View className="flex-row flex-wrap items-center justify-end gap-[6px]">
-                    {presetChips}
-                  </View>
-                </View>
-              ) : isStellar || ((a === 'swap' || a === 'request' || a === 'send') && !isSui) ? null : tokens.map((t) => {
+              {presetsShown ? null : isStellar || ((a === 'swap' || a === 'request' || a === 'send') && !isSui) ? null : tokens.map((t) => {
                 const selected = t.symbol === tokenMeta.symbol;
                 const h = TokenHues[colorScheme][t.symbol] ?? TokenHues[colorScheme].ETH;
                 return (
@@ -3518,7 +3609,7 @@ export function ActionHub({
                         openTransferModal({ tokenSymbol: t.symbol as 'ETH' | 'USDC' | 'USDT', amount: amount || undefined, inline: true });
                       }
                     }}
-                    className="flex-row items-center gap-[6px] rounded-pill border px-[10px] py-[5px]"
+                    className="interaction-feedback flex-row items-center gap-[6px] rounded-control border px-[10px] py-[5px]"
                     // nw-keep(data-color): asset tint background with the shared neutral control border
                     style={{
                       backgroundColor: selected ? h.bg : 'transparent',
@@ -3539,7 +3630,7 @@ export function ActionHub({
                 <Pressable
                   onPress={() => setTokenSheetOpen(true)}
                   accessibilityLabel="All assets"
-                  className="flex-row items-center rounded-pill border px-[10px] py-[5px]"
+                  className="interaction-feedback flex-row items-center rounded-control border px-[10px] py-[5px]"
                   // nw-keep(data-color): unselected pill border matches the token pills
                   style={{ borderColor: colors.border }}
                 >
@@ -3550,23 +3641,21 @@ export function ActionHub({
                 </Pressable>
               )}
             </View>
-          </View>
+          </AmountPanelHeader>
 
           <View className="flex-row items-center justify-between gap-[8px]">
+          <AmountFigure>
           {zoneFiatEntry ? (
-            <Text testID="hub-fiat-prefix" className={`py-[2px] font-pp-sans-bold ${heroText} tracking-[-1px] text-text-secondary`}>$</Text>
+            <AmountValue testID="hub-fiat-prefix" compact={tight} secondary>$</AmountValue>
           ) : null}
           {/* A share amount set (MAX, a preset) before the rate is in: the
               field waits with the shimmer, never the count (DEV-621). */}
-          {/* Request on a yield pool: the typed coin amount converts to shares at
-              creation, so the field waits for the rate the same way. */}
-          {!zoneFiatEntry && ((!isRequestCard && amountField.loading && !amountField.value && (parseFloat(amount) || 0) > 0)
-            || (isRequestCard && requestRateLoading && !requestFrozen)) ? (
-            <View testID="hub-amount-loading" className="min-w-0 flex-1 py-[10px]">
-              <Skeleton width={140} height={tight ? 30 : 38} radius={8} />
-            </View>
+          {!isRequestCard && !zoneFiatEntry && amountField.loading && !amountField.value && (parseFloat(amount) || 0) > 0 ? (
+            <AmountValue compact={tight} testID="hub-amount-loading" className="min-w-0 flex-1">
+              <InlineFigureSkeleton width={140} height={tight ? 22 : 28} label="Loading amount" />
+            </AmountValue>
           ) : (
-          <TextInput
+          <AmountInput
             value={amountInputDisplay(zoneFiatEntry ? shareFiatEntry ? amountField.usdValue : usdInput : isRequestCard ? requestAmount : amountField.value, amountFocused)}
             onChangeText={(typed) => {
               // A pasted "4,526.50" is "4526.50": separators are display only.
@@ -3588,8 +3677,7 @@ export function ActionHub({
                 }
                 const usd = sanitizeUsdInput(text);
                 const next = usdToTokenAmount(usd, fiatPrice, fiatDecimals);
-                fiatDerived.current = { amount: next, price: fiatPrice };
-                setUsdInput(usd);
+                setUsdDraft({ action, chainId, asset: fiatAsset, price: fiatPrice, amount: next, text: usd });
                 if (isRequestCard) { syncRequestForm({ amount: next }); return; }
                 setAmount(next);
                 if (withdrawInline) pushWithdrawAmount(next);
@@ -3616,33 +3704,24 @@ export function ActionHub({
             ref={amountFieldRef}
             onFocus={() => { amountFieldFocused.current = true; setAmountFocused(true); onEngage?.(); onInputFocus?.(); }}
             onBlur={() => { amountFieldFocused.current = false; setAmountFocused(false); onInputBlur?.(); setCtaRevealTick((n) => n + 1); }}
-            placeholder="0"
+
             // nw-keep(data-color): placeholder color is a TextInput sink (theme token, no className path)
-            placeholderTextColor={colors.textMuted}
-            keyboardType="numeric"
+
+
             editable={!zoneBusy && !requestFrozen && !requestOverlayOwns}
-            onLayout={(e) => {
-              const w = Math.round(e.nativeEvent.layout.width);
-              setAmountFieldWidths((m) => (m[a] === w ? m : { ...m, [a]: w }));
-            }}
-            className={`min-w-0 flex-1 py-[2px] font-pp-sans-bold ${heroText} tracking-[-1px] text-text`}
+            compact={tight} className="min-w-0 flex-1" fitToWidth
             // nw-keep(platform-css): web-only focus-ring removal (outlineStyle) — null on native
             // nw-keep(measured-or-inset): font size shrinks to the measured field width for long figures
-            style={[WEB_NO_OUTLINE, {
-              fontSize: fitAmountFontSize(
-                amountInputDisplay(zoneFiatEntry ? shareFiatEntry ? amountField.usdValue : usdInput : isRequestCard ? requestAmount : amountField.value, amountFocused),
-                amountFieldWidths[a] ?? 0,
-                tight ? 34 : 44,
-              ),
-            }]}
+
           />
           )}
+          </AmountFigure>
           {/* Selector pill on the amount row, aligned with the figure
               (2026-08-18 layout): withdraw/send/swap = the source POOL
               (chain-grouped sheet); shield = the PAY token (Alchemy-fed
               sheet). */}
           {isStellar ? (
-            <AssetSelector symbol="XLM" chainId={activeChainId}
+            <AssetSelector borderless expanded={a === 'shield' ? tokenSheetOpen : a === 'request' ? requestSheetOpen : poolSheetOpen && poolSheetMode === a} symbol="XLM" chainId={activeChainId}
               disabled={zoneBusy || requestOverlayOwns}
               onPress={() => {
                 if (a === 'shield') setTokenSheetOpen(true);
@@ -3652,7 +3731,7 @@ export function ActionHub({
               accessibilityLabel={`${a === 'shield' ? 'Pay token' : a === 'request' ? 'Request in' : 'Source pool'}: XLM on Stellar Testnet`}
               testID={a === 'shield' ? 'hub-shield-pay-token' : a === 'request' ? 'hub-request-token' : 'hub-withdraw-pool'} />
           ) : (a === 'withdraw' || a === 'send' || a === 'swap') && !isSui ? (
-            <AssetSelector
+            <AssetSelector borderless expanded={poolSheetOpen && poolSheetMode === a}
               symbol={tokenMeta.symbol}
               chainId={chainId}
               label={amountField.unitLabel}
@@ -3661,7 +3740,7 @@ export function ActionHub({
               testID="hub-withdraw-pool"
             />
           ) : a === 'shield' && !shieldBusy && !isSui ? (
-            <AssetSelector
+            <AssetSelector borderless expanded={tokenSheetOpen}
               symbol={payMeta.symbol}
               chainId={chainId}
               logoUri={payMeta.logoUrl}
@@ -3670,7 +3749,7 @@ export function ActionHub({
               testID="hub-shield-pay-token"
             />
           ) : a === 'request' && !isSui ? (
-            <AssetSelector
+            <AssetSelector borderless expanded={requestSheetOpen}
               symbol={requestToken.symbol}
               chainId={requestToken.chainId}
               onPress={() => setRequestSheetOpen(true)}
@@ -3681,58 +3760,40 @@ export function ActionHub({
           ) : null}
           </View>
 
-          {/* The dollar line under the figure (Mike, 2026-09-18): a non-
-              stablecoin asset shows the amount's dollar value in grey;
-              tapping it swaps the two so dollars are typed and the token
-              amount becomes the grey line. Stablecoins skip it, their figure
-              already reads as dollars. Hidden wherever the input is inert
-              (a settling flow, a created request) and on the compact
-              landing face. */}
-          {zoneFiatAvailable && !compactShield && !zoneBusy && !requestFrozen && !requestOverlayOwns ? (
-            <Pressable
-              onPress={isShareSymbol(fiatAsset) && !shareFiatEntry ? undefined : () => setFiatMode((m) => !m)}
-              accessibilityRole="button"
-              accessibilityLabel={fiatMode ? 'Enter the amount in tokens' : 'Enter the amount in dollars'}
-              hitSlop={6}
-              testID="hub-fiat-toggle"
-              className="-mt-[8px] flex-row items-center gap-[4px] self-start"
-            >
-              <Text className="font-pp-mono text-[13px] text-text-muted">
+          {(a !== 'request' || showInputEquivalent) && <View className="flex-row flex-wrap items-center justify-between gap-x-[12px] gap-y-[8px]">
+          {showInputEquivalent && equivalentPending ? (
+            Number(activeAmountText || 0) === 0 ? <AmountMetadata testID="hub-input-equivalent">$0.00</AmountMetadata>
+              : <Skeleton width={80} height={20} accessibilityLabel="Loading amount equivalent" />
+          ) : showInputEquivalent ? (
+            <AmountUnitSwitch onPress={() => setFiatMode(m => !m)}
+              label={zoneFiatEntry ? 'Enter the amount in tokens' : 'Enter the amount in dollars'} testID="hub-fiat-toggle">
+              {amountField.loading && !!activeAmountText ? <Skeleton width={80} height={20} accessibilityLabel="Loading amount equivalent" /> : <AmountMetadata testID="hub-input-equivalent">
                 {/* A held position's dollar line is the balance header's figure, rounded DOWN (DEV-621). */}
                 {zoneFiatEntry ? fiatTokenLine : isShareSymbol(fiatAsset)
                   ? formatUsdBalance(shareFiatEntry ? parseFloat(amountField.usdValue) || 0 : balanceDisplay(activeAmountText || '0', fiatAmountAsset, chainId).usd)
-                  : formatUsdLabel(usdInput)}
-              </Text>
-              {/* nw-keep(data-color): swap glyph colour is a runtime theme token (vector-icon sink) */}
-              <Ionicons name="swap-vertical" size={12} color={colors.textMuted} />
-            </Pressable>
+                  : formatUsdLabel(tokenToUsdText(activeAmountText, fiatPrice))}
+              </AmountMetadata>}
+            </AmountUnitSwitch>
           ) : null}
           {a === action && (a === 'withdraw' || a === 'send' || a === 'swap') && amountField.error ? (
-            <Text className="font-pp-sans text-[12px] text-danger">{shareText(amountField.error)}</Text>
+            <FieldFeedback>{shareText(amountField.error)}</FieldFeedback>
           ) : null}
-          {/* flex-NOwrap + min-w-0 on the right text: wrapping would grow the
-              card (both reviews reproduced it with long balance+pending at
-              390px. NumberOfLines maps to nowrap, so without min-w-0 the
-              text's min-content width forbids shrinking and forces a wrap). */}
-          {/* flex-NOwrap + min-w-0 on the right text: wrapping would grow the
-              card (both reviews reproduced it with long balance+pending at
-              390px. NumberOfLines maps to nowrap, so without min-w-0 the
-              text's min-content width forbids shrinking and forces a wrap). */}
+          {/* Balance groups wrap on narrow cards; monetary figures keep their type size. */}
           {/* No balance row on Request: the amount is what someone ELSE pays,
               so there is nothing to max, and fillMax would seed the
               requester's own shielded figure. */}
-          {a !== 'request' && !compactShield ? (
-          <View className="flex-row flex-nowrap items-center justify-between gap-[8px]">
+          {a !== 'request' ? (
+          <View className="ml-auto max-w-full flex-row flex-wrap items-center justify-end gap-x-[12px] gap-y-[4px]">
             {/* Tapping the balance fills the input with the max amount. */}
             <Pressable
               onPress={stellarLocked && a !== 'shield' ? unlockStellar : a === 'withdraw' && withdrawBalanceUnavailable ? retrySpendability : fillMax}
-              disabled={a === 'withdraw' && withdrawBalanceLoading}
+              disabled={(a === 'shield' ? walletBalanceLoading : a === 'withdraw' ? withdrawBalanceLoading : privateBalanceLoading)}
               accessibilityRole="button"
-              accessibilityState={{ disabled: a === 'withdraw' && withdrawBalanceLoading }}
+              accessibilityState={{ disabled: a === 'shield' ? walletBalanceLoading : a === 'withdraw' ? withdrawBalanceLoading : privateBalanceLoading }}
               hitSlop={6}
-              className="flex-row items-baseline gap-[12px]"
+              className="flex-row flex-wrap items-center gap-x-[8px] gap-y-[2px]"
             >
-              <Text className="font-pp-sans text-[12.5px] text-text-secondary">
+              <AmountMetadata testID="hub-input-balance-label">
                 {/* Withdraw waits on the association set: until it answers, the
                     figure is not provably spendable, so say loading instead of
                     presenting a number tap-to-max would then reject. */}
@@ -3740,108 +3801,82 @@ export function ActionHub({
                   ? 'Wallet balance'
                   : a === 'withdraw' && withdrawBalanceUnavailable
                     ? 'Shielded balance unavailable'
-                    : a === 'withdraw' && withdrawBalanceLoading
-                      ? 'Loading shielded balance…'
-                      : 'Shielded balance'}
-              </Text>
-              <Text className="font-pp-mono text-[12.5px] text-primary">
+                    : 'Shielded balance'}
+              </AmountMetadata>
+              {(a === 'shield' ? walletBalanceLoading : !stellarLocked && (a === 'withdraw' ? withdrawBalanceLoading && !withdrawBalanceUnavailable : privateBalanceLoading)) ? <Skeleton width={96} height={20} accessibilityLabel="Loading balance" /> : <AmountMetadata primary testID="hub-input-balance-value">
                 <FigureText text={groupThousands(a === 'shield'
-                  ? (walletBalanceLoading
-                    ? '—'
-                    // walletBalanceText is the PAY token's balance (formatted with
-                    // payMeta.decimals), so it wears payMeta's symbol: an Alchemy-
-                    // picked pay token is not the card token (audit, 2026-08-29).
-                    : `${formatTokenBalance(parseFloat(walletBalanceText) || 0, displayTokenSymbol(payMeta.symbol))} ${displayTokenSymbol(payMeta.symbol)}`)
-                  : stellarLocked
-                    ? 'Sign in'
-                  : a === 'withdraw'
-                    ? (withdrawBalanceUnavailable
-                      ? 'Retry'
-                      : withdrawBalanceLoading
-                        ? '—'
-                        : spendableBalanceLabel(withdrawSpendableExact, pageTargetSymbol, () => pageBalanceView.text))
-                    : (poolsLoading
-                      ? '—'
-                      : pageBalanceView.text))} />
-              </Text>
+                  ? `${formatTokenBalance(parseFloat(walletBalanceText) || 0, displayTokenSymbol(payMeta.symbol))} ${displayTokenSymbol(payMeta.symbol)}`
+                  : stellarLocked ? 'Sign in'
+                  : a === 'withdraw' ? withdrawBalanceUnavailable ? 'Retry' : spendableBalanceLabel(withdrawSpendableExact, pageTargetSymbol, () => cardAmount(pageBalanceView.text))
+                  : cardAmount(pageBalanceView.text))} />
+              </AmountMetadata>}
             </Pressable>
-            {a !== 'shield' && a !== 'swap' && !poolsLoading && !stellarLocked && !(a === 'withdraw' && withdrawBalanceBlocked) ? <ShareCountHint hint={pageBalanceView.hint} /> : null}
-            {a === 'shield' ? (
-              // The other side of the same row: what is ALREADY shielded, so
-              // depositing doesn't require opening My balances to know where
-              // you stand. One line, shrink-to-fit — the row must not wrap,
-              // because wrapping would grow the card. Pending is NOT inline:
-              // wallet Balance + Shielded + "+0.5 USDC pending" overloaded the
-              // row and the suffix truncated to "p…" (Pat, 2026-09-02). It is a
-              // hover/press hint on the Shielded figure instead, flagged by a
-              // small amber dot so there is something to hover.
-              <HoverHint
-                hint={!poolsLoading ? [pageBalanceView.hint, pageShielded.pending > 0 ? (pagePendingView.loading ? 'Pending.' : `+${pagePendingView.text} pending. ${pagePendingView.hint ?? ''}`) : null].filter(Boolean).join(' ') || null : null}
-                testID="hub-shielded-pending-hint"
-              >
-                <Text
-                  numberOfLines={1}
-                  testID="hub-shielded-inline"
-                  className="min-w-0 shrink font-pp-sans text-[12.5px] text-text-secondary"
-                >
-                  Shielded{' '}
-                  <Text className="font-pp-mono text-[12.5px] text-text">
-                    {/* The figure is looked up by the POOL asset (pageTargetSymbol),
-                        so it must be labelled with it too. Labelling it with the
-                        pay token read "0 ETH" for a USDC pool paid in ETH
-                        (Pat, 2026-08-29). */}
-                    {stellarLocked
-                      ? 'sign in to view'
-                      : poolsLoading
-                      ? '—'
-                      : <FigureText text={groupThousands(pageBalanceView.text)} />}
-                  </Text>
-                  {!poolsLoading && pageBalanceView.hint ? <Text className="text-text-muted">{' ⓘ'}</Text> : null}
-                  {!poolsLoading && pageShielded.pending > 0 ? (
-                    // The affordance: a pending amount exists, hover or tap for it.
-                    <Text className="text-[12.5px] text-warning">{' ●'}</Text>
-                  ) : null}
-                </Text>
-              </HoverHint>
-            ) : pageShielded.pending > 0 ? (
+            {a === 'shield' ? (isSui ? shieldBalance : null) : pending > 0 ? (
               <View className="flex-row items-center gap-[4px]">
-                <Pill tone="warning" label={pagePendingView.loading ? 'Pending' : `+${groupThousands(pagePendingView.text)} pending`} />
-                <ShareCountHint hint={pagePendingView.hint} />
+                <Pill tone="warning" label={pagePendingView.loading ? 'Pending' : `+${groupThousands(cardAmount(pagePendingView.text))} pending`} />
               </View>
             ) : null}
           </View>
           ) : null}
+          </View>}
+          {presetsShown ? (
+                <View className={`w-full flex-row flex-wrap items-center ${winWidth <= 360 ? 'gap-[3px]' : 'gap-[6px]'}`}>
+                  {presetChips}
+                  <HoverHint
+                    hint="Common amounts can help you blend in. Timing and activity also matter."
+                    wrap
+                    testID="hub-recommended-amounts-hint"
+                  >
+                    {/* nw-keep(data-color): shared theme ink for an informational control */}
+                    <AppIcon name="info-circle-filled" size={16} color={colors.textSecondary} />
+                  </HoverHint>
+                </View>
+          ) : null}
 
-        </View>
+          {/* Below the entrypoint minimum: the contract reverts under
+              config.minAmount — say so on the form. */}
+          {a === 'shield' && !shieldBusy && !isSui && shieldBelowMin && shieldPool && (
+            <FieldFeedback>
+              {/* In the asset the user typed, rounded up to what they can type; a
+                  conversion is measured in what the swap DELIVERS into the pool,
+                  and must quote the same figure the check above enforces, or it
+                  says "10" while refusing 10.02. */}
+              {crossPayShield
+                ? formatDepositMinimum(
+                  shieldMinFundingWei ?? hubAssetConfig!.minAmountWei,
+                  shieldFundingUnits?.decimals ?? shieldPool.decimals,
+                  shieldFundingUnits?.symbol ?? shieldPool.symbol,
+                )
+                : shieldMinPayWei == null
+                  ? formatDepositMinimum(hubAssetConfig!.minAmountWei, shieldPool.decimals, shieldPool.symbol)
+                  : formatDepositMinimum(shieldMinPayWei, payMeta.decimals, payMeta.symbol)}.
+            </FieldFeedback>
+          )}
 
-      {/* Signed out there is no inline form to carry the explainer (the
-          provider's own lives in its request block), so the card says it. The
-          gate is walletConnected, not !requestInline: the auto-open effect
-          bails when disconnected, and gating on requestInline would flash this
-          while the inline provider is becoming ready. */}
-      {a === 'request' && !walletConnected ? (
-        <View className="gap-[6px] rounded-inner bg-background-secondary px-[16px] py-[26px]">
-          <Text className="font-pp-sans-semi-bold text-[17px] text-text">Get paid privately</Text>
-          <Text className="font-pp-sans text-[13px] leading-[19px] text-text-secondary">
-            Share a request link. The payer never sees your balance or history.
-          </Text>
-        </View>
-      ) : null}
+          {a === 'shield' && !shieldBusy && !isSui && walletConnected && !walletBalanceLoading
+            && (parseFloat(pageAmount) || 0) > (parseFloat(shieldMaxText) || 0) && (
+            <FieldFeedback>
+              {(parseFloat(pageAmount) || 0) > (parseFloat(walletBalanceText) || 0)
+                ? `Exceeds your wallet balance (${formatCopyAmount(parseFloat(walletBalanceText) || 0, displayTokenSymbol(payMeta.symbol))} ${displayTokenSymbol(payMeta.symbol)}).`
+                : `Leave room for ${shieldHeadroomRoomText({ vettingFeeBps, crossPayShield, payIsNative: !tokenAddress })}. You can shield up to ${formatCopyAmount(parseFloat(shieldMaxText) || 0, displayTokenSymbol(payMeta.symbol))} ${displayTokenSymbol(payMeta.symbol)}.`}
+            </FieldFeedback>
+          )}
+        </AmountPanel>}
 
       {a === 'request' && walletConnected && !isSui && receivePartial && canFinishSetup ? (
-        <View
+        <NoticeSurface
           testID="request-finish-setup-warning"
-          className="flex-row items-center gap-[8px] rounded-inner border border-warning bg-warning-bg px-[12px] py-[10px]"
+          tone="warning" inset className="flex-row items-center gap-[8px] px-[12px] py-[10px]"
         >
           <Text className="min-w-0 flex-1 font-pp-sans text-[12px] leading-[17px] text-text">{RECEIVE_WARNING}</Text>
-          <Pressable
-            className="rounded-control bg-button-primary px-[12px] py-[6px]"
+          <ActionButton
+            compact
             accessibilityRole="button"
             onPress={() => openFinishSetup()}
           >
-            <Text className="font-pp-sans-semi-bold text-[12px] text-button-primary-text">{FINISH_SETUP_PRIMARY}</Text>
-          </Pressable>
-        </View>
+            {FINISH_SETUP_PRIMARY}
+          </ActionButton>
+        </NoticeSurface>
       ) : null}
 
       {/* Quick presets — the modal's amounts, native vs stable scale. EVM
@@ -3849,25 +3884,18 @@ export function ActionHub({
           layout); this row remains for Send and Sui shield. */}
       {((a === 'shield' && !shieldBusy) || a === 'send') && isSuiChain && (
         <View className="flex-row flex-wrap gap-[6px]">
-          {(tokenMeta.symbol === 'USDC' || tokenMeta.symbol === 'USDT' ? QUICK_AMOUNTS_STABLE : QUICK_AMOUNTS_NATIVE).map((preset) => {
-            const activePreset = amount === preset;
+          {(isStellar ? QUICK_AMOUNTS_XLM : tokenMeta.symbol === 'USDC' || tokenMeta.symbol === 'USDT' ? QUICK_AMOUNTS_STABLE : QUICK_AMOUNTS_NATIVE).map((preset) => {
             return (
-              <Pressable
+              <AmountPreset
                 key={preset}
                 onPress={() => {
                   setAmount(preset);
                   // The open inline flow follows the preset like typed input.
                   if (transferInline) pushTransferAmount(preset);
                 }}
-                // nw-keep(data-color): active chip fill is a runtime tint token at ~13% alpha (matches the withdraw chips);
-                // minWidth is runtime so 1- and 3-digit chips render the same box
-                style={[{ minWidth: 50 }, activePreset ? { backgroundColor: `${colors.tint}22` } : null]}
-                className={`items-center px-[12px] py-[6px] rounded-[8px] border ${activePreset ? 'border-tint' : 'border-border-light bg-transparent'}`}
               >
-                <Text className={`text-[13px] font-pp-regular ${activePreset ? 'text-tint' : 'text-text'}`}>
-                  {groupThousands(preset)}
-                </Text>
-              </Pressable>
+                {compactAmountLabel(preset)}
+              </AmountPreset>
             );
           })}
         </View>
@@ -3875,114 +3903,79 @@ export function ActionHub({
 
       {/* Destination pool as the OUT card (Uniswap pair, 2026-08-18): the
           amount card above is the pay side, this is what lands in the pool,
-          and the arrow straddling the seam says which way the value moves.
           Picking a pool on another chain switches the chain first. */}
       {a === 'shield' && !shieldBusy && !isSuiChain && shieldDisplayPool && (
-        <>
-          {/* nw-keep(data-color): arrow glyph color is a runtime theme token (vector-icon sink) */}
-          {!compactShield && <PairArrow color={colors.text} icon="shield-outline" />}
-          <View className={`${outCard} rounded-inner bg-background-secondary`}>
-            {/* Header mirrors the pay card: the label sits top-right (where
-                the presets sit above), the pill rides the figure row below. */}
-            {!compactShield && <View className="flex-row flex-wrap items-center justify-end gap-[8px]">
-              <Text className="font-pp-sans-medium text-[12px] text-text-muted">{shieldDestinationLabel(shieldDisplayPool)}</Text>
-            </View>}
-            <View className="flex-row items-center justify-between gap-[8px]">
-              {/* What lands in the pool: the entered amount 1:1; a live quote
-                  estimate when the pay token converts; an honest dash while
-                  the figure is unknown. */}
-              <Text className={compactShield ? 'min-w-0 flex-1 font-pp-sans-medium text-[14px] text-text-secondary' : `min-w-0 flex-1 py-[2px] font-pp-sans-bold ${outText} tracking-[-1px] text-text-muted`} numberOfLines={1}>
-                {compactShield ? shieldDestinationLabel(shieldDisplayPool) : crossPayShield
+        <PairOutput precedingGap={8}>
+          <AmountPanel compact={tight} output>
+            {/* Recipient control, matched amount/selector row, then value and balance. */}
+            <AmountPanelHeader trailingAction={
+              <RecipientToggle
+                onPress={() => {
+                  setShieldRecipientOpen((open) => {
+                    if (open) setShieldRecipient('');
+                    return !open;
+                  });
+                }}
+                accessibilityLabel={shieldRecipientOpen ? 'Shield to my own wallet' : 'Deposit to another address'}
+                testID="hub-shield-recipient-toggle"
+                expanded={shieldRecipientOpen}
+              >
+                {shieldRecipientOpen ? 'Use my wallet' : 'Edit recipient'}
+              </RecipientToggle>
+            }>
+              <AmountPanelLabel>{shieldDestinationLabel(shieldRecipientEnabled)}</AmountPanelLabel>
+            </AmountPanelHeader>
+            <OutputAmount compact={tight} loading={!zeroInput && shieldPricing}
+              symbol={displayTokenSymbol(shieldDisplayPool.symbol)} figureID="hub-shield-output-amount" equivalentID="hub-shield-output-usd"
+              figure={zeroInput ? '0' : crossPayShield
                   ? (shieldQuote.status === 'ok' && shieldDisplayPool
                     // The quote's units, not the pool's: see shieldFundingUnits.
-                    ? `~${formatCopyAmount(parseFloat(formatUnits(shieldQuote.toAmount!, shieldFundingUnits?.decimals ?? shieldDisplayPool.decimals)), displayTokenSymbol(shieldFundingUnits?.symbol ?? shieldDisplayPool.symbol))}`
-                    : '—')
-                  : (pageAmount || '0')}
-              </Text>
-              <Pressable
-                onPress={() => { if (!canPickShieldPool) return; setPoolSheetMode('shield'); setPoolSheetOpen(true); }}
-                disabled={!canPickShieldPool}
-                accessibilityRole="button"
-                accessibilityState={{ disabled: !canPickShieldPool }}
-                accessibilityLabel={canPickShieldPool
-                  ? `Deposit in pool: ${poolDisplayLabel(shieldDisplayPool.symbol, shieldDisplayPool.chainId)} on ${shieldDisplayPool.chainName}`
-                  : `Deposits into the ${poolDisplayLabel(shieldDisplayPool.symbol, shieldDisplayPool.chainId)} pool on ${shieldDisplayPool.chainName}`}
+                    ? `${formatCopyAmount(parseFloat(formatUnits(shieldQuote.toAmount!, shieldFundingUnits?.decimals ?? shieldDisplayPool.decimals)), displayTokenSymbol(shieldFundingUnits?.symbol ?? shieldDisplayPool.symbol))}`
+                    : null)
+                  : pageAmount}
+              usd={(() => {
+                if (!(Number(pageAmount) > 0)) return '$0.00';
+                if (!crossPayShield) return shieldPayPrice > 0 ? formatUsdLabel(String(Number(pageAmount) * shieldPayPrice)) : null;
+                if (shieldQuote.status !== 'ok' || shieldQuote.toAmount == null || !shieldFundingUnits) return null;
+                const price = feePricing.tokenUsdOf(shieldPool.chainId, conversionFundingToken(shieldPool.address, shieldPool.chainId), shieldFundingUnits.symbol);
+                return price != null && price > 0 ? formatUsdLabel(String(Number(formatUnits(shieldQuote.toAmount, shieldFundingUnits.decimals)) * price)) : null;
+              })()} selector={<AssetSelector borderless
+                recessed expanded={poolSheetOpen && poolSheetMode === 'shield'}
+                symbol={shieldDisplayPool.symbol}
+                chainId={shieldDisplayPool.chainId}
+                label={poolDisplayLabel(shieldDisplayPool.symbol, shieldDisplayPool.chainId)}
+                onPress={canPickShieldPool ? () => { setPoolSheetMode('shield'); setPoolSheetOpen(true); } : undefined}
+                accessibilityLabel={`Deposit in pool: ${poolDisplayLabel(shieldDisplayPool.symbol, shieldDisplayPool.chainId)} on ${shieldDisplayPool.chainName}`}
                 testID="hub-shield-pool"
-                className="flex-row items-center gap-[6px] rounded-pill border px-[10px] py-[5px]"
-                // nw-keep(data-color): asset tint background with the shared neutral control border
-                style={{
-                  backgroundColor: (TokenHues[colorScheme][shieldDisplayPool.symbol] ?? TokenHues[colorScheme].ETH).bg,
-                  borderColor: colors.border,
-                }}
-              >
-                {/* Symbol only (the row label names the chain); the chain
-                    also lives in the icon's badge. */}
-                <TokenNetworkIcon symbol={shieldDisplayPool.symbol} size={28} badgeSize={16} badgeTestnetLabel={false} chainId={shieldDisplayPool.chainId} />
-                {/* nw-keep(data-color): per-asset runtime hue, falling back to ETH's */}
-                <Text className="font-pp-sans-semi-bold text-[15px]" style={{ color: (TokenHues[colorScheme][shieldDisplayPool.symbol] ?? TokenHues[colorScheme].ETH).fg }}>
-                  {poolDisplayLabel(shieldDisplayPool.symbol, shieldDisplayPool.chainId)}
-                </Text>
-                {/* No caret while the destination is fixed: a caret promises a
-                    menu, and there is none to open. */}
-                {canPickShieldPool && (
-                  /* nw-keep(data-color): caret color is a runtime theme token (vector-icon sink) */
-                  <Ionicons name="chevron-down" size={14} color={colors.text} />
-                )}
-              </Pressable>
-            </View>
+              />} balance={<View className="ml-auto">{shieldBalance}</View>} />
+            {shieldRecipientOpen ? <View className="gap-[8px]">
+          {shieldRecipientFields}
+            </View> : null}
             {/* Footer mirrors the pay card's balance row: fee picture on the
                 left, the one-tap own-pool suggestion on the right (with a
                 manual pick armed we offer, never auto-switch — QA 2026-08-18). */}
-            {!isStellar && (!landing || walletConnected || shieldPoolPick) && ((vettingFeeBps != null && vettingFeeBps > 0) || shieldPoolPick) && (
+            {!isStellar && ((vettingFeeBps != null && vettingFeeBps > 0) || shieldPoolSuggestion) && (
               <View className="flex-row flex-nowrap items-center justify-between gap-[8px]">
                 {vettingFeeBps != null && vettingFeeBps > 0 ? (
-                  <Text numberOfLines={1} className="min-w-0 shrink font-pp-sans text-[11.5px] leading-[16px] text-text-muted">
+                  <Text numberOfLines={1} className="min-w-0 shrink font-pp-sans text-[13px] leading-[18px] text-text-secondary">
                     {`Vetting fee ${(vettingFeeBps / 100).toLocaleString('en-US', { maximumFractionDigits: 2 })}%`}
                   </Text>
                 ) : <View />}
-                {shieldPoolPick && (() => {
-                  let suggestion: ShieldPool | null = null;
-                  try { suggestion = defaultPoolFor(payMeta.symbol, chainId); } catch { suggestion = null; }
-                  if (!suggestion || !shieldDisplayPool) return null;
-                  // Only the SAME-token pool is worth suggesting; the rule's
-                  // native / Ethereum fallbacks are not "this token's own pool".
-                  if (suggestion.symbol !== payMeta.symbol) return null;
-                  if (suggestion.chainId === shieldDisplayPool.chainId && suggestion.symbol === shieldDisplayPool.symbol) return null;
-                  return (
+                {shieldPoolSuggestion && (
                     <Pressable
-                      onPress={() => setShieldPoolPick({ chainId: suggestion!.chainId, symbol: suggestion!.symbol })}
+                      onPress={() => setShieldPoolPick({ chainId: shieldPoolSuggestion.chainId, symbol: shieldPoolSuggestion.symbol })}
                       accessibilityRole="button"
                       testID="hub-shield-pool-suggestion"
                     >
                       <Text className="font-pp-sans-medium text-[12px] text-tint underline">
-                        Switch {displayTokenSymbol(suggestion.symbol)} on {suggestion.chainName}
+                        Switch {displayTokenSymbol(shieldPoolSuggestion.symbol)} on {shieldPoolSuggestion.chainName}
                       </Text>
                     </Pressable>
-                  );
-                })()}
+                )}
               </View>
             )}
-          </View>
-        </>
-      )}
-
-      {a === 'shield' && !isSuiChain && !shieldBusy && shieldDisplayPool && (
-        <View className="flex-row flex-wrap items-center gap-[6px]" testID="hub-shield-privacy-context">
-          {!isStellar && <>
-            <Text className="font-pp-sans text-[12px] text-text-secondary">
-              {shieldAssetStats ? `${shieldAssetStats.allTime.totalDepositsCount.toLocaleString('en-US')} pool deposits` : 'Pool activity unavailable'}
-            </Text>
-            <HoverHint hint="Deposit activity, not an anonymity score. Amounts, timing and eligible deposits affect privacy." wrap>
-              {/* nw-keep(data-color): hint glyph color is a theme token into the vector-icon sink */}
-              <Ionicons name="information-circle-outline" size={13} color={colors.textMuted} />
-            </HoverHint>
-          </>}
-          <Text className="font-pp-sans text-[12px] text-text-muted">{isStellar ? 'Approval required' : '· Approval required'}</Text>
-          <HoverHint hint="0xbow's Association Set Provider (ASP) reviews deposits after confirmation, before private use." wrap>
-            {/* nw-keep(data-color): hint glyph color is a theme token into the vector-icon sink */}
-            <Ionicons name="information-circle-outline" size={13} color={colors.textMuted} />
-          </HoverHint>
-        </View>
+          </AmountPanel>
+        </PairOutput>
       )}
 
       {/* Optional recipient (depositFor): a deposit for another address. A
@@ -3990,7 +3983,7 @@ export function ActionHub({
           link, and the hint under the field says so while typing. Collapsed by
           default; collapsing clears it so a half-typed address can never be
           forwarded from a hidden field. */}
-      {a === 'shield' && !isSuiChain && !shieldBusy && (!landing || walletConnected) && (
+      {a === 'shield' && (!shieldPool || isSui) && !isSuiChain && !shieldBusy && (
         <View className="gap-[8px]">
           <View className="flex-row items-center gap-[8px]">
             <Text className="flex-1 font-pp-sans text-[13px] text-text-secondary">
@@ -4008,102 +4001,21 @@ export function ActionHub({
               accessibilityLabel={shieldRecipientOpen ? 'Shield to my own wallet' : 'Deposit to another address'}
               testID="hub-shield-recipient-toggle"
               hitSlop={8}
-              className={`h-[28px] w-[28px] items-center justify-center rounded-[8px] border ${shieldRecipientOpen ? 'border-tint bg-primary-soft' : 'border-border-light'}`}
+              className="min-h-[44px] items-center justify-center rounded-control px-[8px] interaction-surface active:bg-control-pressed"
             >
-              {/* nw-keep(data-color): wallet glyph color is a runtime theme token (vector-icon sink) */}
-              <Ionicons name="wallet-outline" size={15} color={shieldRecipientOpen ? colors.primary : colors.textMuted} />
+              <Text className="font-pp-sans-medium text-[13px] text-text">{shieldRecipientOpen ? 'Cancel' : 'Change'}</Text>
             </Pressable>
           </View>
-          {shieldRecipientOpen ? (
-            <AddressAutocomplete value={shieldRecipient} onSelect={setShieldRecipient} formats={isStellar ? ['stellar'] : ['evm']} testID="hub-shield-recipient">
-            {(bind) => (
-            <TextInput
-              {...bind}
-              className={`w-full rounded-control border px-[14px] py-[11px] font-pp-regular text-[14px] text-text ${shieldRecipient && (isStellar ? !isStellarAccountAddress(shieldRecipient.trim()) : !SWAP_ADDRESS_RE.test(shieldRecipient.trim())) ? 'border-danger' : 'border-border-light'}`}
-              // nw-keep(platform-css): web-only outlineStyle:'none' removes the focus ring — no className path; empty on native
-              style={WEB_NO_OUTLINE}
-              value={shieldRecipient}
-              onChangeText={setShieldRecipient}
-              // Any EVM address: a registered one is announced to, an
-              // unregistered one gets a claim link (the hint below says which).
-              placeholder={isStellar ? 'G… (Stellar account)' : '0x… (any EVM address)'}
-              // nw-keep(data-color): placeholder color is a TextInput sink (theme token, no className path)
-              placeholderTextColor={colors.textMuted}
-              autoCapitalize="none"
-              autoCorrect={false}
-              testID="hub-shield-recipient-input"
-            />
-            )}
-            </AddressAutocomplete>
-          ) : null}
-          {/* DEV-570: no ENS on any recipient field (never looked up). */}
-          {shieldRecipientOpen && !isStellar && isPotentialEnsName(shieldRecipient) ? (
-            <Text className="font-pp-sans text-[12px] leading-[17px] text-danger" testID="hub-shield-recipient-ens">{ENS_UNSUPPORTED_MESSAGE}</Text>
-          ) : null}
-          {shieldRecipientOpen && shieldRecipientConflict ? (
-            <Text className="font-pp-sans text-[12px] leading-[17px] text-warning" testID="hub-shield-recipient-conflict">
-              {shieldRecipientConflict}
-            </Text>
-          ) : shieldRecipientOpen && shieldRecipientHint ? (
-            <View className="gap-[2px]" testID="hub-shield-recipient-hint">
-              <Text className={`font-pp-sans text-[12px] leading-[17px] ${shieldRecipientHint.tone === 'warning' ? 'text-warning' : 'text-text-muted'}`}>
-                {shieldRecipientHint.text}
-              </Text>
-              {shieldRecipientHint.learnMore ? (
-                <Pressable
-                  onPress={() => Linking.openURL(UNREGISTERED_DEPOSIT_DOCS_URL)}
-                  accessibilityRole="link"
-                  hitSlop={6}
-                  testID="hub-shield-recipient-learn-more"
-                >
-                  <Text className="font-pp-sans-medium text-[12px] leading-[17px] text-primary underline">{LEARN_MORE_UNREGISTERED_LABEL}</Text>
-                </Pressable>
-              ) : null}
-            </View>
-          ) : null}
+          {shieldRecipientFields}
         </View>
-      )}
-
-      {/* Below the entrypoint minimum: the contract reverts under
-          config.minAmount — say so on the form. */}
-      {a === 'shield' && !shieldBusy && !isSui && shieldBelowMin && shieldPool && (
-        <Text className="font-pp-sans text-[12px] text-[#E53935]">
-          {/* In the asset the user typed, rounded up to what they can type; a
-              conversion is measured in what the swap DELIVERS into the pool,
-              and must quote the same figure the check above enforces, or it
-              says "10" while refusing 10.02. */}
-          {crossPayShield
-            ? formatDepositMinimum(
-              shieldMinFundingWei ?? hubAssetConfig!.minAmountWei,
-              shieldFundingUnits?.decimals ?? shieldPool.decimals,
-              shieldFundingUnits?.symbol ?? shieldPool.symbol,
-            )
-            : shieldMinPayWei == null
-              ? formatDepositMinimum(hubAssetConfig!.minAmountWei, shieldPool.decimals, shieldPool.symbol)
-              : formatDepositMinimum(shieldMinPayWei, payMeta.decimals, payMeta.symbol)}.
-        </Text>
-      )}
-
-      {/* Over-balance entries surface on the form, not only at confirm.
-          Compares against the fee-aware max — the wallet must cover the
-          vetting fee (and gas, for a native pay token) on top of the amount.
-          (Below the pair: a row between the cards would break the arrow's
-          overlap.) */}
-      {a === 'shield' && !shieldBusy && !isSui && walletConnected && !walletBalanceLoading
-        && (parseFloat(pageAmount) || 0) > (parseFloat(shieldMaxText) || 0) && (
-        <Text className="font-pp-sans text-[12px] text-[#E53935]">
-          {(parseFloat(pageAmount) || 0) > (parseFloat(walletBalanceText) || 0)
-            ? `Exceeds your wallet balance (${formatCopyAmount(parseFloat(walletBalanceText) || 0, displayTokenSymbol(payMeta.symbol))} ${displayTokenSymbol(payMeta.symbol)}).`
-            : `Leave room for ${shieldHeadroomRoomText({ vettingFeeBps, crossPayShield, payIsNative: !tokenAddress })}. You can shield up to ${formatCopyAmount(parseFloat(shieldMaxText) || 0, displayTokenSymbol(payMeta.symbol))} ${displayTokenSymbol(payMeta.symbol)}.`}
-        </Text>
       )}
 
       {/* A sticky pool pick parked on another chain than the active one:
           state it (the SDK's flow 1 is same-chain only). */}
       {a === 'shield' && !shieldBusy && !isSui && shieldPool && shieldPool.chainId !== chainId && !crossChainShield && (
-        <Text className="font-pp-sans text-[12px] leading-[17px] text-warning">
+        <FieldFeedback tone="warning">
           This pool is on {shieldPool.chainName}. Paying from {getChainConfig(chainId)?.displayName ?? 'this network'} isn&apos;t routable. Switch to {shieldPool.chainName} to deposit.
-        </Text>
+        </FieldFeedback>
       )}
 
       {a === 'shield' && !shieldBusy && !isSui && shieldFeeBreakdown && shieldFeeBreakdown.level !== 'none' && (
@@ -4129,22 +4041,14 @@ export function ActionHub({
       {/* Conversion caption — hidden in the 1:1 common case AND once a quote
           landed (the OUT card's ≈ figure says it all); one terse line only
           while the conversion is unavailable, unpriced, or still pricing. */}
-      {a === 'shield' && !shieldBusy && shieldDepositsPaused && (
-        <Text testID="shield-deposits-paused" className="font-pp-sans text-[12px] leading-[17px] text-warning">
-          {VAULT_DEPOSITS_PAUSED_MESSAGE}
-        </Text>
+      {a === 'shield' && !shieldBusy && (shieldDepositsPaused || directVaultDisabled) && (
+        <FieldFeedback testID="shield-deposits-paused" tone="warning">
+          {shieldDepositsPaused ? VAULT_DEPOSITS_PAUSED_MESSAGE : 'Vault deposits are disabled in this build.'}
+        </FieldFeedback>
       )}
-      {a === 'shield' && !shieldBusy && shieldPricing && (
-        <View className="flex-row items-center gap-[5px]" accessibilityLabel="Pricing the conversion">
-          {/* nw-keep(data-color): spinner tint is a theme token into
-              RN's ActivityIndicator (no className path). */}
-          <ActivityIndicator size="small" color={colors.textSecondary} />
-          <Text className="font-pp-sans text-[12px] leading-[17px] text-text-secondary">Pricing the conversion…</Text>
-        </View>
-      )}
-      {a === 'shield' && !shieldBusy && !shieldDepositsPaused && crossPayShield && !shieldPricing &&!(landing && !walletConnected && shieldPool && displayTokenSymbol(shieldPool.symbol) === payMeta.symbol) && !(crossPayAllowed && shieldQuote.status === 'ok') && (
-        <Text className={`font-pp-sans text-[12px] leading-[17px] ${shieldQuote.status === 'none' ? 'text-warning' : 'text-text-secondary'}`}>
-          {shieldPoolClosed ? 'Deposits into this pool are currently unavailable.' : !crossPayAllowed
+      {a === 'shield' && !shieldBusy && !shieldDepositsPaused && crossPayShield && !shieldPricing && !(crossPayAllowed && shieldQuote.status === 'ok') && (
+        <Text className={`font-pp-sans text-[14px] leading-[20px] ${shieldQuote.status === 'none' ? 'text-warning' : 'text-text-secondary'}`}>
+          {shieldRouteRefusal ?? (!crossPayAllowed
             /* displayTokenSymbol, not the raw pool symbol: a share pool's symbol is
                ppUSDT, and "Pick ppUSDT" sends the user after an asset no
                wallet holds — shares live in the pool as notes. The depositable
@@ -4155,7 +4059,7 @@ export function ActionHub({
               ? `No conversion route for ${displayTokenSymbol(payMeta.symbol)} here.`
               : !connectedAddress
                   ? 'Connect a wallet to price the conversion.'
-                  : 'Enter an amount to price the conversion.'}
+                  : 'Enter an amount to price the conversion.')}
         </Text>
       )}
 
@@ -4163,8 +4067,7 @@ export function ActionHub({
       {a === 'shield' && !shieldBusy && shieldHasYield && (
         <ShieldYieldSummary
           netApyPercent={shieldShareYield.yield?.netApyPercent}
-          loading={shieldShareYield.loading}
-          showDisclosure={!tight && (!landing || walletConnected)}
+          loading={shieldShareYield.loading && shieldShareYield.yield?.netApyPercent === undefined}
           compact={tight}
         />
       )}
@@ -4172,176 +4075,115 @@ export function ActionHub({
           2026-08-17 — removed as noise; the pending state itself still shows
           on the balance once a deposit lands. */}
       {a === 'swap' && !swapBusy && (
-        <View className="gap-[12px]">
-          {/* The pair, Uniswap-shaped: the amount card above is the sell side,
-              this is the buy side, and the arrow straddling the seam says
-              which way the value moves. Without an output token the tab was
-              offering a "swap" with nothing to swap INTO. */}
-          {/* nw-keep(data-color): arrow glyph color is a runtime theme token (vector-icon sink) */}
-          <PairArrow
-            color={colors.text}
-            icon={swapReverseTarget ? 'swap-vertical' : 'arrow-down'}
-            onPress={swapReverseTarget ? reverseSwapPair : undefined}
-            accessibilityLabel="Reverse the swap pair"
-            testID="hub-swap-reverse"
-          />
-          <View className={`${outCard} rounded-inner bg-background-secondary`}>
-            <View className="flex-row flex-wrap items-center justify-between gap-[8px]">
-              <Text className="font-pp-sans-medium text-[12px] text-text-muted">
-                You receive privately
-              </Text>
-              {swapCrossChain ? (
-                <Text className="font-pp-sans-medium text-[12px] text-text-muted">
-                  on {getChainConfig(swapDestChainId)?.displayName ?? `Chain ${swapDestChainId}`}
-                </Text>
-              ) : null}
-            </View>
-            <View className="flex-row items-center justify-between gap-[8px]">
-              {/* A LiFi estimate on the typed amount, labelled as one; a dash
-                  until it lands. The binding figure is Review's quote. */}
-              {swapQuotedLoading ? (
-                <View testID="hub-swap-quoted-loading" className="min-w-0 flex-1 py-[6px]">
-                  <Skeleton width={120} height={tight ? 26 : 32} radius={8} />
-                </View>
-              ) : (
-                <Text testID="hub-swap-output-note" className={`min-w-0 flex-1 py-[2px] font-pp-sans-bold ${outText} tracking-[-1px] text-text-muted`} numberOfLines={1} adjustsFontSizeToFit>
-                  {swapPreviewText ?? '—'}
-                </Text>
-              )}
-              <Pressable
-                onPress={() => { if (swapDeliverableDestinations.length > 0) setSwapOutSheetOpen(true); }}
-                disabled={swapDeliverableDestinations.length === 0}
-                accessibilityRole="button"
-                accessibilityLabel="Choose the token to receive"
-                testID="hub-swap-out-token"
-                className="flex-row items-center gap-[6px] rounded-pill border px-[10px] py-[5px]"
-                // nw-keep(data-color): asset tint background with the shared neutral control border
-                style={{
-                  backgroundColor: swapOutToken
-                    ? (TokenHues[colorScheme][displayTokenSymbol(swapOutToken.symbol)] ?? TokenHues[colorScheme].ETH).bg
-                    : 'transparent',
-                  borderColor: colors.border,
-                }}
-              >
-                {swapOutToken ? (
-                  <>
-                    {/* Same mark, text and caret sizes as the sell-side pill
-                        above and as shield/withdraw/send: the buy side used a
-                        7px dot and 12px text, which read as a lesser control
-                        next to its own amount (Pat, 2026-08-31). The badge
-                        carries the DESTINATION chain, so it also says where a
-                        cross-chain output lands. */}
-                    <TokenNetworkIcon symbol={swapOutToken.symbol} size={28} badgeSize={16} badgeTestnetLabel={false} chainId={swapDestChainId} />
-                    {/* nw-keep(data-color): selected pill text uses the runtime hue */}
-                    <Text
-                      className="font-pp-sans-semi-bold text-[15px]"
-                      style={{ color: (TokenHues[colorScheme][displayTokenSymbol(swapOutToken.symbol)] ?? TokenHues[colorScheme].ETH).fg }}
-                    >
-                      {/* The coin, never the share: a conversion into a vault
-                          receives USDC held in it, and no pp asset is named to
-                          the user (services/share-display.ts). The hue and the
-                          mark follow the same name. */}
-                      {displayTokenSymbol(swapOutToken.symbol)}
-                    </Text>
-                  </>
-                ) : (
-                  /* nw-keep(data-color): runtime theme token */
-                  <Text className="font-pp-sans-semi-bold text-[15px]" style={{ color: colors.textSecondary }}>
-                    Select token
-                  </Text>
-                )}
-                {/* nw-keep(data-color): caret color is a runtime theme token (vector-icon sink) */}
-                <Ionicons name="chevron-down" size={14} color={swapOutToken ? colors.text : colors.textSecondary} />
-              </Pressable>
-            </View>
-
-            {swapOutToken && swapOutUnits && swapPreviewText && (() => {
-              const output = swapNoteWei === null ? null : previewInputAmount(swapNoteWei, swapOutputIsShare, swapOutputRate);
-              const label = output == null ? null : estimatedUsdLabel(previewOutputUsd(output, swapOutUnits.decimals, feePricing.tokenUsdOf(swapDestChainId, swapToFunding, swapOutUnits.symbol)) ?? 0);
-              return label ? <Text className="font-pp-sans text-[12px] text-text-secondary" testID="hub-swap-output-usd">{label}</Text> : null;
-            })()}
-            <View className="flex-row flex-wrap items-center gap-[6px]">
-              {(() => {
-                const note = swapQuotedNet !== null
-                  ? 'After relayer and swap fees, from the review quote. The pool minimum applies to this amount.'
-                  : 'Fees may be higher when spending multiple notes. Review updates the estimate.';
-                // Phone web: the long note folds into a hint behind a short label.
-                return tight ? (
-                  <HoverHint hint={note} wrap testID="hub-swap-quote-hint">
-                    <View className="flex-row items-center gap-[4px]">
-                      <Text className="font-pp-sans text-[12.5px] text-text-secondary">{swapQuotedNet !== null ? 'After fees, from the review quote' : 'Estimated shielded note'}</Text>
-                      {/* nw-keep(data-color): glyph colour is a runtime theme token (vector-icon sink) */}
-                      <Ionicons name="information-circle-outline" size={12} color={colors.textMuted} />
-                    </View>
-                  </HoverHint>
-                ) : (
-                  <Text className="font-pp-sans text-[12.5px] text-text-secondary">{note}</Text>
-                );
-              })()}
-            </View>
-          </View>
-
-          {/* Recipient (DEV-510, grep [swap-deposit-recipient]): the output is
-              a shielded note for a registered account (reshield-and-transfer).
-              Collapsed is a note of your own. Never a wallet payout. */}
-          <View className="gap-[8px]">
-            <View className="flex-row items-center gap-[8px]">
-              <Text className="flex-1 font-pp-sans text-[13px] text-text-secondary">
-                {swapRecipientOpen ? 'Send privately to' : 'Swapping to your own account'}
-              </Text>
-              <Pressable
+        <PairOutput precedingGap={8} onReverse={swapReverseTarget ? reverseSwapPair : undefined} testID="hub-swap-reverse">
+          <AmountPanel compact={tight} output>
+            <AmountPanelHeader trailingAction={
+              <RecipientToggle
                 onPress={() => {
                   setSwapRecipientOpen((open) => {
                     if (open) setSwapRecipient('');
                     return !open;
                   });
                 }}
-                accessibilityRole="button"
-                accessibilityState={{ expanded: swapRecipientOpen }}
                 accessibilityLabel={swapRecipientOpen ? 'Swap to my own account' : 'Send the output privately to another address'}
                 testID="hub-swap-recipient-toggle"
-                hitSlop={8}
-                className={`h-[28px] w-[28px] items-center justify-center rounded-[8px] border ${swapRecipientOpen ? 'border-tint bg-primary-soft' : 'border-border-light'}`}
+                expanded={swapRecipientOpen}
               >
-                {/* nw-keep(data-color): wallet glyph color is a runtime theme token (vector-icon sink) */}
-                <Ionicons name="wallet-outline" size={15} color={swapRecipientOpen ? colors.primary : colors.textMuted} />
-              </Pressable>
+                {swapRecipientOpen ? 'Use my account' : 'Edit recipient'}
+              </RecipientToggle>
+            }>
+              <AmountPanelLabel>
+                {swapRecipientOpen ? 'Recipient receives privately' : 'You receive privately'}
+              </AmountPanelLabel>
+            </AmountPanelHeader>
+            {(() => {
+              const output = swapNoteWei === null ? null : previewInputAmount(swapNoteWei, swapOutputIsShare, swapOutputRate);
+              const usd = swapOutToken && swapOutUnits && output !== null
+                ? previewOutputUsd(output, swapOutUnits.decimals, feePricing.tokenUsdOf(swapDestChainId, swapToFunding, swapOutUnits.symbol))
+                : null;
+              return <OutputAmount compact={tight} loading={!zeroInput && swapQuotedLoading} symbol={displayTokenSymbol(swapOutToken?.symbol ?? '')}
+                figureID="hub-swap-output-note" loadingID="hub-swap-quoted-loading" equivalentID="hub-swap-output-usd"
+                figure={zeroInput ? '0' : swapPreviewText ?? (swapPreview.status === 'none' ? 'Unavailable' : null)}
+                usd={zeroInput || usd === 0 ? '$0.00' : usd == null ? null : estimatedUsdLabel(usd)}
+                selector={swapOutToken ? (
+                <AssetSelector borderless
+                  recessed expanded={swapOutSheetOpen}
+                  symbol={swapOutToken.symbol}
+                  chainId={swapDestChainId}
+                  onPress={() => { if (swapDeliverableDestinations.length > 0) setSwapOutSheetOpen(true); }}
+                  disabled={swapDeliverableDestinations.length === 0}
+                  accessibilityLabel="Choose the token to receive"
+                  testID="hub-swap-out-token"
+                />
+              ) : (
+                <Pressable
+                  onPress={() => { if (swapDeliverableDestinations.length > 0) setSwapOutSheetOpen(true); }}
+                  disabled={swapDeliverableDestinations.length === 0}
+                  accessibilityRole="button"
+                  accessibilityState={{ expanded: swapOutSheetOpen }} aria-expanded={swapOutSheetOpen}
+                  accessibilityLabel="Choose the token to receive"
+                  testID="hub-swap-out-token"
+                  hitSlop={6}
+                  className="min-h-[32px] flex-row items-center gap-[6px] rounded-control bg-output-control-surface px-[11px] py-[4px] interaction-focus interaction-surface active:bg-control-pressed"
+                >
+                  <Text className="font-pp-sans-medium text-[15px] text-text-secondary">Select token</Text>
+                  <SelectorArrow expanded={swapOutSheetOpen} />
+                </Pressable>
+              )} />;
+            })()}
+            <View className="flex-row flex-wrap items-center gap-[6px]">
+              {(() => {
+                const note = swapQuotedNet !== null
+                  ? 'After relayer and swap fees, from the review quote. The pool minimum applies to this amount.'
+                  : 'This is a preview. Review fetches a quote with updated fees and shows the estimated amount before you confirm.';
+                // Phone web: the long note folds into a hint behind a short label.
+                return (
+                  <HoverHint hint={note} wrap testID="hub-swap-quote-hint">
+                    <View className="flex-row items-center gap-[4px]">
+                      <Text className="font-pp-sans text-[12.5px] text-text-secondary">{swapQuotedNet !== null ? 'After fees, from the review quote' : 'Estimated shielded note'}</Text>
+                      {/* nw-keep(data-color): glyph colour is a runtime theme token (vector-icon sink) */}
+                      <AppIcon name="info-circle-filled" size={16} color={colors.textSecondary} />
+                    </View>
+                  </HoverHint>
+                );
+              })()}
             </View>
-            {swapRecipientOpen ? (
+          {swapRecipientOpen && <View className="gap-[8px]">
               <AddressAutocomplete value={swapRecipient} onSelect={setSwapRecipient} formats={['evm']} testID="hub-swap-recipient">
               {(bind) => (
-              <TextInput
+              <RecipientField
                 {...bind}
-                className={`w-full rounded-control border px-[14px] py-[11px] font-pp-regular text-[14px] text-text ${swapRecipient && swapRecipientRoute.kind === 'invalid' ? 'border-danger' : 'border-border-light'}`}
+                invalid={!!(swapRecipient && swapRecipientRoute.kind === 'invalid')}
                 // nw-keep(platform-css): web-only outlineStyle:'none' removes the focus ring — no className path; empty on native
                 style={WEB_NO_OUTLINE}
                 value={swapRecipient}
                 onChangeText={setSwapRecipient}
-                placeholder="0x… (registered account)"
+                placeholder="Recipient 0x address"
+                accessibilityHint="Use a registered account for a private transfer."
                 // nw-keep(data-color): placeholder color is a TextInput sink (theme token, no className path)
-                placeholderTextColor={colors.textMuted}
+                placeholderTextColor={colors.textSecondary}
                 autoCapitalize="none"
                 autoCorrect={false}
                 testID="hub-swap-recipient-input"
               />
               )}
               </AddressAutocomplete>
-            ) : null}
             {/* DEV-570: no ENS on any recipient field (never looked up). */}
-            {swapRecipientOpen && isPotentialEnsName(swapRecipient) ? (
-              <Text className="font-pp-sans text-[12px] leading-[17px] text-danger" testID="hub-swap-recipient-ens">{ENS_UNSUPPORTED_MESSAGE}</Text>
+            {isPotentialEnsName(swapRecipient) ? (
+              <FieldFeedback testID="hub-swap-recipient-ens">{ENS_UNSUPPORTED_MESSAGE}</FieldFeedback>
             ) : null}
-            {swapRecipientOpen && swapRecipientNote ? (
+            {swapRecipientNote ? (
               <Text
-                className={`font-pp-sans text-[12px] leading-[17px] ${swapRecipientBlocks ? 'text-warning' : 'text-text-muted'}`}
+                className={`font-pp-sans text-[14px] leading-[20px] ${swapRecipientBlocks ? 'text-warning' : 'text-text-muted'}`}
                 testID="hub-swap-recipient-hint"
               >
                 {swapRecipientNote}
               </Text>
             ) : null}
-          </View>
+          </View>}
 
-        </View>
+          </AmountPanel>
+        </PairOutput>
       )}
       {/* Request joins the split: the amount card above is the hub's, the rest
           of the form (sign intent, Create Request, the pay link) draws here.
@@ -4357,17 +4199,15 @@ export function ActionHub({
            an unguarded nativeID put several `pp-inline-op-host` divs in one
            document and the portal's getElementById could pick a hidden one -
            the form then drew into a display:none screen (codex). */
-        <View
-          nativeID={isFocused && a === action ? INLINE_OP_HOST_ID : undefined}
-          className="w-full grow justify-start"
-        />
+        <>
+          <ActiveInlineOpHost needsConnection={needsConnection} />
+          {needsConnection && <ActionButton onPress={launch} testID={`hub-cta-${a}`}>Connect wallet</ActionButton>}
+        </>
       ) : shieldBusy ? (
-        /* Progress replaces presets/info/CTA under the (inert) amount card. */
-        <View className="grow justify-center gap-[10px] rounded-inner bg-background-secondary px-[16px] py-[18px]">
-          <Text className="text-center font-pp-sans-semi-bold text-[15px] text-text">
-            Depositing {depositFlow.depositAmountFormatted}
-          </Text>
-          <FlowProgress message={depositFlow.loadingMessage} chainId={chainId} />
+        /* The locked quote replaces entry while the deposit provider runs. */
+        <View className="gap-[12px] px-[4px] pt-[8px]">
+          {depositFlow.swapConsent ? <DepositSwapSummary quote={depositFlow.swapConsent} /> : <OperationSummary label="Shielding" amount={depositFlow.depositAmountFormatted} />}
+          {!depositFlow.swapConsent && !depositFlow.storageConsent && <FlowProgress message={depositFlow.loadingMessage} chainId={chainId} />}
           {/* "Deposit from" route cost, once the quote exists — the wallet is
               about to ask for an amount of the paying token the user never typed. */}
           {depositFlow.swapRouteEstimate && !depositFlow.swapConsent ? (
@@ -4380,17 +4220,6 @@ export function ActionHub({
               the modal's own consent card never renders inline on desktop. */}
           {depositFlow.swapConsent ? (
             <View className="w-full gap-[10px] rounded-inner border border-border-light bg-card-background p-[14px]">
-              <View className="flex-row flex-wrap items-center justify-between gap-[8px]">
-                <Text className="font-pp-sans-medium text-[13px] text-text-secondary">You pay (estimated)</Text>
-                <Text className="font-pp-sans-bold text-[13px] text-text">
-                  {depositFlow.swapConsent.inputAmountText}
-                  {depositFlow.swapConsent.inputAmountUSD ? ` · ${depositFlow.swapConsent.inputAmountUSD}` : ''}
-                </Text>
-              </View>
-              <View className="flex-row flex-wrap items-center justify-between gap-[8px]">
-                <Text className="font-pp-sans-medium text-[13px] text-text-secondary">You shield</Text>
-                <Text className="font-pp-sans text-[13px] text-text">{depositFlow.swapConsent.depositAmountText}</Text>
-              </View>
               {depositFlow.swapConsent.durationText ? (
                 <View className="flex-row flex-wrap items-center justify-between gap-[8px]">
                   <Text className="font-pp-sans-medium text-[13px] text-text-secondary">Estimated time</Text>
@@ -4407,18 +4236,18 @@ export function ActionHub({
                 {SWAP_DEPOSIT_REFUND_NOTE}
               </Text>
               <View className="flex-row justify-end gap-[8px]">
-                <Pressable
+                <SecondaryButton
                   onPress={depositFlow.swapConsent.decline}
-                  className="items-center rounded-[8px] border border-border-light px-[14px] py-[8px]"
+                  compact
                 >
-                  <Text className="font-pp-sans-medium text-[13px] text-text">Cancel</Text>
-                </Pressable>
-                <Pressable
+                  Cancel
+                </SecondaryButton>
+                <ActionButton
                   onPress={depositFlow.swapConsent.accept}
-                  className="items-center rounded-[8px] bg-button-primary px-[14px] py-[8px] active:bg-button-primary-pressed"
+                  compact
                 >
-                  <Text className="font-pp-sans-medium text-[13px] text-button-primary-text">Continue</Text>
-                </Pressable>
+                  Continue
+                </ActionButton>
               </View>
             </View>
           ) : null}
@@ -4427,29 +4256,29 @@ export function ActionHub({
               backup, the user decides. Without this the inline flow would hang
               on the parked promise with no visible way to answer it. */}
           {depositFlow.storageConsent ? (
-            <View className="w-full gap-[10px] rounded-inner border border-warning bg-warning-bg p-[14px]">
-              <Text className="font-pp-sans-medium text-[13px] text-warning">{UNSAVED_CLAIM_WARNING.title}</Text>
+            <NoticeSurface tone="warning" inset className="w-full gap-[10px] p-[14px]">
+              <FieldFeedback tone="warning">{UNSAVED_CLAIM_WARNING.title}</FieldFeedback>
               <Text className="font-pp-sans text-[12px] leading-[17px] text-text-secondary">{UNSAVED_CLAIM_WARNING.body}</Text>
               <View className="flex-row justify-end gap-[8px]">
-                <Pressable
+                <SecondaryButton
                   onPress={depositFlow.storageConsent.decline}
-                  className="items-center rounded-[8px] border border-border-light px-[14px] py-[8px]"
+                  compact
                 >
-                  <Text className="font-pp-sans-medium text-[13px] text-text">{UNSAVED_CLAIM_WARNING.cancel}</Text>
-                </Pressable>
-                <Pressable
+                  {UNSAVED_CLAIM_WARNING.cancel}
+                </SecondaryButton>
+                <ActionButton
                   onPress={depositFlow.storageConsent.accept}
-                  className="items-center rounded-[8px] bg-button-primary px-[14px] py-[8px] active:bg-button-primary-pressed"
+                  compact
                 >
-                  <Text className="font-pp-sans-medium text-[13px] text-button-primary-text">{UNSAVED_CLAIM_WARNING.proceed}</Text>
-                </Pressable>
+                  {UNSAVED_CLAIM_WARNING.proceed}
+                </ActionButton>
               </View>
-            </View>
+            </NoticeSurface>
           ) : null}
         </View>
       ) : (
       <>
-      <Pressable
+      <ActionButton
         onPress={launch}
         testID={`hub-cta-${a}`}
         accessibilityRole="button"
@@ -4461,18 +4290,9 @@ export function ActionHub({
         // rather than opening a modal that would immediately have nothing to
         // quote.
         disabled={ctaDisabled}
-        className={`items-center rounded-control py-[16px] bg-button-primary ${ctaDisabled ? 'opacity-40' : 'active:bg-button-primary-pressed'}`}
-        // nw-keep(data-color): glow shadowColor is the button-primary theme token (non-class sink)
-        // nw-keep(platform-css): CTA glow gated to native (NATIVE_SHADOW) — the baseline's web CTA glow (RN-Web converts shadow* → box-shadow) is sub-tolerance and accepted dropped; see p2-gates.md
-        style={[NATIVE_SHADOW ? {
-          shadowColor: colors.buttonPrimary,
-          shadowOpacity: 0.25,
-          shadowRadius: 20,
-          shadowOffset: { width: 0, height: 0 },
-          elevation: 4,
-        } : null]}
+
       >
-        <Text className="font-pp-sans-semi-bold text-[16px] tracking-[0.1px] text-button-primary-text">
+
           {/* An account-key session IS signed in; it just has no wallet. It
               covers the relayed actions (withdraw / send / request) on its own,
               and shield alone needs a wallet to pay from, which `launch` hands
@@ -4486,34 +4306,29 @@ export function ActionHub({
             ? `Connect a wallet to shield ${displayTokenSymbol(pageTargetSymbol)}`
             : !walletConnected && active.key === 'shield'
               ? `Get Started Shielding ${displayTokenSymbol(pageTargetSymbol)}`
-              : active.key === 'shield' ? `${active.cta} ${displayTokenSymbol(pageTargetSymbol)}` : active.cta}
-        </Text>
-      </Pressable>
+              : active.key === 'shield' ? (!(Number(pageAmount) > 0) ? 'Enter an amount' : `${active.cta} ${displayTokenSymbol(pageTargetSymbol)}`) : needsConnection ? 'Connect wallet' : active.cta}
+
+      </ActionButton>
 
       {/* Below the CTA (Uniswap-style info line): what leaves the wallet on
-          the left, the absolute vetting fee on the right. Same-token: total =
+          the form is omitted; retain the absolute vetting fee. Same-token: total =
           amount + fee on top. Cross-pay: the wallet spends the entered pay
           amount 1:1 and the fee comes out of the CONVERTED amount, so the fee
           is the quote's ≈ figure. */}
-      {a === 'shield' && !shieldBusy && !isSui && vettingFeeBps != null && (!compactShield || vettingFeeBps > 0) && (() => {
+      {a === 'shield' && !shieldBusy && !isSui && vettingFeeBps != null && (() => {
         const amt = parseFloat(pageAmount) || 0;
-        const totalText = crossPayShield
-          ? `${formatCopyAmount(amt, displayTokenSymbol(payMeta.symbol), 'up')} ${displayTokenSymbol(payMeta.symbol)}`
-          : `${formatCopyAmount(amt * (1 + vettingFeeBps / 10000), displayTokenSymbol(pageTargetSymbol), 'up')} ${displayTokenSymbol(pageTargetSymbol)}`;
         const feeText = vettingFeeBps === 0
           ? null
           : amt <= 0
             ? `Vetting fee 0 ${displayTokenSymbol(pageTargetSymbol)}`
             : crossPayShield
               ? (shieldQuote.status === 'ok' && shieldQuote.toAmount != null && shieldPool
-                ? `Vetting fee ~${formatCopyAmount(parseFloat(formatUnits((shieldQuote.toAmount * BigInt(vettingFeeBps)) / 10_000n, shieldPool.decimals)), displayTokenSymbol(shieldPool.symbol), 'up')} ${displayTokenSymbol(shieldPool.symbol)}`
+                ? `Estimated vetting fee ${formatCopyAmount(parseFloat(formatUnits((shieldQuote.toAmount * BigInt(vettingFeeBps)) / 10_000n, shieldPool.decimals)), displayTokenSymbol(shieldPool.symbol), 'up')} ${displayTokenSymbol(shieldPool.symbol)}`
                 : null)
               : `Vetting fee ${formatCopyAmount(amt * (vettingFeeBps / 10000), displayTokenSymbol(pageTargetSymbol), 'up')} ${displayTokenSymbol(pageTargetSymbol)}`;
+        if (!feeText) return null;
         return (
           <View className="flex-row flex-nowrap items-center justify-between gap-[8px] px-[2px]">
-            {!compactShield && <Text numberOfLines={1} className="min-w-0 shrink font-pp-sans text-[12px] text-text-muted">
-              Total sent amount {totalText}
-            </Text>}
             {feeText ? (
               <Text numberOfLines={1} className="font-pp-sans text-[12px] text-text-muted">{feeText}</Text>
             ) : null}
@@ -4529,118 +4344,26 @@ export function ActionHub({
     );
   };
 
+
   return (
-    // nw-keep(platform-css): natural face measurements drive one animated card height.
-    <View
-      testID="hub-card"
-      ref={hubCardRef}
-      className="w-full overflow-hidden rounded-card border"
-      style={[
-        cardSurface,
-        // The shared soft shadow every card and dropdown wears.
-        CARD_SHADOW,
-        WEB ? {
-          display: 'grid', gridTemplateRows: 'max-content',
-          height: cardHeight === undefined ? undefined : cardHeight + 2,
-          transition: reducedMotion || !heightMotionReady ? 'none' : `height ${PICKER_TRANSITION_MS}ms cubic-bezier(0.32, 0, 0.2, 1)`,
-        } as unknown as ViewStyle : undefined,
-      ]}
-    >
-      {/* Inactive faces stay mounted for the crossfade without setting card height. */}
-      <Animated.View
+    <ActionCardFrame surface={cardSurface} isFocused={isFocused} onTargetHeight={onTargetHeight}>
+      {/* Keep form drafts mounted. Reveal one fully opaque face per commit. */}
+      <View
         pointerEvents={pickerOpen ? 'none' : 'auto'}
         aria-hidden={pickerOpen}
-        ref={(node) => {
-          formNode.current = node as View | null;
-          if (WEB && node) (node as unknown as HTMLElement).inert = pickerOpen;
-        }}
-        onLayout={(event) => {
-          if (!isFocused) return;
-          const height = WEB && formNode.current
-            ? (formNode.current as unknown as HTMLElement).offsetHeight
-            : event.nativeEvent.layout.height;
-          if (height > 0 && (!WEB || pageHeights[action] !== undefined)) setFormHeight(height);
-        }}
-        className={`w-full ${tight ? 'gap-[14px] p-[14px]' : 'gap-[24px] p-[20px]'}${pickerOpen && !WEB ? ' absolute inset-0 overflow-hidden' : ''}`}
-        // nw-keep(animated): shared-cell face crossfade, with reduced-motion handling.
-        style={[
-          WEB ? { gridArea: '1 / 1', minWidth: 0, alignSelf: 'start' } as unknown as ViewStyle : undefined,
-          { opacity: frontOpacity },
-        ]}
+        ref={bindFormFace}
+        className={`w-full ${tight ? 'gap-[8px] px-[14px] pt-[8px] pb-[14px]' : 'gap-[12px] px-[20px] pt-[12px] pb-[20px]'}${pickerOpen ? ' absolute inset-0 overflow-hidden opacity-0' : ''}`}
       >
-      {/* Action tabs — ONE shared highlight pill glides between titles,
-          driven by the pager's live scroll offset (finger drags included). */}
+      {/* Action tabs — selection follows the pager; pointer feedback uses the
+          same inset as the selected surface without moving the labels. */}
       <View
-        className="relative flex-row rounded-pill bg-background-secondary p-[4px]"
-        onLayout={(e) => { if (isFocused && e.nativeEvent.layout.width > 0) setTabsW(Math.round(e.nativeEvent.layout.width)); }}
+        accessibilityRole="tablist"
+        accessibilityLabel="Actions"
+        className="relative flex-row p-[4px]"
+        onLayout={(e) => { if ((!WEB || isFocused) && e.nativeEvent.layout.width > 0) setTabsW(Math.round(e.nativeEvent.layout.width)); }}
       >
-        {tabsW > 0 && pagerW > 0 && visibleActions.length > 0 && (() => {
-          const n = visibleActions.length;
-          // Every tab must have reported its geometry, and a stale array from a
-          // previous tab count would place the pill on the wrong label.
-          const laid = tabLayouts.slice(0, n);
-          if (laid.length < n || laid.some((l) => !l)) return null;
-          const cells = laid as { x: number; w: number }[];
-          const stride = pageStride(pagerW);
-          // n === 1 would collapse the interpolation range; the single tab's
-          // own geometry is the answer.
-          const input = n > 1 ? cells.map((_, i) => i * stride) : [0, 1];
-          const xs = n > 1 ? cells.map((c) => c.x) : [cells[0].x, cells[0].x];
-          const ws = n > 1 ? cells.map((c) => c.w) : [cells[0].w, cells[0].w];
-          return (
-            // nw-keep(animated): pill x and width ride the pager scroll (Animated interpolate)
-            <Animated.View
-              pointerEvents="none"
-              className={`absolute rounded-pill ${colorScheme === 'dark' ? 'bg-[#343434]' : 'bg-card-background'}`}
-              style={[
-                // left: 0 pins the translateX base to the row's border box —
-                // without it an absolute child keeps its STATIC flex position
-                // (after the 4px padding), shifting the pill right by 4px at
-                // every index. The measured x is already row-relative and
-                // includes that padding.
-                { top: 4, bottom: 4, left: 0 },
-                WEB
-                  ? { boxShadow: colorScheme === 'dark' ? 'none' : '0px 2px 8px color-mix(in srgb, var(--pp-glow) 12%, transparent)' } as unknown as object
-                  : { shadowColor: Glow.light, shadowOpacity: colorScheme === 'dark' ? 0 : 0.12, shadowRadius: 8, shadowOffset: { width: 0, height: 2 }, elevation: colorScheme === 'dark' ? 0 : 2 },
-                {
-                  width: pagerScrollX.interpolate({ inputRange: input, outputRange: ws, extrapolate: 'clamp' }),
-                  transform: [{
-                    translateX: pagerScrollX.interpolate({ inputRange: input, outputRange: xs, extrapolate: 'clamp' }),
-                  }],
-                },
-              ]}
-            />
-          );
-        })()}
-        {visibleActions.map((a, i) => {
-          const selected = a.key === action;
-          return (
-            <Pressable
-              key={a.key}
-              testID={`hub-tab-${a.key}`}
-              accessibilityRole="tab"
-              accessibilityState={{ selected, disabled: tabsDisabled }}
-              onPress={() => depositFlow.guardClaimLeave(() => setAction(a.key))}
-              disabled={tabsDisabled}
-              onLayout={(e) => setTabLayout(i, e.nativeEvent.layout.x, e.nativeEvent.layout.width)}
-              className={`items-center rounded-pill px-[6px] py-[9px]${tabsDisabled && !selected ? ' opacity-40' : ''}`}
-              // Equal share of the LEFTOVER space, not equal cells: with flex-1
-              // every tab was as wide as the widest label, so "Withdraw" (59px
-              // of text) filled its 60px cell edge to edge on a phone while
-              // "Send" floated in 14px of slack. Growing from the content
-              // instead gives all five the same gutter at every width.
-              // nw-keep(measured-or-inset): content-proportional flex, no class equivalent
-              style={{ flexGrow: 1, flexShrink: 1, flexBasis: 'auto' }}
-            >
-              <Text
-                numberOfLines={1}
-                className={`font-pp-sans-medium text-[14px] ${selected ? 'text-text' : 'text-text-secondary'}`}
-              >
-                {a.label}
-              </Text>
-            </Pressable>
-          );
-        })}
+        {selectionThumb}
+        {tabButtons}
       </View>
 
       {/* The zone renders as PAGES in a snap pager: content pans with the
@@ -4657,12 +4380,13 @@ export function ActionHub({
         // padding puts the content back where it was); the measured pager
         // width is the content width, so the padding is taken back out.
         // nw-keep(measured-or-inset): edge slack around the measured pager
-        style={{ marginHorizontal: -PAGE_EDGE, paddingHorizontal: PAGE_EDGE, ...(WEB ? { height: pageHeights[action] } : {}) }}
-        onLayout={(e) => { if (!isFocused || e.nativeEvent.layout.width <= 2 * PAGE_EDGE) return; const nextWidth = pagerWidthDamper.current.next(Math.round(e.nativeEvent.layout.width) - 2 * PAGE_EDGE, pagerW); if (nextWidth !== null) setPagerW(nextWidth); }}
+        style={{ marginHorizontal: -PAGE_EDGE, paddingHorizontal: PAGE_EDGE, height: WEB ? undefined : pageHeights[action] }}
+        onLayout={(e) => { if ((WEB && !isFocused) || e.nativeEvent.layout.width <= 2 * PAGE_EDGE) return; const nextWidth = pagerWidthDamper.current.next(Math.round(e.nativeEvent.layout.width) - 2 * PAGE_EDGE, pagerW); if (nextWidth !== null) setPagerW(nextWidth); }}
       >
         {pagerW > 0 && (
           <RNScrollView
             ref={pagerRef}
+            keyboardShouldPersistTaps="handled"
             horizontal
             pagingEnabled
             showsHorizontalScrollIndicator={false}
@@ -4680,155 +4404,27 @@ export function ActionHub({
             // Web: a mouse-wheel pan fires neither drag nor touch events.
             {...(WEB ? ({ onWheel: onPagerDragStart } as object) : null)}
           >
-            {visibleActions.map((x) => (
-              <View
-                key={x.key}
-                testID={`hub-page-${x.key}`}
-                ref={(node) => {
-                  pageNodes.current[x.key] = node;
-                  // Focus (a click, a paste) must never land in an off-screen
-                  // page: the browser would scroll the pager onto it.
-                  if (WEB && node) (node as unknown as HTMLElement).inert = x.key !== action;
-                }}
-                /* nw-keep(measured-or-inset): each page is exactly one measured pager width */
-                style={{ width: pageStride(pagerW), paddingLeft: PAGE_EDGE, paddingRight: PAGE_GUTTER, alignSelf: 'flex-start' }}
-                onLayout={(event) => {
-                  if (!isFocused) return;
-                  const node = pageNodes.current[x.key] as unknown as HTMLElement | null;
-                  const height = WEB && node ? node.offsetHeight : event.nativeEvent.layout.height;
-                  if (height <= 0) return;
-                  setPageHeights((previous) => previous[x.key] === height ? previous : { ...previous, [x.key]: height });
-                }}
-                className="gap-[12px]"
-                // Every page stays mounted (the pager scrolls between them),
-                // so a screen reader on the Send tab could still walk the
-                // Shield page's off-screen text. Hide inactive pages from the
-                // a11y tree on every platform; visuals are untouched.
-                aria-hidden={x.key !== action}
-                accessibilityElementsHidden={x.key !== action}
-                importantForAccessibility={x.key === action ? 'auto' : 'no-hide-descendants'}
-              >
-                {renderZone(x.key)}
-              </View>
-            ))}
+            <ActionPageRenderer.Provider value={renderZone}>
+              <ActionPagerPages visibleActions={visibleActions} action={action} pagerW={pagerW} isFocused={isFocused}
+                pageRefs={pageRefs} setPageHeights={setPageHeights} />
+            </ActionPageRenderer.Provider>
           </RNScrollView>
         )}
       </View>
-      </Animated.View>
+      </View>
 
-      {/* Back face — the wallet picker. */}
-      <Animated.View
+      {/* A connected account has no wallet picker to measure or reconcile. */}
+      {(!pickerAccountReady || pickerOpen) && (
+      <View
         pointerEvents={pickerOpen ? 'auto' : 'none'}
         aria-hidden={!pickerOpen}
-        ref={(node) => {
-          pickerNode.current = node as View | null;
-          if (WEB && node) (node as unknown as HTMLElement).inert = !pickerOpen;
-        }}
-        onLayout={(event) => {
-          if (!isFocused) return;
-          const node = pickerNode.current as unknown as HTMLElement | null;
-          const height = WEB && node ? node.offsetHeight : event.nativeEvent.layout.height;
-          if (height > 0) setPickerHeight(height);
-        }}
-        className={`w-full gap-[24px] p-[24px]${!pickerOpen && !WEB ? ' absolute inset-0 overflow-hidden' : ''}`}
-        // nw-keep(animated): shared-cell face crossfade, with reduced-motion handling.
-        style={[
-          WEB ? { gridArea: '1 / 1', minWidth: 0, alignSelf: 'start' } as unknown as ViewStyle : undefined,
-          { opacity: backOpacity },
-        ]}
+        ref={bindPickerFace}
+        className={`w-full px-[16px] min-[541px]:px-[24px] pb-[16px] min-[541px]:pb-[24px] ${DIALOG_HEADER_TOP}${!pickerOpen ? ' absolute inset-0 overflow-hidden opacity-0' : ''}`}
       >
-        <View className="items-center gap-[12px] pt-[8px] pb-[4px]">
-          {!picker.wcUri && <View className="mb-[8px] h-[48px] w-[48px] items-center justify-center rounded-inner bg-background-secondary">
-            {/* nw-keep(data-color): wallet glyph color is the primary theme token into the vector-icon sink */}
-            <Ionicons name="wallet-outline" size={22} color={colors.primary} />
-          </View>}
-          <Text className="font-pp-sans-medium text-[24px] text-center text-text">
-            {picker.wcUri ? (picker.wcView === 'wallets' ? 'Open your wallet' : 'Scan with your wallet') : picker.options.length === 0 && !showAccountKey && !passkeyAvailable ? 'No wallet detected' : 'Connect a wallet'}
-          </Text>
-          {!picker.wcUri && <Text className="max-w-[320px] text-center font-pp-sans text-[14px] leading-[22px] text-text-secondary">
-            {picker.options.length === 0 && !showAccountKey && !picker.wcUri && !passkeyAvailable ? 'Get a wallet to start shielding, or open this page in your wallet’s browser.' : 'Your keys stay yours. Choose how to connect.'}
-          </Text>}
-        </View>
+        <InlineWalletPicker open={pickerOpen} picker={picker} onClose={closePicker} error={shareText(picker.error)} />
+      </View>
 
-        {/* Native: passkey sign-in + account picker first, as in the modal. Renders nothing on web. */}
-        {!showAccountKey && !picker.wcUri && <PasskeySignInPanel colors={colors} onDone={closePicker} />}
-
-        {showAccountKey ? (
-          <AccountKeySignIn colors={colors} onDone={closePicker} />
-        ) : picker.wcUri ? (
-          picker.wcView === 'wallets'
-            ? <WalletDeepLinkList uri={picker.wcUri} onShowQr={picker.showQr} onBack={picker.reset} />
-            : <WalletConnectQr uri={picker.wcUri} onBack={picker.reset} />
-        ) : picker.options.length === 0 ? (
-          <View className="gap-[16px]">
-            <View className="gap-[8px]">
-              {[
-                { name: 'MetaMask', url: 'https://metamask.io' },
-                { name: 'Ambire', url: 'https://ambire.com' },
-              ].map((wallet) => (
-                <Pressable
-                  key={wallet.name}
-                  accessibilityRole="link"
-                  onPress={() => { void Linking.openURL(wallet.url); }}
-                  className="min-h-[52px] flex-row items-center justify-between rounded-control border border-border-light bg-background-secondary px-[16px] py-[14px] hover:opacity-80 active:opacity-70"
-                >
-                  <Text className="font-pp-sans-medium text-[14px] text-text">Get {wallet.name}</Text>
-                  <Ionicons name="open-outline" size={16} color={colors.textSecondary} />
-                </Pressable>
-              ))}
-            </View>
-            <StellarWalletOption className="flex-row items-center gap-[11px] rounded-inner border border-border-light bg-background-secondary px-[13px] py-[12px] active:bg-primary-soft" onConnected={closePicker} />
-            <Pressable onPress={() => setShowAccountKey(true)} accessibilityRole="button" className="min-h-[44px] items-center justify-center rounded-control hover:opacity-80 active:opacity-70">
-              <Text className="font-pp-sans-medium text-[13px] text-text-secondary underline">Sign in with an account key</Text>
-            </Pressable>
-          </View>
-        ) : (
-          <View className="gap-[8px]">
-            {picker.preparingLinks && <WalletLinksPreparing />}
-            {picker.shownOptions.map((option) => {
-              const isPending = picker.isOptionPending(option);
-              const disabled = picker.isOptionDisabled(option);
-              return (
-                <Pressable
-                  key={option.uid}
-                  onPress={() => picker.select(option)}
-                  disabled={disabled}
-                  accessibilityRole="button"
-                  accessibilityState={{ disabled, busy: isPending }}
-                  // Background + pressed swap are class-authored: a `style` FUNCTION on a
-                  // className'd Pressable is wrapped into an array by css-interop's web runtime
-                  // and never invoked (RN-Web Pressable only calls a top-level style function),
-                  // which dropped both the resting and pressed fill (same bug as the CTA, 4f1a734).
-                  className={`flex-row items-center gap-[11px] rounded-inner border bg-background-secondary px-[13px] py-[12px] active:bg-primary-soft ${isPending ? 'border-primary' : 'border-border-light'} ${disabled ? 'opacity-[0.45]' : 'opacity-100'}`}
-                >
-                  <WalletOptionContent option={option} isPending={isPending} />
-                </Pressable>
-              );
-            })}
-            {picker.moreCount > 0 && <MoreWalletsButton label={picker.moreLabel} onPress={picker.expandMore} />}
-            {picker.notOpened && <WalletNotOpened {...picker.notOpened} />}
-            <StellarWalletOption className="flex-row items-center gap-[11px] rounded-inner border border-border-light bg-background-secondary px-[13px] py-[12px] active:bg-primary-soft" onConnected={closePicker} />
-            {/* Wallet-less path: sign in with an exported account key. */}
-            <Pressable onPress={() => setShowAccountKey(true)} hitSlop={8}>
-              <Text className="py-[6px] text-center font-pp-sans-medium text-[12px] text-text-secondary underline">
-                Or sign in with an account key (no wallet)
-              </Text>
-            </Pressable>
-          </View>
-        )}
-
-        {picker.error && (
-          <Text className="text-center font-pp-sans text-[12px] text-danger">{shareText(picker.error)}</Text>
-        )}
-
-        {!picker.wcUri && <Pressable onPress={closePicker} accessibilityRole="button" className="min-h-[44px] flex-row items-center justify-center gap-[8px]" hitSlop={8}>
-          {/* nw-keep(data-color): back-arrow color is the primary theme token into the vector-icon sink */}
-          <Ionicons name="arrow-back" size={13} color={colors.primary} />
-          <Text className="font-pp-sans-semi-bold text-[12.5px] text-primary">
-            Back to shielding
-          </Text>
-        </Pressable>}
-      </Animated.View>
+      )}
 
       {/* The asset/network picker is NOT rendered here. This card sits inside a
           transformed Animated.View (the hero parallax in home-screen.tsx), and a
@@ -4837,6 +4433,6 @@ export function ActionHub({
           widget, leaving the rest of the page undimmed. It is published to the
           root-level host instead (services/token-sheet-host.ts); the effect
           below keeps that publication in sync with local state. */}
-    </View>
+    </ActionCardFrame>
   );
 }
