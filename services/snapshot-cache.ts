@@ -108,6 +108,11 @@ export function createSnapshotStore<T>(deps: SnapshotStoreDeps<T>) {
       throw pool.lastError ?? new Error('event snapshot not loaded yet');
     },
 
+    /** A synchronous cache lookup; cannot start or wait for a download. */
+    peek(poolKey: string): T | undefined {
+      return pools.get(poolKey)?.held;
+    },
+
     /** When the refresh behind the held copy was requested, by this client's clock. */
     heldAt(poolKey: string): number | undefined {
       return pools.get(poolKey)?.heldAt;

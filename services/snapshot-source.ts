@@ -29,7 +29,7 @@ import { snapshotCursor } from '@/services/asp-event-snapshot';
 import { followSnapshotPages, mergeSnapshotDelta, snapshotDeltaSince } from '@/services/snapshot-delta';
 import { blockTimeMs } from '@/services/chain-block-time';
 import { getChainConfig } from '@/config/chains';
-import { publicFeeds } from '@/services/public-feed-scheduler';
+import { feedData, publicFeeds } from '@/services/public-feed-scheduler';
 
 /**
  * The sections parseEventSnapshot reads (see onchain-note-index.ts), plus the
@@ -202,6 +202,12 @@ function gridOwnedPayload(opts: {
       return record(chainId, await shared.store.read(poolKeyOf(chainId, entrypoint), { mayBootstrap: true }));
     },
 
+    async peek(chainId: number): Promise<SnapshotPayload | undefined> {
+      if (feedData(publicFeeds.read(opts.feedKey(chainId))) === undefined) return undefined;
+      const key = await shared.gridKeys.get(chainId)?.key.catch(() => undefined);
+      return key === undefined ? undefined : shared.store.peek(key);
+    },
+
     async heldAt(chainId: number): Promise<number | undefined> {
       const gridKey = shared.gridKeys.get(chainId);
       if (!gridKey) return undefined;
@@ -252,6 +258,9 @@ export async function refreshPoolEventSnapshot(chainId: number): Promise<Snapsho
 export function loadPoolEventSnapshot(chainId: number, opts?: { entrypoint?: string }): Promise<SnapshotPayload> {
   return eventSnapshot.load(chainId, opts);
 }
+
+/** Read a published chain snapshot without scheduling a download. */
+export const peekPoolEventSnapshot = eventSnapshot.peek;
 
 /**
  * When the refresh behind this chain's copy was requested, by this client's
