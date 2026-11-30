@@ -83,9 +83,10 @@ try {
   console.log('PASS delayed request CTA is clicked exactly once after enabling');
   await cta.close();
   const registration = await browser.newPage();
-  await registration.setContent('<h2>Register before you exit</h2><button onclick="document.body.innerHTML=\'Exit Successful\'">Register and continue</button>');
+  await registration.setContent('<button onclick="document.body.dataset.cardClicked=1">Register</button><h2>Register before you exit</h2><button data-testid="keystore-register-primary" onclick="document.body.innerHTML=\'Exit Successful\'">Register</button>');
   expect(await registerKeystoreIfPrompted(registration, 5000)).toBe(true);
   expect(await registration.locator('body').innerText()).toBe('Exit Successful');
+  expect(await registration.locator('body').getAttribute('data-card-clicked')).toBeNull();
   console.log('PASS fresh-wallet exit accepts registration and resumes');
   await registration.close();
   for (const action of ['register', 'finish', 'registered', 'open-modal', 'expanded', 'late-modal']) {

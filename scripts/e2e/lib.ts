@@ -237,26 +237,11 @@ export async function registerKeystoreIfPrompted(page: Page, timeoutMs = 180_000
       continue;
     }
     if (!seen) { seen = true; console.log('  keystore registration: gate is up, accepting'); }
-    // "Registering…" replaces the label while the wallet transaction is in
-    // flight, so a press during that window would be a no-op on a disabled
-    // control. Only reach for the actionable label.
-    //
-    // "Register for free" is the same button on a wallet that cannot pay gas:
-    // the modal's gasless probe (hooks/use-gasless-registration.ts) relabels it
-    // when the relayer will register the wallet instead. It only appears on a
-    // cold-start-capable chain, so it never fires on the Sepolia CI path — but
-    // a staging run would otherwise sit on an unpressed gate.
-    const pressed = await page.evaluate(() => {
-      const labels = ['Register and continue', 'Register and pay', 'Register for free', 'Register'];
-      for (const want of labels) {
-        const leaf = Array.from(document.querySelectorAll('*')).find(
-          (el) => el.textContent?.trim() === want && el.children.length === 0,
-        ) as HTMLElement | undefined;
-        if (leaf) { ((leaf.closest('button,[role="button"]') as HTMLElement) ?? leaf.parentElement ?? leaf).click(); return want; }
-      }
-      return null;
-    });
-    if (pressed) console.log(`  keystore registration: pressed "${pressed}"`);
+    // The chain status card also has a Register button underneath the dialog.
+    const primary = page.getByTestId('keystore-register-primary').filter({ visible: true });
+    if (await primary.isVisible() && await primary.isEnabled()) {
+      await primary.click();
+    }
     await sleep(3000);
   }
   console.log('  keystore registration: STILL on screen when the wait ran out');
