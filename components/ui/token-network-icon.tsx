@@ -142,6 +142,7 @@ export function ChainBadge({
   const upper = (symbol || '').toUpperCase();
   const size = Math.round(markSize * 18 / 32);
   const offset = -Math.round(markSize * 3 / 32);
+  const inset = Math.max(1, Math.round(markSize / 32));
   const badgeChainId = upper === 'SUI' ? SUI_TESTNET_ID : chainId;
   if (badgeChainId === undefined) return null;
   const testnet = testnetLabel && isTestnetChain(badgeChainId);
@@ -152,11 +153,11 @@ export function ChainBadge({
       style={{ width: size, height: size, bottom: offset, right: offset }}
     >
       <View
-        className="items-center justify-center overflow-hidden border-[#FFFFFF] bg-[#FFFFFF]"
+        className="items-center justify-center overflow-hidden bg-[#FFFFFF]"
         // nw-keep(svg-or-canvas): prop-derived badge circle geometry
-        style={{ width: size, height: size, borderRadius: size, borderWidth: markSize * 1.5 / 32 }}
+        style={{ width: size, height: size, borderRadius: size / 2 }}
       >
-        <ChainLogo chain={chainLogoChainFor(badgeChainId)} size={size - Math.round(markSize * 2 / 32)} testnetLabel={false} />
+        <ChainLogo chain={chainLogoChainFor(badgeChainId)} size={size - 2 * inset} testnetLabel={false} />
       </View>
       {testnet && <TestnetPill size={size} />}
     </View>

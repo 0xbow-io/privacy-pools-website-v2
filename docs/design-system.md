@@ -66,7 +66,7 @@ Prefer fewer details at a readable size over shrinking text. Use weighted Geist 
 
 Use `CardTitle` and `CardCount`, including for the token-picker title. Card titles use sentence case and semantic headings; set the heading level for nested sections. Other page titles, totals and asset labels have separate roles.
 
-In asset rows and token pickers, use the default `TokenNetworkIcon` size from My transactions, with a 32px asset mark with an 18px chain badge extending 3px past the bottom-right corner. Compact inline controls and larger detail views can set the asset size. The shared badge scales its diameter, offset, artwork and ring with the mark.
+In asset rows and token pickers, use the default `TokenNetworkIcon` size from My transactions, with a 32px asset mark with an 18px chain badge extending 3px past the bottom-right corner. Compact inline controls and larger detail views can set the asset size. Use the shared `ChainBadge` for the overlay. It centers the chain artwork on a white disc with the same whole-unit inset on all four sides (1px at the default size). The artwork diameter is the disc diameter minus twice that inset. The testnet label sits outside the disc.
 
 ### Radii
 
