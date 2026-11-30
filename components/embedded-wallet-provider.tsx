@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { useConfig, useConnect } from 'wagmi';
+import { useConnect } from 'wagmi';
 import {
   EMBEDDED_CONNECTOR_ID,
   canUsePasskey,
@@ -60,10 +60,9 @@ function humanizeError(e: unknown): string {
 }
 
 export function EmbeddedWalletProvider({ children }: { children: ReactNode }) {
-  const config = useConfig();
   const { connectAsync, connectors } = useConnect();
 
-  const [exists, setExists] = useState<boolean | null>(null);
+  const [exists, setExists] = useState<boolean | null>(() => smartWalletActive() ? null : false);
   const [meta, setMeta] = useState<EmbeddedWalletMeta | null>(null);
   const [passkeyAvailable, setPasskeyAvailable] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -72,14 +71,12 @@ export function EmbeddedWalletProvider({ children }: { children: ReactNode }) {
   const refresh = useCallback(async () => {
     // Flag OFF (web without the flag): stay fully inert — no storage reads, no
     // WebAuthn capability probes — so ppv2's normal flow is untouched.
-    if (!smartWalletActive()) {
-      setExists(false);
-      return;
-    }
-    const [has, m, canPk] = await Promise.all([hasWallet(), getWalletMeta(), canUsePasskey()]);
-    setExists(has);
-    setMeta(m);
-    setPasskeyAvailable(canPk);
+    if (!smartWalletActive()) return;
+    return Promise.all([hasWallet(), getWalletMeta(), canUsePasskey()]).then(([has, m, canPk]) => {
+      setExists(has);
+      setMeta(m);
+      setPasskeyAvailable(canPk);
+    });
   }, []);
 
   useEffect(() => {

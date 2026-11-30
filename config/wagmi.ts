@@ -4,6 +4,9 @@ import { VIEM_CHAIN_BY_ID } from '@/config/wagmi-chain-map';
 import { injected, walletConnect } from 'wagmi/connectors';
 import { getChainConfig, getDefaultChainConfig, supportedEvmChainIds } from '@/config/chains';
 
+import type { Chain } from 'viem';
+import { blockTimeByChain } from '@/services/chain-block-time';
+
 // Base wagmi config used by TypeScript for type-checking.
 // At runtime, Metro resolves wagmi.native.ts or wagmi.web.ts instead.
 // Web supplies the persisted account; native retains its existing startup.
@@ -14,9 +17,6 @@ const projectId = process.env.EXPO_PUBLIC_WALLETCONNECT_PROJECT_ID ?? '';
 const connectors = projectId
   ? [injected(), walletConnect({ projectId })]
   : [injected()];
-
-import type { Chain } from 'viem';
-import { blockTimeByChain } from '@/services/chain-block-time';
 
 const defaultChain = getDefaultChainConfig();
 

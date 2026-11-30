@@ -20,6 +20,7 @@ export interface StellarWalletContextValue {
   address: string | null;
   status: StellarWalletStatus;
   isConnected: boolean;
+  restoring: boolean;
   /** Observed Varial network. */
   networkPassphrase: string | null;
   /** Connected, but the wallet is on a different network than the app's. */
@@ -139,6 +140,7 @@ async function devBurnerSigner(secret: string): Promise<{ address: string; signe
 export function StellarWalletProvider({ children }: { children: React.ReactNode }) {
   const isDevBurner = DEV_SECRET !== '' && isLocalHost();
   const [address, setAddress] = useState<string | null>(null);
+  const [restoring, setRestoring] = useState(readFlag);
   const [status, setStatus] = useState<StellarWalletStatus>('disconnected');
   const [networkPassphrase, setNetworkPassphrase] = useState<string | null>(null);
   const [isAvailable, setIsAvailable] = useState(isDevBurner);
@@ -291,7 +293,7 @@ export function StellarWalletProvider({ children }: { children: React.ReactNode 
         }
       }
       if (!cancelled && generation === generationRef.current && readFlag()) await connectWith(false);
-    })();
+    })().finally(() => { if (!cancelled) setRestoring(false); });
     return () => {
       cancelled = true;
     };
@@ -316,6 +318,7 @@ export function StellarWalletProvider({ children }: { children: React.ReactNode 
   const value = useMemo<StellarWalletContextValue>(() => ({
     address,
     status,
+    restoring,
     isConnected: status === 'connected' && address !== null,
     networkPassphrase,
     networkMismatch: status === 'connected'
@@ -331,7 +334,7 @@ export function StellarWalletProvider({ children }: { children: React.ReactNode 
     disconnect,
     signedOut,
     signer,
-  }), [address, status, networkPassphrase, isAvailable, availabilityChecked, isDevBurner, error, connect, connectDetailed, cancelConnect, disconnect, signedOut, signer]);
+  }), [address, status, restoring, networkPassphrase, isAvailable, availabilityChecked, isDevBurner, error, connect, connectDetailed, cancelConnect, disconnect, signedOut, signer]);
 
   return <StellarWalletContext.Provider value={value}>{children}</StellarWalletContext.Provider>;
 }
@@ -339,6 +342,7 @@ export function StellarWalletProvider({ children }: { children: React.ReactNode 
 const DISCONNECTED: StellarWalletContextValue = {
   address: null,
   status: 'disconnected',
+  restoring: false,
   isConnected: false,
   networkPassphrase: null,
   networkMismatch: false,

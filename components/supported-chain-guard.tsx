@@ -69,6 +69,8 @@ export function SupportedChainGuard() {
       return;
     }
 
+    // This effect starts a wallet request. Its pending state must precede that request.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setSwitchInFlight(true);
     lastPromptedChainId.current = chainId;
 

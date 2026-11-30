@@ -11,7 +11,7 @@
  * DISCONNECT falls back to the EVM default — but only on those transitions;
  * an explicit selection made while connected is respected.
  */
-import React, { createContext, useContext, useEffect, useMemo, useRef, useState, useCallback } from 'react';
+import React, { useLayoutEffect, createContext, useContext, useEffect, useMemo, useRef, useState, useCallback } from 'react';
 import { useCurrentAccount } from '@mysten/dapp-kit';
 import { useAccount, useChainId, useConfig, useSwitchChain } from 'wagmi';
 import { getConnection } from 'wagmi/actions';
@@ -70,7 +70,7 @@ export function ChainProvider({ children }: { children: React.ReactNode }) {
   // Live connection mirror for selectChain's disconnected fast-path.
   const { isConnected: evmConnected } = useAccount();
   const connectedRef = useRef(evmConnected);
-  connectedRef.current = evmConnected;
+  useLayoutEffect(() => { connectedRef.current = evmConnected; });
   // Monotonic token: a slow older switch resolving late must not overwrite a
   // newer selection.
   const switchReqRef = useRef(0);
@@ -173,6 +173,7 @@ export function ChainProvider({ children }: { children: React.ReactNode }) {
     if (!evmConnected) return;
     if (excursionHome !== null) return;
     if (!isSupportedEvmChainId(wagmiChainId)) return; // SupportedChainGuard's job
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- Reconcile the committed wagmi wallet chain, while respecting an active wallet excursion.
     setSelectedChainId((current) => {
       const currentIsEvm = getChainConfig(current)?.chainType === 'evm';
       return currentIsEvm && current !== wagmiChainId ? wagmiChainId : current;
@@ -198,6 +199,7 @@ export function ChainProvider({ children }: { children: React.ReactNode }) {
       // auto-select an unsupported id — this write bypasses selectChain's
       // supported-chain guard.
       if (!supportedChainIds.includes(SUI_TESTNET_ID)) return;
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- A wallet connection transition selects its network once, without overriding later manual selections.
       setSelectedChainId(SUI_TESTNET_ID);
     } else if (prev && !curr && activeIsSui) {
       // Sui wallet disconnected while Sui is active -> back to the EVM default.
@@ -220,6 +222,7 @@ export function ChainProvider({ children }: { children: React.ReactNode }) {
       // Advance the selection generation so a pending EVM wallet switch
       // cannot resolve late and overwrite this selection.
       ++switchReqRef.current;
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- Commit the external wallet connection after invalidating pending EVM switches.
       setSelectedChainId(STELLAR_TESTNET_ID);
     }
   }, [stellarAddress, selectedChainId]);

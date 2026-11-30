@@ -1,6 +1,10 @@
 import { describe, expect, test } from 'bun:test';
-import { capabilitiesSayContractAccount, isPlainEcdsaSignature } from '../signer-determinism';
+import { capabilitiesSayContractAccount, isPlainEcdsaSignature , COINBASE_7702_PROXY, coinbasePasskeyFallbackApplies, contractWalletVerdict, delegationTarget } from '../signer-determinism';
 import { walletCapabilities } from '../wallet-signature-timeout';
+
+import { privateKeyToAccount } from 'viem/accounts';
+import { keccak256, toBytes, toHex } from 'viem';
+import { isCoinbaseAppCannotSign, isCoinbaseV4Failed, signTypedDataWithCoinbaseFallback } from '../coinbase-typed-data-fallback';
 
 describe('capabilitiesSayContractAccount (DEV-427 mobile)', () => {
   const supported = { '0x1': { atomic: { status: 'supported' } } };
@@ -58,11 +62,6 @@ describe('walletCapabilities: a throwing request getter', () => {
     expect(await walletCapabilities({ getProvider: async () => provider }, '0x1111111111111111111111111111111111111111')).toBeNull();
   });
 });
-
-import { privateKeyToAccount } from 'viem/accounts';
-import { keccak256, toBytes, toHex } from 'viem';
-import { COINBASE_7702_PROXY, coinbasePasskeyFallbackApplies, contractWalletVerdict, delegationTarget } from '../signer-determinism';
-import { isCoinbaseAppCannotSign, isCoinbaseV4Failed, signTypedDataWithCoinbaseFallback } from '../coinbase-typed-data-fallback';
 
 // DEV-427, Mike: an EOA delegated to Coinbase's 7702 proxy. The passkey is a
 // fallback only: every wallet is asked to sign first.

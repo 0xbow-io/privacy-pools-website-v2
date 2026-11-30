@@ -56,11 +56,13 @@ describe('Base app signer: the only message is to use another wallet', () => {
     const start = modalSrc.indexOf('const switchWallet = useCallback(');
     const body = modalSrc.slice(start, modalSrc.indexOf('}, [', start));
     expect(body).toContain('await disconnectAsync()');
-    expect(body).toContain('walletPicker.open()');
+    expect(body).toContain('openWalletPicker()');
   });
 
   test('a Base refusal does not follow the address to another connection', () => {
-    expect(providerSrc).toMatch(/setBaseAppRefused\(\(prev\) => \(prev\.size \? new Set\(\) : prev\)\);\n\s+\}, \[address, activeConnector\]\);/);
+    expect(providerSrc).toContain('if (refusalScope.address !== address || refusalScope.connector !== activeConnector) {');
+    expect(providerSrc).toContain('setRefusalScope({ address, connector: activeConnector });');
+    expect(providerSrc).toContain('if (baseAppRefused.size) setBaseAppRefused(new Set());');
   });
 
   test('the Coinbase extension is not a Base signer: WalletConnect peers and the in-app browser only', () => {

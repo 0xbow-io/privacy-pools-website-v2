@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import ts from 'typescript';
 
+import { compactPhoneLayout } from '../services/header-nav';
 import { shouldAutoSignAfterConnect } from '../services/auto-sign-after-connect';
 
 // Execute the actual hook with controlled React state and connector promises.
@@ -21,6 +22,7 @@ function fixture(platform = 'ios') {
   const state: unknown[] = [];
   const timers: (() => void)[] = [];
   const effects: (() => void | (() => void))[] = [];
+  const layoutEffects: (() => void | (() => void))[] = [];
   // Pre-created on read: connectAsync runs after an awaited stale-session drop,
   // so a test can settle request N before the hook has asked for it.
   const made: ReturnType<typeof deferred>[] = [];
@@ -33,10 +35,12 @@ function fixture(platform = 'ios') {
   const context = {
     useConnect: () => ({ connectors: [], connectAsync: () => at(asked++).promise }),
     useAccount: () => ({ isConnected: false }),
-    useWindowDimensions: () => ({ width: 390 }),
+    useWindowLayout: (select: (size: { width: number }) => boolean) => select({ width: 390 }),
+    compactPhoneLayout,
     useRef: (current: unknown) => ({ current }),
     useState: (initial: unknown) => { const index = state.length; state.push(initial); return [initial, (value: unknown) => { state[index] = value; }]; },
     useEffect: (effect: () => void | (() => void)) => { effects.push(effect); },
+    useLayoutEffect: (effect: () => void | (() => void)) => { layoutEffects.push(effect); },
     useMemo: (fn: () => unknown) => fn(),
     useCallback: (fn: unknown) => fn,
     pickWalletOptions: () => [],
@@ -55,7 +59,7 @@ function fixture(platform = 'ios') {
     document: { visibilityState: 'visible' },
   };
   const picker = new Function(...Object.keys(context), `${js}; return useWalletPicker;`)(...Object.values(context))(() => { connected++; });
-  const cleanups = effects.map((effect) => effect());
+  const cleanups = [...layoutEffects, ...effects].map((effect) => effect());
   function option(uid: string, kind = 'wc-qr') {
     const handlers = new Set<(event: unknown) => void>();
     return {
