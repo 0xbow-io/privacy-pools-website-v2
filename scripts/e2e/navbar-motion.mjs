@@ -11,7 +11,7 @@ try {
     await page.goto(process.env.PROBE_URL ?? 'http://localhost:8081');
     const header = () => page.locator('[data-testid="site-header"]:visible:not([aria-hidden="true"] *)');
     await header().getByText('Explore', { exact: true }).waitFor();
-    for (const [label, path] of [['Explore', '/explore'], ['Ecosystem', '/ecosystem'], ['My Pools', '/']]) {
+    for (const [label, path] of [['Portfolio', '/portfolio'], ['Explore', '/explore'], ['Ecosystem', '/ecosystem'], ['My Pools', '/']]) {
       await page.evaluate(() => {
         window.navFrames = [];
         window.captureNav = true;
@@ -38,7 +38,7 @@ try {
       assert.ok(first && last && Math.abs(first.left - last.left) > 15);
       assert.ok(frames.every(frame => frame.left >= Math.min(first.left, last.left) - 1 && frame.left <= Math.max(first.left, last.left) + 1), `${label} ${reducedMotion}: highlight never overshoots: ${JSON.stringify(frames.slice(0, 12))}`);
       const between = frames.filter(frame => frame.left > Math.min(first.left, last.left) + 2 && frame.left < Math.max(first.left, last.left) - 2);
-      assert.ok(reducedMotion === 'reduce' ? frames.every(frame => !frame.animated) : between.length >= 2 && frames.some(frame => frame.animated),
+      assert.ok(between.length === 0 && (reducedMotion !== 'reduce' || frames.every(frame => !frame.animated)),
         `${label}: ${reducedMotion} highlight movement: ${JSON.stringify(frames.slice(0, 12))}`);
       const selected = await header().getByTestId(`navbar-item-${path}`).boundingBox();
       const row = await header().getByTestId('navbar-tabs').boundingBox();

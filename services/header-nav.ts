@@ -31,7 +31,6 @@ function bandOf(label: string): Band {
 export function navCollapseWidth(label: string, wideActions = false): number {
   // wideActions is accepted for call-site stability but the vault cluster is
   // connection-independent, so both states share one threshold per band.
-  // (The Classic per-state thresholds retired with design variant 0.)
   void wideActions;
   switch (bandOf(label)) {
     case 'secondary':
@@ -137,16 +136,16 @@ export function effectiveSafeAreaInset(platform: string, inset: number): number 
 }
 
 /**
- * DEV-553: gap between the floating tab bar and the screen bottom. Flush on
- * web (see effectiveSafeAreaInset). Native keeps its 8px floor over the inset.
+ * Intentional 12px visual margin; web still ignores spurious WebView insets.
+ * Native respects the safe area when it is larger than that margin.
  */
 export function tabBarBottomOffset(platform: string, insetBottom: number): number {
   const inset = effectiveSafeAreaInset(platform, insetBottom);
-  return platform === 'web' ? 0 : Math.max(inset, 8);
+  return Math.max(inset, 12);
 }
 
 /** Height of the floating tab bar's track (see ExploreTabBar `trackHeight`). */
-export const TAB_BAR_TRACK_HEIGHT = 48;
+export const TAB_BAR_TRACK_HEIGHT = 54;
 /** Air kept between the last element of a page and the top of the tab bar. */
 export const TAB_BAR_CONTENT_GAP = 32;
 

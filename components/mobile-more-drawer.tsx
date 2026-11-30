@@ -1,10 +1,13 @@
-import { useEffect, useState } from 'react';
-import { Linking, Platform, Pressable, Text, View } from 'react-native';
-import Ionicons from '@expo/vector-icons/Ionicons';
+import { MenuOption } from '@/components/ui/menu-controls';
+import { DialogTitle } from '@/components/ui/dialog-typography';
+import { AppIcon } from '@/components/ui/app-icon';
+import { useState } from 'react';
+import { Linking, Pressable, Text, View } from 'react-native';
 import { usePathname } from 'expo-router';
 import { Colors } from '@/constants/theme';
 import { useTheme } from '@/components/theme-provider';
 import { NAV_MENU_ICONS, navItems } from '@/components/ui/header';
+import { V1_URL } from '@/config/site-urls';
 import { footerLinks } from '@/components/ui/footer';
 import { isInternalHref } from '@/config/legal/routes';
 import { NewsletterModal } from '@/components/newsletter-modal';
@@ -38,9 +41,11 @@ export function MobileMoreDrawer({ visible, onClose }: { visible: boolean; onClo
   // Always reopen on the main pane — coming back to a sub-list you left behind
   // reads as a bug. (Lost when the sheet chrome moved to <BottomSheet>; the old
   // reset lived in the open animation effect that went with it.)
-  useEffect(() => {
+  const [wasVisible, setWasVisible] = useState(visible);
+  if (wasVisible !== visible) {
+    setWasVisible(visible);
     if (visible) setPane('main');
-  }, [visible]);
+  }
 
   // The drawer's page list, derived from the header's rather than copied. A
   // row that duplicates a bar tab one layer up reads as two different places,
@@ -73,6 +78,7 @@ export function MobileMoreDrawer({ visible, onClose }: { visible: boolean; onClo
       <BottomSheet
         visible={visible}
         onClose={onClose}
+        title="More"
         headerLeft={
           pane === 'info' ? (
             <Pressable
@@ -84,12 +90,10 @@ export function MobileMoreDrawer({ visible, onClose }: { visible: boolean; onClo
               hitSlop={8}
             >
               {/* nw-keep(data-color): back chevron uses the primary theme token into the vector-icon sink */}
-              <Ionicons name="chevron-back" size={17} color={colors.primary} />
-              <Text className="font-pp-sans-semi-bold text-[17px] text-text">Info</Text>
+              <AppIcon name="chevron-left" size={17} color={colors.primary} />
+              <DialogTitle>Info</DialogTitle>
             </Pressable>
-          ) : (
-            <Text className="font-pp-sans-semi-bold text-[17px] text-text">More</Text>
-          )
+          ) : undefined
         }
         testID="more-drawer"
         dragTestID="more-drag-area"
@@ -101,27 +105,27 @@ export function MobileMoreDrawer({ visible, onClose }: { visible: boolean; onClo
             {mainItems.map((item) => {
               const isActive = pathname === item.href;
               return (
-                <Pressable
+                <MenuOption
                   key={item.href}
                   onPress={() => go(item.href)}
-                  className={`flex-row items-center gap-[13px] rounded-inner px-[12px] py-[13px] active:bg-background-secondary ${isActive ? 'bg-primary-soft' : ''}`}
+                  className="min-h-[46px]"
                   accessibilityRole="link"
-                  accessibilityState={{ selected: isActive }}
+                  selected={isActive} showCheck
                   testID={`more-nav-${item.label}`}
                 >
                   {/* nw-keep(data-color): destination glyph switches between two runtime theme tokens (vector-icon sink) */}
-                  <Ionicons
-                    name={NAV_MENU_ICONS[item.label] ?? 'ellipse-outline'}
+                  <AppIcon
+                    name={NAV_MENU_ICONS[item.label] ?? 'circle'}
                     size={19}
-                    color={isActive ? colors.primary : colors.textSecondary}
+                    color={isActive ? colors.text : colors.textSecondary}
                   />
-                  <Text className={`flex-1 text-[15px] ${isActive ? 'font-pp-sans-semi-bold text-primary' : 'font-pp-sans-medium text-text'}`}>
+                  <Text className="flex-1 font-pp-sans-medium text-[15px] text-text">
                     {item.label}
                   </Text>
                   {/* No chevron: these rows GO somewhere, they don't open a
                       deeper list. The disclosure arrow is reserved for Info
                       below, the one row that actually has a sub-menu. */}
-                </Pressable>
+                </MenuOption>
               );
             })}
 
@@ -129,36 +133,36 @@ export function MobileMoreDrawer({ visible, onClose }: { visible: boolean; onClo
 
             {/* The about/docs links live one level down — they are reference
                 material, not navigation, and outnumber the pages above. */}
-            <Pressable
+            <MenuOption
               onPress={() => setPane('info')}
-              className="flex-row items-center gap-[13px] rounded-inner px-[12px] py-[13px] active:bg-background-secondary"
+              className="min-h-[46px]"
               accessibilityRole="button"
               testID="more-nav-info"
             >
               {/* nw-keep(data-color): info glyph uses the secondary theme token into the vector-icon sink */}
-              <Ionicons name="information-circle-outline" size={19} color={colors.textSecondary} />
+              <AppIcon name="info-circle" size={19} color={colors.textSecondary} />
               <Text className="flex-1 font-pp-sans-medium text-[15px] text-text">Info</Text>
               {/* nw-keep(data-color): row chevron uses the muted theme token into the vector-icon sink */}
-              <Ionicons name="chevron-forward" size={15} color={colors.textMuted} />
-            </Pressable>
+              <AppIcon name="chevron-right" size={15} color={colors.textMuted} />
+            </MenuOption>
           </>
         ) : (
-          footerLinks.map((link) => (
-            <Pressable
+          [{ label: 'Privacy Pools v1', href: V1_URL, action: undefined }, ...footerLinks].map((link) => (
+            <MenuOption
               key={link.label}
               onPress={() => openLink(link.href, link.action)}
-              className="flex-row items-center gap-[13px] rounded-inner px-[12px] py-[12px] active:bg-background-secondary"
+              className="min-h-[44px]"
               accessibilityRole="link"
               testID={`more-info-${link.label}`}
             >
               <Text className="flex-1 font-pp-sans-medium text-[14.5px] text-text">{link.label}</Text>
               {/* nw-keep(data-color): trailing glyph uses the muted theme token into the vector-icon sink */}
-              <Ionicons
-                name={link.action === 'newsletter' ? 'mail-outline' : isInternalHref(link.href) ? 'chevron-forward' : 'open-outline'}
+              <AppIcon
+                name={link.action === 'newsletter' ? "mail" : isInternalHref(link.href) ? "chevron-right" : "external-link"}
                 size={15}
                 color={colors.textMuted}
               />
-            </Pressable>
+            </MenuOption>
           ))
         )}
       </BottomSheet>

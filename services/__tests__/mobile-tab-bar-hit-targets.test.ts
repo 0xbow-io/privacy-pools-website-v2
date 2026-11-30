@@ -16,12 +16,14 @@ describe('mobile bottom bar hit targets', () => {
     expect(src).toContain('onPress={() => onSelect(tab.key)}');
   });
 
-  test('slots are equal width and clip their highlight', () => {
+  test('slots are equal width and their inset highlight cannot intercept taps', () => {
     expect(src).toContain('flex-1 basis-0');
     const slot = src.slice(src.indexOf('<Pressable'), src.indexOf('</Pressable>'));
-    expect(slot).toContain('overflow-hidden');
-    // The pill sits inside the slot, inset 0: no translate, scale or negative margin.
-    expect(slot).toContain('absolute inset-0');
+    const highlight = slot.indexOf('<View pointerEvents="none"');
+    expect(highlight).toBeGreaterThan(-1);
+    expect(slot.indexOf('<AppIcon')).toBeGreaterThan(highlight);
+    expect(slot).toContain('absolute inset-x-[2px] inset-y-[4px]');
+    expect(slot).toContain('TAB_ICONS[tab.key]');
     expect(slot).not.toMatch(/translate|scale|-m[xlr]?-\[|marginHorizontal: -/);
   });
 
