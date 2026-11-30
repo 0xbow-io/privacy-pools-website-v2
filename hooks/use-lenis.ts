@@ -144,8 +144,7 @@ export function useLenisSmoothScroll({
     } else {
       wrapper.scrollTo({ top: y, behavior: reduce ? 'auto' : 'smooth' });
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [scrollRef]);
 
   return { scrollTo };
 }

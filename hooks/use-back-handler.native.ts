@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 import { BackHandler } from 'react-native';
 
 /**
@@ -9,7 +9,7 @@ import { BackHandler } from 'react-native';
  */
 export function useBackHandler(active: boolean, onBack: () => void): void {
   const onBackRef = useRef(onBack);
-  onBackRef.current = onBack;
+  useLayoutEffect(() => { onBackRef.current = onBack; }, [onBack]);
   useEffect(() => {
     if (!active) return;
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
