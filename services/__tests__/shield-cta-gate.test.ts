@@ -1,17 +1,6 @@
 import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
-import { checkDepositCap } from '@/services/deposit-cap';
 
-/**
- * The hub's Shield button stayed black and pressable over the launch cap
- * (Mike, 2026-09-18: 0.05 ETH against $100 / 0.0385 ETH). The red line was
- * already rendered; only the CTA's `disabled` never learned about it, so the
- * press opened a modal that refused on the spot.
- *
- * The expression is lifted from the source and evaluated here, because the
- * failure mode is the CONDITION, not the rendering: a look-only fix (opacity
- * without `disabled`) would still read as fixed in a screenshot.
- */
 const SOURCE = readFileSync(
   new URL('../../components/home/action-hub.tsx', import.meta.url),
   'utf8',
@@ -19,11 +8,12 @@ const SOURCE = readFileSync(
 
 function ctaDisabled(env: {
   a: string;
+  walletConnected: boolean;
+  pageAmount: string;
   amountField: { error: string | null };
   swapOutToken: unknown;
   swapRecipientBlocks?: boolean;
   shieldRecipientInvalid: boolean;
-  shieldCapBlocksDeposit: boolean;
   shieldPricing: boolean;
   shieldDepositsPaused: boolean;
 }): boolean {
@@ -36,30 +26,24 @@ function ctaDisabled(env: {
 
 const BASE = {
   a: 'shield',
+  walletConnected: true,
+  pageAmount: '1',
   amountField: { error: null },
   swapOutToken: 'ETH',
   swapRecipientBlocks: false,
   shieldRecipientInvalid: false,
-  shieldCapBlocksDeposit: false,
   shieldPricing: false,
   shieldDepositsPaused: false,
 };
 
-test('a shield over the launch cap disables the CTA', () => {
-  expect(ctaDisabled({ ...BASE, shieldCapBlocksDeposit: true })).toBe(true);
-  expect(ctaDisabled(BASE)).toBe(false);
-});
+
 
 test('a shield still pricing its conversion disables the CTA', () => {
   expect(ctaDisabled({ ...BASE, shieldPricing: true })).toBe(true);
   expect(ctaDisabled({ ...BASE, a: 'withdraw', shieldPricing: true })).toBe(false);
 });
 
-test('the cap only gates shield, never the other actions', () => {
-  for (const a of ['withdraw', 'send', 'swap', 'request']) {
-    expect(ctaDisabled({ ...BASE, a, shieldCapBlocksDeposit: true })).toBe(false);
-  }
-});
+
 
 test('entry errors disable only Withdraw and Send', () => {
   for (const a of ['withdraw', 'send']) {
@@ -80,30 +64,27 @@ test('the conditions that already disabled it still do', () => {
 test('the dead look and the dead behaviour read the SAME value', () => {
   // Both were written out inline and drifted; one symbol now feeds both.
   expect(SOURCE).toContain('disabled={ctaDisabled}');
-  expect(SOURCE).toContain('${ctaDisabled ? \'opacity-40\' : \'active:bg-button-primary-pressed\'}');
+  expect(SOURCE).toMatch(/<ActionButton[\s\S]*?disabled=\{ctaDisabled\}/);
+  const controls = readFileSync(new URL('../../components/ui/action-controls.tsx', import.meta.url), 'utf8');
+  expect(controls).toContain('const unavailable = disabled || busy');
+  expect(controls).toContain('disabled={unavailable}');
+  expect(controls).toContain('actionButtonClass(unavailable, compact)');
+  expect(controls).toContain('actionButtonTextClass(unavailable, compact)');
 });
 
-test('"blocks" means every non-ok verdict except the transient one', () => {
-  const capUsd = 100;
-  // Over the cap: blocked.
-  const over = checkDepositCap({ amount: 0.05, symbol: 'ETH', priceUsd: 2600, capUsd });
-  expect(over.ok).toBe(false);
-  if (!over.ok) expect(over.reason).toBe('over');
-  // Price still loading: NOT blocked, it resolves on its own.
-  const pending = checkDepositCap({ amount: 0.05, symbol: 'ETH', priceUsd: null, capUsd, pricePending: true });
-  expect(pending.ok).toBe(false);
-  if (!pending.ok) expect(pending.reason).toBe('pending');
-  // Feed answered with nothing: blocked, matching checkDepositCap failing closed.
-  const noPrice = checkDepositCap({ amount: 0.05, symbol: 'ETH', priceUsd: null, capUsd });
-  expect(noPrice.ok).toBe(false);
-  if (!noPrice.ok) expect(noPrice.reason).toBe('no-price');
-  // Under the cap: nothing to block.
-  expect(checkDepositCap({ amount: 0.01, symbol: 'ETH', priceUsd: 2600, capUsd }).ok).toBe(true);
-});
+
 
 test('vault deposits paused disables Shield only, never an exit', () => {
   expect(ctaDisabled({ ...BASE, shieldDepositsPaused: true })).toBe(true);
   for (const a of ['withdraw', 'send', 'swap', 'request']) {
     expect(ctaDisabled({ ...BASE, a, shieldDepositsPaused: true })).toBe(false);
   }
+});
+
+test('Shield requires a positive finite amount, while onboarding remains reachable', () => {
+  for (const pageAmount of ['', '0', '0.0', '-1', 'NaN', 'Infinity']) {
+    expect(ctaDisabled({ ...BASE, pageAmount })).toBe(true);
+    expect(ctaDisabled({ ...BASE, walletConnected: false, pageAmount })).toBe(false);
+  }
+  for (const pageAmount of ['0.1', '1']) expect(ctaDisabled({ ...BASE, pageAmount })).toBe(false);
 });

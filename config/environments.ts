@@ -27,7 +27,6 @@ import type { ChainDeployment } from './chain-deployment';
 import { PROD_ASP_URL_DEFAULT, PROD_CHAINS, PROD_YIELD_DEPLOYMENTS } from './prod-deployments';
 import { STAGING_CHAINS, STAGING_ENABLED, STAGING_MAINNET_ONLY_CHAIN_IDS } from './staging-deployments';
 import { STAGING_MAINNET_OPT_IN } from './staging-mainnet';
-import { parseDepositCapUsd } from '@/services/deposit-cap';
 import { YIELD_DEPOSITS_PAUSED, yieldDepositsPausedOnChain } from './yield-deposits-paused';
 import type { YieldDeployment } from '@/services/sdk-types';
 
@@ -135,12 +134,6 @@ export type EnvironmentConfig = {
   swapOutputTokens: Record<number, SwapTokenInfo[]>;
   /** Chains LiFi serves among this environment's chains (cross-chain routes need both ends). */
   lifiServedChainIds: readonly number[];
-  /**
-   * Per-deposit USD cap the UI enforces (the ASP enforces the same on its
-   * side). Prod launches at $100 (Ameen, 2026-09-03); staging has none unless
-   * EXPO_PUBLIC_MAX_DEPOSIT_USD says so. Undefined = no cap.
-   */
-  maxDepositUsd?: number;
   /**
    * Aave-yield deployments per chain, the code default that
    * EXPO_PUBLIC_YIELD_DEPLOYMENT_JSON overrides. Prod ships its verified routers
@@ -372,7 +365,6 @@ function buildStagingEnvironment(): EnvironmentConfig {
     // staging-mainnet boots on Ethereum (its first deployment), plain staging on Sepolia.
     defaultChainId: STAGING_MAINNET_OPT_IN ? undefined : 11155111,
     label: appEnvironmentLabel('staging'),
-    maxDepositUsd: parseDepositCapUsd(process.env.EXPO_PUBLIC_MAX_DEPOSIT_USD, undefined),
     // The dev ASP. EXPO_PUBLIC_ASP_URL keeps its historical meaning: it points
     // the STAGING world somewhere else (a local ASP, a fork).
     aspUrl: normalizeBaseUrl(process.env.EXPO_PUBLIC_ASP_URL) ?? 'https://api-dev.0xbow.io',
@@ -563,7 +555,6 @@ function buildProdEnvironment(): EnvironmentConfig {
   return {
     id: 'prod',
     label: appEnvironmentLabel('prod'),
-    maxDepositUsd: parseDepositCapUsd(process.env.EXPO_PUBLIC_MAX_DEPOSIT_USD, 100),
     aspUrl: normalizeBaseUrl(process.env.EXPO_PUBLIC_PROD_ASP_URL) ?? PROD_ASP_URL_DEFAULT,
     aspPublicKey: process.env.EXPO_PUBLIC_PROD_ASP_PUBLIC_KEY?.trim() || undefined,
     deployments: PROD_CHAINS,

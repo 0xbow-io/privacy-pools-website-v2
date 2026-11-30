@@ -55,8 +55,6 @@ import {
   type EntrypointAssetConfig,
 } from '@/services/entrypoint-assets';
 import { useQuery } from '@tanstack/react-query';
-import { ACTIVE_ENVIRONMENT } from '@/config/environments';
-import { cappedQuickAmounts, checkDepositCap } from '@/services/deposit-cap';
 import { useAllChainsPriceMap } from '@/hooks/use-all-chains-price-map';
 import { resolveConfiguredEntrypoint } from '@/services/pool-entrypoint';
 import { MoreWalletsButton, useWalletConnectModal, useWalletPicker, WalletConnectQr, WalletDeepLinkList, WalletLinksPreparing, WalletNotOpened, WalletOptionContent } from '@/components/wallet-connect-modal-provider';
@@ -1403,15 +1401,6 @@ export function ActionHub({
           : null;
   const swapRecipientBlocks = swapRecipientRoute.kind === 'invalid' || swapRecipientRoute.kind === 'refused'
     || (swapRecipientRoute.kind === 'reshield-transfer' && swapRecipientRegistration === 'unknown');
-  // Launch deposit cap on the Shield card, judged on the PAY side (amount and
-  // pay token), which is what the user types here; the dollar value is what
-  // the cap is about, and a cross-pay shield deposits about that value. Same
-  // query key as the deposit modal, so the price is fetched once. The card
-  // draws its own inline messages, so the provider's check (which still runs
-  // on the press) would otherwise stay invisible until Shield is pressed
-  // (Pat, 2026-09-03: 1000 USDC on prod showed no limit).
-  // Testnet XLM has no price and no launch cap (see deposit-modal-provider).
-  const shieldCapUsd = isStellar ? undefined : ACTIVE_ENVIRONMENT.maxDepositUsd;
   // Every price on this card comes off the public-feed grid, never a query.
   //
   // The e2e privacy gate caught the reason on 2026-09-18: a per-tab
@@ -1425,69 +1414,11 @@ export function ActionHub({
   // rather than this one instance.
   const hubPriceMap = useAllChainsPriceMap(chainId);
   const balanceDisplay = useBalanceDisplay(chainId);
-  // The grid is empty until the first tick lands. That is "still loading", not
-  // "no price": the cap must not fail closed and grey out Shield on first
-  // paint, and the dollar line must not flash.
-  const hubPricePending = Object.keys(hubPriceMap).length === 0;
   // A share has no row of its own in the feed, so every lookup here reads the
   // underlying, as the withdraw and dollar-entry paths below already do.
   const shieldPayPrice = hubPriceMap[displayTokenSymbol(payMeta.symbol)] ?? 0;
-  const shieldPayPricePending = hubPricePending;
-  const shieldCapVerdict = useMemo(() => {
-    if (shieldCapUsd === undefined || isSui) return null;
-    const v = checkDepositCap({
-      amount: parseFloat(amount) || 0,
-      symbol: payMeta.symbol,
-      priceUsd: shieldPayPrice,
-      capUsd: shieldCapUsd,
-      pricePending: shieldPayPricePending,
-    });
-    return v.ok ? null : v;
-  }, [shieldCapUsd, isSui, amount, payMeta.symbol, shieldPayPrice, shieldPayPricePending]);
-  // The cap is a REFUSAL, not a hint. The provider re-checks on press and
-  // throws DepositCapError, so a live CTA over the limit only buys the user a
-  // modal that immediately refuses (Mike, 2026-09-18: 0.05 ETH against a
-  // $100 / 0.0385 ETH cap, "Shield ETH" still black and pressable). `pending`
-  // is the price feed still in flight and stays pressable, because it resolves
-  // on its own and the press path checks again anyway; `no-price` and
-  // `invalid` block, matching checkDepositCap's fail-closed stance.
-  const shieldCapBlocksDeposit = !!shieldCapVerdict && shieldCapVerdict.reason !== 'pending';
-  const shieldPresets = useMemo(
-    () => cappedQuickAmounts({
-      capUsd: shieldCapUsd,
-      priceUsd: shieldPayPrice,
-      symbol: payMeta.symbol,
-      fallback: payMeta.symbol === 'XLM' ? QUICK_AMOUNTS_XLM : payMeta.symbol === 'USDC' || payMeta.symbol === 'USDT' ? QUICK_AMOUNTS_STABLE : QUICK_AMOUNTS_NATIVE,
-    }),
-    [shieldCapUsd, shieldPayPrice, payMeta.symbol],
-  );
-  // Withdraw chips are the SAME dollar-anchored figures as Shield's (Mike,
-  // 2026-09-18): 10 / 25 / 50 / 100% of the launch cap at the withdraw
-  // asset's price, so a withdrawal blends into the same round-dollar crowd a
-  // deposit does. Before this they were the fixed 0.1 / 1 / 5 / 10 / 100 list,
-  // which nothing else in the pool used. Priced on the pool asset (a share
-  // prices through its underlying, see price-service); the fixed list stands
-  // in only while no price is known or no cap is configured, as on Shield.
-  // Priced as the underlying, like fiatSymbol below: a share has no feed row.
-  const withdrawPriceSymbol = displayTokenSymbol(tokenMeta.symbol);
-  // Off the grid, not a query: this key changes with the withdraw POOL, so as a
-  // query it fetched when the user picked a pool as well as when they opened
-  // the tab. Both are the timing channel the gate flagged.
-  const withdrawTokenPrice = hubPriceMap[withdrawPriceSymbol] ?? 0;
-  const withdrawPresets = useMemo(
-    () => cappedQuickAmounts({
-      capUsd: shieldCapUsd,
-      priceUsd: withdrawTokenPrice,
-      // The DISPLAY symbol, same as the price lookup above. On prod the pool
-      // asset is ppUSDC / ppUSDT, and cappedQuickAmounts leans on
-      // isStablecoin() when the price read returns 0: isStablecoin('ppUSDC')
-      // is false, so a blinked price handed a stablecoin pool the native
-      // 0.1 / 1 / 5 list instead of 100 / 1000.
-      symbol: withdrawPriceSymbol,
-      fallback: withdrawPriceSymbol === 'XLM' ? QUICK_AMOUNTS_XLM : isStablecoin(withdrawPriceSymbol) ? QUICK_AMOUNTS_STABLE : QUICK_AMOUNTS_NATIVE,
-    }),
-    [shieldCapUsd, withdrawTokenPrice, withdrawPriceSymbol],
-  );
+  const shieldPresets = payMeta.symbol === 'XLM' ? QUICK_AMOUNTS_XLM : isStablecoin(displayTokenSymbol(payMeta.symbol)) ? QUICK_AMOUNTS_STABLE : QUICK_AMOUNTS_NATIVE;
+  const withdrawPresets = tokenMeta.symbol === 'XLM' ? QUICK_AMOUNTS_XLM : isStablecoin(displayTokenSymbol(tokenMeta.symbol)) ? QUICK_AMOUNTS_STABLE : QUICK_AMOUNTS_NATIVE;
   // Dollar entry across the hub (Mike, 2026-09-18): a non-stablecoin asset
   // shows the figure's dollar value in grey under it on every tab; tapping it
   // swaps the roles so the figure is typed in dollars, the token amount is the
@@ -3284,7 +3215,8 @@ export function ActionHub({
     const shieldPricing = crossPayShield && crossPayAllowed && shieldQuote.status === 'loading';
     const ctaDisabled = ((a === 'withdraw' || a === 'send') && !!amountField.error)
       || (a === 'swap' && (!swapOutToken || swapRecipientBlocks))
-      || (a === 'shield' && (shieldRecipientInvalid || shieldCapBlocksDeposit || shieldPricing || shieldDepositsPaused));
+      || (a === 'shield' && (shieldRecipientInvalid || shieldPricing || shieldDepositsPaused
+        || (walletConnected && (!Number.isFinite(Number(pageAmount)) || Number(pageAmount) <= 0))));
     const compactShield = landing && a === 'shield' && !pageAmount && !shieldRecipientEnabled;
     const active = ACTIONS.find((x) => x.key === a)!;
     // A settling deposit keeps the FORM on screen (input visible, disabled)
@@ -4152,25 +4084,12 @@ export function ActionHub({
         </Text>
       )}
 
-      {/* Launch cap, while typing. Muted while the price is still loading,
-          red once judged; the over-balance line below yields to it so the card
-          never stacks two red lines. */}
-      {a === 'shield' && !shieldBusy && !isSui && shieldCapVerdict && (
-        <Text
-          className={`font-pp-sans text-[12px] ${shieldCapVerdict.reason === 'pending' ? 'text-text-muted' : 'text-[#E53935]'}`}
-          testID="hub-shield-cap"
-        >
-          {shareText(shieldCapVerdict.message)}
-        </Text>
-      )}
-
       {/* Over-balance entries surface on the form, not only at confirm.
           Compares against the fee-aware max — the wallet must cover the
           vetting fee (and gas, for a native pay token) on top of the amount.
           (Below the pair: a row between the cards would break the arrow's
           overlap.) */}
       {a === 'shield' && !shieldBusy && !isSui && walletConnected && !walletBalanceLoading
-        && !shieldCapBlocksDeposit
         && (parseFloat(pageAmount) || 0) > (parseFloat(shieldMaxText) || 0) && (
         <Text className="font-pp-sans text-[12px] text-[#E53935]">
           {(parseFloat(pageAmount) || 0) > (parseFloat(walletBalanceText) || 0)

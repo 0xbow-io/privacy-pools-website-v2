@@ -4,7 +4,6 @@ import { parseUnits } from 'viem';
 import { figureRounding, presetChipLabel, withoutShareNames } from '@/services/share-display';
 import { costShareText, feeShareText, shareRateOf, shareWeiText, type ShareRate } from '@/services/share-rates';
 import { formatRelayedPaymentShortfall } from '@/services/relayed-payment-shortfall';
-import { checkDepositCap } from '@/services/deposit-cap';
 
 /**
  * Pat on #324: a share figure under the underlying's name must be CONVERTED at
@@ -160,21 +159,6 @@ describe('relayed payment shortfall converts share figures', () => {
     expect(msg).toContain('needs … USDC');
     expect(msg).not.toMatch(/101|≈/);
     expect(msg).not.toContain('ppUSDC');
-  });
-});
-
-describe('launch-limit figure for a share priced per share', () => {
-  test('with the rate, "about N" is in the underlying it names', () => {
-    // $100 cap, $1.05 per share, 1.05 USDC per share: about 100 USDC, not 95.23.
-    const v = checkDepositCap({ amount: 200, symbol: 'ppUSDC', priceUsd: 1.05, capUsd: 100, underlyingPerShare: 1.05 });
-    expect(v.ok).toBe(false);
-    expect(!v.ok && v.message).toBe('Launch limit is $100 per deposit (about 100.00 USDC).');
-  });
-
-  test('the verdict does not depend on the rate', () => {
-    const a = checkDepositCap({ amount: 90, symbol: 'ppUSDC', priceUsd: 1.05, capUsd: 100 });
-    const b = checkDepositCap({ amount: 90, symbol: 'ppUSDC', priceUsd: 1.05, capUsd: 100, underlyingPerShare: 1.05 });
-    expect(a.ok).toBe(b.ok);
   });
 });
 

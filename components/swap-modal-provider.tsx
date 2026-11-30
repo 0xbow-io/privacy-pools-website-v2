@@ -41,8 +41,6 @@ import { useActiveEvmChain } from '@/hooks/use-active-evm-chain';
 import { useSessionChainId } from '@/hooks/use-session-chain-id';
 import { useOpLock } from '@/hooks/use-op-lock';
 import { useQueryClient } from '@tanstack/react-query';
-import { ACTIVE_ENVIRONMENT } from '@/config/environments';
-import { assertDepositCap, DepositCapError } from '@/services/deposit-cap';
 import { lifiScanUrl } from '@/services/lifi-scan';
 import { getPrice } from '@/services/price-service';
 import { invalidateTransactionCaches } from '@/services/cache';
@@ -448,30 +446,6 @@ type ReshieldSnapshot = {
    */
   recipientBlind?: boolean;
 };
-
-/**
- * Launch deposit cap on a reshield: the swap OUTPUT becomes a fresh pool note,
- * so it is a deposit the ASP will refuse above the cap. Surfaced as a preflight
- * error (nothing signed or spent), same channel as the too-small-note refusal.
- */
-async function assertReshieldCap(noteValueWei: bigint, token: { symbol: string; decimals: number }, rate?: ShareRate): Promise<void> {
-  try {
-    await assertDepositCap({
-      amountWei: noteValueWei,
-      decimals: token.decimals,
-      symbol: token.symbol,
-      capUsd: ACTIVE_ENVIRONMENT.maxDepositUsd,
-      fetchPrice: getPrice,
-      // The message's figure in the underlying it names. Display only.
-      underlyingPerShare: rate && rate.shareDecimals === token.decimals
-        ? Number(rate.assetsPerShare) / 10 ** rate.underlyingDecimals
-        : undefined,
-    });
-  } catch (err) {
-    if (err instanceof DepositCapError) throw new ReshieldPreflightError(err.message);
-    throw err;
-  }
-}
 
 export function SwapModalProvider({ children }: { children: React.ReactNode }) {
   const [isOpen, setIsOpen] = useState(false);
@@ -2111,9 +2085,6 @@ export function SwapModalProvider({ children }: { children: React.ReactNode }) {
         estimate = flow3.estimate;
         display = flow3.display;
       }
-      // Launch cap on the note this reshield would create (codex: the deposit
-      // modal's check never sees this path).
-      await assertReshieldCap(BigInt(estimate.noteValue), requestOutputToken, rateFor(outputToken.chainId, requestOutputToken.address));
 
       if (!isCurrent()) return;
       setReshieldSnapshot({
@@ -2602,7 +2573,6 @@ export function SwapModalProvider({ children }: { children: React.ReactNode }) {
             // moves the output between the two clicks essentially always, and
             // an exact floor refused every attempt (QA, 2026-09-22).
             minNoteValueWei: reshieldConsentFloor(snap.display.newNoteValueWei, snap.slippage),
-        assertNoteValue: (wei) => assertReshieldCap(wei, snap.outputToken, rateFor(snap.destinationChainId, snap.outputToken.address)),
             outputUnits: { symbol: snap.outputToken.symbol, decimals: snap.outputToken.decimals },
             destinationName: getChainConfig(snap.destinationChainId)?.displayName ?? `chain ${snap.destinationChainId}`,
             // Swap-send: the note is FOR this account on the destination chain,
@@ -2710,7 +2680,6 @@ export function SwapModalProvider({ children }: { children: React.ReactNode }) {
         // Bind execution to the figure shown on Review — a route that got worse
         // in the meantime must ask again rather than execute silently.
         minNoteValueWei: reshieldConsentFloor(snap.display.newNoteValueWei, snap.slippage),
-        assertNoteValue: (wei) => assertReshieldCap(wei, snap.outputToken, rateFor(snap.destinationChainId, snap.outputToken.address)),
         // Swap-send: the new note is FOR this account. Read from the snapshot
         // Review showed, never from the live form.
         ...(snap.recipient ? { recipient: sameBlind ? sameBlind.recipient : { discoveryData: { evmAddress: snap.recipient } } } : {}),

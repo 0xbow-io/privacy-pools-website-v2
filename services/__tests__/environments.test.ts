@@ -86,11 +86,6 @@ describe('staging reproduces today\'s app exactly', () => {
 });
 
 describe('prod', () => {
-  test('launch deposit cap: $100 on prod, none on staging (EXPO_PUBLIC_MAX_DEPOSIT_USD unset here)', () => {
-    expect(process.env.EXPO_PUBLIC_MAX_DEPOSIT_USD).toBeUndefined();
-    expect(prod.maxDepositUsd).toBe(100);
-    expect(staging.maxDepositUsd).toBeUndefined();
-  });
 
   test('is the prod ASP + prod relayer, no Sepolia, no Sui', () => {
     expect(prod.aspUrl).toBe('https://api-v2.0xbow.io');

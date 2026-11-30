@@ -27,7 +27,6 @@ import { assertPaymentRequestBounds, PaymentRequestBoundsError } from '@/service
 import { Skeleton } from '@/components/ui/skeleton';
 import { requestAmountInPoolUnits, requestRateMissing } from '@/services/payment-request-amount';
 import { underlyingForSharesFloor } from '@/services/underlying-amount-entry';
-import { assertDepositCap } from '@/services/deposit-cap';
 import { getPrice } from '@/services/price-service';
 import { ENTRYPOINT_ASSETS_ABI, getVettingFeeBPS, type EntrypointAssetConfig } from '@/services/entrypoint-assets';
 import { friendlyDepositError } from '@/services/deposit-limits';
@@ -1572,7 +1571,6 @@ export function PaymentRequestModalProvider({ children }: { children: React.Reac
         amount: parseFloat(amountInput),
         // The coin and the typed amount of it: the bounds are in dollars.
         symbol: requestCoin,
-        capUsd: ACTIVE_ENVIRONMENT.maxDepositUsd,
         fetchPrice: getPrice,
       });
     } catch (error) {
@@ -2054,11 +2052,7 @@ export function PaymentRequestModalProvider({ children }: { children: React.Reac
         setWarningMessage(payRelayUnknownMessage(relayLatch.heard));
         return;
       }
-      // Launch deposit cap (prod $100). This payment IS a deposit of
-      // request.amount in request.tokenId, and the link carries the amount,
-      // so the deposit modal's typed-amount check never sees it (codex review
-      // of d60b2c4). Refuse here, before chain switching, registration or
-      // approval could cost the payer gas for a deposit the ASP will reject.
+      // Refuse unsupported wallet-funded assets before any paid operation.
       {
         const capToken = getTokenMetadata(request.tokenId, request.chainId);
         // A request for a withdraw-only (legacy) asset: the Entrypoint reverts
@@ -2067,13 +2061,6 @@ export function PaymentRequestModalProvider({ children }: { children: React.Reac
         // still be paid privately from a shielded balance in that asset.
         const walletRefusal = requestWalletRefusalFor(request);
         if (walletRefusal) throw new Error(walletRefusal);
-        await assertDepositCap({
-          amountWei: BigInt(request.amount),
-          decimals: capToken?.decimals ?? 18,
-          symbol: capToken ? displayTokenSymbol(capToken.symbol) : 'this token',
-          capUsd: ACTIVE_ENVIRONMENT.maxDepositUsd,
-          fetchPrice: getPrice,
-        });
       }
       // Compare against the WALLET's actual chain, not just the app
       // selection: the wallet signs every tx here, and a wallet parked on

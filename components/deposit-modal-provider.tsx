@@ -14,8 +14,6 @@ import { BatchNotSubmittedError, submitAtomicBatch, supportsAtomicBatch, type Ba
 import React, { createContext, useContext, useState, useCallback, useEffect, useRef, useMemo } from 'react';
 import { usePathname } from 'expo-router';
 import { plainNativeDepositRefused, resolveDepositPayAsset } from '@/services/shield-pools';
-import { ACTIVE_ENVIRONMENT } from '@/config/environments';
-import { cappedQuickAmounts, checkDepositCap } from '@/services/deposit-cap';
 import { reportErrorReport } from '@/services/error-reports';
 import { classifyFailure } from '@/services/error-reports-cause';
 import { stellarErrorReportStage, type ErrorReportStage } from '@/services/error-reports-failure';
@@ -146,7 +144,7 @@ import { ChainLogo, chainLogoChainFor } from '@/components/ui/chain-logo';
 import { TokenNetworkIcon } from '@/components/ui/token-network-icon';
 import { TokenSelectSheet } from '@/components/ui/token-select-sheet';
 import { FlowProgress } from '@/components/ui/flow-progress';
-import { useAllChainsPriceMap, usePriceFeedsSettled } from '@/hooks/use-all-chains-price-map';
+import { useAllChainsPriceMap } from '@/hooks/use-all-chains-price-map';
 import apiClient from '@/services/api-client';
 import { invalidateTransactionCaches } from '@/services/cache';
 import { NoteStatus, type Note, type PoolSession, type YieldDeployment } from '@/services/sdk-types';
@@ -654,10 +652,6 @@ export function DepositModalProvider({ children }: { children: React.ReactNode }
   // cross-chain, swaps, yield, depositFor) is off on Sui and Stellar alike.
   // Where the two differ (asset list, balance, submit) they branch explicitly.
   const isSui = isSuiChain || isStellar;
-  // The prod $ launch cap guards real-value pools. Stellar is testnet XLM with
-  // no USD price, so the cap would only ever read "can't check": uncapped,
-  // exactly like the staging world.
-  const depositCapUsd = isStellar ? undefined : ACTIVE_ENVIRONMENT.maxDepositUsd;
   const suiSession = useSuiSession();
   const stellarSession = useStellarSession();
   const stellarOwner = isStellar && stellarSession.wallet.isConnected ? stellarSession.wallet.address : null;
@@ -1321,15 +1315,9 @@ export function DepositModalProvider({ children }: { children: React.ReactNode }
   // request on the wire at the exact moment a deposit began. The grid has no
   // `enabled` and no `refetch`, so this component cannot cause a request.
   //
-  // `priceLoading` gates the inline auto-confirm, so it must mean "the grid has
-  // not answered", NOT "the map is empty". Those are different: the dev ASP
-  // prices Sepolia tokens at 0.00 and the feed publishes a valid `{}`. Reading
-  // emptiness as loading is what hung a real payment on 2026-09-18
-  // (services/price-feed-settled.ts).
   const depositPriceMap = useAllChainsPriceMap(chainId);
   const tokenPrice = depositPriceMap[displayTokenSymbol(selectedToken.symbol)] ?? 0;
   const priceError = null;
-  const priceLoading = !usePriceFeedsSettled();
 
   // --- Validation ---
 
@@ -1396,18 +1384,6 @@ export function DepositModalProvider({ children }: { children: React.ReactNode }
     // The yield route needs an exit: no deposit into a share the relayer cannot
     // pay out yet (see shareExitSupport above).
     if (yieldExitBlocked) return yieldExitBlocked;
-    // Launch cap (prod $100, config/environments.ts): checked on the DEPOSIT
-    // asset before the wallet-side rules, so it also covers swap-into-deposit,
-    // where the amount typed is the deposit target rather than what the wallet
-    // spends. The ASP refuses the same deposits server-side.
-    const cap = checkDepositCap({
-      amount: enteredAmount,
-      symbol: selectedToken.symbol,
-      priceUsd: tokenPrice,
-      capUsd: depositCapUsd,
-      pricePending: priceLoading,
-    });
-    if (!cap.ok) return cap.message;
     // Swap-into-deposit: the amount entered is the DEPOSIT target in the
     // shielded asset, while the wallet spends the pay token — so the
     // wallet-balance and gas-reserve rules below (which compare against the
@@ -1463,25 +1439,7 @@ export function DepositModalProvider({ children }: { children: React.ReactNode }
       return formatDepositMinimum(depositMinPayWei, selectedToken.decimals, selectedToken.symbol);
     }
     return null;
-  }, [amount, enteredAmount, walletBalanceWei, spendableBalanceWei, spendableBalanceFormatted, walletBalance, selectedToken.decimals, selectedToken.symbol, selectedToken.isNative, depositVettingFeeBps, isSui, isStellar, stellarBalanceData, stellarDepositMax, suiBalanceData, suiDecimals, displaySymbol, swapDepositActive, depositMinPayWei, minPending, tokenPrice, priceLoading, yieldExitBlocked, depositCapUsd]);
-
-  // True while the cap cannot be judged yet because the price is still
-  // loading: shown quietly (not as a red error) and the inline auto-confirm
-  // waits for it instead of spending its one attempt on a transient state.
-  const capPending = useMemo(() => {
-    if (depositCapUsd === undefined || !(enteredAmount > 0)) return false;
-    const v = checkDepositCap({
-      amount: enteredAmount,
-      symbol: selectedToken.symbol,
-      priceUsd: tokenPrice,
-      capUsd: depositCapUsd,
-      pricePending: priceLoading,
-    });
-    return !v.ok && v.reason === 'pending';
-  }, [enteredAmount, selectedToken.symbol, tokenPrice, priceLoading, depositCapUsd]);
-  // Either transient state: the form stays quiet and the inline auto-confirm
-  // waits, instead of spending its one attempt on "still loading".
-  const softPending = capPending || minPending;
+  }, [amount, enteredAmount, walletBalanceWei, spendableBalanceWei, spendableBalanceFormatted, walletBalance, selectedToken.decimals, selectedToken.symbol, selectedToken.isNative, depositVettingFeeBps, isSui, isStellar, stellarBalanceData, stellarDepositMax, suiBalanceData, suiDecimals, displaySymbol, swapDepositActive, depositMinPayWei, minPending, yieldExitBlocked]);
 
   // Connection gate: Sui uses the dapp-kit account, EVM uses the wagmi address.
   const isWalletConnected = isStellar ? !!stellarOwner : isSui ? !!suiOwner : !!connectedAddress;
@@ -4175,7 +4133,7 @@ export function DepositModalProvider({ children }: { children: React.ReactNode }
   useEffect(() => {
     const pending = pendingInlineConfirmRef.current;
     if (!pending || !inlineActive) return;
-    if (softPending) return; // the price or the pool minimum is still loading; try again on the next render
+    if (minPending) return; // the price or the pool minimum is still loading; try again on the next render
     if (selectedToken.address !== pending.tokenAddress || amount !== pending.amount || depositRecipient !== pending.recipient) return;
     pendingInlineConfirmRef.current = null;
     void handleConfirm();
@@ -4473,7 +4431,7 @@ export function DepositModalProvider({ children }: { children: React.ReactNode }
 
                 {/* Input Section */}
                 <View className="w-full gap-[4px]">
-                  <View className={`w-full border rounded-control p-[16px] flex-row justify-between bg-card-background ${isMobile ? 'min-h-[104px] h-auto items-start' : 'h-[87px] items-end'} ${validationError && !softPending ? 'border-[#E53935]' : 'border-border-light'}`}>
+                  <View className={`w-full border rounded-control p-[16px] flex-row justify-between bg-card-background ${isMobile ? 'min-h-[104px] h-auto items-start' : 'h-[87px] items-end'} ${validationError && !minPending ? 'border-[#E53935]' : 'border-border-light'}`}>
                     <View className="gap-[6px] flex-1 min-w-0">
                       <TextInput
                         className={`text-[24px] p-0 m-0 font-pp-regular ${amount ? 'text-text' : 'text-[#999999]'}`}
@@ -4500,7 +4458,7 @@ export function DepositModalProvider({ children }: { children: React.ReactNode }
                   </View>
                   {/* Quick-amount presets */}
                   <View className="flex-row flex-wrap gap-[8px] mt-[10px]">
-                    {cappedQuickAmounts({ capUsd: depositCapUsd, priceUsd: tokenPrice, symbol: selectedToken.symbol, fallback: selectedToken.isNative ? QUICK_AMOUNTS_NATIVE : QUICK_AMOUNTS_STABLE }).map((preset) => {
+                    {(selectedToken.isNative ? QUICK_AMOUNTS_NATIVE : QUICK_AMOUNTS_STABLE).map((preset) => {
                       const active = amount === preset;
                       return (
                         <Pressable
@@ -4517,7 +4475,7 @@ export function DepositModalProvider({ children }: { children: React.ReactNode }
                       );
                     })}
                   </View>
-                  <Text className={`text-[12px] font-pp-regular ${validationError ? (softPending ? 'text-text-muted' : 'text-[#E53935]') : 'text-transparent'}`}>
+                  <Text className={`text-[12px] font-pp-regular ${validationError ? (minPending ? 'text-text-muted' : 'text-[#E53935]') : 'text-transparent'}`}>
                     {shareText(validationError) || ' '}
                   </Text>
                 </View>
