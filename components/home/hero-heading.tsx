@@ -1,5 +1,5 @@
 import { LANDING_HERO } from '@/config/landing-hero';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Platform, Text } from 'react-native';
 
 /* ANIMATION STORYBOARD
@@ -28,28 +28,42 @@ const WORDS = {
 };
 
 export function HeroHeading({ wide, active }: { wide: boolean; active: boolean }) {
+  const heading = useRef<HTMLHeadingElement>(null);
   const [stage, setStage] = useState(0);
   useEffect(() => {
-    if (Platform.OS !== 'web' || !active) return;
+    if (Platform.OS !== 'web' || !active || !heading.current) return;
     const preference = window.matchMedia('(prefers-reduced-motion: reduce)');
     let timer: ReturnType<typeof setTimeout>;
+    let inView = typeof IntersectionObserver === 'undefined';
     let current = 0;
     const advance = () => {
       current = (current + 1) % WORDS.phrases.length;
       setStage(current);
       timer = setTimeout(advance, TIMING.phraseHold);
     };
-    const restart = () => {
+    const updateTimer = () => {
       clearTimeout(timer);
-      current = 0;
-      setStage(0);
-      if (!preference.matches) timer = setTimeout(advance, TIMING.openingHold);
+      if (preference.matches) {
+        current = 0;
+        setStage(0);
+      } else if (inView && !document.hidden) {
+        timer = setTimeout(advance, current === 0 ? TIMING.openingHold : TIMING.phraseHold);
+      }
     };
-    restart();
-    preference.addEventListener('change', restart);
+    const observer = typeof IntersectionObserver === 'undefined' ? null : new IntersectionObserver(([entry]) => {
+      inView = entry.isIntersecting;
+      updateTimer();
+    });
+    observer?.observe(heading.current);
+    setStage(0);
+    updateTimer();
+    document.addEventListener('visibilitychange', updateTimer);
+    preference.addEventListener('change', updateTimer);
     return () => {
       clearTimeout(timer);
-      preference.removeEventListener('change', restart);
+      observer?.disconnect();
+      document.removeEventListener('visibilitychange', updateTimer);
+      preference.removeEventListener('change', updateTimer);
     };
   }, [active]);
 
@@ -58,7 +72,7 @@ export function HeroHeading({ wide, active }: { wide: boolean; active: boolean }
       <Text
         role="heading"
         aria-level={1}
-        className="text-text font-pp-sans-medium text-[42px] leading-[48px] tracking-[-2px] text-center"
+        className="text-text font-pp-sans-semi-bold text-[36px] leading-[42px] tracking-[-1.5px]"
       >
         {`${LANDING_HERO.prefix}\n${WORDS.phrases[0]}`}
       </Text>
@@ -67,6 +81,7 @@ export function HeroHeading({ wide, active }: { wide: boolean; active: boolean }
   return (
     <>
       <h1
+        ref={heading}
         className={`hero-heading text-text font-pp-sans-medium ${wide ? 'hero-heading-wide' : ''}`}
         aria-label={`${LANDING_HERO.prefix} ${WORDS.phrases[0]}`}
       >
@@ -100,8 +115,8 @@ export function HeroHeading({ wide, active }: { wide: boolean; active: boolean }
         </span>
       </h1>
       <style>{`
-      .hero-heading { margin:0; font-size:42px; line-height:48px; letter-spacing:-2px; font-weight:500; text-align:center; }
-      .hero-heading-wide { font-size:72px; line-height:78px; text-align:left; }
+      .hero-heading { margin:0; font-size:36px; line-height:42px; letter-spacing:-1.5px; font-weight:600; text-align:center; }
+      .hero-heading-wide { font-size:72px; line-height:78px; letter-spacing:-2px; font-weight:500; text-align:left; }
       .hero-line { display:block; overflow:hidden; }
       .hero-line-content { display:block; }
       .hero-words { display:grid; overflow:hidden; }

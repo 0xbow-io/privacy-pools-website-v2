@@ -22,9 +22,10 @@ for (const action of ['send', 'withdraw']) {
       const env = {
         navigation: { isFocused: () => true }, actionRef: { current: action },
         autoOpenLatest: { current: { amount: '0.25', tokenSymbol: 'ETH',
-          transferStep: step, withdrawStep: step } },
-        openWithdrawModal: (_: unknown, options: { amount?: string }) => amounts.push(options.amount),
-        openTransferModal: (options: { amount?: string }) => amounts.push(options.amount),
+          transferStep: step, withdrawStep: step,
+          openWithdrawModal: (_: unknown, options: { amount?: string }) => amounts.push(options.amount),
+          openTransferModal: (options: { amount?: string }) => amounts.push(options.amount),
+        } },
       };
       const run = new Function(...Object.keys(env), code)(...Object.values(env));
       run();

@@ -3,10 +3,8 @@ import {
   decideConnectLandingInvariant,
   hasAnyBalance,
   hasPublicDepositActivity,
-  shouldOpenBalancesOnConnect,
   shouldOpenSeedOnConnectLanding,
   type ConnectLandingInvariantInput,
-  type ConnectLandingInput,
 } from '../connect-landing';
 
 describe('hasAnyBalance', () => {
@@ -49,65 +47,6 @@ describe('hasAnyBalance', () => {
       { balanceTokenExact: '0', pendingTokenExact: '0' },
       { balanceTokenExact: '2', pendingTokenExact: '0' },
     ])).toBe(true);
-  });
-});
-
-const READY: ConnectLandingInput = {
-  isNewDesign: true,
-  settled: true,
-  armed: true,
-  balancesLoading: false,
-  hasBalance: true,
-  userNavigated: false,
-  panelAlreadyOpen: false,
-};
-
-describe('shouldOpenBalancesOnConnect', () => {
-  test('redirects on a fresh connect with a balance', () => {
-    expect(shouldOpenBalancesOnConnect(READY)).toBe(true);
-  });
-
-  test('never in Classic. It has no panel to land on', () => {
-    expect(shouldOpenBalancesOnConnect({ ...READY, isNewDesign: false })).toBe(false);
-  });
-
-  test('not before the wallet state settles (guards session restore)', () => {
-    expect(shouldOpenBalancesOnConnect({ ...READY, settled: false })).toBe(false);
-  });
-
-  test('not unless armed by an actual connect transition', () => {
-    expect(shouldOpenBalancesOnConnect({ ...READY, armed: false })).toBe(false);
-  });
-
-  test('a still-loading balance is not an empty one. Waits', () => {
-    expect(shouldOpenBalancesOnConnect({ ...READY, balancesLoading: true })).toBe(false);
-  });
-
-  test('no balance, no redirect', () => {
-    expect(shouldOpenBalancesOnConnect({ ...READY, hasBalance: false })).toBe(false);
-  });
-
-  test('the user having navigated wins. This is what stops it trapping them', () => {
-    expect(shouldOpenBalancesOnConnect({ ...READY, userNavigated: true })).toBe(false);
-  });
-
-  test('does nothing when a panel is already open', () => {
-    expect(shouldOpenBalancesOnConnect({ ...READY, panelAlreadyOpen: true })).toBe(false);
-  });
-
-  test('every single guard is independently sufficient to block', () => {
-    const blockers: Partial<ConnectLandingInput>[] = [
-      { isNewDesign: false },
-      { settled: false },
-      { armed: false },
-      { balancesLoading: true },
-      { hasBalance: false },
-      { userNavigated: true },
-      { panelAlreadyOpen: true },
-    ];
-    for (const b of blockers) {
-      expect(shouldOpenBalancesOnConnect({ ...READY, ...b })).toBe(false);
-    }
   });
 });
 
@@ -157,7 +96,6 @@ describe('hasPublicDepositActivity. The keystore-free signal', () => {
 });
 
 const ARMED_INVARIANT: ConnectLandingInvariantInput = {
-  isNewDesign: true,
   phase: 'armed',
   routerReady: true,
   funded: true,
@@ -244,9 +182,8 @@ describe('decideConnectLandingInvariant', () => {
     })).toBe('satisfied');
   });
 
-  test('waiting and Classic never open or repair', () => {
+  test('waiting never opens or repairs', () => {
     expect(decideConnectLandingInvariant({ ...ARMED_INVARIANT, phase: 'waiting' })).toBe('wait');
-    expect(decideConnectLandingInvariant({ ...ARMED_INVARIANT, isNewDesign: false })).toBe('wait');
   });
 });
 

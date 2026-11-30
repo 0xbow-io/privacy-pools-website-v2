@@ -1,3 +1,4 @@
+import { PAGE_CONTENT_MAX_WIDTH } from '@/services/page-layout';
 import { createContext, useContext, useMemo } from 'react';
 import { useWindowDimensions } from 'react-native';
 
@@ -31,7 +32,7 @@ export const SPLIT_MIN_WIDTH = 1024;
 /** Width of the action column when a page is centred with no panel open. */
 export const CENTERED_MAX_WIDTH = 540;
 /** Width of the whole two-column band once the split is open. */
-export const SPLIT_MAX_WIDTH = 1280;
+export const SPLIT_MAX_WIDTH = PAGE_CONTENT_MAX_WIDTH;
 /** Width the action widget settles at on the left of the split. */
 export const SPLIT_LEFT_WIDTH = 440;
 export const SPLIT_GAP = 28;
@@ -112,15 +113,5 @@ export function useExplorePanel(): ExplorePanelContextValue | null {
 export function useLayoutWidth(): number {
   const panel = useExplorePanel();
   const { width: windowWidth } = useWindowDimensions();
-  return panel && panel.width > 0 ? panel.width : windowWidth;
-}
-
-/**
- * True when data should render as vertically stacked cards instead of a wide
- * table — the mobile sheet always, and any container too narrow for columns.
- */
-export function useCardLayout(): boolean {
-  const panel = useExplorePanel();
-  const width = useLayoutWidth();
-  return panel?.surface === 'sheet' || width < 520;
+  return panel && panel.width > 0 ? panel.width : Math.min(windowWidth - 40, PAGE_CONTENT_MAX_WIDTH);
 }

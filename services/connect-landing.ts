@@ -71,46 +71,6 @@ export function hasPublicDepositActivity(
   );
 }
 
-export interface ConnectLandingInput {
-  /** Non-Classic only — Classic has no panel to land on. */
-  isNewDesign: boolean;
-  /** Has the wallet state settled since mount? Guards session restore. */
-  settled: boolean;
-  /** Is a redirect currently armed (a connect happened, not yet acted on)? */
-  armed: boolean;
-  /** Have balances finished loading? A pending load is not "no balance". */
-  balancesLoading: boolean;
-  /**
-   * Is there any evidence this address has an account here — a known shielded
-   * balance OR public deposit activity. See hasPublicDepositActivity for why
-   * the public half is the one that fires on a plain wallet connect.
-   */
-  hasBalance: boolean;
-  /** Has the user already navigated somewhere since connecting? */
-  userNavigated: boolean;
-  /** Is a panel already open? Then there is nothing to do. */
-  panelAlreadyOpen: boolean;
-}
-
-/**
- * Whether to send the user to the balances panel right now.
- *
- * Every condition is a reason NOT to hijack navigation:
- *  - Classic has no panel;
- *  - before the wallet state settles, a restored session looks like a connect;
- *  - a still-loading balance must not be read as an empty one;
- *  - once the user has navigated anywhere themselves, their choice wins — this
- *    is what keeps the redirect a one-shot rather than a trap.
- */
-export function shouldOpenBalancesOnConnect(input: ConnectLandingInput): boolean {
-  const { isNewDesign, settled, armed, balancesLoading, hasBalance, userNavigated, panelAlreadyOpen } = input;
-  if (!isNewDesign) return false;
-  if (!settled || !armed) return false;
-  if (userNavigated || panelAlreadyOpen) return false;
-  if (balancesLoading) return false;
-  return hasBalance;
-}
-
 /**
  * Durable lifecycle for the connect landing.
  *
@@ -125,7 +85,6 @@ export type ConnectLandingPhase = 'waiting' | 'armed' | 'enforcing' | 'stopped';
 export type ConnectLandingInvariantDecision = 'wait' | 'stop' | 'open' | 'repair' | 'satisfied';
 
 export interface ConnectLandingInvariantInput {
-  isNewDesign: boolean;
   phase: ConnectLandingPhase;
   routerReady: boolean;
   funded: boolean;
@@ -146,7 +105,7 @@ export interface ConnectLandingInvariantInput {
 export function decideConnectLandingInvariant(
   input: ConnectLandingInvariantInput,
 ): ConnectLandingInvariantDecision {
-  const { isNewDesign, phase, routerReady, funded, pathname, dismissed, panel } = input;
+  const { phase, routerReady, funded, pathname, dismissed, panel } = input;
 
   if (phase === 'stopped' || dismissed) return 'stop';
   // Being off home is a user choice AGAINST the landing only once an identity
@@ -154,7 +113,7 @@ export function decideConnectLandingInvariant(
   // briefly reports a transient pathname, and a terminal stop taken then kills
   // the landing for the whole mount before the wallet has even reported.
   if (routerReady && pathname !== '/') return phase === 'waiting' ? 'wait' : 'stop';
-  if (!isNewDesign || phase === 'waiting' || !routerReady || !funded) return 'wait';
+  if (phase === 'waiting' || !routerReady || !funded) return 'wait';
   if (panel === 'balances') return 'satisfied';
   if (phase === 'armed') return 'open';
   return 'repair';

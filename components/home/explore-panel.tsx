@@ -1,12 +1,11 @@
-import { useMemo, useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
-import Ionicons from '@expo/vector-icons/Ionicons';
-import { Colors } from '@/constants/theme';
-import { useTheme } from '@/components/theme-provider';
-import { Card } from '@/components/ui/card';
-import { useCollapsed } from '@/hooks/use-collapsed';
+import { useMeasuredWidth } from '@/hooks/use-measured-width';
+import { memo, useMemo } from 'react';
+import { Text, View } from 'react-native';
+import { Card, CardTitle } from '@/components/ui/card';
 import { Transactions } from '@/components/pools/transactions';
 import { MyPrivacyPools } from '@/components/pools/my-privacy-pools';
+import { myPoolsCardInset } from '@/components/pools/my-pools-card-layout';
+import { useLayoutWidth } from '@/components/home/explore-panel-context';
 import { PaymentRequestsCard } from '@/components/payment-requests-card';
 
 /** Which exploratory surface the user asked for. */
@@ -54,75 +53,34 @@ export function PanelSections({ section, onClose }: { section: DrawerSection; on
   return (
     <>
       {section === 'activity' && <Transactions />}
-      {section === 'mine' && (
-        <View className="gap-[16px]">
-          <MyPrivacyPools />
-          {/* The Yield card is gone from My balances: the hero's green
-              "yield earned while shielded" line now carries that story, and
-              the card repeated it in a heavier, DEMO-figure form. It still
-              lives on the Portfolio page. */}
-          {/* Device-stored requests list — hidden while signed out AND hidden
-              entirely with nothing to show, so My balances is not padded with an
-              empty card. Same `hideWhenEmpty` the Classic pools page uses.
-              Re-issue opens the create modal; close the panel first. */}
-          <PaymentRequestsCard surface="page" hideWhenEmpty onNavigateAway={onClose} />
-          {/* Mock's last row: a collapsed "My transactions (N)" that opens the
-              activity feed IN PLACE, rather than sending the user to the
-              activity tab and losing the balance context. */}
-          <MyTransactionsSection />
-        </View>
-      )}
+      {section === 'mine' && <View className="gap-[24px]">
+        <MyPoolsSections />
+        <PaymentRequestsCard surface="page" hideWhenEmpty onNavigateAway={onClose} />
+      </View>}
     </>
   );
 }
 
-/**
- * Collapsed-by-default activity, inside My balances (mock). The feed itself is
- * the same <Transactions /> the activity tab renders — one implementation, two
- * entry points, so the two can never disagree.
- */
-export function MyTransactionsSection() {
-  const { colorScheme } = useTheme();
-  const colors = Colors[colorScheme];
-  // DEV-369 ("transactions not shown by default"): the comment above claimed
-  // collapsed-by-default but nothing implemented it — an unset key read as
-  // expanded, so the feed was open on first visit. The default is explicit now.
-  const [collapsed, toggleCollapsed] = useCollapsed('my-transactions-inline', true);
-  // Reported by <Transactions>, which owns the ownership logic (note lineage,
-  // internal-spend suppression). data.transactions.length would be the PUBLIC
-  // feed — this header says "My transactions", so it has to count the user's.
-  const [count, setCount] = useState(0);
-
+/** The account's permanent card stack, also reused by legacy balance routes. */
+export const MyPoolsSections = memo(function MyPoolsSections() {
   return (
-    <Card
-      noPadding
-      className="z-[80]"
-      // nw-keep(forwarded-style-contract): the filter dropdowns open below their
-      // row and must spill past this card's bottom edge; Card's base
-      // overflow-hidden cut them off (user report, 2026-11-22). Same contract as
-      // the card inside <Transactions> (DROPDOWN_ZINDEX_PATTERN.md).
-      style={{ overflow: 'visible' }}
-    >
-      <Pressable
-        className={`flex-row items-center gap-[8px] p-[16px] ${collapsed ? '' : 'border-b border-b-border-light'}`}
-        onPress={toggleCollapsed}
-        accessibilityRole="button"
-        accessibilityState={{ expanded: !collapsed }}
-        testID="my-transactions-toggle"
-      >
-        <Text className="flex-1 font-pp-sans-semi-bold text-[15px] text-text">
-          My transactions{count > 0 ? ` (${count})` : ''}
-        </Text>
-        {/* nw-keep(data-color): chevron color is a runtime theme token (vector-icon sink) */}
-        <Ionicons name={collapsed ? 'chevron-down' : 'chevron-up'} size={22} color={colors.textSecondary} />
-      </Pressable>
-      {/* Always mounted: collapsed it renders null but keeps reporting the
-          count, which is what the header above shows while collapsed. */}
-      <View className={collapsed ? undefined : 'px-[16px] pt-[12px]'}>
-        {/* hideScopeToggle: this card's title is "My transactions", so the
-            table shows exactly that — a "Mine | All" toggle here let it show
-            the protocol-wide feed under a heading that says otherwise. */}
-        <Transactions embedded collapsed={collapsed} onMyCountChange={setCount} hideScopeToggle />
+    <View className="gap-[24px]">
+      <MyPrivacyPools />
+      <MyTransactionsSection />
+    </View>
+  );
+});
+
+/** Personal activity stays visible beside the balances it explains. */
+export function MyTransactionsSection() {
+  const availableWidth = useLayoutWidth();
+  const { width, ref, onLayout } = useMeasuredWidth(availableWidth);
+  const inset = myPoolsCardInset(width);
+  return (
+    <Card noPadding testID="my-transactions-card" ref={ref} onLayout={onLayout} className="rounded-card z-[101]" style={/* nw-keep(forwarded-style-contract): Override the shared card surface for embedded content or unclipped menus. */ { overflow: 'visible' }}>
+      <View className={`${inset} pb-[12px]`}>
+        <Transactions layoutWidth={width} mode="full" embedded compactMyPools hideScopeToggle
+          heading={<CardTitle>My transactions</CardTitle>} />
       </View>
     </Card>
   );

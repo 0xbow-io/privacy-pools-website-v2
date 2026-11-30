@@ -1,6 +1,6 @@
+import { AppIcon } from '@/components/ui/app-icon';
 import { useMemo } from 'react';
 import { Pressable, Text, View } from 'react-native';
-import Ionicons from '@expo/vector-icons/Ionicons';
 import { useRouter, type Href } from 'expo-router';
 import { Colors, TokenHues } from '@/constants/theme';
 import { useTheme } from '@/components/theme-provider';
@@ -85,7 +85,7 @@ export function HomePools({ limit }: { limit?: number } = {}) {
               <ShareApyChip chainId={pool.chainId} tokenAddress={pool.tokenAddress} testID="home-pool-apy-chip" />
             )}
             {/* nw-keep(data-color): muted chevron glyph color (theme token) into the vector-icon sink */}
-            <Ionicons name="chevron-forward" size={14} color={colors.textMuted} />
+            <AppIcon name="chevron-right" size={14} color={colors.textMuted} />
           </Pressable>
         );
       })}

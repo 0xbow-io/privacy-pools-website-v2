@@ -1,13 +1,14 @@
+import { PageContent } from '@/components/ui/page-content';
+import { STANDARD_BUTTON_FACE } from '@/components/ui/action-card-styles';
+import { AppIcon } from '@/components/ui/app-icon';
 // nw-keep(data-color): vector icons receive the active theme color or inherit currentColor.
-import { useState, type ReactNode } from 'react';
+import { useLayoutEffect, useState, type ReactNode } from 'react';
 import { Pressable, Text, View, useWindowDimensions } from 'react-native';
-import Ionicons from '@expo/vector-icons/Ionicons';
 import { useTheme } from '@/components/theme-provider';
 import { Colors } from '@/constants/theme';
 import { DOCS_URL, SUPPORT_TELEGRAM_URL } from '@/config/support';
-import { footerLinks } from '@/config/footer-links';
+import { Footer } from '@/components/ui/footer';
 import { STEPS, QUESTIONS, LANDING } from '@/config/landing-content';
-import { NewsletterModal } from '@/components/newsletter-modal';
 import { LandingReveal, LandingMotionStyles } from './landing-motion';
 import {
   PaymentIllustration,
@@ -32,10 +33,6 @@ function Heading({ children, small = false }: { children: ReactNode; small?: boo
   );
 }
 
-function FooterHeading({ children }: { children: ReactNode }) {
-  return <Text className="font-pp-sans-medium text-[14px] text-text">{children}</Text>;
-}
-
 function Body({ children }: { children: ReactNode }) {
   return (
     <Text className="font-pp-sans text-[17px] leading-[28px] text-text-secondary">{children}</Text>
@@ -56,27 +53,13 @@ function ActionLink({
       onPress={onPress}
       accessibilityRole="button"
       testID={testID}
-      className="landing-cta self-start min-h-[48px] flex-row items-center gap-[12px] rounded-pill px-[20px] py-[12px]"
+      className={`interaction-ink interaction-focus landing-cta directional-action self-start ${STANDARD_BUTTON_FACE} flex-row items-center gap-[12px] rounded-control`}
     >
       <Text className="font-pp-sans-medium text-[15px] text-button-primary-text">{label}</Text>
-      <span className="landing-cta-arrow" aria-hidden="true">
-        <Ionicons name="arrow-forward" size={18} color="currentColor" />
+      <span className="landing-cta-arrow directional-action-arrow" aria-hidden="true">
+        <AppIcon name="arrow-right" size={18} color="currentColor" />
       </span>
     </Pressable>
-  );
-}
-
-function ResourceLink({ label, href }: { label: string; href: string }) {
-  const hasArrow = label.endsWith(' ↗');
-  return (
-    <a href={href} className="landing-resource font-pp-sans">
-      <span>{hasArrow ? label.slice(0, -2) : label}</span>
-      {hasArrow && (
-        <span className="landing-resource-arrow" aria-hidden="true">
-          ↗
-        </span>
-      )}
-    </a>
   );
 }
 
@@ -99,8 +82,8 @@ function Faq({ wide }: { wide: boolean }) {
             <Text className="flex-1 font-pp-sans-medium text-[18px] leading-[26px] text-text">
               {item.question}
             </Text>
-            <Ionicons
-              name={open === i ? 'remove' : 'add'}
+            <AppIcon
+              name={open === i ? "minus" : "plus"}
               size={22}
               color={Colors[colorScheme].text}
             />
@@ -119,19 +102,20 @@ function Faq({ wide }: { wide: boolean }) {
 export function FrontPage({
   onAction,
   onExplorePools,
+  onReady,
 }: {
   onAction: (tab: Action) => void;
   onExplorePools: () => void;
+  onReady: () => void;
 }) {
+  useLayoutEffect(onReady, [onReady]);
   const { width } = useWindowDimensions();
-  const { colorScheme } = useTheme();
   const wide = width >= 920;
-  const [newsletterOpen, setNewsletterOpen] = useState(false);
   const section = wide ? 'py-[112px]' : 'py-[72px]';
   const columns = wide ? 'flex-row items-center gap-[80px]' : 'gap-[32px]';
 
   return (
-    <View className="w-full max-w-[1120px] mx-auto" testID="front-page">
+    <PageContent testID="front-page">
       <LandingMotionStyles />
       <LandingReveal>
         <View className={section} testID="front-act-1">
@@ -225,14 +209,14 @@ export function FrontPage({
               <a
                 href={LANDING.sdk.href}
                 data-testid="landing-sdk-docs"
-                className="landing-cta font-pp-sans-medium"
+                className="interaction-ink interaction-focus landing-cta font-pp-sans-medium"
               >
                 <span>Explore the SDK</span>
                 <span className="landing-cta-arrow landing-cta-arrow-external" aria-hidden="true">
                   ↗
                 </span>
               </a>
-              <a href={SUPPORT_TELEGRAM_URL} className="landing-cta font-pp-sans-medium">
+              <a href={SUPPORT_TELEGRAM_URL} className="interaction-ink interaction-focus landing-cta font-pp-sans-medium">
                 <span>Talk to the team</span>
                 <span className="landing-cta-arrow landing-cta-arrow-external" aria-hidden="true">
                   ↗
@@ -249,7 +233,7 @@ export function FrontPage({
             <Heading>{LANDING.disclosure.title}</Heading>
             <Body>{LANDING.disclosure.body}</Body>
             <Body>{LANDING.disclosure.detail}</Body>
-            <a href={LANDING.disclosure.href} className="landing-cta font-pp-sans-medium self-start">
+            <a href={LANDING.disclosure.href} className="interaction-ink interaction-focus landing-cta font-pp-sans-medium self-start">
               <span>{LANDING.disclosure.linkLabel}</span>
               <span className="landing-cta-arrow landing-cta-arrow-external" aria-hidden="true">↗</span>
             </a>
@@ -267,7 +251,7 @@ export function FrontPage({
         >
           <View className={`${wide ? 'flex-1' : 'w-full'} gap-[20px]`}>
             <Heading>{LANDING.faqTitle}</Heading>
-            <a href={DOCS_URL} className="landing-cta font-pp-sans-medium self-start">
+            <a href={DOCS_URL} className="interaction-ink interaction-focus landing-cta font-pp-sans-medium self-start">
               <span>Read the docs</span>
               <span className="landing-cta-arrow landing-cta-arrow-external" aria-hidden="true">
                 ↗
@@ -295,71 +279,8 @@ export function FrontPage({
       </LandingReveal>
 
       <LandingReveal>
-        <footer className="landing-footer">
-          <div className="landing-footer-brand">
-            <img
-              src={`/brand/0xbow-logo-${colorScheme === 'dark' ? 'white' : 'black'}.svg`}
-              alt=""
-              width={22}
-              height={23}
-              className="landing-footer-mark"
-            />
-            <span className="font-pp-sans text-[14px] text-text-secondary">
-              {'Privacy Pools is built by '}
-              <a
-                href={LANDING.builder.url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="underline underline-offset-4"
-              >
-                {LANDING.builder.name}
-              </a>
-            </span>
-          </div>
-          <nav className="landing-footer-links" aria-label="Footer">
-            <div className="landing-footer-column">
-              <FooterHeading>Learn & build</FooterHeading>
-              {footerLinks
-                .filter((link) => ['White Paper', 'Docs', 'Github'].includes(link.label))
-                .map((link) => (
-                  <ResourceLink
-                    key={link.label}
-                    label={link.label === 'Github' ? 'GitHub' : link.label}
-                    href={link.href}
-                  />
-                ))}
-            </div>
-            <div className="landing-footer-column">
-              <FooterHeading>Connect</FooterHeading>
-              {footerLinks
-                .filter((link) => ['X', 'Telegram'].includes(link.label))
-                .map((link) => (
-                  <ResourceLink key={link.label} label={link.label} href={link.href} />
-                ))}
-              <Pressable
-                onPress={() => setNewsletterOpen(true)}
-                accessibilityRole="button"
-                className="landing-resource"
-              >
-                <Text className="font-pp-sans text-[14px] text-text-secondary">Newsletter</Text>
-              </Pressable>
-            </div>
-            <div className="landing-footer-column">
-              <FooterHeading>Legal</FooterHeading>
-              {footerLinks
-                .filter((link) => ['Terms', 'Privacy'].includes(link.label))
-                .map((link) => (
-                  <ResourceLink
-                    key={link.label}
-                    label={link.label === 'Privacy' ? 'Privacy policy' : link.label}
-                    href={link.href}
-                  />
-                ))}
-            </div>
-          </nav>
-        </footer>
+        <Footer />
       </LandingReveal>
-      <NewsletterModal visible={newsletterOpen} onClose={() => setNewsletterOpen(false)} />
-    </View>
+    </PageContent>
   );
 }
