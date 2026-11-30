@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, test } from 'bun:test';
 
 import { amountInputDisplay, compactAmountLabel, formatTokenBalance, formatTokenBalanceDown, groupThousands, stripAmountSeparators } from '@/services/token-format';
@@ -131,7 +132,7 @@ describe('thousands separators are display only', () => {
 // shows grouped text while idle, raw while focused, and every keystroke or paste
 // goes through the separator strip before it becomes an amount.
 describe('amount field wiring', () => {
-  const { readFileSync } = require('node:fs') as typeof import('node:fs');
+
   const read = (file: string) => readFileSync(new URL(`../../${file}`, import.meta.url), 'utf8');
   for (const file of ['components/home/action-hub.tsx', 'components/withdraw-modal-provider.tsx']) {
     test(`${file}: grouped when idle, separators stripped on input`, () => {

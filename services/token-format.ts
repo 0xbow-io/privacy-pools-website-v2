@@ -41,6 +41,7 @@ export const LOADING_FIGURE = '…';
  * figure stands alone where a number would ("… USDC", "Fee …"); a sentence ending in an ellipsis ("Estimating USDC…") is not one.
  */
 export function splitLoadingFigures(text: string): string[] {
+  if (!text.includes(LOADING_FIGURE)) return [text];
   const slot = new RegExp(`(^|[\\s(])${LOADING_FIGURE}(?=\\s\\S|[).,]|$)`, 'g');
   const parts: string[] = [];
   let last = 0;
@@ -205,7 +206,7 @@ export function groupThousands(text: string): string {
 export function compactAmountLabel(text: string): string {
   const n = Number(text);
   if (!Number.isFinite(n) || n < 1000) return groupThousands(text);
-  const units: Array<[number, string]> = [[1e12, 'T'], [1e9, 'B'], [1e6, 'M'], [1e3, 'k']];
+  const units: [number, string][] = [[1e12, 'T'], [1e9, 'B'], [1e6, 'M'], [1e3, 'k']];
   const [size, suffix] = units.find(([s]) => n >= s)!;
   const scaled = Math.floor((n / size) * 10) / 10;
   return `${scaled % 1 === 0 ? scaled.toFixed(0) : scaled.toFixed(1)}${suffix}`;
