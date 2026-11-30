@@ -1,6 +1,6 @@
 // @ts-nocheck - drives a real browser with real playwright types; playwright is a
 // local dev tool here, not a declared dependency, so the repo type-checks these
-// scripts against a fallback stub (see scripts/visual/playwright-fallback.d.ts).
+// scripts against a fallback stub (see scripts/e2e/playwright-fallback.d.ts).
 //
 // Payment requests, end to end, across TWO accounts on Sepolia:
 //

@@ -1,13 +1,13 @@
 // @ts-nocheck - drives a real browser with real playwright types; playwright is a
 // local dev tool here, not a declared dependency, so the repo type-checks these
-// scripts against a fallback stub (see scripts/visual/playwright-fallback.d.ts).
+// scripts against a fallback stub (see scripts/e2e/playwright-fallback.d.ts).
 // On-chain Sepolia e2e through the real UI: shield, withdraw, send.
 //
 //   safewrap env PROBE_URL=http://localhost:8080 bun scripts/e2e/sepolia.ts all
 //   ... probe | shield [amt] | withdraw [amt] | send [amt] | send-disclosed [amt] | send-exact [amt] | send-max-cap
 //
 // Signing and broadcasting go through the EIP-6963 headless wallet in
-// scripts/visual/evm-wallet.ts with { liveSend: true }: no MetaMask, no popups,
+// scripts/e2e/evm-wallet.ts with { liveSend: true }: no MetaMask, no popups,
 // real transactions from the .env accounts.
 //
 // `all` is the canonical run, and it is ONE browser session on purpose. The

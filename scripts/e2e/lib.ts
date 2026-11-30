@@ -1,10 +1,10 @@
 // @ts-nocheck - drives a real browser with real playwright types; playwright is a
 // repo also declares a limited fallback stub for offline tooling
-// (see scripts/visual/playwright-fallback.d.ts).
+// (see scripts/e2e/playwright-fallback.d.ts).
 // Shared plumbing for the on-chain Sepolia e2e runs.
 //
 // No MetaMask and no browser extension: the account is announced to the page as
-// an EIP-6963 provider (scripts/visual/evm-wallet.ts), so wagmi discovers and
+// an EIP-6963 provider (scripts/e2e/evm-wallet.ts), so wagmi discovers and
 // auto-connects it, and every signature and broadcast happens node-side with
 // viem. That makes a run frictionless: no wallet popups to drive, nothing to
 // click except the app's own UI.
@@ -17,7 +17,7 @@ import { createPublicClient, decodeFunctionData, formatEther, http, parseEther }
 import { ENTRYPOINT_DEPOSIT_ABI } from '@privacy-pools-v2/sdk';
 import { sepolia } from 'viem/chains';
 import { mnemonicToAccount, privateKeyToAccount, type PrivateKeyAccount } from 'viem/accounts';
-import { installEvmWallet } from '../visual/evm-wallet';
+import { installEvmWallet } from './evm-wallet';
 import { waitForApproval } from './approval-wait';
 import { FIXTURE_NOTE_ETH, PAYMENT_FEE_RESERVE_ETH } from './funding';
 import { installUnlockGateHandler, unlockIfPrompted } from './unlock-gate';

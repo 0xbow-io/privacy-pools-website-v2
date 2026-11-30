@@ -1,6 +1,6 @@
 // @ts-nocheck - drives a real browser with real playwright types; playwright is a
 // local dev tool here, not a declared dependency, so the repo type-checks these
-// scripts against a fallback stub (see scripts/visual/playwright-fallback.d.ts).
+// scripts against a fallback stub (see scripts/e2e/playwright-fallback.d.ts).
 // A real cross-chain private swap through the UI: shielded ETH on Optimism into
 // a shielded USDC note on the destination, on the STAGING deployments.
 //
@@ -23,7 +23,7 @@ import { createPublicClient, createWalletClient, formatEther, http, parseEther }
 import { base, mainnet, optimism } from 'viem/chains';
 
 import { STAGING_CHAINS } from '../../config/staging-deployments';
-import { rpcUrlForChain } from '../visual/evm-wallet';
+import { rpcUrlForChain } from './evm-wallet';
 import {
   account, bodyText, openApp, registerKeystoreIfPrompted, signIn, sleep, submit,
 } from './lib';

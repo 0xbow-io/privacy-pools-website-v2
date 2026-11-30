@@ -1,16 +1,9 @@
-// Fallback ambient types for 'playwright' so `tsc --noEmit` stays green when
-// the TEMPORARY playwright dev-dependency is not installed (harness sessions
-// add it with `safewrap bun add --exact playwright@1.61.1` and revert
-// package.json/bun.lock before committing — see README.md).
-//
-// NOTE: an ambient `declare module` wins even when the real package IS
-// installed, so this is NOT merely an unresolved-import fallback — it is the
-// type surface the harness compiles against either way. A harness script that
-// calls a real Playwright API missing from here fails `tsc --noEmit` with a
-// confusing "does not exist on type 'Page'". Add the method here when that
-// happens; keep it to the subset the harness actually uses.
+// Types used by the browser test runner.
 declare module 'playwright' {
-  export interface Locator {
+  interface RoleLookup {
+    getByRole(role: 'link' | 'button' | 'dialog', options?: { name?: string | RegExp; exact?: boolean }): Locator;
+  }
+  export interface Locator extends RoleLookup {
     filter(options: { visible?: boolean }): Locator;
     evaluate<R>(fn: (element: HTMLElement) => R): Promise<R>;
     getAttribute(name: string): Promise<string | null>;
@@ -37,7 +30,7 @@ declare module 'playwright' {
   export interface Touchscreen {
     tap(x: number, y: number): Promise<void>;
   }
-  export interface Page {
+  export interface Page extends RoleLookup {
     goto(url: string, options?: { waitUntil?: string; timeout?: number }): Promise<unknown>;
     evaluate<R, A = unknown>(fn: ((arg: A) => R) | (() => R), arg?: A): Promise<R>;
     waitForFunction<A = unknown>(
