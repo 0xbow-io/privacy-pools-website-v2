@@ -1,31 +1,11 @@
-import { Fragment } from 'react';
-import { useWindowDimensions, Linking, Platform, Text, View } from 'react-native';
-import { Card } from '@/components/ui/card';
+import { StatGrid, type StatItem } from '@/components/pools/stat-display';
+import { SupportingText } from '@/components/ui/typography';
+import { View } from 'react-native';
+import { StatisticsAttribution } from '@/components/ui/attribution-link';
+import { CARD_CONTENT_INSET, Card, CardTitle } from '@/components/ui/card';
 import { formatUsd } from '@/services/format-fiat';
-import { serverTransfersCount } from '@/services/global-stats';
+
 import type { GlobalStatisticsView } from '@/hooks/use-global-statistics';
-
-type Tile = {
-  label: string;
-  value: string;
-  /** Secondary line — the same figure over the last 24h, where the ASP has one. */
-  sub: string | null;
-};
-
-const ATTRIBUTION_URL = 'https://0xbow.io';
-
-/**
- * Figure size for a five-across row. The card tops out at 1100px, so each
- * column gets ~210px on a wide screen and proportionally less as the window
- * narrows — the headline steps down with it rather than wrapping or clipping.
- */
-function getFigureSize(width: number): number {
-  if (width >= 1180) return 24;
-  if (width >= 1024) return 21;
-  if (width >= 900) return 19;
-  if (width >= 760) return 17;
-  return 20; // wrapped two-up layout below 760. Room for the larger figure again
-}
 
 /** Finite-or-null guard: the ASP serves numbers as strings and omits fields. */
 function finiteOrNull(raw: string | number | undefined | null): number | null {
@@ -83,15 +63,7 @@ function freshnessText(cacheTimestamp: string | undefined): string | null {
  * than rendered as $0 / NaN (config/yield.ts's omit-the-unknown policy).
  */
 export function StatsSummary({ stats }: { stats: GlobalStatisticsView }) {
-  const { totals, isLoading, error } = stats;
-  const { width } = useWindowDimensions();
-  // One divided row, the same treatment the portfolio summary uses: hairlines
-  // separate the figures instead of five boxed surfaces, which reads quieter
-  // and lets all five sit on a single line. Below 760px five columns would be
-  // unreadable, so the row wraps two-up and the hairlines drop out.
-  const isWrapped = width < 760;
-  const figureSize = getFigureSize(width);
-
+  const { totals, isAssetsLoading, error } = stats;
   // The all-time figures come from `totals` (chain-scoped), NOT from
   // statistics.allTime. /global/public/statistics aggregates every chain the
   // ASP indexes with no breakdown to filter by, and on a test deployment
@@ -106,136 +78,46 @@ export function StatsSummary({ stats }: { stats: GlobalStatisticsView }) {
   // testnets are still folded into the same number. Omitted until the API
   // offers a chain-scoped 24h source, per the omit-the-unknown policy.
 
-  const tiles: Tile[] = [];
-  const pushTile = (label: string, value: string | null, sub: string | null) => {
-    if (value === null) return; // unknown ⇒ omit the tile, never render $0/NaN
-    tiles.push({ label, value, sub });
-  };
-
-  // Deliberately NO 24h line on TVL: `last24h.tvlUsd` is a 24h-windowed TVL
-  // whose relationship to the all-time figure (delta vs. snapshot) the ASP
-  // docs don't pin down, so labelling it "+X in 24h" would be a guess.
-  pushTile('Total value locked', usdText(totals.tvlUsd), null);
-
-  pushTile(
-    'Total deposits',
-    usdText(totals.totalDepositsUsd),
-    null,
-  );
-
-  pushTile(
-    'Deposits',
-    countText(totals.depositsCount),
-    null,
-  );
-
-  // Withdrawals and Transfers are asp-v2 PR #92 per-asset fields. The deployed
-  // API does not send them per chain yet, so both sum to null and omit
-  // themselves rather than borrow the unscoped global count — which would be
-  // a testnet number sitting next to mainnet-only totals. They appear on the
-  // normal fetch cadence once the feed carries them.
-  pushTile(
-    'Withdrawals',
-    countText(totals.withdrawalsCount),
-    null,
-  );
-
-  pushTile(
-    'Transfers',
-    countText(totals.transfersCount),
-    null,
-  );
-
-  // Guard on what actually renders. The tiles come from `totals` (the
-  // per-chain feed) while `statistics` now only supplies the 24h sublines and
-  // the freshness stamp — so keying this on `statistics` would have shown
-  // "unavailable" over figures we already had, and an empty row whenever the
-  // global payload arrived first. Both are optional reads below.
-  if (tiles.length === 0) {
-    return (
-      <Card noPadding>
-        <View className="gap-[10px] border-b border-b-border p-[16px]">
-          <Text className="font-pp-bold text-[16px] leading-[16px] text-text">Protocol statistics</Text>
-          <Text className="font-pp-regular text-[12px] leading-[12px] text-text-secondary">
-            All-time totals across every pool the ASP indexes
-          </Text>
-        </View>
-        <View className="p-[20px]">
-          <Text className="font-pp-regular text-[12px] leading-[18px] text-text-muted">
-            {isLoading
-              ? 'Loading protocol statistics…'
-              : error
-                ? `Protocol statistics are unavailable right now (${error})`
-                : 'Protocol statistics are unavailable right now.'}
-          </Text>
-        </View>
-      </Card>
-    );
-  }
-
+  const metrics = [
+    { label: 'Total value locked', value: usdText(totals.tvlUsd) },
+    { label: 'Total deposits', value: usdText(totals.totalDepositsUsd) },
+    { label: 'Deposits', value: countText(totals.depositsCount) },
+    { label: 'Withdrawals', value: countText(totals.withdrawalsCount) },
+    { label: 'Transfers', value: countText(totals.transfersCount) },
+  ];
+  // Older feeds omit optional counts. Keep their omission once resolved,
+  // while a pending feed reserves the two headline dollar metrics.
+  const hasMetrics = metrics.some(({ value }) => value !== null);
+  const loading = isAssetsLoading && !hasMetrics;
+  const unavailable = !loading && !hasMetrics;
   const freshness = freshnessText(totals.cacheTimestamp ?? undefined);
-  const attributionLinkProps = Platform.OS === 'web'
-    ? ({ href: ATTRIBUTION_URL, hrefAttrs: { target: '_blank', rel: 'noopener noreferrer' } } as object)
-    : { onPress: () => Linking.openURL(ATTRIBUTION_URL) };
 
   return (
     <Card noPadding>
-      <View className="gap-[10px] border-b border-b-border p-[16px]">
-        <Text className="font-pp-bold text-[16px] leading-[16px] text-text">Protocol statistics</Text>
-        {/* Name the scope. A total that silently excludes chains is worse than
-            no total. The reader has to be able to see what was counted. */}
-        <Text className="font-pp-regular text-[12px] leading-[12px] text-text-secondary">
-          All-time totals · {totals.scopeLabel}
-          {totals.isTestnetScope ? ' (testnet)' : ''}
-        </Text>
+      <View className={`gap-[8px] ${CARD_CONTENT_INSET} pt-[20px]`}>
+        <CardTitle>Protocol statistics</CardTitle>
       </View>
 
-      <View className={isWrapped ? 'flex-row flex-wrap' : 'flex-row items-stretch'}>
-        {tiles.map((tile, index) => (
-          <Fragment key={tile.label}>
-            {!isWrapped && index > 0 ? (
-              <View className="my-[16px] w-[1px] self-stretch bg-border" />
-            ) : null}
-            <View className={isWrapped ? 'w-[50%] gap-[7px] p-[16px]' : 'flex-1 gap-[7px] px-[16px] py-[18px]'}>
-              <Text
-                numberOfLines={1}
-                className="font-pp-sans-medium text-[10px] uppercase leading-[12px] tracking-[0.4px] text-text-muted"
-              >
-                {tile.label}
-              </Text>
-              {/* The figure is the point of the column: big, tight, one line. */}
-              <Text
-                numberOfLines={1}
-                className="font-pp-bold tracking-[-0.5px] text-text"
-                // nw-keep(measured-or-inset): figure size follows the width-driven responsive scale
-                style={{ fontSize: figureSize, lineHeight: Math.round(figureSize * 1.15) }}
-              >
-                {tile.value}
-              </Text>
-              {/* Reserved line so columns with and without a 24h delta keep the
-                  same height and their baselines line up across the row. */}
-              <Text numberOfLines={1} className="font-pp-regular text-[11px] leading-[14px] text-text-muted">
-                {tile.sub ?? ' '}
-              </Text>
-            </View>
-          </Fragment>
-        ))}
-      </View>
-
-      {freshness === null ? null : (
-        <View className="px-[20px] py-[12px]">
-          <Text className="font-pp-regular text-[11px] leading-[12px] text-text-muted">
-            <Text
-              accessibilityRole="link"
-              accessibilityLabel="0xbow.io"
-              className="underline"
-              {...attributionLinkProps}
-            >
-              0xbow.io
-            </Text>{' '}figures as of {freshness}
-          </Text>
+      {/* Both layers participate in measuring the row so a long error can wrap. */}
+      <View className="flex-row items-center">
+        <View className="w-full shrink-0">
+          <StatGrid items={metrics.map(({ label, value }, index): StatItem => ({
+            label,
+            value: value ?? '',
+            loading: loading && index < 2,
+            reserved: value === null && !(loading && index < 2),
+          }))} groupCounts />
         </View>
-      )}
+        {unavailable && <View className={`-ml-[100%] w-full shrink-0 py-[16px] ${CARD_CONTENT_INSET}`}>
+          <SupportingText size="small" muted>
+            {error ? `Protocol statistics are unavailable right now (${error})` : 'Protocol statistics are unavailable right now.'}
+          </SupportingText>
+        </View>}
+      </View>
+
+      <View className={`${CARD_CONTENT_INSET} pb-[24px]`}>
+        <StatisticsAttribution reserveOnly={!loading && (unavailable || freshness === null)} date={loading ? null : freshness} loadingLabel="Loading statistics timestamp" testnet={totals.isTestnetScope} />
+      </View>
     </Card>
   );
 }
