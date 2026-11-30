@@ -76,7 +76,7 @@ test('preview USD prices redeemed underlying once, not destination share units',
 
 test('the hub prices preview outputs with the funding token and its units', () => {
   const src = readFileSync(join(ROOT, 'components/home/action-hub.tsx'), 'utf8');
-  const at = src.indexOf('testID="hub-swap-output-usd"');
+  const at = src.indexOf('equivalentID="hub-swap-output-usd"');
   const block = src.slice(src.lastIndexOf('swapOutToken && swapOutUnits', at), at);
   expect(block).toContain('previewOutputUsd(output, swapOutUnits.decimals');
   expect(block).toContain('feePricing.tokenUsdOf(swapDestChainId, swapToFunding, swapOutUnits.symbol)');

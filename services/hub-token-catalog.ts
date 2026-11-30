@@ -1,3 +1,4 @@
+import { getSwapInputTokens } from '@/config/intent-swaps';
 import { isSupersededLegacyPool } from '@/config/pool-paths';
 // Registry-backed face of the hub token rule (services/hub-token-catalog-rule.ts
 // holds the pure rule and its documentation).
@@ -14,11 +15,14 @@ export { preferredHubToken, heldSymbolsFor, NO_HOLDINGS, type HubAction, type Hu
 
 export function hubTokenCatalog(action: HubAction, chainId: number, holdings: HubHoldings): (TokenMetadata & { superseded: boolean })[] {
   const classify = (t: TokenMetadata) => ({ ...t, superseded: isSupersededLegacyPool(t.symbol, chainId) });
-  return selectHubTokens(action, {
+  const catalog = selectHubTokens(action, {
     actionable: getActionableTokens(chainId).map(classify),
     depositable: getDepositableTokens(chainId).map(classify),
     entrypointDepositable: getEntrypointDepositableTokens(chainId).map(classify),
   }, holdings);
+  if (action !== 'swap') return catalog;
+  const supported = new Set(getSwapInputTokens(chainId).map(token => token.address.toLowerCase()));
+  return catalog.filter(token => supported.has(token.address.toLowerCase()));
 }
 
 /** True for a registry yield share on that chain (ppUSDC, ppUSDT). By address, never by name. */

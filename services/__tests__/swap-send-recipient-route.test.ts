@@ -57,7 +57,7 @@ const THIRD = getAddress(`0x${'c'.repeat(40)}`);
 const INPUT = `0x${'d'.repeat(40)}`;
 const OUTPUT = `0x${'e'.repeat(40)}`;
 const accountEffect = effect('useLayoutEffect', 'recipientAccountRef');
-const ensEffect = effect('useEffect', 'setRecipientEnsError(ENS_UNSUPPORTED_MESSAGE)');
+const ensEffect = effect('useEffect', 'if (!recipientEnsName) return;');
 const caption = find((node): node is ts.JsxAttribute => ts.isJsxAttribute(node)
   && node.name.getText(source) === 'caption'
   && node.initializer!.getText(source).includes('isSwapSend')).initializer as ts.JsxExpression;
@@ -556,7 +556,9 @@ describe('ENS names (DEV-570: not supported, for privacy)', () => {
     expect(f.state.recipientAddress).toBe('');
     expect(f.state.resolvedRecipientName).toBeNull();
     expect(f.state.recipientEnsResolving).toBe(false);
-    expect(f.state.recipientEnsError).toBe('ENS unsupported');
+    expect(evaluate(initializer('recipientError'), {
+      ...f.state, isPotentialEnsName: (value: string) => value.endsWith('.eth'), ENS_UNSUPPORTED_MESSAGE: 'ENS unsupported',
+    })).toBe('ENS unsupported');
   });
 });
 

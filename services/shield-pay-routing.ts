@@ -18,12 +18,12 @@
 // importing it, so fixing the component left the test passing. It lives in a
 // module now: the hub imports THIS, and so does the test.
 //
-// Which resolver to inject: the CONFIGURED one. The question is what an asset
+// Use the pinned share identity even when deposits are disabled. The question is what an asset
 // IS relative to a pool, which the build's deployment table answers on its
 // own. Whether money may move through that route is a different question,
 // asked at send time against the verified gate (components/deposit-modal-
 // provider.tsx), and nothing here relaxes it.
-import { getConfiguredYieldDeploymentForAsset } from '@/config/yield';
+import { getPinnedYieldDeployments } from '@/config/yield';
 
 /** The native-coin sentinel every chain config and the SDK use. */
 const NATIVE_PAY_ADDRESS = '0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee';
@@ -52,5 +52,6 @@ export function resolvePayWrapsIntoPool(
 export function payWrapsIntoPool(args: {
   payChainId: number; poolChainId: number; poolAddress: string; payAddress: string | undefined;
 }): boolean {
-  return resolvePayWrapsIntoPool(args, getConfiguredYieldDeploymentForAsset);
+  return resolvePayWrapsIntoPool(args, (chainId, pool) =>
+    getPinnedYieldDeployments(chainId).find(d => d.ppUSDC.toLowerCase() === pool.toLowerCase()));
 }

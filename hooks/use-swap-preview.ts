@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { CROSS_CHAIN_DENY_EXCHANGES } from '@/config/intent-swaps';
 import { deliverableAfterNativeFee, fetchLifiContractCallDeliverable, fetchLifiExactInQuote } from '@/services/lifi-quote';
 
@@ -35,10 +35,12 @@ const CROSS_CHAIN_SLIPPAGE = 0.03;
  * Do not add preliminary, gas-purchase or resized-input quotes here: their
  * related amounts/timing add a fingerprint before Review.
  * Privacy: the request carries amount, tokens, chains and the relay
- * processor (or wallet) address as `fromAddress`; nothing note-derived.
+ * processor address as `fromAddress`; nothing note-derived.
  */
 export function useSwapPreview(params: {
   enabled: boolean;
+  /** An empty or settled draft must release its estimate even if the provider stays mounted. */
+  draftEnded?: boolean;
   /** Stop requests during Review while retaining the current form's completed estimate. */
   paused?: boolean;
   chainId: number;
@@ -52,15 +54,15 @@ export function useSwapPreview(params: {
   destinationCall?: boolean;
   slippage?: number;
 }): SwapPreview {
-  const { enabled, chainId, toChainId, fromToken, toToken, fromAmountWei, fromAddress } = params;
+  const { chainId, toChainId, fromToken, toToken, fromAmountWei, fromAddress } = params;
+  const enabled = params.enabled && !params.draftEnded;
   const paused = !!params.paused;
   const destinationCall = !!params.destinationCall && toChainId !== undefined && toChainId !== chainId;
   const requestKey = JSON.stringify([chainId, toChainId, fromToken, toToken, params.formKey ?? fromAmountWei.toString(), fromAddress, destinationCall, params.slippage]);
-  const [result, setResult] = useState<{ key: string; value: SwapPreview } | null>(null);
-  const seqRef = useRef(0);
   const ready = !!fromToken && !!toToken && !!fromAddress && fromAmountWei > 0n;
+  const [result, setResult] = useState<{ key: string; value: SwapPreview } | null>(null);
+  if (params.draftEnded && result !== null) setResult(null);
   useEffect(() => {
-    const seq = ++seqRef.current;
     const setPreview = (value: SwapPreview) => setResult({ key: requestKey, value });
     if (!enabled || paused || !fromToken || !toToken || !fromAddress || fromAmountWei <= 0n) {
       return;
@@ -68,7 +70,6 @@ export function useSwapPreview(params: {
     // Keep a completed quote through feed refreshes and Review/Back. A form
     // edit changes requestKey; missing initial public data can still arrive.
     if (result?.key === requestKey && result.value.status !== 'loading') return;
-    setPreview({ status: 'loading' });
     const controller = new AbortController();
     const timer = setTimeout(() => {
       const request: Promise<SwapPreview> = destinationCall
@@ -100,9 +101,9 @@ export function useSwapPreview(params: {
           slippage: params.slippage,
         }).then((q) => (q ? { status: 'ok', ...q } : { status: 'none' }));
       request.then((next) => {
-        if (seqRef.current === seq) setPreview(next);
+        if (!controller.signal.aborted) setPreview(next);
       }).catch(() => {
-        if (seqRef.current === seq) setPreview({ status: 'none' });
+        if (!controller.signal.aborted) setPreview({ status: 'none' });
       });
     }, 450);
     return () => { clearTimeout(timer); controller.abort(); };

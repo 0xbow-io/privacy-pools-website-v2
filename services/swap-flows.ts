@@ -1,3 +1,5 @@
+import { loadSdkCore } from '@/services/crypto-runtime';
+import { formatUsdPrecise } from './format-fiat';
 // Swaps SDK flows 1, 3 and the cross-chain bridge poll, per
 // swaps_sdk_integration_guide_for_ui.md.
 //
@@ -306,7 +308,7 @@ export function normalizeUsd(value: string | undefined | null): string | null {
   if (!trimmed) return null;
   const numeric = Number(trimmed.replace(/[$,]/g, ''));
   if (!Number.isFinite(numeric) || numeric <= 0) return null;
-  return `$${numeric.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  return formatUsdPrecise(numeric);
 }
 
 /** Decimal string for a base-unit hex/bigint amount, trailing zeros trimmed. */
@@ -1815,7 +1817,7 @@ async function buildRedeposit(
   if (!target) {
     return session.prepareDeposit({ tokenId: outputToken, value: estimate.noteValue });
   }
-  const { prepareYieldSwapDeposit, CROSS_CHAIN_DEPOSIT_RATE_HEADROOM_PPM } = await import('@privacy-pools-v2/sdk');
+  const { prepareYieldSwapDeposit, CROSS_CHAIN_DEPOSIT_RATE_HEADROOM_PPM } = await loadSdkCore();
   // One structural cast at the SDK boundary, like the other opaque SDK values
   // in this file: the namespace object comes from the session that owns it.
   // Keep the bridge estimate's rate reserve. The same-chain default can spend

@@ -22,7 +22,7 @@ const SOURCE = readFileSync(
 );
 
 /** The rows of the payout review, by the label that precedes them. */
-const PAID_ROWS = ['You swap', 'Relayer fee', 'Swapped after fee'] as const;
+const PAID_ROWS = ['Relayer fee', 'Swapped after fee'] as const;
 
 describe('the review renders no raw share symbol', () => {
   test('every fromToken.symbol in the rendered tree goes through a display rule', () => {
@@ -42,13 +42,17 @@ describe('the review renders no raw share symbol', () => {
   const payoutRow = (label: string): string | null => {
     let from = 0;
     for (;;) {
-      const at = SOURCE.indexOf(`>${label}</Text>`, from);
+      const at = SOURCE.indexOf(`<SummaryRow label={<>${label}</>}>`, from);
       if (at === -1) return null;
-      const row = SOURCE.slice(at, at + 400);
+      const row = SOURCE.slice(at, SOURCE.indexOf('</SummaryRow>', at));
       if (!row.includes('reshieldSnapshot.') && row.includes('snapshot.')) return row;
       from = at + 1;
     }
   };
+
+  test('the prominent swap amount keeps the quoted input unit and share conversion', () => {
+    expect(SOURCE).toContain('label="You swap" amount={balanceDisplay(snapshot.amountText, snapshot.fromToken.symbol, chainId).text}');
+  });
 
   for (const label of PAID_ROWS) {
     test(`"${label}" is renamed and marked approximate`, () => {

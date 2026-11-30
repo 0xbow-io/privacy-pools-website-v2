@@ -39,6 +39,14 @@ function swapField(rate: ShareRate | null) {
   const source = read('hooks/use-share-amount-field.ts').replace(/^import .*;$/gm, '').replace('export function', 'function');
   const body = new (globalThis as unknown as BunGlobal).Bun.Transpiler({ loader: 'ts' }).transformSync(source);
   const dependencies = {
+    useCallback: (callback: unknown, deps: unknown[]) => {
+      const i = cursor++;
+      const previous = states[i] as { callback: unknown; deps: unknown[] } | undefined;
+      if (!previous || deps.some((value, index) => !Object.is(value, previous.deps[index]))) {
+        states[i] = { callback, deps };
+      }
+      return (states[i] as { callback: unknown }).callback;
+    },
     useState: (initial: unknown) => { const i = cursor++; if (!(i in states)) states[i] = initial;
       return [states[i], (value: unknown) => { states[i] = value; }]; },
     useEffect: (effect: () => void) => { effects.push(effect); },
@@ -49,11 +57,11 @@ function swapField(rate: ShareRate | null) {
     formatUnits, shareAmountFromUnderlying, shareFieldFigure, shareRateSnapshotKey, shareUsdDisplayExact,
     parseTokenAmount, sanitizeAmountInput, displayTokenSymbol, isShareSymbol, underlyingFeedPrice,
   };
-  const useField = new Function(...Object.keys(dependencies), `${body}; return useShareAmountField;`)(...Object.values(dependencies));
+  const runField = new Function(...Object.keys(dependencies), `${body}; return useShareAmountField;`)(...Object.values(dependencies));
   const render = () => {
     cursor = 0; effects = [];
     // A fresh account: balance known and zero, as on the smoke's wallet.
-    const field = useField({ amount, symbol: 'ppUSDC', chainId: 1, maxSharesExact: '0', capKnown: true,
+    const field = runField({ amount, symbol: 'ppUSDC', chainId: 1, maxSharesExact: '0', capKnown: true,
       onAmountResolved: (shares: string) => { amount = shares; }, underlyingEntry: true, clampToMax: false, sessionKey: session });
     for (const effect of effects) effect();
     return field;
@@ -113,8 +121,18 @@ describe('Swap: the typed coin is converted to shares before it is prepared', ()
     expect(f.render().unitLabel).toBe('USDC');
   });
 
-  test('the smoke reads the exact prepared amount off the field', () => {
-    expect(preparedAmountData('4.97')).toEqual({ dataSet: { preparedAmount: '4.97' } });
+  test('only a development build exposes the exact prepared amount', () => {
+    const globals = globalThis as typeof globalThis & { __DEV__?: boolean };
+    const previous = globals.__DEV__;
+    try {
+      globals.__DEV__ = true;
+      expect(preparedAmountData('4.97')).toEqual({ dataSet: { preparedAmount: '4.97' } });
+      globals.__DEV__ = false;
+      expect(preparedAmountData('4.97')).toEqual({});
+    } finally {
+      if (previous === undefined) delete globals.__DEV__;
+      else globals.__DEV__ = previous;
+    }
   });
 });
 
@@ -166,7 +184,7 @@ describe('Swap modal wiring (source guard)', () => {
     const unknown = writes.filter((w) => !allowed.has(w));
     expect(unknown).toEqual([]);
     expect(modal).toContain('onAmountResolved: setAmount');
-    expect(modal).toContain('const amountWei = useMemo(() => {\n    try { return parseTokenAmount(amount, fromToken.decimals); }');
+    expect(modal).toContain('const amountWei = (() => {\n    try { return parseTokenAmount(amount, fromToken.decimals); }');
   });
 
   test('switching the token clears the amount instead of carrying shares into another asset', () => {
