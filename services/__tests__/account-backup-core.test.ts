@@ -1,3 +1,5 @@
+import { join } from 'node:path';
+import { readFileSync } from 'node:fs';
 // REAL-API backup coverage: these tests drive the actual public backup
 // entry points (prepareAccountBackupCore / parseAccountBackupCore /
 // encryptAccountExportCore — the exact functions wallet-backup-encryption
@@ -292,8 +294,8 @@ describe('the import form asks for a password exactly when the import needs one 
   });
 
   test('"Load File" goes through the same detection as a paste', () => {
-    const src = require('node:fs').readFileSync(
-      require('node:path').join(new URL('.', import.meta.url).pathname, '..', '..', 'components', 'account-recovery-modal-provider.tsx'),
+    const src = readFileSync(
+      join(new URL('.', import.meta.url).pathname, '..', '..', 'components', 'account-recovery-modal-provider.tsx'),
       'utf8',
     ) as string;
     const pick = src.slice(src.indexOf('const handlePickFile = useCallback'), src.indexOf('const handleImport = useCallback'));

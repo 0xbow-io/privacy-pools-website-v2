@@ -1,10 +1,13 @@
+import { DialogNotice } from '@/components/ui/dialog-notice';
+import { DialogText } from '@/components/ui/dialog-typography';
+import { DialogButton } from '@/components/ui/dialog-button';
+import { AppIcon } from '@/components/ui/app-icon';
 import { approxUnderlyingText } from '@/services/share-display';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useActiveEvmChain } from '@/hooks/use-active-evm-chain';
 import { useOpLock } from '@/hooks/use-op-lock';
-import { Pressable, Text, View } from 'react-native';
+import { View } from 'react-native';
 import { RegistrationModalFrame, REGISTRATION_TITLE as DEFAULT_TITLE, REGISTRATION_BODY as DEFAULT_BODY, REGISTRATION_PRIMARY as DEFAULT_PRIMARY } from '@/components/ui/registration-modal-frame';
-import Ionicons from '@expo/vector-icons/Ionicons';
 import { useAccount, useConfig, usePublicClient, useSwitchChain } from 'wagmi';
 import { getAccount } from 'wagmi/actions';
 import type { Address as ViemAddress, Hex } from 'viem';
@@ -20,65 +23,26 @@ import { useReceiveSetup } from '@/hooks/use-receive-setup';
 import { FlowProgress } from '@/components/ui/flow-progress';
 import { getChainConfig, isSupportedEvmChainId } from '@/config/chains';
 import { registrationTopUpEnabled } from '@/config/cold-start';
-import {
-  describeInsufficientGas,
-  classifyRegistrationError,
-  collectErrorText,
-  isAuthPolicyAlreadySetError,
-  describeRegistrationError,
-  REGISTRATION_TX_PENDING_MESSAGE,
-  describeUnpayableWallet,
-  registrationBlockedByGas,
-  GASLESS_REGISTRATION_CONFIRM_BODY,
-  GASLESS_REGISTRATION_CONFIRM_BODY_TOP_UP,
-  GASLESS_REGISTRATION_CONFIRM_PRIMARY,
-  GASLESS_REGISTRATION_CONFIRM_TITLE,
-  GASLESS_REGISTRATION_NOTICE,
-  GASLESS_REGISTRATION_NOTICE_TITLE,
-  GASLESS_REGISTRATION_PRIMARY,
-  HIGH_FEE_WARNING,
-  PUBLIC_PAYOUT_LABEL,
-  isHighFeeShare,
-  GASLESS_REGISTRATION_TOP_UP_NOTE,
-  GASLESS_TOP_UP_CONFIRM_BODY,
-  GASLESS_TOP_UP_CONFIRM_PRIMARY,
-  GASLESS_TOP_UP_NOTICE,
-  GASLESS_TOP_UP_NOTICE_TITLE,
-  GASLESS_TOP_UP_PRIMARY,
-  type GaslessRegistrationEligibility,
-  type QuotedRegistrationPlan,
-} from '@/services/gasless-registration';
+import { describeInsufficientGas, classifyRegistrationError, collectErrorText, isAuthPolicyAlreadySetError, describeRegistrationError, REGISTRATION_TX_PENDING_MESSAGE, describeUnpayableWallet, registrationBlockedByGas, GASLESS_REGISTRATION_CONFIRM_BODY, GASLESS_REGISTRATION_CONFIRM_BODY_TOP_UP, GASLESS_REGISTRATION_CONFIRM_PRIMARY, GASLESS_REGISTRATION_CONFIRM_TITLE, GASLESS_REGISTRATION_NOTICE, GASLESS_REGISTRATION_NOTICE_TITLE, GASLESS_REGISTRATION_PRIMARY, HIGH_FEE_WARNING, isHighFeeShare, GASLESS_REGISTRATION_TOP_UP_NOTE, GASLESS_TOP_UP_CONFIRM_BODY, GASLESS_TOP_UP_CONFIRM_PRIMARY, GASLESS_TOP_UP_NOTICE, GASLESS_TOP_UP_NOTICE_TITLE, GASLESS_TOP_UP_PRIMARY, type GaslessRegistrationEligibility, type QuotedRegistrationPlan } from '@/services/gasless-registration';
 import { getPendingRegistration, subscribePendingRegistration, trackPendingRegistration } from '@/services/pending-registration-tx';
 import { formatGasTopUp } from '@/services/gas-top-up';
-import {
-  describeFinishSetupGas,
-  describePublishViewingKey,
-  FINISH_SETUP_BODY,
-  FINISH_SETUP_PRIMARY,
-  FINISH_SETUP_TITLE,
-  PUBLISH_VIEWING_KEY_PRIMARY,
-  PUBLISH_VIEWING_KEY_TITLE,
-  receiveSetupFromIdentity,
-  setReceiveSetup,
-  VIEWING_KEY_GAS_LIMIT,
-} from '@/services/receive-setup';
+import { describeFinishSetupGas, describePublishViewingKey, FINISH_SETUP_BODY, FINISH_SETUP_PRIMARY, FINISH_SETUP_TITLE, PUBLISH_VIEWING_KEY_PRIMARY, PUBLISH_VIEWING_KEY_TITLE, receiveSetupFromIdentity, setReceiveSetup, VIEWING_KEY_GAS_LIMIT } from '@/services/receive-setup';
 import { priceWalletTx, registrationOwnerUnchanged, walletTxFields, type FeeReadClient } from '@/services/wallet-tx-fees';
 import { ownRegistrationResultRefusal } from '@/services/keystore-scope';
-import { confirmedRegistration } from '@/services/keystore-registry-events';
+import { confirmedRegistration, onConfirmedRegistration } from '@/services/keystore-registry-events';
 import { REGISTRATION_INCOMPATIBLE_MESSAGE } from '@/services/keystore-identity-status';
 import { sendWalletTransaction } from '@/services/wallet-send-refusal';
 import { clearRegistrationBatch, hasPendingRegistrationBatch, RegistrationBatchPendingError } from '@/services/registration-batch';
 
 import { submitWalletRegistrationBatch } from '@/services/wallet-registration-batch';
-
-export const REGISTRATION_CLOSED_BEFORE_PROMPT = 'Registration was closed before the wallet prompt. Nothing was sent.';
-export const REGISTRATION_OWNER_CHANGED =
-  'The connected wallet or network changed, so nothing more was sent. Switch back and use Finish setup.';
 import { getTokenMetadata } from '@/config/tokens';
 import { formatUnits } from 'viem';
 import { isSessionInitTimeout, withSessionInitTimeout } from '@/services/session-init-timeout';
 import { beginWalletChainExcursion, cancelWalletChainExcursion, type WalletChainExcursion } from '@/services/wallet-chain-excursion';
-import { useNativeMockBlock } from '@/hooks/use-native-mock-block';
+
+export const REGISTRATION_CLOSED_BEFORE_PROMPT = 'Registration was closed before the wallet prompt. Nothing was sent.';
+export const REGISTRATION_OWNER_CHANGED =
+  'The connected wallet or network changed, so nothing more was sent. Switch back and use Finish setup.';
 
 // Self-service keystore registration modal. Opened in two ways:
 //   1. The header "Register Keystore" menu item (manual opt-in).
@@ -125,6 +89,7 @@ type KeystoreRegistrationStatus = 'unknown' | 'registered' | 'unregistered';
 export type RegistrationCancelInfo = { registered: boolean };
 
 type OpenOptions = {
+  purpose?: 'spend-received';
   onSuccess?: () => void;
   /**
    * Fired when the user dismisses the modal without registering ("Not now",
@@ -167,6 +132,13 @@ type OpenOptions = {
    */
   targetChainId?: number;
 };
+
+export const REGISTER_TO_SPEND_OPTIONS = {
+  purpose: 'spend-received',
+  title: 'Register your account',
+  body: 'Register once on this network to spend the funds in your shielded balance.',
+  primaryLabel: 'Register to spend',
+} satisfies OpenOptions;
 
 /** `gasTopUpWei`: from the signed commitment; null when no top-up was delivered. */
 type PublishStep = { gasTopUpWei: bigint | null };
@@ -286,7 +258,14 @@ export function KeystoreRegistrationModalProvider({ children }: { children: Reac
   const { probeEligibility, quoteRegistration, submitRelayedRegistration } = useGaslessRegistration({ chainId });
   const { publishViewingKey, estimatePublishCost } = usePublishViewingKey(chainId);
 
-  const [status, setStatus] = useState<KeystoreRegistrationStatus>('unknown');
+  const statusKey = `${activeChainId}:${(sessionAddress ?? address ?? '').toLowerCase()}`;
+  const [registration, setRegistration] = useState<{ key: string; status: KeystoreRegistrationStatus }>({
+    key: statusKey, status: 'unknown',
+  });
+  const status = registration.key === statusKey ? registration.status : 'unknown';
+  const setStatus = useCallback((next: KeystoreRegistrationStatus) => {
+    setRegistration(previous => previous.key === statusKey && previous.status === next ? previous : { key: statusKey, status: next });
+  }, [statusKey]);
   const [isOpen, setIsOpen] = useState(false);
   const [pending, setPendingState] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -366,32 +345,50 @@ export function KeystoreRegistrationModalProvider({ children }: { children: Reac
   const [publishEstimate, setPublishEstimate] = useState<string | null>(null);
   const [finishing, setFinishing] = useState(false);
 
+  const statusRead = useRef(0);
+  const bindingRef = useRef<{ owner: string | undefined; chainId: number; modalChainId: number }>({ owner: undefined, chainId: activeChainId, modalChainId: chainId });
+  useEffect(() => {
+    bindingRef.current = { owner: sessionAddress ?? address, chainId: activeChainId, modalChainId: chainId };
+  }, [sessionAddress, address, activeChainId, chainId]);
+  const markRegistered = useCallback((owner: string | null | undefined, registeredChainId: number) => {
+    const current = bindingRef.current;
+    if (!owner || owner.toLowerCase() !== current.owner?.toLowerCase() || registeredChainId !== current.chainId) return;
+    statusRead.current += 1;
+    setStatus('registered');
+  }, [setStatus]);
+
+  useEffect(() => onConfirmedRegistration(event => markRegistered(event.address, event.chainId)), [markRegistered]);
+
   const refreshStatus = useCallback(async () => {
-    if (!address || !isSupportedEvmChainId(chainId) || !poolSession || !keysReady) {
+    const generation = ++statusRead.current;
+    if (!address || !isSupportedEvmChainId(activeChainId) || !poolSession || !keysReady) {
       setStatus('unknown');
       return;
     }
     try {
       // Reads the named chain's keystore, not the active session's. Also the
       // only load-time viewing-key read the receive prompts rely on.
-      const identity = await keystoreStatusForChain(chainId);
-      if (identity === 'unknown') throw new Error(`Registration on chain ${chainId} is still syncing. Try again in a moment.`);
-      setReceiveSetup(sessionAddress ?? address, chainId, receiveSetupFromIdentity(identity), 'onchain');
+      const identity = await keystoreStatusForChain(activeChainId);
+      if (generation !== statusRead.current) return;
+      if (identity === 'unknown') throw new Error(`Registration on chain ${activeChainId} is still syncing. Try again in a moment.`);
+      setReceiveSetup(sessionAddress ?? address, activeChainId, receiveSetupFromIdentity(identity), 'onchain');
       // 'partial' and 'incompatible' both have an auth policy.
       const registered = identity !== 'unregistered';
       // Plain console: the e2e harness reads app console lines, and the Claim
       // callout depends on this answer.
-      console.info('[KeystoreRegistration] status', { registered, chainId, identity });
+      console.info('[KeystoreRegistration] status', { registered, chainId: activeChainId, identity });
       setStatus(registered ? 'registered' : 'unregistered');
     } catch (err) {
+      if (generation !== statusRead.current) return;
       console.warn('[KeystoreRegistration] status read failed', err instanceof Error ? err.message : String(err));
       setStatus('unknown');
     }
-  }, [address, chainId, poolSession, keysReady, keystoreStatusForChain, sessionAddress]);
+  }, [address, activeChainId, poolSession, keysReady, keystoreStatusForChain, sessionAddress, setStatus]);
 
   // Re-check registration whenever the session is rebuilt (chain/wallet
   // change, fresh seed-derivation). The check is cheap (single RPC).
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- Refresh external registration state when the session changes. Unknown is the unresolved RPC state.
     void refreshStatus();
   }, [refreshStatus]);
 
@@ -407,20 +404,7 @@ export function KeystoreRegistrationModalProvider({ children }: { children: Reac
     return () => clearTimeout(timer);
   }, [status, keysReady, poolSession, notes.length, refreshStatus]);
 
-  const bindingRef = useRef<{ owner: string | undefined; chainId: number }>({ owner: undefined, chainId });
-  useEffect(() => {
-    bindingRef.current = { owner: sessionAddress ?? address, chainId };
-  }, [sessionAddress, address, chainId]);
-  const markRegistered = useCallback((owner: string | null | undefined, registeredChainId: number) => {
-    const current = bindingRef.current;
-    if (!owner || owner.toLowerCase() !== current.owner?.toLowerCase() || registeredChainId !== current.chainId) return;
-    setStatus('registered');
-  }, []);
-
-  // Native mock mode: no real flow starts from the pretend account.
-  const blockMockFlow = useNativeMockBlock();
   const openKeystoreRegistrationModal = useCallback((options?: OpenOptions) => {
-    if (blockMockFlow()) return;
     openGenRef.current += 1;
     setErrorMessage(null);
     setStatusMessage('');
@@ -451,7 +435,7 @@ export function KeystoreRegistrationModalProvider({ children }: { children: Reac
     setTargetChainId(options?.targetChainId ?? null);
     setOpenNonce((n) => n + 1);
     setIsOpen(true);
-  }, [blockMockFlow, setGasless, setPending]);
+  }, [setGasless, setPending]);
 
   const openFinishSetup = useCallback((options?: Pick<OpenOptions, 'onSuccess' | 'onCancel' | 'targetChainId'>) => {
     // Re-opening over a pending run would orphan it.
@@ -754,7 +738,7 @@ export function KeystoreRegistrationModalProvider({ children }: { children: Reac
         // modal. The next open re-reads.
         const stillBound = () => {
           const current = bindingRef.current;
-          return !!owner && owner.toLowerCase() === current.owner?.toLowerCase() && current.chainId === chainId;
+          return !!owner && owner.toLowerCase() === current.owner?.toLowerCase() && current.modalChainId === chainId;
         };
         if (!stillBound()) return;
         if (outcome === 'success') {
@@ -765,7 +749,10 @@ export function KeystoreRegistrationModalProvider({ children }: { children: Reac
             const identity = await keystoreStatusForChain(chainId);
             // The read follows the CURRENT identity: only store it under the
             // captured owner if that is still who it read.
-            if (stillBound()) setReceiveSetup(owner, chainId, receiveSetupFromIdentity(identity), 'onchain');
+            if (stillBound()) {
+              setReceiveSetup(owner, chainId, receiveSetupFromIdentity(identity), 'onchain');
+              if (identity !== 'unknown' && identity !== 'unregistered') markRegistered(owner, chainId);
+            }
           } catch {
             // The next open re-reads it.
           }
@@ -785,7 +772,7 @@ export function KeystoreRegistrationModalProvider({ children }: { children: Reac
         await publishViewingKey({
           onStatus: (message) => { if (ownsUi()) setStatusMessage(message); },
         });
-        setStatus('registered');
+        markRegistered(sessionAddress ?? address, chainId);
         clearRunRefs();
         registeredAwaitingPublishRef.current = false;
         if (ownsUi()) {
@@ -806,7 +793,7 @@ export function KeystoreRegistrationModalProvider({ children }: { children: Reac
           plan: quotedPlan,
           onStatus: (message) => { if (ownsUi()) setStatusMessage(message); },
         });
-        setStatus('registered');
+        markRegistered(sessionAddress ?? address, chainId);
         // With a top-up, stay open for the viewing-key step; the caller is
         // notified when it completes. Without one there is no gas to pay it.
         if (quotedPlan.extraGas) {
@@ -889,7 +876,7 @@ export function KeystoreRegistrationModalProvider({ children }: { children: Reac
         // Race / external registration, confirmed ours above: mark and exit.
         if (address) clearRegistrationBatch(address, chainId);
         setReceiveSetup(sessionAddress ?? address, chainId, 'complete', 'onchain');
-        setStatus('registered');
+        markRegistered(sessionAddress ?? address, chainId);
         const home = await returnHome();
         clearRunRefs();
         if (ownsUi()) setIsOpen(false);
@@ -1034,7 +1021,7 @@ export function KeystoreRegistrationModalProvider({ children }: { children: Reac
       // for the ASP to index the registration.
       confirmedRegistration(sessionAddress ?? address, chainId, true);
       setReceiveSetup(sessionAddress ?? address, chainId, 'complete', 'onchain');
-      setStatus('registered');
+      markRegistered(sessionAddress ?? address, chainId);
       // Back on the app's chain before the caller resumes.
       const home = await returnHome();
       clearRunRefs();
@@ -1056,7 +1043,7 @@ export function KeystoreRegistrationModalProvider({ children }: { children: Reac
         } catch (readErr) {
           console.warn('[KeystoreRegistration] post-race identity re-read failed', readErr instanceof Error ? readErr.message : String(readErr));
         }
-        setStatus('registered');
+        markRegistered(sessionAddress ?? address, chainId);
         const home = await returnHome();
         clearRunRefs();
         if (ownsUi()) setIsOpen(false);
@@ -1118,6 +1105,7 @@ export function KeystoreRegistrationModalProvider({ children }: { children: Reac
     }
   }, [
     activeChainId,
+    markRegistered,
     crossChainTarget,
     sessionForChain,
     chainId,
@@ -1141,31 +1129,41 @@ export function KeystoreRegistrationModalProvider({ children }: { children: Reac
   ]);
 
   // Same-tick double-press guard — see hooks/use-op-lock.ts.
-  const handleRegister = useMemo(() => withOpLock(handleRegisterUnlocked), [withOpLock, handleRegisterUnlocked]);
+  const handleRegister = useCallback(() => withOpLock(handleRegisterUnlocked)(), [withOpLock, handleRegisterUnlocked]);
 
   const value = useMemo(
     () => ({ status, refreshStatus, openKeystoreRegistrationModal, closeKeystoreRegistrationModal, markRegistered, openFinishSetup, isOpen }),
     [status, refreshStatus, openKeystoreRegistrationModal, closeKeystoreRegistrationModal, markRegistered, openFinishSetup, isOpen],
   );
 
-
   return (
     <KeystoreRegistrationModalContext.Provider value={value}>
       {children}
-      <RegistrationModalFrame visible={isOpen} title={copy.title} onClose={closeKeystoreRegistrationModal}>
+      <RegistrationModalFrame footer={<>
+          <DialogButton onPress={quotedPlan && !pending
+              ? () => { setQuotedPlan(null); setErrorMessage(null); }
+              : closeKeystoreRegistrationModal}>
+              {pending ? 'Close' : quotedPlan ? 'Back' : finishMode ? 'Remind me later' : 'Not now'}
+            </DialogButton>
+            <DialogButton variant="primary" onPress={handleRegister}
+              disabled={pending || txUnconfirmed || gasBlocked} testID="keystore-register-primary">
+              {pending ? (publishStep ? 'Publishing…' : finishMode ? 'Finishing…' : 'Registering…') : copy.primary}
+            </DialogButton>
+        </>}
+        visible={isOpen} title={copy.title} onClose={closeKeystoreRegistrationModal}>
             {/* Suppressed on the gasless path: every caller's body describes a
                 transaction the user pays for, which is exactly what is NOT
                 about to happen. The notice below says the whole thing instead. */}
             {!gaslessEligible && !quotedPlan && !publishStep && (
-              <Text className="font-pp-regular text-[13px] leading-[19px] text-text-secondary">{copy.body}</Text>
+              <DialogText >{copy.body}</DialogText>
             )}
 
             {/* DEV-554: name the native amount before the wallet prompt, the
                 same figure the send is capped at. */}
             {finishMode && !gaslessEligible && !quotedPlan && !publishStep && publishEstimate && (
-              <Text className="font-pp-regular text-[12px] leading-[18px] text-text-secondary">
+              <DialogText>
                 {describeFinishSetupGas({ estimate: publishEstimate, chainName: getChainConfig(chainId)?.displayName ?? 'this network' })}
-              </Text>
+              </DialogText>
             )}
 
             {/* The relayer will pay for this registration and take its fee out
@@ -1173,19 +1171,16 @@ export function KeystoreRegistrationModalProvider({ children }: { children: Reac
                 exact number is not known yet: finding it out means telling the
                 relayer what this wallet holds, which waits for the press. */}
             {gaslessEligible && !quotedPlan && !publishStep && (
-              <View className="gap-[6px] rounded-control border border-border bg-success-bg px-[12px] py-[10px]">
-                <Text className="font-pp-semi-bold text-[12px] text-success">
-                  {topUpEligible ? GASLESS_TOP_UP_NOTICE_TITLE : GASLESS_REGISTRATION_NOTICE_TITLE}
-                </Text>
-                <Text className="font-pp-regular text-[12px] leading-[18px] text-text-secondary">
+              <DialogNotice tone="success" title={topUpEligible ? GASLESS_TOP_UP_NOTICE_TITLE : GASLESS_REGISTRATION_NOTICE_TITLE}>
+                <DialogText>
                   {topUpEligible ? GASLESS_TOP_UP_NOTICE : GASLESS_REGISTRATION_NOTICE}
-                </Text>
+                </DialogText>
                 {!topUpEligible && gaslessTopUpOn ? (
-                  <Text className="font-pp-regular text-[12px] leading-[18px] text-text-secondary">
+                  <DialogText>
                     {GASLESS_REGISTRATION_TOP_UP_NOTE}
-                  </Text>
+                  </DialogText>
                 ) : null}
-              </View>
+              </DialogNotice>
             )}
 
             {/* The cost screen. Nothing has been signed at this point; pressing
@@ -1193,44 +1188,44 @@ export function KeystoreRegistrationModalProvider({ children }: { children: Reac
                 submit refuses any final fee above it. */}
             {quotedPlan && quotedAmounts && (
               <View className="gap-[10px] rounded-control border border-border bg-background-secondary px-[12px] py-[12px]">
-                <Text className="font-pp-semi-bold text-[12px] text-text">{GASLESS_REGISTRATION_CONFIRM_TITLE}</Text>
+                <DialogText tone="default" weight="semibold">{GASLESS_REGISTRATION_CONFIRM_TITLE}</DialogText>
                 <View className="gap-[6px]">
                   <View className="flex-row items-center justify-between gap-[12px]">
-                    <Text className="font-pp-medium text-[12px] text-text-muted">Relayer fee (max)</Text>
-                    <Text className="font-pp-semi-bold text-[12px] text-right text-text">{quotedAmounts.fee}</Text>
+                    <DialogText tone="muted" weight="medium">Relayer fee (max)</DialogText>
+                    <DialogText tone="default" weight="semibold" className="text-right">{quotedAmounts.fee}</DialogText>
                   </View>
                   <View className="flex-row items-center justify-between gap-[12px]">
-                    <Text className="font-pp-medium text-[12px] text-text-muted">Stays shielded</Text>
-                    <Text className="font-pp-semi-bold text-[12px] text-right text-text">{quotedAmounts.remaining}</Text>
+                    <DialogText tone="muted" weight="medium">Remaining shielded balance</DialogText>
+                    <DialogText tone="default" weight="semibold" className="text-right">{quotedAmounts.remaining}</DialogText>
                   </View>
                   {/* DEV-482: the relayer's payout floor with a top-up. Leaves the pool, not part of the fee. */}
                   {quotedAmounts.payout ? (
                     <View testID="public-payout-row" className="flex-row items-center justify-between gap-[12px]">
-                      <Text className="font-pp-medium text-[12px] text-text-muted">{PUBLIC_PAYOUT_LABEL}</Text>
-                      <Text className="font-pp-semi-bold text-[12px] text-right text-text">{quotedAmounts.payout}</Text>
+                      <DialogText tone="muted" weight="medium">To your wallet</DialogText>
+                      <DialogText tone="default" weight="semibold" className="text-right">{quotedAmounts.payout}</DialogText>
                     </View>
                   ) : null}
                   {/* The native gas top-up the relayer forwards; priced inside the fee above. */}
                   {quotedTopUp ? (
                     <View className="flex-row items-center justify-between gap-[12px]">
-                      <Text className="font-pp-medium text-[12px] text-text-muted">Native gas sent to your wallet</Text>
-                      <Text className="font-pp-semi-bold text-[12px] text-right text-text">{quotedTopUp}</Text>
+                      <DialogText tone="muted" weight="medium">Native gas sent to your wallet</DialogText>
+                      <DialogText tone="default" weight="semibold" className="text-right">{quotedTopUp}</DialogText>
                     </View>
                   ) : null}
                   <View className="flex-row items-center justify-between gap-[12px]">
-                    <Text className="font-pp-medium text-[12px] text-text-muted">Gas you pay</Text>
-                    <Text className="font-pp-semi-bold text-[12px] text-right text-success">None</Text>
+                    <DialogText tone="muted" weight="medium">Gas you pay</DialogText>
+                    <DialogText tone="success" weight="semibold" className="text-right">None</DialogText>
                   </View>
                 </View>
-                <Text className="font-pp-regular text-[12px] leading-[18px] text-text-secondary">
+                <DialogText>
                   {quotedPlan.mode === 'top-up'
                     ? GASLESS_TOP_UP_CONFIRM_BODY
                     : quotedPlan.extraGas ? GASLESS_REGISTRATION_CONFIRM_BODY_TOP_UP : GASLESS_REGISTRATION_CONFIRM_BODY}
-                </Text>
+                </DialogText>
                 {isHighFeeShare(quotedPlan.quotedFeeWei + quotedPlan.quotedPayoutWei, quotedPlan.noteValueWei) ? (
-                  <View testID="high-fee-warning" className="rounded-control border border-warning bg-warning-bg px-[12px] py-[8px]">
-                    <Text className="font-pp-medium text-[12px] leading-[18px] text-warning">{HIGH_FEE_WARNING}</Text>
-                  </View>
+                  <DialogNotice tone="warning" testID="high-fee-warning">
+                    <DialogText>{HIGH_FEE_WARNING}</DialogText>
+                  </DialogNotice>
                 ) : null}
               </View>
             )}
@@ -1239,34 +1234,33 @@ export function KeystoreRegistrationModalProvider({ children }: { children: Reac
               <View className="gap-[10px] rounded-control border border-border bg-background-secondary px-[12px] py-[12px]">
                 <View className="flex-row items-center gap-[6px]">
                   {/* nw-keep(data-color): status glyph uses the success theme token */}
-                  <Ionicons name="checkmark-circle" size={14} color={colors.success} />
-                  <Text className="font-pp-semi-bold text-[12px] text-success">
+                  <AppIcon name="circle-check-filled" size={14} color={colors.success} />
+                  <DialogText tone="success" weight="semibold">
                     {receivedTopUp ? `${receivedTopUp} received` : 'You can spend on this chain'}
-                  </Text>
+                  </DialogText>
                 </View>
-                <Text className="font-pp-regular text-[12px] leading-[18px] text-text-secondary">
+                <DialogText>
                   {describePublishViewingKey({ received: receivedTopUp, estimate: publishEstimate })}
-                </Text>
+                </DialogText>
               </View>
             )}
 
             {/* No gas, and no relayer that can carry this wallet either. Better
                 said here than discovered as an "insufficient funds" rejection. */}
             {!gaslessEligible && !quotedPlan && stuckMessage && (
-              <View className="gap-[6px] rounded-control border border-warning bg-warning-bg px-[12px] py-[10px]">
-                <Text className="font-pp-semi-bold text-[12px] text-warning">This wallet can&apos;t pay for registration</Text>
-                <Text className="font-pp-regular text-[12px] leading-[18px] text-warning">{shareText(stuckMessage)}</Text>
-              </View>
+              <DialogNotice tone="warning" title="This wallet can’t pay for registration">
+                <DialogText>{shareText(stuckMessage)}</DialogText>
+              </DialogNotice>
             )}
 
             {/* Reopened while a sent registration is unconfirmed: say why Register is off. */}
             {!errorMessage && txUnconfirmed && (
-              <Text className="font-pp-regular text-[12px] leading-[18px] text-text-secondary">{REGISTRATION_TX_PENDING_MESSAGE}</Text>
+              <DialogText>{REGISTRATION_TX_PENDING_MESSAGE}</DialogText>
             )}
             {errorMessage && (
-              <View className="rounded-control border border-[#E11D48] px-[12px] py-[10px]">
-                <Text className="font-pp-medium text-[12px] leading-[17px] text-[#E11D48]">{shareText(errorMessage)}</Text>
-              </View>
+              <DialogNotice tone="danger">
+                <DialogText>{shareText(errorMessage)}</DialogText>
+              </DialogNotice>
             )}
 
             {/* Staged progress for the relayed registration itself, which signs,
@@ -1276,47 +1270,18 @@ export function KeystoreRegistrationModalProvider({ children }: { children: Reac
             {pending && statusMessage
               ? (quotedPlan
                 ? <FlowProgress message={statusMessage} chainId={chainId} />
-                : <Text className="font-pp-regular text-[12px] leading-[18px] text-text-secondary">{shareText(statusMessage)}</Text>)
+                : <DialogText>{shareText(statusMessage)}</DialogText>)
               : null}
 
             {/* The way out, said out loud while the wallet has the prompt. It
                 promises nothing it cannot keep: closing ends this app's wait,
                 not the wallet's transaction. */}
             {pending && awaitingWallet && (
-              <Text className="font-pp-medium text-[13px] leading-[18px] text-text">Check your wallet</Text>
+              <DialogText tone="default" weight="medium">Check your wallet</DialogText>
             )}
             {pending && (
-              <Text className="font-pp-regular text-[12px] leading-[18px] text-text-muted">{PENDING_ESCAPE_HINT}</Text>
+              <DialogText tone="muted">{PENDING_ESCAPE_HINT}</DialogText>
             )}
-
-            <View className="mt-[6px] flex-row gap-[10px]">
-              {/* Also never disabled while pending, and relabelled: "Not now"
-                  reads as a cancel, and a transaction already in the wallet
-                  cannot be cancelled from here. */}
-              <Pressable
-                className="items-center justify-center rounded-control border border-border-light px-[16px] py-[12px]"
-                // From the cost screen this steps BACK rather than closing:
-                // the user declined this fee, not the whole registration, and
-                // dropping the plan makes the next press re-quote.
-                onPress={quotedPlan && !pending
-                  ? () => { setQuotedPlan(null); setErrorMessage(null); }
-                  : closeKeystoreRegistrationModal}
-              >
-                <Text className="font-pp-medium text-[14px] text-text">
-                  {pending ? 'Close' : quotedPlan ? 'Back' : finishMode ? 'Remind me later' : 'Not now'}
-                </Text>
-              </Pressable>
-              <Pressable
-                className={`flex-1 items-center justify-center rounded-control bg-button-primary py-[12px] ${pending || txUnconfirmed || gasBlocked ? 'opacity-60' : 'opacity-100'}`}
-                onPress={handleRegister}
-                disabled={pending || txUnconfirmed || gasBlocked}
-                testID="keystore-register-primary"
-              >
-                <Text className="font-pp-semi-bold text-[14px] text-button-primary-text">
-                  {pending ? (publishStep ? 'Publishing…' : finishMode ? 'Finishing…' : 'Registering…') : copy.primary}
-                </Text>
-              </Pressable>
-            </View>
       </RegistrationModalFrame>
     </KeystoreRegistrationModalContext.Provider>
   );

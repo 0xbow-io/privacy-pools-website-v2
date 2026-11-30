@@ -1,15 +1,14 @@
+import { DialogText } from '@/components/ui/dialog-typography';
+import { TextField } from '@/components/ui/form-controls';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Platform, Pressable, Text, TextInput, View } from 'react-native';
+import { Platform, TextInput, View, useWindowDimensions } from 'react-native';
 import QRCode from 'react-native-qrcode-svg';
-import { Modal } from '@/components/ui/modal';
+import { UtilityDialog } from '@/components/ui/utility-dialog';
+import { DialogButton } from '@/components/ui/dialog-button';
 import { Colors } from '@/constants/theme';
 import { useTheme } from '@/components/theme-provider';
 import { usePoolSession } from '@/hooks/use-pool-session';
-import {
-  TRANSFER_QR_TTL_MS,
-  normalizeTransferCode,
-  sealAccountKeyForTransfer,
-} from '@/services/account-key-transfer';
+import { TRANSFER_QR_TTL_MS, normalizeTransferCode, sealAccountKeyForTransfer } from '@/services/account-key-transfer';
 import { transferKdf } from '@/services/account-key-transfer-kdf';
 
 type Phase = 'enter' | 'sealing' | 'qr' | 'expired';
@@ -31,6 +30,7 @@ export function AccountKeyToMobileModal({
 }) {
   const { colorScheme } = useTheme();
   const colors = Colors[colorScheme];
+  const { width } = useWindowDimensions();
   const { exportAccountKey } = usePoolSession();
   const [code, setCode] = useState('');
   const [phase, setPhase] = useState<Phase>('enter');
@@ -117,17 +117,24 @@ export function AccountKeyToMobileModal({
   }, [reset, onClose]);
 
   return (
-    <Modal animationType="fade" transparent visible={visible} onRequestClose={close}>
-      <View className="flex-1 items-center justify-center bg-[rgba(0,0,0,0.5)] p-[20px]">
-        <View className="w-full max-w-[420px] gap-[14px] rounded-card border border-border bg-card-background p-[24px]">
-          <Text className="font-pp-bold text-[20px] leading-[24px] text-text">Export account key to mobile</Text>
+    <UtilityDialog footer={<>
+            <DialogButton onPress={close}>{phase === 'qr' ? 'Done' : 'Cancel'}</DialogButton>
+            {phase === 'enter' || phase === 'sealing' ? (
+              <DialogButton variant="primary" onPress={submit}
+                disabled={phase !== 'enter' || !code.trim()}
+                testID="ak-mobile-show-qr">{phase === 'sealing' ? 'Encrypting…' : 'Show QR'}</DialogButton>
+            ) : null}
+            {phase === 'expired' ? (
+              <DialogButton variant="primary" onPress={reset}>Start again</DialogButton>
+            ) : null}
+           </>} visible={visible} onClose={close} size="compact" title="Transfer account key">
 
           {phase === 'enter' || phase === 'sealing' ? (
             <>
-              <Text className="font-pp-regular text-[13px] leading-[19px] text-text-secondary">
-                In the app, tap Import account key from web. Type the code it shows.
-              </Text>
-              <TextInput
+              <DialogText >
+                On your phone, choose Import account key from web, then enter its code here.
+              </DialogText>
+              <TextField comfortable
                 ref={inputRef}
                 value={code}
                 onChangeText={(t) => { setCode(t); setError(null); }}
@@ -143,9 +150,9 @@ export function AccountKeyToMobileModal({
                 maxLength={16}
                 accessibilityLabel="Code from the app"
                 testID="ak-mobile-code"
-                className="rounded-control border border-border px-[12px] py-[10px] font-pp-mono text-[16px] tracking-[2px] text-text"
+                className="font-pp-mono tracking-[2px]"
               />
-              {error ? <Text className="font-pp-regular text-[12px] text-danger">{error}</Text> : null}
+              {error ? <DialogText tone="danger">{error}</DialogText> : null}
             </>
           ) : null}
 
@@ -153,44 +160,21 @@ export function AccountKeyToMobileModal({
             <View className="items-center gap-[10px]">
               <View className="rounded-control bg-[#FFFFFF] p-[12px]">
                 {/* nw-keep(svg-or-canvas): fixed QR module/background colors (theme-independent for scannability; QRCode color props) */}
-                <QRCode value={payload} size={260} ecl="M" backgroundColor="#FFFFFF" color="#000000" />
+                <QRCode value={payload} size={Math.min(260, width - 80)} ecl="M" backgroundColor="#FFFFFF" color="#000000" />
               </View>
-              <Text className="font-pp-medium text-[13px] text-text-secondary">
+              <DialogText weight="medium">
                 Scan it with the app. Hides in {secondsLeft}s.
-              </Text>
+              </DialogText>
             </View>
           ) : null}
 
           {phase === 'expired' ? (
-            <Text className="font-pp-regular text-[13px] leading-[19px] text-text-secondary">
+            <DialogText >
               QR hidden. Start again for a new one.
-            </Text>
+            </DialogText>
           ) : null}
 
-          <View className="flex-row justify-end gap-[10px]">
-            <Pressable onPress={close} className="items-center rounded-control border border-border-light px-[14px] py-[10px]">
-              <Text className="font-pp-medium text-[13px] text-text">{phase === 'qr' ? 'Done' : 'Close'}</Text>
-            </Pressable>
-            {phase === 'enter' || phase === 'sealing' ? (
-              <Pressable
-                onPress={submit}
-                disabled={phase !== 'enter' || !code.trim()}
-                testID="ak-mobile-show-qr"
-                className={`items-center rounded-control bg-button-primary px-[18px] py-[10px] ${phase === 'enter' && code.trim() ? 'opacity-100' : 'opacity-50'}`}
-              >
-                <Text className="font-pp-semi-bold text-[13px] text-button-primary-text">
-                  {phase === 'sealing' ? 'Encrypting…' : 'Show QR'}
-                </Text>
-              </Pressable>
-            ) : null}
-            {phase === 'expired' ? (
-              <Pressable onPress={reset} className="items-center rounded-control bg-button-primary px-[18px] py-[10px]">
-                <Text className="font-pp-semi-bold text-[13px] text-button-primary-text">Start again</Text>
-              </Pressable>
-            ) : null}
-          </View>
-        </View>
-      </View>
-    </Modal>
+
+    </UtilityDialog>
   );
 }

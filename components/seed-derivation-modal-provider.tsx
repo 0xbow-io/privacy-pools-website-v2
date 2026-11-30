@@ -1,24 +1,22 @@
+import { DialogNotice } from '@/components/ui/dialog-notice';
+import { DialogButton } from '@/components/ui/dialog-button';
+import { DialogText } from '@/components/ui/dialog-typography';
+import { UtilityDialog } from '@/components/ui/utility-dialog';
+
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
-import { Pressable, Text, View, useWindowDimensions } from 'react-native';
-import { Modal } from '@/components/ui/modal';
-import Ionicons from '@expo/vector-icons/Ionicons';
 import { useAccount, useConfig, useDisconnect } from 'wagmi';
 import { getAccount } from 'wagmi/actions';
 
-import { useTheme } from '@/components/theme-provider';
-import { Colors } from '@/constants/theme';
 import { usePoolSession } from '@/hooks/use-pool-session';
 import { KeySourceChangedError } from '@/components/sdk-provider';
 import { AccountUnlockHelp } from '@/components/account-unlock-help';
 import { useChainRouter } from '@/hooks/use-chain-router';
-import {
-  peekAutoSignArm, shouldAutoSignAfterConnect, subscribeAutoSignArm, takeAutoSignArm,
-} from '@/services/auto-sign-after-connect';
+import { peekAutoSignArm, shouldAutoSignAfterConnect, subscribeAutoSignArm, takeAutoSignArm } from '@/services/auto-sign-after-connect';
 import { isCoinbaseWalletIdentity, resolveWalletIdentity } from '@/services/wallet-signature-timeout';
 import { passkeySecondaryChoice, type PasskeyPick } from '@/services/passkey-unlock-plan';
 import { BASE_APP_NOTICE_BODY, BASE_APP_NOTICE_TITLE, BASE_APP_USE_ANOTHER_WALLET, isBaseAppCannotSign } from '@/services/base-app-passkey-choice';
 import { waitForReconnectSettled, walletErrorLine } from '@/services/wallet-reconnect';
-import { useWalletConnectModal } from '@/components/wallet-connect-modal-provider';
+import { useOpenWalletPicker } from '@/components/wallet-connect-modal-provider';
 
 /** After this long without a wallet answer, say so and let the user close. */
 const SLOW_SIGN_HINT_MS = 30_000;
@@ -50,10 +48,6 @@ export function useSeedDerivationModal() {
 }
 
 export function SeedDerivationModalProvider({ children }: { children: React.ReactNode }) {
-  const { colorScheme } = useTheme();
-  const colors = Colors[colorScheme];
-  const { width: windowWidth } = useWindowDimensions();
-  const isMobileSheet = windowWidth <= 540;
   const { address, status, connector } = useAccount();
   const [walletIdentity, setWalletIdentity] = useState<{ connector: typeof connector; address: typeof address; coinbase: boolean } | null>(null);
   // A generic injected/WalletConnect connector is not the wallet's identity.
@@ -61,11 +55,9 @@ export function SeedDerivationModalProvider({ children }: { children: React.Reac
   // Key the result to this connection so a late answer cannot classify another.
   const isCoinbaseWallet = walletIdentity && walletIdentity.connector === connector && walletIdentity.address === address
     ? walletIdentity.coinbase : null;
+  if (status !== 'connected' && walletIdentity !== null) setWalletIdentity(null);
   useEffect(() => {
-    if (status !== 'connected') {
-      setWalletIdentity(null);
-      return;
-    }
+    if (status !== 'connected') return;
     let cancelled = false;
     void resolveWalletIdentity(connector).then((identity) => {
       if (!cancelled) setWalletIdentity({ connector, address, coinbase: isCoinbaseWalletIdentity(identity) });
@@ -83,7 +75,7 @@ export function SeedDerivationModalProvider({ children }: { children: React.Reac
     choosePasskeyForRefusedSigner, baseAppCannotSign, hasRememberedPasskey, passkeyTapRequests,
   } = usePoolSession();
   const { disconnectAsync } = useDisconnect();
-  const walletPicker = useWalletConnectModal();
+  const openWalletPicker = useOpenWalletPicker();
 
   const [isOpen, setIsOpen] = useState(false);
   // DEV-576: wagmi is restoring the connection (MetaMask mobile injects its
@@ -110,6 +102,7 @@ export function SeedDerivationModalProvider({ children }: { children: React.Reac
     // DEV-576: 'reconnecting' with an address is the same wallet coming back
     // (MetaMask mobile injects late); keep the sheet and its sign-in open.
     if ((status !== 'connected' && status !== 'reconnecting') || !address) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- A wallet disconnect cancels the pending signing continuation. Key readiness closes without discarding it.
       setIsOpen(false);
       isOpenRef.current = false;
       onSignedRef.current = null;
@@ -140,6 +133,7 @@ export function SeedDerivationModalProvider({ children }: { children: React.Reac
   useEffect(() => {
     if (passkeyTapRequests === seenTapRequestsRef.current) return;
     seenTapRequestsRef.current = passkeyTapRequests;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- An external passkey request opens a prompt, but only a user tap may start the authenticator.
     if (!keysReady) openSeedDerivationModal();
   }, [passkeyTapRequests, keysReady, openSeedDerivationModal]);
 
@@ -283,6 +277,7 @@ export function SeedDerivationModalProvider({ children }: { children: React.Reac
     takeAutoSignArm();
     if (decision === 'drop') return;
     console.log('[SeedDerivationModal] sign-in after connect:', decision);
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- Consume the external connect arm once before starting its wallet signature flow.
     openSeedDerivationModal();
     if (decision === 'sign') void handleSignRef.current();
   }, [armTick, status, address, identityMode, nonEvmChain, keysReady, keysAddress, isInitializing, passkeyActive, pageVisible, smartWalletProbeSettled, isSmartWallet, isCoinbaseWallet, openSeedDerivationModal]);
@@ -306,8 +301,8 @@ export function SeedDerivationModalProvider({ children }: { children: React.Reac
     } catch (e) {
       console.warn('[SeedDerivationModal] disconnect failed:', e);
     }
-    void walletPicker.open();
-  }, [closeSeedDerivationModal, disconnectAsync, walletPicker]);
+    void openWalletPicker();
+  }, [closeSeedDerivationModal, disconnectAsync, openWalletPicker]);
   // Passkey unlock: switch passkeys when one is remembered (the remembered one
   // may be the wrong one or deleted), set one up when none is. The Sign in
   // button itself never creates: with nothing remembered it lists the
@@ -329,104 +324,63 @@ export function SeedDerivationModalProvider({ children }: { children: React.Reac
   return (
     <SeedDerivationModalContext.Provider value={{ openSeedDerivationModal, closeSeedDerivationModal, isOpen }}>
       {children}
-      <Modal animationType={isMobileSheet ? 'slide' : 'fade'} transparent visible={isOpen} onRequestClose={closeSeedDerivationModal}>
-        <View className={`flex-1 items-center bg-[rgba(0,0,0,0.5)] ${isMobileSheet ? 'justify-end p-0' : 'justify-center p-[20px]'}`}>
-          <View className={`w-full gap-[14px] border border-border bg-card-background p-[24px] ${isMobileSheet ? 'max-w-full max-h-[94%] rounded-t-card rounded-b-none border-b-0 pt-[26px]' : 'max-w-[460px] rounded-card'}`}>
-            {/* nw-keep(data-color): sheet grabber fill is a runtime theme token (no class value) */}
-            {isMobileSheet && <View className="absolute top-[10px] z-[10] h-[4px] w-[44px] self-center rounded-[2px]" style={{ backgroundColor: colors.border }} />}
-            <View className="flex-row items-start justify-between gap-[12px]">
-              <View className="flex-1 gap-[6px]">
-                <Text className="font-pp-medium text-[11px] tracking-[2px] text-text-muted">PRIVACY POOLS V2</Text>
-                <Text className="font-pp-bold text-[22px] leading-[26px] text-text">{passkeyActive ? 'Unlock with passkey' : 'Unlock your account'}</Text>
-              </View>
-              <Pressable
-                className="h-[36px] w-[36px] items-center justify-center rounded-control border border-border-light"
-                accessibilityRole="button"
-                accessibilityLabel="Close account unlock"
-                onPress={closeSeedDerivationModal}
-                disabled={pending && !slowSign}
-              >
-                {/* nw-keep(data-color): close glyph color is the text theme token into the vector-icon sink */}
-                <Ionicons name="close" size={18} color={colors.text} />
-              </Pressable>
-            </View>
+      <SeedDerivationDialog isOpen={isOpen} closeSeedDerivationModal={closeSeedDerivationModal} pending={pending} slowSign={slowSign} passkeyActive={passkeyActive} isSmartWallet={isSmartWallet} showBaseNotice={showBaseNotice} errorMessage={errorMessage} error={error} switchWallet={switchWallet} handleSign={handleSign} walletReconnecting={walletReconnecting} passkeySecondary={passkeySecondary} offerPasskeyInstead={offerPasskeyInstead} takePasskeyOffer={takePasskeyOffer} />
+    </SeedDerivationModalContext.Provider>
+  );
+}
 
-            <Text className="font-pp-regular text-[13px] leading-[19px] text-text-secondary">
+
+/** Presentation only; the provider retains signing, cancellation and wallet ownership. */
+export function SeedDerivationDialog({ isOpen, closeSeedDerivationModal, pending, slowSign, passkeyActive, isSmartWallet, showBaseNotice, errorMessage, error, switchWallet, handleSign, walletReconnecting, passkeySecondary, offerPasskeyInstead, takePasskeyOffer }: {
+  isOpen: boolean; closeSeedDerivationModal: () => void; pending: boolean; slowSign: boolean;
+  passkeyActive: boolean; isSmartWallet: boolean; showBaseNotice: boolean;
+  errorMessage: string | null; error: string | null; switchWallet: () => void;
+  handleSign: (pick?: PasskeyPick, opts?: { tap?: boolean }) => void;
+  walletReconnecting: boolean; passkeySecondary: { pick: PasskeyPick; label: string } | null;
+  offerPasskeyInstead: boolean; takePasskeyOffer: () => void;
+}) {
+  return (
+      <UtilityDialog footer={<>
+        {passkeySecondary && <DialogButton onPress={() => { void handleSign(passkeySecondary.pick, { tap: true }); }}
+          testID={`seed-derivation-passkey-${passkeySecondary.pick}`}>{passkeySecondary.label}</DialogButton>}
+        {offerPasskeyInstead && <DialogButton onPress={takePasskeyOffer} testID="seed-derivation-use-passkey">Use a passkey instead</DialogButton>}
+        {showBaseNotice ? (
+          <DialogButton variant="primary" onPress={() => { void switchWallet(); }} testID="seed-derivation-base-another-wallet">{BASE_APP_USE_ANOTHER_WALLET}</DialogButton>
+        ) : (
+          <DialogButton variant="primary" onPress={() => { void handleSign(undefined, { tap: true }); }} disabled={pending}>
+            {walletReconnecting ? 'Waiting for your wallet…' : pending ? (passkeyActive ? 'Check your device…' : 'Check your wallet…') : 'Sign in'}
+          </DialogButton>
+        )}
+      </>}
+        visible={isOpen} closeLabel="Close account unlock" onClose={closeSeedDerivationModal} closeDisabled={pending && !slowSign}
+        title={passkeyActive ? 'Unlock with passkey' : 'Unlock your account'}>
+            <DialogText >
               {passkeyActive
                 ? (isSmartWallet
                   ? 'Use your wallet’s passkey to unlock its private balance.'
                   : 'Use your passkey to unlock your private balance.')
                 : 'Sign this message to decrypt your private balances and payment history.'}
-            </Text>
+            </DialogText>
             {passkeyActive ? <AccountUnlockHelp /> : null}
 
             {showBaseNotice && (
-              <View className="gap-[6px] rounded-control border border-border px-[12px] py-[10px]" testID="seed-derivation-base-notice">
-                <Text className="font-pp-semi-bold text-[14px] text-text">{BASE_APP_NOTICE_TITLE}</Text>
-                <Text className="font-pp-regular text-[13px] leading-[19px] text-text-secondary">{BASE_APP_NOTICE_BODY}</Text>
-              </View>
+              <DialogNotice tone="neutral" title={BASE_APP_NOTICE_TITLE} testID="seed-derivation-base-notice">
+                <DialogText >{BASE_APP_NOTICE_BODY}</DialogText>
+              </DialogNotice>
             )}
 
             {!showBaseNotice && (errorMessage ?? error) && (
-              <View className="rounded-control border border-[#E11D48] px-[12px] py-[10px]">
-                <Text className="font-pp-medium text-[12px] leading-[17px] text-[#E11D48]">{errorMessage ?? error}</Text>
-              </View>
-            )}
-
-            {showBaseNotice ? (
-              <View className="mt-[6px] gap-[10px]">
-                <Pressable
-                  className="items-center justify-center rounded-control bg-button-primary py-[12px]"
-                  onPress={() => { void switchWallet(); }}
-                  testID="seed-derivation-base-another-wallet"
-                >
-                  <Text className="font-pp-semi-bold text-[14px] text-button-primary-text">{BASE_APP_USE_ANOTHER_WALLET}</Text>
-                </Pressable>
-              </View>
-            ) : (
-            <View className="mt-[6px] flex-row gap-[10px]">
-              <Pressable
-                className={`flex-1 items-center justify-center rounded-control bg-button-primary py-[12px] ${pending ? 'opacity-60' : 'opacity-100'}`}
-                onPress={() => { void handleSign(undefined, { tap: true }); }}
-                disabled={pending}
-              >
-                <Text className="font-pp-semi-bold text-[14px] text-button-primary-text">
-                  {walletReconnecting ? 'Waiting for your wallet…' : pending ? (passkeyActive ? 'Check your device…' : 'Check your wallet…') : 'Sign in'}
-                </Text>
-              </Pressable>
-            </View>
-            )}
-
-            {passkeySecondary && (
-              <Pressable
-                className="h-[36px] items-center justify-center"
-                onPress={() => { void handleSign(passkeySecondary.pick, { tap: true }); }}
-                accessibilityRole="button"
-                testID={`seed-derivation-passkey-${passkeySecondary.pick}`}
-              >
-                <Text className="font-pp-medium text-[13px] text-text-secondary underline">{passkeySecondary.label}</Text>
-              </Pressable>
+              <DialogNotice tone="danger">
+                <DialogText>{errorMessage ?? error}</DialogText>
+              </DialogNotice>
             )}
 
             {pending && slowSign && (
-              <Text className="text-center font-pp-regular text-[12px] leading-[17px] text-text-secondary">
+              <DialogText className="text-center">
                 No answer yet. Open your wallet app to approve, or close and sign in later.
-              </Text>
+              </DialogText>
             )}
 
-            {offerPasskeyInstead && (
-              <Pressable
-                className="items-center justify-center rounded-[10px] border border-border py-[12px]"
-                onPress={takePasskeyOffer}
-                testID="seed-derivation-use-passkey"
-              >
-                <Text className="font-pp-semi-bold text-[14px] text-text">Use a passkey instead</Text>
-              </Pressable>
-            )}
-
-          </View>
-        </View>
-      </Modal>
-    </SeedDerivationModalContext.Provider>
+      </UtilityDialog>
   );
 }
