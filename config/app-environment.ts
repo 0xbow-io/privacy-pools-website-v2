@@ -11,7 +11,7 @@
  *
  * Resolution happens ONCE at module load and the whole config layer bakes the
  * result into its constants (config/environments.ts), so switching is a
- * persist-and-reload, the same pattern as the design-variant and pool
+ * persist-and-reload, the same pattern as the pool
  * switchers. There is deliberately no hot swap: the SDK session, query caches
  * and providers all assume one world for the life of the page.
  *

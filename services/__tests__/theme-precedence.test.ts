@@ -1,23 +1,9 @@
-// F-C deliverable 3 — the drift guard between the TWO theme-precedence
-// implementations:
-//
-//   A. the pure resolvers in services/theme-precedence.ts (consumed by
-//      constants/theme.ts and components/theme-provider.tsx), and
-//   B. the inline pre-paint bootstrap string in services/theme-bootstrap.ts
-//      (rendered into <head> by app/+html.tsx), evaluated here against a
-//      fake window/document environment.
-//
-// Every fixture in services/theme-precedence-fixtures.ts runs against BOTH —
-// including the storage-failure quirks — plus the root-class algorithm
-// (services/theme-dom.ts) is checked to byte-match the bootstrap's class
-// output on pre-seeded documentElement classNames.
-
 import { describe, expect, test } from 'bun:test';
 import {
   THEME_PRECEDENCE_FIXTURES,
   type ThemePrecedenceFixture,
 } from '../theme-precedence-fixtures';
-import { resolveTheme } from '../theme-precedence';
+import { resolveColorScheme } from '../theme-precedence';
 import { applyRootThemeClasses } from '../theme-dom';
 import { THEME_BOOTSTRAP_SCRIPT } from '../theme-bootstrap';
 
@@ -68,7 +54,7 @@ describe('theme precedence. Pure resolvers vs pre-paint bootstrap (shared fixtur
     test(fixture.name, () => {
       // A. pure resolvers
       const pureStorage = makeStorage(fixture);
-      const resolved = resolveTheme({
+      const resolved = resolveColorScheme({
         getSearch: () => {
           if (fixture.searchThrows) throw new Error('hostile location');
           return fixture.search;
@@ -80,55 +66,34 @@ describe('theme precedence. Pure resolvers vs pre-paint bootstrap (shared fixtur
       expect(resolved).toEqual(fixture.expected);
       if (fixture.expectedStored) expect(pureStorage.data).toEqual(fixture.expectedStored);
 
-      // B. bootstrap script — must land on the SAME variant/scheme (via the
+      // B. bootstrap script — must land on the SAME scheme (via the
       // root classes it writes) and the SAME persistence side-effects.
       const { documentElement, storage } = runBootstrap(fixture);
       const classes = classesOf(documentElement.className);
-      expect(classes).toContain(`pp-v${fixture.expected.variant}`);
-      expect(classes.filter((c) => /^pp-v\d+$/.test(c))).toHaveLength(1);
-      expect(classes.includes('dark')).toBe(fixture.expected.scheme === 'dark');
+      expect(classes.filter((c) => /^pp-v\d+$/.test(c))).toHaveLength(0);
+      expect(classes.includes('dark')).toBe(fixture.expected === 'dark');
       if (fixture.expectedStored) expect(storage.data).toEqual(fixture.expectedStored);
 
       // C. the provider-side class algorithm agrees byte-for-byte with the
       // bootstrap output for a clean root.
       const el = { className: '' };
-      applyRootThemeClasses(el, fixture.expected.variant, fixture.expected.scheme);
+      applyRootThemeClasses(el, fixture.expected);
       expect(el.className).toBe(documentElement.className);
     });
   }
 });
 
 describe('root class management', () => {
-  test('stale pp-v*/dark classes are replaced, foreign classes preserved', () => {
-    const el = { className: 'pp-v2 dark something-else' };
-    applyRootThemeClasses(el, 4, 'light');
-    expect(el.className).toBe('something-else pp-v4');
+  test('obsolete classes are removed, foreign classes survive repeated toggles', () => {
+    const el={className:'pp-v2 pp-v4 dark keep-me'};
+    applyRootThemeClasses(el,'light'); expect(el.className).toBe('keep-me');
+    applyRootThemeClasses(el,'dark'); applyRootThemeClasses(el,'dark'); expect(el.className).toBe('keep-me dark');
+    const fixture=THEME_PRECEDENCE_FIXTURES[0];
+    expect(runBootstrap(fixture,'pp-v1 dark keep-me').documentElement.className).toBe('keep-me');
   });
-
-  test('repeated toggles never accumulate classes', () => {
-    const el = { className: '' };
-    for (let i = 0; i < 5; i++) {
-      applyRootThemeClasses(el, 1, i % 2 === 0 ? 'dark' : 'light');
-    }
-    expect(el.className).toBe('pp-v1 dark');
-  });
-
-  test('bootstrap replaces stale classes the same way (reconcile is a no-op)', () => {
-    const fixture = THEME_PRECEDENCE_FIXTURES.find((f) => f.name.startsWith('?theme=3'))!;
-    const { documentElement } = runBootstrap(fixture, 'pp-v1 dark keep-me');
-    expect(documentElement.className).toBe('keep-me pp-v3');
-    const el = { className: 'pp-v1 dark keep-me' };
-    applyRootThemeClasses(el, 3, 'light');
-    expect(el.className).toBe(documentElement.className);
-  });
-
-  test('bootstrap never throws without matchMedia/localStorage (best-effort)', () => {
-    const documentElement = { className: '' };
-    new Function('window', 'document', THEME_BOOTSTRAP_SCRIPT)(
-      { location: { search: '' } },
-      { documentElement },
-    );
-    // localStorage access throws inside → variant 4; matchMedia missing → light.
-    expect(documentElement.className).toBe('pp-v4');
+  test('bootstrap works without storage or matchMedia', () => {
+    const documentElement={className:''};
+    new Function('window','document',THEME_BOOTSTRAP_SCRIPT)({location:{search:''}},{documentElement});
+    expect(documentElement.className).toBe('');
   });
 });
