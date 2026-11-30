@@ -24,8 +24,8 @@ function sources(dir: string): string[] {
 }
 
 describe('the balance hint accessibility label', () => {
-  test('the (i) reads "Balance details"', () => {
-    expect(read('components/pools/share-count-hint.tsx')).toContain('accessibilityLabel="Balance details"');
+  test('yield figures have no tooltip triggers', () => {
+    expect(sources('components').filter(file => /<ShareCountHint|<YieldPositionHint|hint=\{NET_APY_HINT/.test(read(file)))).toEqual([]);
   });
 
   test('no component labels a hint with the pool unit noun in front', () => {

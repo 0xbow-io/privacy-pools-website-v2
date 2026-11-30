@@ -39,9 +39,9 @@ const leafFor = (commitment: Hex, timestamp: Hex): Hex =>
   ]);
 
 type VaultOpts = {
-  deposits?: Array<{ blockNumber: Hex; outputCommitment: Hex }>;
-  transacts?: Array<{ blockNumber: Hex; outputCommitments: Hex[]; nullifierHashes: Hex[] }>;
-  ragequits?: Array<{ blockNumber: Hex; commitment: Hex; nullifierHash: Hex }>;
+  deposits?: { blockNumber: Hex; outputCommitment: Hex }[];
+  transacts?: { blockNumber: Hex; outputCommitments: Hex[]; nullifierHashes: Hex[] }[];
+  ragequits?: { blockNumber: Hex; commitment: Hex; nullifierHash: Hex }[];
   leaves?: Hash[];
 };
 

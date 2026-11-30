@@ -26,7 +26,7 @@ export const DEFAULT_CHAIN_SWEEP_CONCURRENCY = 4;
 /** Shared by grid passes and foreground sweeps, including queued old sessions. */
 export function createChainLimiter() {
   let running = 0;
-  const waiting: Array<() => void> = [];
+  const waiting: (() => void)[] = [];
   return async (step: () => Promise<ChainStepResult>): Promise<ChainStepResult> => {
     if (running >= DEFAULT_CHAIN_SWEEP_CONCURRENCY) await new Promise<void>((resolve) => waiting.push(resolve));
     else running++;

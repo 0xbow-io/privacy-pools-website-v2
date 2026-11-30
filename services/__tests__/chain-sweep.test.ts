@@ -5,7 +5,7 @@ import { createChainLimiter, feedHasData, snapshotActivityFingerprint, sweepChai
 describe('sweepChains', () => {
   test('runs chains side by side, not one after another', async () => {
     const ids = [10, 8453, 42161, 4663, 56, 4114];
-    const gates: Array<() => void> = [];
+    const gates: (() => void)[] = [];
     let inFlight = 0;
     let peak = 0;
     const done = sweepChains(ids, async () => {
@@ -136,7 +136,7 @@ test('approval or rejection changes invalidate discovery even without a new chai
 
 test('grid discoveries and a foreground sweep share the four-sibling limit', async () => {
   const limited = createChainLimiter();
-  const gates: Array<() => void> = [];
+  const gates: (() => void)[] = [];
   let running = 0;
   let peak = 0;
   let finished = 0;

@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { withoutStrandedPendingNote } from '../pending-note-cleanup';
 
 const C = '0x00000000000000000000000000000000000000000000000000000000000000ab';
-const blob = (notes: Array<{ commitment?: string; status?: string }>) => ({ notes, syncCursor: '0x1' });
+const blob = (notes: { commitment?: string; status?: string }[]) => ({ notes, syncCursor: '0x1' });
 
 describe('withoutStrandedPendingNote', () => {
   test('removes exactly the PENDING note with that commitment', () => {

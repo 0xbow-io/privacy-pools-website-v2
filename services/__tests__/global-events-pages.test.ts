@@ -165,20 +165,24 @@ describe('activityHeaderCount', () => {
     expect(totalForChains(totals, [1, 56])).toBe(435);
   });
 
-  test('Mine, a pool-scoped table, or no totals yet keep the row count', () => {
+  test('Mine and pool-scoped tables publish settled rows; public totals wait for the index', () => {
     expect(activityHeaderCount({ scopeTab: 'mine', scoped: false, rowCount: 4, totals, chainFilter: none })).toBe(4);
     expect(activityHeaderCount({ scopeTab: 'all', scoped: true, rowCount: 12, totals, chainFilter: none })).toBe(12);
-    expect(activityHeaderCount({ scopeTab: 'all', scoped: false, rowCount: 7, totals: undefined, chainFilter: none })).toBe(7);
-    expect(activityHeaderCount({ scopeTab: 'all', scoped: false, rowCount: 7, totals: {}, chainFilter: none })).toBe(7);
+    expect(activityHeaderCount({ scopeTab: 'all', scoped: false, rowCount: 7, totals: undefined, chainFilter: none })).toBeNull();
+    expect(activityHeaderCount({ scopeTab: 'all', scoped: false, rowCount: 7, totals: {}, chainFilter: none })).toBeNull();
   });
 
   test('a Type, Status, Date or Amount filter shows the filtered rows', () => {
     expect(activityHeaderCount({ scopeTab: 'all', scoped: false, rowCount: 9, totals, chainFilter: new Set([1]), otherFilters: true })).toBe(9);
   });
 
-  test('a chain still loading, or a filtered chain with no total, shows the rows', () => {
-    expect(activityHeaderCount({ scopeTab: 'all', scoped: false, rowCount: 60, totals, chainFilter: none, incomplete: true })).toBe(60);
-    expect(activityHeaderCount({ scopeTab: 'all', scoped: false, rowCount: 2, totals, chainFilter: new Set([10]) })).toBe(2);
+  test('a published total is independent of pending rows; incomplete counts stay pending', () => {
+    expect(activityHeaderCount({ scopeTab: 'all', scoped: false, rowCount: 60, totals, chainFilter: none, incomplete: true })).toBe(436);
+    expect(activityHeaderCount({ scopeTab: 'all', scoped: false, rowCount: 2, totals, chainFilter: new Set([10]) })).toBeNull();
+    for (const rowCount of [0, 2, 9]) {
+      expect(activityHeaderCount({ scopeTab: 'mine', scoped: false, rowCount, totals, chainFilter: none, incomplete: true })).toBeNull();
+    }
+    expect(activityHeaderCount({ scopeTab: 'mine', scoped: false, rowCount: 0, totals, chainFilter: none })).toBe(0);
   });
 });
 

@@ -30,12 +30,6 @@ export type BulkLabelCacheDeps = {
   ttlMs: number;
   now?: () => number;
   /**
-   * Optional diagnostic. Called with a one-line reason whenever the cache
-   * decides to fetch or to serve from memory. Two wrong guesses about why this
-   * cache still refetched were settled by this hook, not by reading the code.
-   */
-  onDecision?: (line: string) => void;
-  /**
    * Optional durable store for the fetched set, injected so this module stays
    * pure. Safe to back with localStorage: the association set is the WHOLE
    * pool's public data, identical for every client, and says nothing about
@@ -263,7 +257,6 @@ export function createBulkLabelCache(deps: BulkLabelCacheDeps) {
         const stillValid = cur !== undefined && cur.list.length > 0
           && (root !== null ? cur.root === root : now() - cur.at < deps.ttlMs);
         if (stillValid) {
-          deps.onDecision?.(`leaf-cache HIT pool=${poolKey} root=${String(root).slice(0, 12)} n=${cur.list.length}`);
           settle(poolKey, { at: cur.at, root: cur.root, list: cur.list, set: cur.set }, inFlight);
           return cur.list;
         }
@@ -272,15 +265,10 @@ export function createBulkLabelCache(deps: BulkLabelCacheDeps) {
         if (root !== null && deps.store) {
           const persisted = deps.store.read(poolKey, root);
           if (persisted && persisted.length > 0) {
-            deps.onDecision?.(`leaf-cache STORE-HIT pool=${poolKey} root=${String(root).slice(0, 12)} n=${persisted.length}`);
             settle(poolKey, { at: now(), root, list: persisted, set: new Set(persisted) }, inFlight);
             return persisted;
           }
         }
-        deps.onDecision?.(
-          `leaf-cache FETCH pool=${poolKey} root=${String(root).slice(0, 12)}`
-          + ` had=${cur === undefined ? 'no-entry' : `n=${cur.list.length} root=${String(cur.root).slice(0, 12)}`}`,
-        );
         const raw = await source.getLeaves();
         const list = raw.map(deps.mapLeaf);
         if (settle(poolKey, { at: now(), root, list, set: new Set(list) }, inFlight) && root !== null) {
@@ -416,7 +404,6 @@ export function createBulkLabelCache(deps: BulkLabelCacheDeps) {
         const replaced = seen !== undefined && now !== undefined && now.list !== seen && now.list.length > 0;
         if (!replaced) invalidate(chainId, poolKey);
         if (!deps.owns?.(chainId)) throw error;
-        deps.onDecision?.(`leaf-cache RESYNC pool=${poolKey}: root mismatch, waiting for the grid's next refresh`);
         pinnedRoots.set(chainId, (pinnedRoots.get(chainId) ?? 0) + 1);
         try { return await verify(); } catch (again) {
           if (isRootMismatch(again)) {

@@ -151,7 +151,7 @@ describe('captureRpcProvenSpent', () => {
       commitment: '0xc2' as const,
       nullifierHash: '0xdef' as const,
     }];
-    const calls: Array<[string, string | undefined, string | undefined]> = [];
+    const calls: [string, string | undefined, string | undefined][] = [];
     const capture = captureRpcProvenSpent({
       getStateLeaves: async () => [],
       getDepositedEvents: async () => [],

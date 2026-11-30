@@ -135,7 +135,7 @@ test('old discovery completion cannot persist into a replacement session', async
   const sync = compile(declaration.getText(source) + '; return discoverNotes;', {
     useCallback: (fn: unknown) => fn, noteManager: manager, effectiveAddress: 'wallet-a', chainId: 1,
     poolSession: { discoverNotes: () => new Promise((resolve) => { finish = resolve; }) },
-    committedSessionRef, setIsSyncing(value: boolean) { busy = value; }, log() {}, perfPhaseStart() {}, perfPhaseEnd() {},
+    committedSessionRef, setIsSyncing(value: boolean) { busy = value; }, log() {},
     refreshNotes() {}, setSyncedHoldings() {}, saveStoredAccountExport() { writes++; },
     resolveNotePersistTarget() { writes++; throw new Error('stale completion reached persistence'); },
     describeRpcError: String, describeErrorFrames: () => [],
@@ -213,7 +213,7 @@ test('SDK and frontend share a snapshot while the real SDK parser retains droppe
 });
 
 // The real privacy grid and production cache sit between the index and the RPC.
-function logAdapter(events: Array<{ blockNumber: string; outputCommitment?: string; outputCommitments?: string[]; nullifierHashes?: string[] }>) {
+function logAdapter(events: { blockNumber: string; outputCommitment?: string; outputCommitments?: string[]; nullifierHashes?: string[] }[]) {
   const reads: bigint[][] = [];
   const Adapter = compile(`class Adapter { ${method('getLogs')} }; return Adapter;`, {
     alignLogScanStart, LEGACY_CONFIG: false, detectAspKind: () => null,

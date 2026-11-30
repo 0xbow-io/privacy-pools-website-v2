@@ -47,15 +47,15 @@ export interface BulkPoolEventSource {
   getDepositedEvents: (
     fromBlock?: Hex,
     toBlock?: Hex,
-  ) => Promise<Array<BlockScoped & { outputCommitment: Hex }>>;
+  ) => Promise<(BlockScoped & { outputCommitment: Hex })[]>;
   getTransactedEvents: (
     fromBlock?: Hex,
     toBlock?: Hex,
-  ) => Promise<Array<BlockScoped & { outputCommitments: Hex[]; nullifierHashes: Hex[] }>>;
+  ) => Promise<(BlockScoped & { outputCommitments: Hex[]; nullifierHashes: Hex[] })[]>;
   getRagequitEvents: (
     fromBlock?: Hex,
     toBlock?: Hex,
-  ) => Promise<Array<BlockScoped & { commitment: Hex; nullifierHash: Hex }>>;
+  ) => Promise<(BlockScoped & { commitment: Hex; nullifierHash: Hex })[]>;
 }
 
 export interface RpcNullifierProof {

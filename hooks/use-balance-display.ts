@@ -13,7 +13,7 @@ import { getTokenMetadataBySymbol } from '@/config/tokens';
 import { useAllChainsPriceMap } from '@/hooks/use-all-chains-price-map';
 import { useShareRates } from '@/hooks/use-share-rates';
 import { isShareSymbol } from '@/services/share-display';
-import { shareBalanceDisplay } from '@/services/share-balance-display';
+import { balanceNumberDecimal, shareBalanceDisplay } from '@/services/share-balance-display';
 
 /** Display only. Reads the fixed feed grid; never use its result as a spend amount. */
 export function useBalanceDisplay(activeChainId?: number) {
@@ -22,7 +22,7 @@ export function useBalanceDisplay(activeChainId?: number) {
   return useCallback((exact: string | number, symbol: string, chainId: number | undefined, address?: string) => {
     const tokenAddress = address ?? getTokenMetadataBySymbol(symbol, chainId)?.address;
     return shareBalanceDisplay({
-      sharesExact: typeof exact === 'number' ? exact.toLocaleString('en-US', { useGrouping: false, maximumFractionDigits: 20 }) : exact,
+      sharesExact: typeof exact === 'number' ? balanceNumberDecimal(exact) : exact,
       shareSymbol: symbol,
       rate: isShareSymbol(symbol) && chainId != null ? rateFor(chainId, tokenAddress) : undefined,
       priceMap: prices,
