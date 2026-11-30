@@ -16,6 +16,7 @@ function ctaDisabled(env: {
   shieldRecipientInvalid: boolean;
   shieldPricing: boolean;
   shieldDepositsPaused: boolean;
+  directVaultDisabled: boolean;
 }): boolean {
   const match = SOURCE.match(/const ctaDisabled = ([\s\S]*?);\n/);
   if (!match) throw new Error('ctaDisabled is gone or was reshaped: update this guard');
@@ -34,6 +35,7 @@ const BASE = {
   shieldRecipientInvalid: false,
   shieldPricing: false,
   shieldDepositsPaused: false,
+  directVaultDisabled: false,
 };
 
 
@@ -69,15 +71,17 @@ test('the dead look and the dead behaviour read the SAME value', () => {
   expect(controls).toContain('const unavailable = disabled || busy');
   expect(controls).toContain('disabled={unavailable}');
   expect(controls).toContain('actionButtonClass(unavailable, compact)');
-  expect(controls).toContain('actionButtonTextClass(unavailable, compact)');
+  expect(controls).toContain('actionButtonTextClass(unavailable)');
 });
 
 
 
 test('vault deposits paused disables Shield only, never an exit', () => {
   expect(ctaDisabled({ ...BASE, shieldDepositsPaused: true })).toBe(true);
+  expect(ctaDisabled({ ...BASE, directVaultDisabled: true })).toBe(true);
   for (const a of ['withdraw', 'send', 'swap', 'request']) {
     expect(ctaDisabled({ ...BASE, a, shieldDepositsPaused: true })).toBe(false);
+    expect(ctaDisabled({ ...BASE, a, directVaultDisabled: true })).toBe(false);
   }
 });
 

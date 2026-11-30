@@ -1,5 +1,18 @@
+import { LazyModalBody } from '@/components/ui/lazy-modal-body';
+import { NoticeSurface } from '@/components/ui/notice-surface';
+import { compactPhoneLayout } from '@/services/header-nav';
+import { useWindowLayout } from '@/hooks/use-window-layout';
+import { FieldFeedback } from '@/components/ui/form-controls';
+import { OperationActions } from '@/components/ui/dialog-actions';
+import { Modal } from '@/components/ui/modal';
+import { FigureText } from '@/components/ui/share-figure';
+import { Skeleton } from '@/components/ui/skeleton';
+import { ModalCloseButton, ModalTitle } from '@/components/ui/modal-parts';
+import { AmountMetadata, AmountPanel, AmountPanelHeader, AmountPanelLabel, ActionButton, AmountInput, AmountPreset, SecondaryButton } from '@/components/ui/action-controls';
+import { AssetSelector } from '@/components/ui/asset-selector';
+import { useAllChainsPriceMap, usePriceFeedsSettled } from '@/hooks/use-all-chains-price-map';
 import { SWAP_DEPOSIT_REFUND_NOTE } from '@/services/swap-deposit-copy';
-import { ExplorerPrivacyHint } from '@/components/ui/explorer-privacy-hint';
+import { ReceiptExplorerLink } from '@/components/ui/explorer-privacy-hint';
 import { HubErrorBoundary } from '@/components/home/hub-error-boundary';
 import { shieldHeadroomRoomText } from '@/services/shield-headroom-copy';
 import { relaunchReady } from '@/services/deposit-relaunch';
@@ -11,31 +24,30 @@ import { buildDepositApprovalCalls, submitApprovedDeposit } from '@/services/dep
 import { walletCapabilities } from '@/services/wallet-signature-timeout';
 import { getAccount } from '@wagmi/core';
 import { BatchNotSubmittedError, submitAtomicBatch, supportsAtomicBatch, type BatchCall } from '@/services/wallet-batch';
-import React, { createContext, useContext, useState, useCallback, useEffect, useRef, useMemo } from 'react';
+import React, { useLayoutEffect, createContext, useContext, useState, useCallback, useEffect, useRef, useMemo } from 'react';
 import { usePathname } from 'expo-router';
 import { plainNativeDepositRefused, resolveDepositPayAsset } from '@/services/shield-pools';
 import { reportErrorReport } from '@/services/error-reports';
 import { classifyFailure } from '@/services/error-reports-cause';
 import { stellarErrorReportStage, type ErrorReportStage } from '@/services/error-reports-failure';
 import { TEST_MODE } from '@/config/env';
-import { DEPOSIT_FAQ_URL, SUPPORT_TELEGRAM_URL } from '@/config/support';
 import { ENTRYPOINT_ASSETS_ABI, getMinimumDepositAmount, getVettingFeeBPS, type EntrypointAssetConfig } from '@/services/entrypoint-assets';
 import { sameSymbol } from '@/services/symbol-match';
 import { formatDepositMinimum, friendlyDepositError, PREVIEW_MINT_ABI, requiredUnderlyingForMinShares, scaleUnits } from '@/services/deposit-limits';
 import { sdkErrorText } from '@/services/sdk-error-amounts';
 import { decodeRevertPayload } from '@/services/revert-decode';
 import { truncateAddress } from '@/services/hex-format';
-import { CaretDownIcon, CaretUpIcon, CheckCircleIcon, CloseIcon } from '@/components/ui/modal-icons';
-import { WEB_FIXED_POSITION, WEB_BLUR_BACKDROP, WEB_NO_OUTLINE } from '@/components/ui/web-style-shims';
+import { CaretDownIcon } from '@/components/ui/modal-icons';
+import { WEB_FIXED_POSITION } from '@/components/ui/web-style-shims';
 import { useBackHandler } from '@/hooks/use-back-handler';
 import { FeeWarning } from '@/components/fee-warning';
 import { SHIELD_GAS_UNITS } from '@/config/fee-warnings';
 import { useFeePricing } from '@/hooks/use-fee-pricing';
 import { buildFeeBreakdown, gasCostUsd, tokenUsd, type FeeGasReading } from '@/services/fee-warning';
 import { lifiScanUrl } from '@/services/lifi-scan';
-import { View, Text, Pressable, Platform, useWindowDimensions, TextInput, Animated, Easing, Linking, ScrollView } from 'react-native';
-import type { ViewStyle, TextStyle } from 'react-native';
-import Svg, { Circle } from 'react-native-svg';
+import { View, Text, Pressable, Platform, ScrollView } from 'react-native';
+
+
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { resolveConfiguredEntrypoint } from '@/services/pool-entrypoint';
 import { useAccount, useBalance, useSendTransaction, useSignTypedData, usePublicClient, useReadContract, useSwitchChain, useEstimateFeesPerGas, useConfig } from 'wagmi';
@@ -43,7 +55,7 @@ import { getPublicClient, getCallsStatus, getCapabilities, sendCalls } from 'wag
 import { encodeFunctionData, erc20Abi, parseUnits, formatUnits } from 'viem';
 import type { Address as ViemAddress, Hex } from 'viem';
 import { Colors } from '@/constants/theme';
-import { depositCardMaxHeight, shouldUseRoomyDepositLayout } from '@/services/deposit-layout';
+import { depositCardMaxHeight } from '@/services/deposit-layout';
 import { useTheme } from '@/components/theme-provider';
 import { useToast } from '@/components/toast-provider';
 import { usePoolSession } from '@/hooks/use-pool-session';
@@ -56,7 +68,6 @@ import { useTxActivity } from '@/components/tx-activity-provider';
 import { useLatchedWhile } from '@/hooks/use-latched-while';
 import { useTorOperation } from '@/hooks/use-tor-operation';
 import { useKeystoreRegistrationModal } from '@/components/keystore-registration-modal-provider';
-import { useAccountRecoveryModal } from '@/components/account-recovery-modal-provider';
 import { getExplorerName, getExplorerTxUrl, getChainConfig, isChainSelectable, supportedChainIds, STELLAR_TESTNET_ID, SUI_TESTNET_ID } from '@/config/chains';
 import { STELLAR_TESTNET_CONTRACTS, STELLAR_XLM } from '@/config/stellar-deployment';
 import { useStellarSession } from '@/hooks/use-stellar-session';
@@ -78,8 +89,64 @@ import { recordSwap } from '@/services/swap-records-store';
 import { pendingDepositRow, swapDepositPendingAsset } from '@/services/feed-reconciliation';
 import { addPendingOwnRow, removePendingOwnRow } from '@/services/pending-own-rows-store';
 import { useShareNameText } from '@/hooks/use-share-rates';
+import { useChainRouter } from '@/hooks/use-chain-router';
+import { useActiveEvmChain } from '@/hooks/use-active-evm-chain';
+import { useOpLock } from '@/hooks/use-op-lock';
+import { getDepositableTokens, getDepositComingSoonTokens, getKnownTokenMetadata, getTokenMetadataBySymbol, type TokenMetadata } from '@/config/tokens';
+import { comingSoonDepositMessage, displayTokenSymbol, tokenAmountLabel } from '@/services/share-display';
+import { compactAmountLabel, formatTokenBalanceDown } from '@/services/token-format';
+import { useSuiSession } from '@/hooks/use-sui-session';
+import { SUI_SUPPORTED_TOKENS } from '@/config/sui-tokens';
+import { useSuiClientQuery } from '@mysten/dapp-kit';
+import { TokenNetworkIcon } from '@/components/ui/token-network-icon';
+import { TokenSelectSheet } from '@/components/ui/token-select-sheet';
+import { DepositReceipt } from '@/components/ui/deposit-receipt';
+import { DepositSwapSummary, OperationSummary } from '@/components/ui/operation-summary';
+import { FlowProgress } from '@/components/ui/flow-progress';
+
+import { invalidateTransactionCaches } from '@/services/cache';
+import { NoteStatus, type Note, type PoolSession, type YieldDeployment } from '@/services/sdk-types';
+import { getConfiguredNativeYieldDeployment, getConfiguredYieldDepositDeploymentForUnderlying, getConfiguredYieldDeploymentForAsset, getNativeYieldDepositDeployment, getYieldDepositDeploymentForUnderlying, getYieldDeploymentsForChain, VAULT_DEPOSITS_PAUSED_MESSAGE, YIELD_APY_PERCENT, YIELD_OPT_OUT_FEE, yieldDepositsPausedOnChain, yieldOptOutFeeActive } from '@/config/yield';
+import { PP_ROUTER_QUOTE_ABI, toYieldDepositFor } from '@/services/yield-deposit-for';
+import { toNativeYieldDeposit } from '@/services/yield-native-deposit';
+import { useYieldVaultProbeVersion } from '@/hooks/use-yield-vault-probe';
+import { useRelayerAssetSupport } from '@/hooks/use-relayer-asset-support';
+import { fetchRelayerAssetAddresses, RelayerUnavailableError, relayerAssetSupport, relayerShareExitMessage } from '@/services/relayer-assets';
+import { computeDepositTotal } from '@/services/yield-math';
+import { YieldBlock, YieldCostRow } from '@/components/yield/yield-block';
+import { useTabCloseGuard } from '@/hooks/use-tab-close-guard';
+import { LinkLeaveConfirm } from '@/components/ui/link-leave-confirm';
+import { CLAIM_LINK_INSTRUCTION, CLAIM_LINK_LEAVE, needsLeaveConfirm } from '@/services/link-leave-guard';
+import { crossChainSwapDepositSupported, swapDepositEnabledForChain } from '@/config/intent-swaps';
+import { createWagmiWalletInteractor } from '@/services/wallet-interactor';
+import {
+  DEPOSIT_GAS_BUDGET,
+  maxShieldAmountWei,
+  nativeDepositGasReserveWei,
+  priceWalletTx,
+  walletTxFields,
+  type FeeReadClient,
+} from '@/services/wallet-tx-fees';
+import { BRIDGE_POLL_MAX_MS, bridgePollIntervalFor, bridgeResyncDue, describeSwapStatus, bridgeDeliveryOutcome, formatAmountText, isTerminalSwapStatus, runSwapAndDeposit, SwapDepositPreflightError, UnexpectedSwapTxError, type SwapDepositDisplay, type SwapDepositRecipient, type SwapDepositSessionLike, type SwapStatusLike, type SentApprovalRecord } from '@/services/swap-flows';
+import { CopyIconButton } from '@/components/ui/copy-address';
+import { withoutStrandedPendingNote } from '@/services/pending-note-cleanup';
+import { loadStoredAccountExport, saveStoredAccountExport } from '@/components/sdk-provider';
+import { isNoRouteError } from '@/services/intent-swaps';
+import {
+  approvalErrorAllowsZeroReset,
+  validatePreparedYieldDeposit,
+  yieldApprovalValues,
+  yieldExitDisclosure,
+  isCapBelowQuoteError,
+  isExpiredYieldQuoteError,
+  sizeWrapDeposit,
+  YIELD_QUOTE_EXPIRED_MESSAGE,
+} from '@/services/yield-deposit-safety';
+import { conversionDepositTarget, intentTargetRefusal, targetAcceptsConversion } from '@/config/intent-targets';
 
 /** Refusal when the recipient has no viewing key on this chain (depositFor). */
+const CHECKING_POOL_MINIMUM = 'Checking the pool minimum…';
+
 const RECIPIENT_UNREGISTERED_MESSAGE =
   'That address is not registered with Privacy Pools on this network yet, so it could not find this deposit. Ask them to register first. Nothing was sent.';
 
@@ -95,10 +162,6 @@ function normalizeDepositRecipient(raw: string | undefined, owner: string | null
   if (!v || !/^0x[0-9a-f]{40}$/.test(v) || v === '0x0000000000000000000000000000000000000000') return null;
   if (owner && v === owner.toLowerCase()) return null;
   return v;
-}
-
-function shortAddress(a: string): string {
-  return `${a.slice(0, 6)}...${a.slice(-4)}`;
 }
 
 /** A route's informational USD figure; anything not a positive number is unknown. */
@@ -131,78 +194,6 @@ export async function checkRecipientRegistration(
     return 'unknown';
   }
 }
-import { useChainRouter } from '@/hooks/use-chain-router';
-import { useActiveEvmChain } from '@/hooks/use-active-evm-chain';
-import { useOpLock } from '@/hooks/use-op-lock';
-import { getDepositableTokens, getDepositComingSoonTokens, getKnownTokenMetadata, getTokenMetadataBySymbol, type TokenMetadata } from '@/config/tokens';
-import { comingSoonDepositMessage, displayTokenSymbol, tokenAmountLabel } from '@/services/share-display';
-import { formatTokenBalanceDown } from '@/services/token-format';
-import { useSuiSession } from '@/hooks/use-sui-session';
-import { SUI_SUPPORTED_TOKENS } from '@/config/sui-tokens';
-import { useSuiClientQuery } from '@mysten/dapp-kit';
-import { ChainLogo, chainLogoChainFor } from '@/components/ui/chain-logo';
-import { TokenNetworkIcon } from '@/components/ui/token-network-icon';
-import { TokenSelectSheet } from '@/components/ui/token-select-sheet';
-import { FlowProgress } from '@/components/ui/flow-progress';
-import { useAllChainsPriceMap } from '@/hooks/use-all-chains-price-map';
-import apiClient from '@/services/api-client';
-import { invalidateTransactionCaches } from '@/services/cache';
-import { NoteStatus, type Note, type PoolSession, type YieldDeployment } from '@/services/sdk-types';
-import { getConfiguredNativeYieldDeployment, getConfiguredYieldDepositDeploymentForUnderlying, getConfiguredYieldDeploymentForAsset, getNativeYieldDepositDeployment, getYieldDepositDeploymentForUnderlying, getYieldDeploymentsForChain, VAULT_DEPOSITS_PAUSED_MESSAGE, YIELD_APY_PERCENT, YIELD_OPT_OUT_FEE, yieldDepositsPausedOnChain, yieldOptOutFeeActive } from '@/config/yield';
-import { PP_ROUTER_QUOTE_ABI, toYieldDepositFor } from '@/services/yield-deposit-for';
-import { toNativeYieldDeposit } from '@/services/yield-native-deposit';
-import { useYieldVaultProbeVersion } from '@/hooks/use-yield-vault-probe';
-import { useRelayerAssetSupport } from '@/hooks/use-relayer-asset-support';
-import { fetchRelayerAssetAddresses, RelayerUnavailableError, relayerAssetSupport, relayerShareExitMessage } from '@/services/relayer-assets';
-import { computeDepositTotal } from '@/services/yield-math';
-import { YieldBlock, YieldCostRow } from '@/components/yield/yield-block';
-import { useTabCloseGuard } from '@/hooks/use-tab-close-guard';
-import { LinkLeaveConfirm } from '@/components/ui/link-leave-confirm';
-import { CLAIM_LINK_INSTRUCTION, CLAIM_LINK_LEAVE, needsLeaveConfirm } from '@/services/link-leave-guard';
-import { crossChainSwapDepositSupported, swapDepositEnabledForChain } from '@/config/intent-swaps';
-import { createWagmiWalletInteractor } from '@/services/wallet-interactor';
-import {
-  DEPOSIT_GAS_BUDGET,
-  maxShieldAmountWei,
-  nativeDepositGasReserveWei,
-  priceWalletTx,
-  walletTxFields,
-  type FeeReadClient,
-} from '@/services/wallet-tx-fees';
-import {
-  BRIDGE_POLL_INTERVAL_MS,
-  BRIDGE_POLL_MAX_MS,
-  bridgePollIntervalFor,
-  bridgeResyncDue,
-  describeSwapStatus,
-  bridgeDeliveryOutcome,
-  formatAmountText,
-  isTerminalSwapStatus,
-  runSwapAndDeposit,
-  SwapDepositPreflightError,
-  UnexpectedSwapTxError,
-  type SwapDepositDisplay,
-  type SwapDepositRecipient,
-  type SwapDepositSessionLike,
-  type SwapStatusLike,
-  type SentApprovalRecord,
-} from '@/services/swap-flows';
-import { CopyIconButton } from '@/components/ui/copy-address';
-import { withoutStrandedPendingNote } from '@/services/pending-note-cleanup';
-import { loadStoredAccountExport, saveStoredAccountExport } from '@/components/sdk-provider';
-import { isNoRouteError } from '@/services/intent-swaps';
-import {
-  approvalErrorAllowsZeroReset,
-  validatePreparedYieldDeposit,
-  yieldApprovalValues,
-  yieldExitDisclosure,
-  isCapBelowQuoteError,
-  isExpiredYieldQuoteError,
-  sizeWrapDeposit,
-  YIELD_QUOTE_EXPIRED_MESSAGE,
-} from '@/services/yield-deposit-safety';
-import { conversionDepositTarget, intentTargetRefusal, targetAcceptsConversion } from '@/config/intent-targets';
-import { useNativeMockBlock } from '@/hooks/use-native-mock-block';
 
 // react-native-web supports CSS properties (position:'fixed', backdropFilter, outlineStyle)
 // that are absent from React Native's ViewStyle/TextStyle type definitions.
@@ -288,10 +279,6 @@ const SUPPORTED_TOKENS: TokenInfo[] = [
 // Native (ETH) vs stablecoins (USDC/USDT). Display is K-abbreviated.
 export const QUICK_AMOUNTS_NATIVE = ['0.1', '1', '5', '10', '100'];
 export const QUICK_AMOUNTS_STABLE = ['100', '1000', '5000', '10000', '100000'];
-const formatQuickAmount = (v: string) => {
-  const n = Number(v);
-  return n >= 1000 ? `${n / 1000}K` : v;
-};
 
 export const TOKEN_NAMES: Record<string, string> = {
   ETH: 'Ether',
@@ -383,9 +370,8 @@ function cannotShieldMessage(options: { tokenSymbol?: string; tokenAddress?: str
 /**
  * The deposit asset for an open. Returns null when the caller NAMED an asset
  * the depositable catalog does not have: the old fallback to catalog[0] (ETH)
- * let a card showing "10 USDC" run the provider on 10 ETH, so the launch cap
- * refused it as "$100 (about 0.0407 ETH)" (Pat, 2026-09-04). A provider must
- * never price, cap or deposit a different asset than the card shows.
+ * let a card showing "10 USDC" run the provider on 10 ETH. A provider must
+ * never price or deposit a different asset than the card shows.
  */
 function resolveSupportedToken(options: { tokenSymbol?: string; tokenAddress?: string } | undefined, chainId: number): TokenInfo | null {
   // Resolve against the ACTIVE chain's catalog (codex round 2): the static
@@ -588,6 +574,12 @@ const DEFAULT_FLOW: DepositFlowView = {
   storageConsent: null,
 };
 
+const OpenDepositContext = createContext<DepositModalContextType['openDepositModal']>(missingProvider);
+
+export function useOpenDepositModal() {
+  return useContext(OpenDepositContext);
+}
+
 const DepositModalContext = createContext<DepositModalContextType>({
   openDepositModal: missingProvider,
   closeDepositModal: missingProvider,
@@ -608,20 +600,18 @@ export function DepositModalProvider({ children }: { children: React.ReactNode }
   useTorOperation(isOpen);
   const { colorScheme } = useTheme();
   const colors = Colors[colorScheme];
-  const isDark = colorScheme === 'dark';
-  const { width, height } = useWindowDimensions();
-  const isMobile = width <= 540;
+
+  const isMobile = useWindowLayout(size => compactPhoneLayout(size.width));
+  const height = useWindowLayout(size => size.height);
   // On a phone the modal presents as a bottom sheet.
   const isSheet = isMobile;
   // Roomy (minHeight 560) input card only when BOTH dimensions clear their
   // thresholds — a width-only check clipped short/landscape viewports
   // (844×390, 580×500) with overflow hidden and no scroll (codex P2).
-  const isRoomy = shouldUseRoomyDepositLayout(width, height);
   const { log, isDebugEnabled } = useDebug();
   const { beginTx, endTx, txPending } = useTxActivity();
   const { openKeystoreRegistrationModal } = useKeystoreRegistrationModal();
   const queryClient = useQueryClient();
-  const { openExportNotesModal } = useAccountRecoveryModal();
 
   // The chain this flow ACTS ON — the app's selection, not the wallet's.
   //
@@ -658,9 +648,6 @@ export function DepositModalProvider({ children }: { children: React.ReactNode }
   const { data: stellarBalanceData } = useStellarBalance(stellarOwner);
   const stellarDepositMax = useStellarDepositMax(stellarBalanceData?.spendable ?? 0n);
   const chainConfig = getChainConfig(chainId);
-  const chainDisplayName = isSui
-    ? (activeChain?.displayName ?? (isStellar ? 'Stellar' : 'Sui'))
-    : (chainConfig?.displayName ?? `Chain ${chainId}`);
   const { address: connectedAddress, chainId: walletChainId, connector } = useAccount();
   const ensureConnected = useRequireConnection();
   // Key gate: actions that need the derived keys prompt for the one-time
@@ -672,7 +659,7 @@ export function DepositModalProvider({ children }: { children: React.ReactNode }
   const keyOwnedDeposit = identityMode === 'key';
   const depositOwnerAddress = (sessionAddress ?? connectedAddress) as `0x${string}` | undefined;
   const keysReadyRef = useRef(keysReady);
-  keysReadyRef.current = keysReady;
+  useLayoutEffect(() => { keysReadyRef.current = keysReady; });
   const { openSeedDerivationModal } = useSeedDerivationModal();
   const { sendTransactionAsync } = useSendTransaction();
   const wagmiConfig = useConfig();
@@ -765,13 +752,13 @@ export function DepositModalProvider({ children }: { children: React.ReactNode }
   // Read through a ref inside async flows (the registration handoff) so a
   // continuation restores the surface that was actually active at handoff.
   const inlineActiveRef = useRef(false);
-  inlineActiveRef.current = inlineActive;
+  useLayoutEffect(() => { inlineActiveRef.current = inlineActive; });
   // "Deposit to another address" (SDK depositFor, path B): the recipient's
   // lowercase EVM address for THIS launch, or null for an ordinary deposit.
   // Mirrored in a ref because handleConfirm runs across async state commits.
   const [depositRecipient, setDepositRecipient] = useState<string | null>(null);
   const depositRecipientRef = useRef<string | null>(null);
-  depositRecipientRef.current = depositRecipient;
+  useLayoutEffect(() => { depositRecipientRef.current = depositRecipient; });
 
   // Warn before the tab closes mid-deposit — approval/deposit txs are in
   // flight and the fresh note is not yet confirmed at that point.
@@ -781,7 +768,6 @@ export function DepositModalProvider({ children }: { children: React.ReactNode }
   );
 
   const [amount, setAmount] = useState('');
-  const [dollarValue, setDollarValue] = useState('$0.00');
   const [selectedToken, setSelectedToken] = useState<TokenInfo>(SUPPORTED_TOKENS[0]);
   const [dropdownOpen, setDropdownOpen] = useState(false);
   // Swap-into-deposit (guide flow 1): pay with a wallet token that is NOT the
@@ -874,21 +860,6 @@ export function DepositModalProvider({ children }: { children: React.ReactNode }
     const byAddress = depositTokens.find((t) => t.address === selectedToken.address);
     const bySymbol = depositTokens.find((t) => t.symbol === selectedToken.symbol);
     const configured = byAddress ?? bySymbol ?? depositTokens[0];
-    // Which branch resolved the asset, and to what. The silent
-    // `depositTokens[0]` fallback can substitute a DIFFERENT asset than the
-    // user picked - and on the Sui list entry 0 is SUI, whose `address` slot
-    // holds a Move coin type ("0x2::sui::SUI") that coerces to the EVM address
-    // 0x0000…0002. That is exactly the id a failed USDC deposit reported
-    // (AssetNotEnabled: 0x…02), so name the branch rather than guess again.
-    try {
-      console.log(
-        `[perf] · deposit-token resolve isSui=${isSui} chain=${crossChainPoolId ?? activeEvmChainId}`
-        + ` want=${selectedToken.symbol}/${selectedToken.address}`
-        + ` via=${byAddress ? 'address' : bySymbol ? 'symbol' : 'FALLBACK[0]'}` // not-rendered: perf log
-        + ` got=${configured.symbol}/${configured.address}`
-        + ` available=[${depositTokens.map((t) => t.symbol).join(',')}]`,
-      );
-    } catch { /* diagnostics must never break the form */ }
     if (
       configured.address !== selectedToken.address
       || configured.symbol !== selectedToken.symbol
@@ -1054,7 +1025,6 @@ export function DepositModalProvider({ children }: { children: React.ReactNode }
     }
   }, [errorToast, depositOwnerAddress, amount, selectedToken, chainId]);
   const [loadingMessage, setLoadingMessage] = useState('Preparing deposit...');
-  const [feeExpanded, setFeeExpanded] = useState(false);
   // Aave yield (flag-gated): deposits default INTO the yield pool; the user
   // opts out per deposit at review time (fixed once deposited). EVM-only.
   const [yieldOptIn, setYieldOptIn] = useState(true);
@@ -1083,7 +1053,7 @@ export function DepositModalProvider({ children }: { children: React.ReactNode }
     [isSui, chainId, selectedToken.isNative, selectedToken.address, yieldProbeVersion],
   );
   /** This deposit funds the router with value instead of an ERC-20 approval. */
-  const yieldIsNative = !!yieldDeployment && yieldDeployment.nativeMode === true && selectedToken.isNative;
+
   const yieldAvailable = !!yieldDeployment
     // Pay-with routes through prepareSwapAndDeposit, which returns BEFORE the
     // yield branch and produces an ordinary note. Leaving the toggle on-screen
@@ -1116,22 +1086,6 @@ export function DepositModalProvider({ children }: { children: React.ReactNode }
   // One visibility truth for the sheet: the classic modal open, OR the mobile
   // inline flow presenting its progress/success in the drawer.
   const sheetVisible = isOpen || (inlineActive && isMobile && (step === 'loading' || step === 'success'));
-  // Entrance animation: on mobile the modal is a bottom drawer that slides up
-  // from below; on desktop it fades/settles in place. Driven by the sheet's
-  // visibility (not raw isOpen — the mobile-progress drawer kept opacity 0
-  // and showed only the blurred backdrop).
-  const sheetAnim = useRef(new Animated.Value(0)).current;
-  useEffect(() => {
-    if (sheetVisible) {
-      sheetAnim.setValue(0);
-      Animated.timing(sheetAnim, {
-        toValue: 1,
-        duration: 300,
-        easing: Easing.out(Easing.cubic),
-        useNativeDriver: Platform.OS !== 'web',
-      }).start();
-    }
-  }, [sheetVisible, sheetAnim]);
 
   // --- Balance Queries ---
 
@@ -1215,14 +1169,14 @@ export function DepositModalProvider({ children }: { children: React.ReactNode }
 
   const displaySymbol = isSui ? suiSymbol : selectedToken.symbol;
   // Balance source still loading → dash, not a false "0.0000".
-  const walletBalanceLoading = isStellar
+  const walletBalanceLoading = (isStellar
     ? stellarBalanceData == null
     : isSui
     ? suiBalanceData == null
     : selectedToken.isNative
       ? nativeBalance == null
-      : erc20BalanceRaw == null;
-  const walletBalanceFormatted = walletBalanceLoading ? '—' : tokenAmountLabel(formatTokenBalanceDown(walletBalance, displaySymbol), displaySymbol);
+      : erc20BalanceRaw == null);
+  const walletBalanceFormatted = tokenAmountLabel(formatTokenBalanceDown(walletBalance, displaySymbol), displaySymbol);
 
   // --- Gas reserve (native deposits) ---
 
@@ -1317,11 +1271,15 @@ export function DepositModalProvider({ children }: { children: React.ReactNode }
   //
   const depositPriceMap = useAllChainsPriceMap(chainId);
   const tokenPrice = depositPriceMap[displayTokenSymbol(selectedToken.symbol)] ?? 0;
+  const depositPricesLoading = !usePriceFeedsSettled();
   const priceError = null;
 
   // --- Validation ---
 
   const enteredAmount = parseFloat(amount) || 0;
+  const dollarValue = enteredAmount > 0 && tokenPrice <= 0
+    ? depositPricesLoading ? '…' : ''
+    : formatUsdPrecise(enteredAmount * tokenPrice);
 
   // The share minimum in the PAY asset (services/deposit-limits.ts). For a
   // yield deposit the Entrypoint minimum is in SHARES and the wallet pays the
@@ -1391,6 +1349,7 @@ export function DepositModalProvider({ children }: { children: React.ReactNode }
     // whether the wallet can cover it, and the swap fails before any deposit
     // if it can't.
     if (swapDepositActive) return null;
+    if (walletBalanceLoading) return null;
     // Sui: the dapp-kit balance is the whole budget (the PTB pays its own gas
     // out of a separate coin selection); the EVM wei/gas-reserve math below is
     // wagmi-specific.
@@ -1434,16 +1393,17 @@ export function DepositModalProvider({ children }: { children: React.ReactNode }
     // Entrypoint minimum, in the PAY asset (depositMinPayWei above). While it
     // is still loading the line is quiet and confirm waits, so the contract's
     // revert is never the first the user hears of it.
-    if (minPending) return 'Checking the pool minimum…';
+    if (minPending) return CHECKING_POOL_MINIMUM;
     if (depositMinPayWei != null && depositMinPayWei > 0n && enteredWei < depositMinPayWei) {
       return formatDepositMinimum(depositMinPayWei, selectedToken.decimals, selectedToken.symbol);
     }
     return null;
-  }, [amount, enteredAmount, walletBalanceWei, spendableBalanceWei, spendableBalanceFormatted, walletBalance, selectedToken.decimals, selectedToken.symbol, selectedToken.isNative, depositVettingFeeBps, isSui, isStellar, stellarBalanceData, stellarDepositMax, suiBalanceData, suiDecimals, displaySymbol, swapDepositActive, depositMinPayWei, minPending, yieldExitBlocked]);
+  }, [amount, enteredAmount, walletBalanceLoading, walletBalanceWei, spendableBalanceWei, spendableBalanceFormatted, walletBalance, selectedToken.decimals, selectedToken.symbol, selectedToken.isNative, depositVettingFeeBps, isSui, isStellar, stellarBalanceData, stellarDepositMax, suiBalanceData, suiDecimals, displaySymbol, swapDepositActive, depositMinPayWei, minPending, yieldExitBlocked]);
 
   // Connection gate: Sui uses the dapp-kit account, EVM uses the wagmi address.
-  const isWalletConnected = isStellar ? !!stellarOwner : isSui ? !!suiOwner : !!connectedAddress;
-  const canReview = enteredAmount > 0 && !validationError && isWalletConnected;
+  const isWalletConnected = (isStellar ? !!stellarOwner : isSui ? !!suiOwner : !!connectedAddress);
+  const checkingMinimum = validationError === CHECKING_POOL_MINIMUM;
+  const canReview = enteredAmount > 0 && !validationError && !walletBalanceLoading && isWalletConnected;
 
   // --- Deposit Flow ---
 
@@ -1471,7 +1431,9 @@ export function DepositModalProvider({ children }: { children: React.ReactNode }
     explorerUrl?: string;
     lifiScanUrl?: string;
   } | null>(null);
+  const handleConfirmRef = useRef<() => Promise<void>>(async () => {});
   const handleConfirmUnlocked = useCallback(async () => {
+
     // Operation binding (codex P1-5): a run whose modal was closed/reopened
     // aborts before broadcasting; its terminal writes are epoch-guarded.
     const runEpoch = opEpochRef.current;
@@ -1671,12 +1633,13 @@ export function DepositModalProvider({ children }: { children: React.ReactNode }
       setStep('loading');
       reportDepositError(null);
       depositErrorReportRef.current.phase = 'proof';
-      setLoadingMessage('Building deposit proof...');
+      setLoadingMessage('Preparing deposit…');
       try {
         const amountBase = parseUnits(amount, suiToken.decimals);
         depositErrorReportRef.current.phase = 'submit';
-        setLoadingMessage('Submitting deposit (sign in wallet)...');
-        const res = await suiSession.deposit({ amount: amountBase, coinType: suiToken.typeArg, shouldContinue: live });
+        const res = await suiSession.deposit({ amount: amountBase, coinType: suiToken.typeArg, shouldContinue: live,
+          onProgress: (message) => { if (live()) setLoadingMessage(message); },
+        });
         setTxHash(res.txDigest);
         setTxChainId(SUI_TESTNET_ID);
         if (live()) setStep('success');
@@ -1970,7 +1933,7 @@ export function DepositModalProvider({ children }: { children: React.ReactNode }
           onSuccess: () => {
             if (!resumeInline) setIsOpen(true);
             if (!crossChainRegistration) {
-              void handleConfirm();
+              void handleConfirmRef.current();
               return;
             }
             // The bridge transaction is sent from HERE. The modal has already
@@ -2044,19 +2007,6 @@ export function DepositModalProvider({ children }: { children: React.ReactNode }
         });
         blindNoteAddressHash = blindBackup.noteAddressHash;
       }
-      // Unconditional, and at the point of use: the resolution effect above can
-      // early-return (empty availableTokens), so logging only there missed the
-      // case entirely. A USDC deposit failed with
-      // `AssetNotEnabled: 0x0000…0002`, which is the Move coin type
-      // "0x2::sui::SUI" coerced into an EVM address - so what matters is what
-      // `selectedToken` actually holds when the deposit is built.
-      try {
-        console.log(
-          `[perf] · deposit tokenId=${tokenId} from selectedToken=${selectedToken.symbol}`
-          + `/${selectedToken.address} native=${selectedToken.isNative} decimals=${selectedToken.decimals}`,
-        );
-      } catch { /* diagnostics must never break a deposit */ }
-
       // === Swap-into-deposit (guide flow 1) ===
       //
       // A different code path, not a variation on the one below: the SDK owns
@@ -3600,65 +3550,16 @@ export function DepositModalProvider({ children }: { children: React.ReactNode }
     } finally {
       releaseTx();
     }
-  }, [
-    walletBalanceWei,
-    depositVettingFeeBps,
-    amount,
-    assertCanDeposit,
-    keystoreStatusForChain,
-    chainId,
-    walletChainId,
-    wagmiConfig,
-    validationError,
-    depositMinPayWei,
-    depositMinIsEstimate,
-    refetchMinAssets,
-    connectedAddress,
-    connector,
-    depositOwnerAddress,
-    yieldAvailable,
-    yieldOptIn,
-    yieldDeployment,
-    ensureInitialized,
-    exportAccount,
-    getCommittedManagers,
-    isSui,
-    isStellar,
-    stellarOwner,
-    suiSession,
-    stellarSession,
-    keyOwnedDeposit,
-    log,
-    openKeystoreRegistrationModal,
-    noteManager,
-    poolSession,
-    publicClient,
-    queryClient,
-    refreshNotes,
-    sdkError,
-    sdkReady,
-    selectedToken,
-    sendWalletTx,
-    switchChainAsync,
-    beginTx,
-    endTx,
-    payToken,
-    swapDepositActive,
-    reportDepositError,
-    createCrossChainShieldSession,
-    signTypedDataAsync,
-  ]);
+  }, [walletBalanceWei, depositVettingFeeBps, amount, assertCanDeposit, keystoreStatusForChain, chainId, walletChainId, wagmiConfig, validationError, depositMinPayWei, depositMinIsEstimate, refetchMinAssets, connectedAddress, connector, depositOwnerAddress, yieldAvailable, yieldDeployment, ensureInitialized, exportAccount, getCommittedManagers, isSui, isStellar, stellarOwner, suiSession, stellarSession, keyOwnedDeposit, log, openKeystoreRegistrationModal, noteManager, poolSession, publicClient, queryClient, refreshNotes, sdkError, sdkReady, selectedToken, sendWalletTx, switchChainAsync, beginTx, endTx, payToken, swapDepositActive, reportDepositError, createCrossChainShieldSession, signTypedDataAsync, chainConfig?.displayName, gasReserveWei, yieldOn]);
 
   // Same-tick double-press guard — see hooks/use-op-lock.ts.
-  const handleConfirm = useMemo(() => withOpLock(handleConfirmUnlocked), [withOpLock, handleConfirmUnlocked]);
+  const handleConfirm = useCallback(() => withOpLock(handleConfirmUnlocked)(), [withOpLock, handleConfirmUnlocked]);
+  useLayoutEffect(() => { handleConfirmRef.current = handleConfirm; }, [handleConfirm]);
 
   // --- Modal open/close ---
 
-  // Native mock mode: no real flow starts from the pretend account.
-  const blockMockFlow = useNativeMockBlock();
-  const openDepositModal = useCallback((options?: { tokenSymbol?: string; tokenAddress?: string; initialAmount?: string; recipientAddress?: string }) => {
+  const openDepositModal = useCallback(function openDepositModal(options?: { tokenSymbol?: string; tokenAddress?: string; initialAmount?: string; recipientAddress?: string }) {
     depositErrorReportRef.current = { phase: 'validate' };
-    if (blockMockFlow()) return;
     opEpochRef.current += 1;
     cancelPendingRelaunch();
     // The wallet-picker and seed-derivation gates are EVM session concerns; the
@@ -3681,7 +3582,6 @@ export function DepositModalProvider({ children }: { children: React.ReactNode }
     }
     setStep('deposit');
     setAmount(options?.initialAmount ? sanitizeAmountInput(options.initialAmount, initialToken.decimals) : '');
-    setDollarValue('$0.00');
     setSelectedToken(initialToken);
     setDropdownOpen(false);
     // Every MODAL deposit starts as an ordinary same-asset deposit — a
@@ -3704,7 +3604,6 @@ export function DepositModalProvider({ children }: { children: React.ReactNode }
     setTxHash(null);
     setTxChainId(null);
     reportDepositError(null);
-    setFeeExpanded(false);
     // Yield default: ON for every new deposit (explicit per-deposit opt-out).
     setYieldOptIn(true);
     // Opening the modal supersedes any inline (hub) deposit surface.
@@ -3716,7 +3615,7 @@ export function DepositModalProvider({ children }: { children: React.ReactNode }
       tokenSymbol: initialToken.symbol,
       tokenAddress: initialToken.address,
     });
-  }, [blockMockFlow, log, ensureConnected, isSui, isStellar, depositOwnerAddress, chainId, reportDepositError, openSeedDerivationModal, stellarOwner, cancelPendingRelaunch]);
+  }, [log, ensureConnected, isSui, isStellar, depositOwnerAddress, chainId, reportDepositError, openSeedDerivationModal, stellarOwner, cancelPendingRelaunch]);
 
   const closeDepositModal = useCallback(() => {
     opEpochRef.current += 1;
@@ -3753,7 +3652,7 @@ export function DepositModalProvider({ children }: { children: React.ReactNode }
   // flow, with the hub card as the surface. Same gates as openDepositModal;
   // instead of opening the modal it primes token/amount and goes straight to
   // confirm once that state has committed (the effect below).
-  const startInlineDeposit = useCallback((options: {
+  const startInlineDeposit = useCallback(function startInlineDeposit(options: {
     tokenSymbol?: string;
     tokenAddress?: string;
     initialAmount?: string;
@@ -3763,11 +3662,10 @@ export function DepositModalProvider({ children }: { children: React.ReactNode }
     poolChainId?: number;
     poolVettingFeeBps?: number;
     recipientAddress?: string;
-  }) => {
+  }) {
     // A new launch supersedes any relaunch still parked from an earlier one.
     depositErrorReportRef.current = { phase: 'validate' };
     cancelPendingRelaunch();
-    if (blockMockFlow()) return;
     if (!isSui) {
       if (!ensureConnected()) return;
       if (!keysReadyRef.current) {
@@ -3861,7 +3759,6 @@ export function DepositModalProvider({ children }: { children: React.ReactNode }
     }
     setStep('deposit');
     setAmount(primedAmount);
-    setDollarValue('$0.00');
     setSelectedToken(initialToken);
     setDropdownOpen(false);
     // Every deposit starts as an ordinary same-asset deposit unless the hub
@@ -3903,7 +3800,6 @@ export function DepositModalProvider({ children }: { children: React.ReactNode }
     setTxHash(null);
     setTxChainId(null);
     reportDepositError(null);
-    setFeeExpanded(false);
     setYieldOptIn(true);
     setIsOpen(false);
     setInlineActive(true);
@@ -3917,7 +3813,7 @@ export function DepositModalProvider({ children }: { children: React.ReactNode }
       amount: primedAmount,
       forAnotherAddress: recipient !== null,
     });
-  }, [blockMockFlow, log, ensureConnected, isSui, isStellar, openSeedDerivationModal, chainId, keyOwnedDeposit, availableTokens, reportDepositError, depositOwnerAddress, stellarOwner, cancelPendingRelaunch]);
+  }, [log, ensureConnected, isSui, isStellar, openSeedDerivationModal, chainId, keyOwnedDeposit, availableTokens, reportDepositError, depositOwnerAddress, stellarOwner, cancelPendingRelaunch]);
 
   // Bridge delivery tracking for a cross-chain shield. Deliberately the same
   // shape as the swap modal's tracker (shared constants, shared terminal rule),
@@ -4060,7 +3956,7 @@ export function DepositModalProvider({ children }: { children: React.ReactNode }
     crossChainPoolIdRef.current = null;
     setInlineActive(false);
     setStep('deposit');
-    reportDepositError(null);
+    setDepositError(null);
     setTxHash(null);
     setTxChainId(null);
     setDepositRecipient(null);
@@ -4133,10 +4029,10 @@ export function DepositModalProvider({ children }: { children: React.ReactNode }
   useEffect(() => {
     const pending = pendingInlineConfirmRef.current;
     if (!pending || !inlineActive) return;
-    if (minPending) return; // the price or the pool minimum is still loading; try again on the next render
+    if (minPending) return; // the pool minimum is still loading; try again on the next render
     if (selectedToken.address !== pending.tokenAddress || amount !== pending.amount || depositRecipient !== pending.recipient) return;
     pendingInlineConfirmRef.current = null;
-    void handleConfirm();
+    void handleConfirmRef.current();
   });
 
   useEffect(() => {
@@ -4164,10 +4060,7 @@ export function DepositModalProvider({ children }: { children: React.ReactNode }
   const handleAmountChange = useCallback((text: string) => {
     const sanitized = sanitizeAmountInput(text, selectedToken.decimals);
     setAmount(sanitized);
-    const num = parseFloat(sanitized) || 0;
-    const usdValue = num * tokenPrice;
-    setDollarValue(formatUsdPrecise(usdValue));
-  }, [tokenPrice, selectedToken.decimals]);
+  }, [selectedToken.decimals]);
 
   // --- Token selection handler ---
 
@@ -4179,10 +4072,7 @@ export function DepositModalProvider({ children }: { children: React.ReactNode }
     // survive past the input clamp and shift by a smallest unit at parse time.
     const clamped = sanitizeAmountInput(amount, token.decimals);
     if (clamped !== amount) setAmount(clamped);
-    const num = parseFloat(clamped) || 0;
-    // Price will be updated reactively via the query
-    setDollarValue(formatUsdPrecise(num * tokenPrice));
-  }, [amount, tokenPrice]);
+  }, [amount]);
 
   // --- Explorer URL ---
 
@@ -4196,7 +4086,7 @@ export function DepositModalProvider({ children }: { children: React.ReactNode }
 
   // --- Computed values for review/loading/success ---
   const depositAmountFormatted = `${formatAmountText(amount, selectedToken.decimals)} ${displayTokenSymbol(selectedToken.symbol)}`;
-  const depositDollarValue = `~${formatUsdPrecise(enteredAmount * tokenPrice)}`;
+
   // The opt-out fee (Q1) is only ever surfaced when it is BOTH configured and
   // actually enforced on-chain — never advertise a fee no transaction charges
   // (codex finding 4). Until then the fee is 0 and the re-total is a no-op.
@@ -4208,7 +4098,7 @@ export function DepositModalProvider({ children }: { children: React.ReactNode }
     effectiveOptOutFee,
   );
   const totalCostFormatted = `${totalCostAmount} ${displayTokenSymbol(selectedToken.symbol)}`;
-  const totalCostDollarValue = `~${formatUsdPrecise(totalCostAmount * tokenPrice)}`;
+  const totalCostDollarValue = totalCostAmount > 0 && tokenPrice <= 0 ? depositPricesLoading ? '…' : '' : formatUsdPrecise(totalCostAmount * tokenPrice);
   const feePricing = useFeePricing(chainId);
   const swapRoute = swapConfirm?.route ?? null;
   const depositFeeBreakdown = useMemo(() => {
@@ -4318,6 +4208,7 @@ export function DepositModalProvider({ children }: { children: React.ReactNode }
   }), [openDepositModal, closeDepositModal, isOpen, startInlineDeposit, resetInlineDeposit, flow]);
 
   return (
+    <OpenDepositContext.Provider value={openDepositModal}>
     <DepositModalContext.Provider value={contextValue}>
       {children}
       <LinkLeaveConfirm
@@ -4330,49 +4221,39 @@ export function DepositModalProvider({ children }: { children: React.ReactNode }
         onCancel={() => setClaimLeavePending(null)}
         testID="claim-link-leave-confirm"
       />
-      {sheetVisible && (
-        <View
+      <Modal visible={sheetVisible} transparent animationType="fade" onRequestClose={requestCloseDepositModal}>
+        <LazyModalBody>{() => <View
           // justify branches are mutually exclusive: co-active `justify-center`+`justify-end`
           // resolve by CSS file order on web (center wins) — old style array was later-wins (end).
-          className={`inset-0 z-[999999] items-center ${isSheet ? 'justify-end' : 'justify-center'}`}
+          className={`flex-1 inset-0 z-[999999] items-center ${isSheet ? 'justify-end' : 'justify-center'}`}
           // nw-keep(platform-css): web-only position:fixed to anchor the backdrop over scrolling content (empty on native)
           style={WEB_FIXED_POSITION}
         >
           <HubErrorBoundary onRetry={closeDepositModal}>
-          {/* Blur overlay */}
+          {/* Shared modal scrim */}
           <Pressable
-            className={`absolute inset-0 ${isDark ? 'bg-[rgba(0,0,0,0.6)]' : 'bg-[rgba(255,255,255,0.6)]'}`}
-            // nw-keep(platform-css): web-only backdrop blur filter (empty on native)
-            style={WEB_BLUR_BACKDROP}
+            className="absolute inset-0 bg-overlay"
             onPress={requestCloseDepositModal}
           />
 
           {/* Modal — bottom drawer on mobile, centered card on desktop */}
-          <Animated.View
+          <View
             className={`relative items-center overflow-hidden border ${isSheet ? 'rounded-t-card rounded-b-none border-b-0' : 'rounded-card'} ${
-              isSheet ? 'w-full max-w-full' : isMobile ? 'w-[95%] max-w-[95%]' : step === 'deposit' ? 'w-[580px] max-w-[95%]' : 'w-[504px] max-w-[95%]'
+              isSheet ? 'w-full max-w-full' : isMobile ? 'w-[95%] max-w-[95%]' : step === 'deposit' ? 'w-[504px] max-w-[95%]' : 'w-[504px] max-w-[95%]'
             } ${
               isSheet ? 'px-[16px] py-[24px] pt-[28px] mb-0' : isMobile ? 'px-[16px] py-[24px]' : step === 'deposit' ? 'px-[24px] py-[36px]' : 'p-[40px]'
             } ${step === 'deposit' ? 'gap-[16px]' : 'gap-[20px]'} ${
-              step === 'loading' || step === 'success' ? 'justify-center' : step === 'deposit' && isRoomy ? 'min-h-[560px] justify-start' : ''
+              step === 'loading' || step === 'success' ? 'justify-center' : step === 'deposit' ? 'justify-start' : ''
             } bg-card-background border-border`}
-            // nw-keep(animated): opacity + slide/scale transform are Animated driven by sheetAnim
             // nw-keep(measured-or-inset): deposit-step viewport cap is a runtime measured height
             style={{
-              opacity: sheetAnim,
-              transform: isSheet
-                ? [{ translateY: sheetAnim.interpolate({ inputRange: [0, 1], outputRange: [420, 0] }) }]
-                : [{ scale: sheetAnim.interpolate({ inputRange: [0, 1], outputRange: [0.97, 1] }) }],
               ...(step === 'deposit' ? { maxHeight: depositCardMaxHeight(height) } : null),
             }}
           >
             {isSheet && <View className="absolute top-[10px] self-center w-[44px] h-[4px] rounded-control z-[10] bg-border" />}
             {/* Close Button */}
 
-            <Pressable className="absolute top-[11px] right-[11px] w-[24px] h-[24px] items-center justify-center z-[10]" onPress={requestCloseDepositModal}>
-              {/* nw-keep(data-color): close glyph stroke is the text theme token into the SVG icon prop */}
-              <CloseIcon color={colors.text} />
-            </Pressable>
+            <ModalCloseButton floating onPress={requestCloseDepositModal} />
 
             {step === 'deposit' && (
               /* Input step scrolls inside the viewport-capped card so short
@@ -4383,102 +4264,35 @@ export function DepositModalProvider({ children }: { children: React.ReactNode }
                 showsVerticalScrollIndicator={false}
               >
                 {/* Title */}
-                <Text className="text-[24px] text-center w-full text-text font-pp-sans-bold">
-                  Make a deposit
-                </Text>
+                <ModalTitle>
+                  Shield
+                </ModalTitle>
 
-                {/* Token selector — ONE trigger that opens the combined
-                    token + network modal (CoW-style). Presentation polish
-                    (80be0d8): richer token cluster (symbol + name) and a
-                    chain chip, so the trigger reads like the selector rows.
-                    Behavior unchanged. Tap still opens the same selector. */}
-                <View className="w-full">
-                  <Pressable
-                    className="w-full h-[52px] border border-border rounded-control flex-row items-center px-[16px] py-[8px] gap-[12px] bg-card-background"
-                    onPress={() => setDropdownOpen(true)}
-                    testID="deposit-token-selected"
-                    accessibilityRole="button"
-                    accessibilityLabel={`Deposit token: ${selectedToken.symbol}`}
-                  >
-                    <View className="flex-1 flex-row items-center gap-[8px]">
-                      <TokenNetworkIcon symbol={selectedToken.symbol} size={24} chainId={isStellar ? STELLAR_TESTNET_ID : isSuiChain ? SUI_TESTNET_ID : chainId} />
-                      <View>
-                        <Text className={`text-[16px] leading-[18px] font-pp-medium ${selectedToken ? 'text-text' : 'text-[#B8BBBF]'}`}>
-                          {displayTokenSymbol(selectedToken.symbol)}
-                        </Text>
-                        {TOKEN_NAMES[selectedToken.symbol] ? (
-                          <Text className="text-[11px] leading-[13px] text-text-secondary font-pp-regular">
-                            {TOKEN_NAMES[selectedToken.symbol]}
-                          </Text>
-                        ) : null}
-                      </View>
-                    </View>
-                    <View className="flex-row items-center gap-[4px] px-[8px] py-[4px] border border-border-light rounded-control">
-                      <Text className="text-[12px] leading-[12px] text-text-secondary font-pp-regular">
-                        {chainDisplayName}
-                      </Text>
-                      {/* The NETWORK mark, so it must be a ChainLogo. This was a
-                          TokenNetworkIcon hardcoded to 'ETH', i.e. Ethereum's
-                          ASSET mark standing in for every chain: Sepolia lost
-                          its testnet band, and Optimism / Citrea / BNB all read
-                          as Ethereum here even though the label beside them said
-                          otherwise (Pat, 2026-08-28). */}
-                      <ChainLogo chain={chainLogoChainFor(isStellar ? STELLAR_TESTNET_ID : isSuiChain ? SUI_TESTNET_ID : chainId)} size={18} />
-                    </View>
-                    <CaretDownIcon color={colors.text} />
-                  </Pressable>
-                </View>
-
-                {/* Input Section */}
-                <View className="w-full gap-[4px]">
-                  <View className={`w-full border rounded-control p-[16px] flex-row justify-between bg-card-background ${isMobile ? 'min-h-[104px] h-auto items-start' : 'h-[87px] items-end'} ${validationError && !minPending ? 'border-[#E53935]' : 'border-border-light'}`}>
-                    <View className="gap-[6px] flex-1 min-w-0">
-                      <TextInput
-                        className={`text-[24px] p-0 m-0 font-pp-regular ${amount ? 'text-text' : 'text-[#999999]'}`}
-                        // nw-keep(platform-css): web-only outlineStyle:'none' to drop the focus ring (empty on native)
-                        style={WEB_NO_OUTLINE}
-                        value={amount}
-                        placeholder="0"
-                        placeholderTextColor="#999999"
-                        onChangeText={handleAmountChange}
-                        keyboardType="numeric"
-                      />
-                      <Text className="text-[14px] text-[#999999] font-pp-regular">
-                        {dollarValue}
-                      </Text>
-                    </View>
-                    <View className={`items-end justify-start gap-[4px] shrink-0 ${isMobile ? 'max-w-[92px]' : 'max-w-[110px]'}`}>
-                      <Text className="text-[14px] leading-[16px] text-[#999999] font-pp-regular">
-                        Bal:
-                      </Text>
-                      <Text className="text-[14px] leading-[16px] text-[#999999] text-right font-pp-regular">
-                        {walletBalanceFormatted}
-                      </Text>
-                    </View>
+                <AmountPanel compact={isMobile} className="w-full" invalid={!!validationError && !checkingMinimum} focusWithin>
+                  <AmountPanelHeader><AmountPanelLabel>You shield</AmountPanelLabel></AmountPanelHeader>
+                  <View className="flex-row items-center justify-between gap-[8px]">
+                    <AmountInput
+                      compact={isMobile} className="min-w-0 flex-1"
+                      value={amount}
+                      onChangeText={handleAmountChange} testID="deposit-amount-input"
+                    />
+                    <AssetSelector symbol={selectedToken.symbol} chainId={isStellar ? STELLAR_TESTNET_ID : isSuiChain ? SUI_TESTNET_ID : chainId}
+                      onPress={() => setDropdownOpen(true)} testID="deposit-token-selected" accessibilityLabel={`Deposit token: ${selectedToken.symbol}`} />
                   </View>
-                  {/* Quick-amount presets */}
-                  <View className="flex-row flex-wrap gap-[8px] mt-[10px]">
-                    {(selectedToken.isNative ? QUICK_AMOUNTS_NATIVE : QUICK_AMOUNTS_STABLE).map((preset) => {
-                      const active = amount === preset;
-                      return (
-                        <Pressable
-                          key={preset}
-                          className={`px-[12px] py-[6px] rounded-[8px] border ${active ? 'border-tint' : 'border-border-light'}`}
-                          // nw-keep(data-color): active chip fill is the tint theme token at 22 (13%) alpha — no className path; inactive is transparent (default)
-                          style={active ? { backgroundColor: `${colors.tint}22` } : undefined}
-                          onPress={() => handleAmountChange(preset)}
+                  <View className="flex-row flex-wrap items-center justify-between gap-[8px]">
+                    <AmountMetadata><FigureText text={dollarValue} /></AmountMetadata>
+                    <View className="flex-row items-center gap-[4px]"><AmountMetadata>Wallet balance</AmountMetadata>{walletBalanceLoading ? <Skeleton width={96} height={20} accessibilityLabel="Loading wallet balance" /> : <AmountMetadata primary>{walletBalanceFormatted}</AmountMetadata>}</View>
+                  </View>
+                  <View className="flex-row flex-wrap gap-[6px]">
+                    {(selectedToken.isNative ? QUICK_AMOUNTS_NATIVE : QUICK_AMOUNTS_STABLE).map((preset) => (
+                      <AmountPreset key={preset} onPress={() => handleAmountChange(preset)}
                         >
-                          <Text className={`text-[13px] font-pp-regular ${active ? 'text-tint' : 'text-text'}`}>
-                            {formatQuickAmount(preset)}
-                          </Text>
-                        </Pressable>
-                      );
-                    })}
+                        {compactAmountLabel(preset)}
+                      </AmountPreset>
+                    ))}
                   </View>
-                  <Text className={`text-[12px] font-pp-regular ${validationError ? (minPending ? 'text-text-muted' : 'text-[#E53935]') : 'text-transparent'}`}>
-                    {shareText(validationError) || ' '}
-                  </Text>
-                </View>
+                </AmountPanel>
+                {validationError && !checkingMinimum ? <FieldFeedback className="w-full">{shareText(validationError)}</FieldFeedback> : null}
 
                 {/* "Pay with" (guide flow 1) — swap a wallet token into this
                     deposit in one transaction. Shown when the master flag is on
@@ -4496,7 +4310,7 @@ export function DepositModalProvider({ children }: { children: React.ReactNode }
                       )}
                     </View>
                     <Pressable
-                      className="w-full flex-row items-center gap-[10px] rounded-control border border-border-light bg-card-background px-[14px] py-[11px]"
+                      className="interaction-feedback w-full flex-row items-center gap-[10px] rounded-control border border-border-light bg-card-background px-[14px] py-[11px]"
                       onPress={() => setPayDropdownOpen(true)}
                       testID="deposit-pay-with"
                     >
@@ -4547,7 +4361,7 @@ export function DepositModalProvider({ children }: { children: React.ReactNode }
                       symbol={selectedToken.symbol}
                     />
                     <Text className="text-[14px] leading-[18px] text-text font-pp-bold">
-                      Total: {totalCostFormatted} ({totalCostDollarValue})
+                      Total: {totalCostFormatted}{!!totalCostDollarValue && <> (<FigureText text={totalCostDollarValue} />)</>}
                     </Text>
                   </View>
                 )}
@@ -4556,9 +4370,9 @@ export function DepositModalProvider({ children }: { children: React.ReactNode }
 
                 {/* Price Fetch Error */}
                 {priceError && (
-                  <Text className="text-[12px] font-pp-regular text-[#E5A035]">
+                  <FieldFeedback tone="warning">
                     Unable to fetch {displayTokenSymbol(selectedToken.symbol)} price. USD values may be inaccurate.
-                  </Text>
+                  </FieldFeedback>
                 )}
 
 
@@ -4573,36 +4387,23 @@ export function DepositModalProvider({ children }: { children: React.ReactNode }
                 )}
 
                 {/* Deposit button — straight to confirm, no review step. */}
-                <View className="w-full items-center pt-[16px]">
-                  <Pressable
-                    className={`border rounded-control px-[20px] py-[10px] items-center justify-center bg-card-background ${canReview ? 'border-[#B8BBBF] opacity-100' : 'border-[#E6E6E6] opacity-50'}`}
-                    onPress={() => {
-                      if (canReview) {
-                        reportDepositError(null);
-                        void handleConfirm();
-                      }
-                    }}
-                    disabled={!canReview}
-                  >
-                    <Text className="text-[14px] text-text font-pp-medium">
-                      Deposit
-                    </Text>
-                  </Pressable>
-                </View>
+                <ActionButton className="w-full" disabled={!canReview}
+                  onPress={() => {
+                    if (canReview) {
+                      reportDepositError(null);
+                      void handleConfirmRef.current();
+                    }
+                  }}>
+                  {checkingMinimum ? 'Checking minimum…' : Number(amount) > 0 ? `Shield ${displayTokenSymbol(selectedToken.symbol)}` : 'Enter an amount'}
+                </ActionButton>
               </ScrollView>
             )}
 
             {step === 'loading' && (
               <>
-                <Text className="text-[24px] text-center w-full text-text font-pp-sans-bold">
-                  Depositing
-                </Text>
-
-                {/* Staged tracker instead of the old spinner: the phase is
-                    derived from the real status message (Prepare → Prove →
-                    Submit → Confirm), so the row always says where the flow
-                    actually is. */}
-                <FlowProgress message={loadingMessage} chainId={chainId} />
+                <ModalTitle>Shielding</ModalTitle>
+                {swapConfirm ? <DepositSwapSummary quote={swapConfirm.display} /> : <OperationSummary label="Deposit amount" amount={depositAmountFormatted} />}
+                {!swapConfirm && !storageConfirm && <FlowProgress message={loadingMessage} chainId={chainId} />}
 
                 {/* Route cost, once the quote exists: the wallet is about to ask
                     for an amount of the pay token the user never typed. */}
@@ -4617,17 +4418,6 @@ export function DepositModalProvider({ children }: { children: React.ReactNode }
                     the user accepts the input amount they never typed. */}
                 {swapConfirm ? (
                   <View className="w-full gap-[10px] rounded-control border border-border-light p-[16px]">
-                    <View className="flex-row flex-wrap items-center justify-between gap-[8px]">
-                      <Text className="text-[13px] text-text-secondary font-pp-medium">You pay (est.)</Text>
-                      <Text className="text-[13px] text-text font-pp-bold">
-                        {swapConfirm.display.inputAmountText}
-                        {swapConfirm.display.inputAmountUSD ? ` · ${swapConfirm.display.inputAmountUSD}` : ''}
-                      </Text>
-                    </View>
-                    <View className="flex-row flex-wrap items-center justify-between gap-[8px]">
-                      <Text className="text-[13px] text-text-secondary font-pp-medium">You shield</Text>
-                      <Text className="text-[13px] text-text font-pp-regular">{swapConfirm.display.depositAmountText}</Text>
-                    </View>
                     {swapConfirm.display.durationText ? (
                       <View className="flex-row flex-wrap items-center justify-between gap-[8px]">
                         <Text className="text-[13px] text-text-secondary font-pp-medium">Estimated time</Text>
@@ -4644,94 +4434,61 @@ export function DepositModalProvider({ children }: { children: React.ReactNode }
                       {SWAP_DEPOSIT_REFUND_NOTE}
                     </Text>
                     <FeeWarning breakdown={depositFeeBreakdown} testID="deposit-route-fee-warning" />
-                    <View className="flex-row flex-wrap gap-[10px]">
-                      <Pressable
-                        className="min-w-[100px] items-center rounded-control border border-border-light px-[16px] py-[10px]"
+                    <OperationActions className="flex-row flex-wrap gap-[10px]">
+                      <SecondaryButton
+                        compact
                         onPress={() => { const { resolve } = swapConfirm; setSwapConfirm(null); resolve(false); }}
                       >
-                        <Text className="text-[13px] text-text font-pp-medium">Cancel</Text>
-                      </Pressable>
-                      <Pressable
-                        className="min-w-[140px] grow items-center rounded-control bg-button-primary px-[16px] py-[10px]"
+                        Cancel
+                      </SecondaryButton>
+                      <ActionButton
+                        className="flex-1"
                         onPress={() => { const { resolve } = swapConfirm; setSwapConfirm(null); resolve(true); }}
                       >
-                        <Text className="text-[13px] text-button-primary-text font-pp-medium">Confirm and sign</Text>
-                      </Pressable>
-                    </View>
+                        Confirm and sign
+                      </ActionButton>
+                    </OperationActions>
                   </View>
                 ) : null}
                 {/* Unsaved-claim warning: this browser could not store the
                     recipient's claim link. The chain has the backup; the user
                     decides whether to go on without the local copy. */}
                 {storageConfirm ? (
-                  <View className="w-full gap-[10px] rounded-control border border-warning bg-warning-bg p-[16px]">
-                    <Text className="text-[13px] text-warning font-pp-medium">{UNSAVED_CLAIM_WARNING.title}</Text>
+                  <NoticeSurface tone="warning" className="w-full gap-[10px] p-[16px]">
+                    <FieldFeedback tone="warning">{UNSAVED_CLAIM_WARNING.title}</FieldFeedback>
                     <Text className="text-[12px] leading-[16px] text-text-secondary font-pp-regular">{UNSAVED_CLAIM_WARNING.body}</Text>
-                    <View className="flex-row flex-wrap gap-[10px]">
-                      <Pressable
-                        className="min-w-[100px] items-center rounded-control border border-border-light px-[16px] py-[10px]"
+                    <OperationActions className="flex-row flex-wrap gap-[10px]">
+                      <SecondaryButton
+                        compact
                         onPress={() => { const { resolve } = storageConfirm; setStorageConfirm(null); resolve(false); }}
                       >
-                        <Text className="text-[13px] text-text font-pp-medium">{UNSAVED_CLAIM_WARNING.cancel}</Text>
-                      </Pressable>
-                      <Pressable
-                        className="min-w-[140px] grow items-center rounded-control bg-button-primary px-[16px] py-[10px]"
+                        {UNSAVED_CLAIM_WARNING.cancel}
+                      </SecondaryButton>
+                      <ActionButton
+                        className="flex-1"
                         onPress={() => { const { resolve } = storageConfirm; setStorageConfirm(null); resolve(true); }}
                       >
-                        <Text className="text-[13px] text-button-primary-text font-pp-medium">{UNSAVED_CLAIM_WARNING.proceed}</Text>
-                      </Pressable>
-                    </View>
-                  </View>
+                        {UNSAVED_CLAIM_WARNING.proceed}
+                      </ActionButton>
+                    </OperationActions>
+                  </NoticeSurface>
                 ) : null}
 
-                <View className="items-center gap-[5px]">
-                  <Text className="text-[24px] text-text font-pp-regular">
-                    {depositAmountFormatted}
-                  </Text>
-                </View>
-
                 {txHash && explorerUrl ? (
-                  <View className="flex-row items-center gap-[6px]">
-<Pressable onPress={() => Linking.openURL(explorerUrl)}>
-                    <Text className="text-[14px] text-[#3B82F6] underline font-pp-medium">
-                      {explorerIsSui ? 'View on Explorer' : `View on ${getExplorerName(explorerChainId)}`}
-                    </Text>
-                  </Pressable>
-                    <ExplorerPrivacyHint explorerName={explorerIsSui ? 'SuiVision' : getExplorerName(explorerChainId)} />
-                  </View>
+                  <ReceiptExplorerLink url={explorerUrl} label={explorerIsSui ? 'View on Explorer' : `View on ${getExplorerName(explorerChainId)}`}
+                    explorerName={explorerIsSui ? 'SuiVision' : getExplorerName(explorerChainId)} />
                 ) : null}
               </>
             )}
 
             {step === 'success' && (
               <>
-                <Text className="text-[24px] text-center w-full text-text font-pp-sans-bold">
-                  Deposit Successful
-                </Text>
-
-                <View className="items-center gap-[16px] py-[20px]">
-                  <CheckCircleIcon color={colors.success} />
-                  <Text className="text-[16px] text-center text-success font-pp-medium">
-                    Transaction submitted
-                  </Text>
-                </View>
-
-                <View className="items-center gap-[5px]">
-                  <Text className="text-[24px] text-text font-pp-regular">
-                    {depositAmountFormatted}
-                  </Text>
-                  <Text className="text-[14px] text-[#737373] font-pp-regular">
-                    {depositRecipient
-                      // A blind deposit announces nothing on chain, so the
-                      // usual "they will find it" line would be a lie: without
-                      // the link below there is no next sync that finds this.
-                      ? claimReceiptUrl
-                        ? `deposited for ${shortAddress(depositRecipient)}. Send them the claim link below so they can receive it`
-                        : `deposited for ${shortAddress(depositRecipient)}. They can discover it on their next sync`
-                      : 'deposited to Privacy Pool'}
-                  </Text>
+                <ModalTitle>Shield</ModalTitle>
+                <View className="w-full gap-[10px]">
+                  <DepositReceipt amount={depositAmountFormatted} recipient={depositRecipient}
+                    destination={flow.crossChainDestination} needsReview={!isSui} hasClaimLink={!!claimReceiptUrl} />
                   {preparedYieldExitDisclosure ? (
-                    <Text className="max-w-[340px] text-center text-[12px] leading-[17px] text-text-secondary font-pp-regular">
+                    <Text className="text-[12px] leading-[17px] text-text-secondary font-pp-regular">
                       {preparedYieldExitDisclosure}
                     </Text>
                   ) : null}
@@ -4742,14 +4499,15 @@ export function DepositModalProvider({ children }: { children: React.ReactNode }
                      small bordered button under the receipt was easy to miss,
                      and nothing else gets the recipient their money. */
                   <View className="w-full gap-[10px] rounded-control border border-border bg-background-secondary p-[14px]">
-                    <Text className="text-center text-[13px] leading-[19px] text-text font-pp-medium">
+                    <Text className="text-[13px] leading-[19px] text-text font-pp-medium">
                       {CLAIM_LINK_INSTRUCTION}
                     </Text>
-                    <Text numberOfLines={1} className="text-center text-[12px] text-text-secondary font-pp-regular" testID="deposit-claim-link-preview">
+                    <Text numberOfLines={1} className="text-[12px] text-text-secondary font-pp-regular" testID="deposit-claim-link-preview">
                       {previewNoteReceiptUrl(claimReceiptUrl)}
                     </Text>
-                    <Pressable
-                      className="w-full items-center justify-center rounded-control bg-button-primary px-[16px] py-[14px]"
+                    <OperationActions>
+                      <ActionButton
+                      className="w-full"
                       testID="deposit-copy-claim-link"
                       onPress={() => {
                         void (async () => {
@@ -4761,57 +4519,33 @@ export function DepositModalProvider({ children }: { children: React.ReactNode }
                         })();
                       }}
                     >
-                      <Text className="text-[15px] text-button-primary-text font-pp-semi-bold">
+
                         {claimLinkCopied ? 'Copied ✓' : 'Copy claim link'}
-                      </Text>
-                    </Pressable>
+
+                      </ActionButton>
+                    </OperationActions>
                   </View>
                 ) : null}
 
                 {stellarLabelRetry ? <StellarLabelRetryNotice retry={stellarLabelRetry.retry} /> : null}
 
                 {txHash && explorerUrl ? (
-                  <View className="flex-row items-center gap-[6px]">
-<Pressable onPress={() => Linking.openURL(explorerUrl)}>
-                    <Text className="text-[14px] text-[#3B82F6] underline font-pp-medium">
-                      {explorerIsSui ? 'View on Explorer' : `View on ${getExplorerName(explorerChainId)}`}
-                    </Text>
-                  </Pressable>
-                    <ExplorerPrivacyHint explorerName={explorerIsSui ? 'SuiVision' : getExplorerName(explorerChainId)} />
-                  </View>
+                  <ReceiptExplorerLink url={explorerUrl} label={explorerIsSui ? 'View on Explorer' : `View on ${getExplorerName(explorerChainId)}`}
+                    explorerName={explorerIsSui ? 'SuiVision' : getExplorerName(explorerChainId)} />
                 ) : null}
 
-                <View className="flex-row gap-[12px] items-center">
-                  <Pressable
-                    className="border rounded-control px-[20px] py-[10px] items-center justify-center border-[#B8BBBF] bg-card-background"
-                    onPress={requestCloseDepositModal}
-                  >
-                    <Text className="text-[14px] text-text font-pp-medium">
-                      Done
-                    </Text>
-                  </Pressable>
-                </View>
+                <OperationActions className="flex-row gap-[12px] items-center">
+                  {claimReceiptUrl
+                    ? <SecondaryButton onPress={requestCloseDepositModal}>Done</SecondaryButton>
+                    : <ActionButton onPress={requestCloseDepositModal}>Done</ActionButton>}
+                </OperationActions>
               </>
             )}
 
-            {/* Footer */}
-            <View className="flex-row items-center gap-[16px]">
-              <Pressable onPress={() => Linking.openURL(DEPOSIT_FAQ_URL)}>
-                <Text className="text-[12px] text-[#4D4D4D] font-pp-regular">
-                  FAQ
-                </Text>
-              </Pressable>
-              <View className="w-[1px] h-[12px] bg-[#4D4D4D]" />
-              <Pressable onPress={() => Linking.openURL(SUPPORT_TELEGRAM_URL)} testID="deposit-support-telegram">
-                <Text className="text-[12px] text-[#4D4D4D] font-pp-regular">
-                  Telegram
-                </Text>
-              </Pressable>
-            </View>
-          </Animated.View>
+          </View>
           </HubErrorBoundary>
-        </View>
-      )}
+        </View>}</LazyModalBody>
+      </Modal>
 
       {/* Token picker — a layer ON TOP of the deposit modal: full-screen on
           phones, centered card on desktop. Search, paste-any-address (resolved
@@ -4884,5 +4618,6 @@ export function DepositModalProvider({ children }: { children: React.ReactNode }
         />
       )}
     </DepositModalContext.Provider>
+    </OpenDepositContext.Provider>
   );
 }
