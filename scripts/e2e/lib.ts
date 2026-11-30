@@ -589,8 +589,7 @@ export async function waitForText(page: Page, re: RegExp, timeoutMs: number): Pr
 /** Unlock through balances without creating an extra deposit. */
 export async function forceUnlock(page: Page): Promise<boolean> {
   const url = new URL(page.url());
-  if (url.pathname !== '/') await page.goto(`${BASE}/?panel=balances`, { waitUntil: 'domcontentloaded' });
-  else if (url.searchParams.get('panel') !== 'balances') await page.getByTestId('home-door-mine').click();
+  if (url.pathname !== '/') await page.goto(`${BASE}/`, { waitUntil: 'domcontentloaded' });
   await page.getByTestId('my-privacy-pools-card').waitFor();
   if (await unlockIfPrompted(page)) return true;
   const sync = page.getByRole('button', { name: 'Sync balances', exact: true }).filter({ visible: true }).first();

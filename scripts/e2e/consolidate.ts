@@ -91,7 +91,6 @@ try {
   }
   const expected = await poll(candidate, Boolean, `${MIN_CONSOLIDATION_INPUTS} approved notes of one lineage were not discovered`);
   const before = (await notes()).filter(n => n.status === 'ACTIVE').length;
-  if (new URL(page.url()).searchParams.get('panel') !== 'balances') await page.getByTestId('home-door-mine').click();
   const link = page.locator('[data-testid^="consolidate-"]:visible').first();
   await link.waitFor();
   assert.equal(await link.innerText(), 'Consolidate notes');
