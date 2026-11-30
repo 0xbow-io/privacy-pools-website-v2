@@ -1,3 +1,10 @@
+import { FigureText, InlineFigureSkeleton } from '@/components/ui/share-figure';
+import { Skeleton, SkeletonGroup } from '@/components/ui/skeleton';
+import { SearchField } from '@/components/ui/form-controls';
+import { PickerRow, PickerSheetFrame, PICKER_ROW_INSET as TOKEN_ROW_INSET, pickerRowClass } from './picker-sheet-frame';
+import { SelectorTrigger } from '@/components/ui/selector-trigger';
+import { MenuOption, MenuSurface, optionLabelColor } from '@/components/ui/menu-controls';
+import { AppIcon } from '@/components/ui/app-icon';
 // RULE (Pat 2026-10-21): underlying is DISPLAY ONLY. All maths, MAX,
 // amounts, validation, quotes, relayer and on-chain values stay in shares
 // (exact strings/bigints). Never convert an amount to underlying and back,
@@ -9,14 +16,9 @@
 // MAX retains the original exact shares. USD edits use an exact decimal price
 // in that same boundary. No other operation converts display back.
 import { useBalanceDisplay } from '@/hooks/use-balance-display';
-import { ShareCountHint } from '@/components/pools/share-count-hint';
 import { poolDisplayLabel } from '@/config/pool-paths';
-import React, { useCallback, useMemo, useState } from 'react';
-import { CloseIcon } from '@/components/ui/modal-icons';
-import Ionicons from '@expo/vector-icons/Ionicons';
-import { FlatList, Platform, Pressable, ScrollView, Text, TextInput, View, useWindowDimensions } from 'react-native';
-import type { ViewStyle } from 'react-native';
-import Svg, { Path } from 'react-native-svg';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { FlatList, Platform, Pressable, ScrollView, Text, View } from 'react-native';
 import { useQuery } from '@tanstack/react-query';
 import { useAccount, useConfig, useReadContract, useReadContracts } from 'wagmi';
 import { getBalance } from 'wagmi/actions';
@@ -28,13 +30,12 @@ import { useTheme } from '@/components/theme-provider';
 import { ChainLogo, chainLogoChainFor } from '@/components/ui/chain-logo';
 import { TokenNetworkIcon } from '@/components/ui/token-network-icon';
 import { COMING_SOON_ASSET_SUBTITLE, displayTokenSymbol, isShareSymbol, LEGACY_ASSET_SUBTITLE, shareSubtitle, wrapsIntoShareSubtitle } from '@/services/share-display';
-import { getKnownTokenMetadata } from '@/config/tokens';
+import { getKnownTokenMetadata , formatTokenBalance } from '@/config/tokens';
 import { DEPOSITS_PAUSED_SUBTITLE, getConfiguredDepositRouteForPayToken } from '@/config/yield';
 import { useShareYield } from '@/hooks/use-share-yield';
 import { formatApyPercent } from '@/services/share-yield';
 import { getChainConfig, supportedChainIds } from '@/config/chains';
 import { holdingsChainName } from '@/services/wallet-tokens';
-import { formatTokenBalance } from '@/config/tokens';
 import { usePools } from '@/components/pools-provider';
 import { intentSwapsEnabledForChain } from '@/config/intent-swaps';
 import { useAllChainsPriceMap } from '@/hooks/use-all-chains-price-map';
@@ -50,7 +51,7 @@ import { isListedTokenAddressOnChain } from '@/services/token-sheet-address';
  * states its own.
  *
  * EVERY figure here is real — nothing is fabricated, and a value we cannot
- * source is rendered as "—" rather than a zero:
+ * source is omitted rather than shown as a zero:
  *   - pool support      → the `tokens` prop, i.e. the caller's per-chain asset
  *                         config (deposit modal `availableTokens`).
  *   - swap route        → `intentSwapsEnabledForChain` (config/intent-swaps.ts,
@@ -65,10 +66,8 @@ import { isListedTokenAddressOnChain } from '@/services/token-sheet-address';
  *   - USD prices        → services/price-service `getAllPrices()`, i.e. the ASP
  *                         `/global/public/token-prices` feed (+ the existing
  *                         Alchemy fallback for testnet zeros). Used only to
- *                         ORDER the rows now — a token with no price sorts
- *                         alphabetically. The USD figure is no longer shown:
- *                         it restated the balance above it in another unit,
- *                         where the shielded balance is what informs the pick.
+ *                         order wallet rows and show their USD value. Unknown
+ *                         prices are omitted; shielded mode shows private holdings.
  *   - shielded balance  → components/pools-provider `myPools`, the same source
  *                         every other surface reads, so the sheet cannot
  *                         disagree with the form behind it.
@@ -81,14 +80,6 @@ import { isListedTokenAddressOnChain } from '@/services/token-sheet-address';
  * transparency (with their route) but are not selectable.
  */
 
-// react-native-web supports position:'fixed', absent from RN's ViewStyle.
-// Native has no 'fixed' — fall back to an absolute full-screen overlay.
-interface WebOnlyViewStyle { position?: string }
-const OVERLAY_POSITION: ViewStyle & WebOnlyViewStyle = Platform.OS === 'web'
-  ? { position: 'fixed' } as ViewStyle & WebOnlyViewStyle
-  : { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 };
-
-/** 0x + 40 hex — "the query looks like an address". Checksum-agnostic. */
 const ADDRESS_RE = /^0x[0-9a-fA-F]{40}$/;
 
 /**
@@ -163,9 +154,7 @@ export interface TokenSelectSheetNetwork {
   unavailableReason?: string;
 }
 
-type ListItem =
-  | { kind: 'heading'; key: string; section: 'wallet' | 'pools' }
-  | { kind: 'row'; key: string; row: TokenRow };
+const pickerUsd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
 
 type TokenRow = {
   key: string;
@@ -194,7 +183,6 @@ type TokenRow = {
    * asset has none (or the pools data has not resolved) — never a fake 0.
    */
   privateBalance?: string;
-  privateHint?: string | null;
   /** Directly depositable on the active chain (present in the pool config). */
   poolSupported: boolean;
   /** Resolved from a pasted address rather than the configured list. */
@@ -224,21 +212,12 @@ function ShareYieldSubtitle({ chainId, shareAddress, fallback, suffix }: {
 }) {
   const { yield: live } = useShareYield({ chainId, tokenAddress: shareAddress });
   return (
-    <Text className="font-pp-regular text-[12px] text-text-muted" numberOfLines={1}>
+    <Text className="font-pp-regular text-[12px] text-text-secondary" numberOfLines={1}>
       {(live ? `${formatApyPercent(live.netApyPercent)}% Aave yield` : fallback) + suffix}
     </Text>
   );
 }
 
-
-function CheckIcon({ color = '#00ACC4' }: { color?: string }) {
-  return (
-    // nw-keep(svg-or-canvas): stroke fed by the caller's color prop (selection check mark)
-    <Svg width={18} height={18} viewBox="0 0 18 18" fill="none">
-      <Path d="M3.5 9.5L7 13L14.5 5" stroke={color} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" fill="none" />
-    </Svg>
-  );
-}
 
 export function TokenSelectSheet({
   tokens,
@@ -334,7 +313,7 @@ export function TokenSelectSheet({
    *     keeping it painted the whole catalog for a beat and then collapsed it
    *     to the funded rows - the flash this exists to remove;
    *   - the reads have LANDED and this one is unknown (a chain whose read
-   *     failed): the row is KEPT and says "—", because "unknown" is honest
+   *     failed): the row is KEPT without a numeric balance, because "unknown" is honest
    *     while a fake 0 would hide real money.
    * The current selection always stays, so the sheet always shows what it is
    * selecting. Sui and a disconnected wallet never reach the withheld path
@@ -343,13 +322,19 @@ export function TokenSelectSheet({
   hideZeroBalances?: boolean;
 }) {
   // Android back closes the picker instead of leaving the app.
-  useBackHandler(true, onClose);
+  const [chainMenuOpen, setChainMenuOpen] = useState(false);
+  const [filterRowBottom, setFilterRowBottom] = useState(0);
+  useEffect(() => {
+    if (!chainMenuOpen || Platform.OS !== 'web') return;
+    const dismiss = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') { event.stopPropagation(); setChainMenuOpen(false); }
+    };
+    window.addEventListener('keydown', dismiss, true);
+    return () => window.removeEventListener('keydown', dismiss, true);
+  }, [chainMenuOpen]);
+  useBackHandler(true, chainMenuOpen ? () => setChainMenuOpen(false) : onClose);
   const { colorScheme } = useTheme();
   const colors = Colors[colorScheme];
-  const { width } = useWindowDimensions();
-  // Narrow viewports get an edge-to-edge full-screen sheet; desktop gets a
-  // centered card. Same 560px break the two-pane selector uses.
-  const narrow = width < 560;
   const [search, setSearch] = useState('');
   // Unknown / scam-shaped holdings stay out of the list until asked for.
   const [showSuspicious, setShowSuspicious] = useState(false);
@@ -503,7 +488,7 @@ export function TokenSelectSheet({
   // the action hub. SUI is currently the sole configured Sui asset; a future
   // non-SUI coin type would need its own getBalance({ coinType }) read, so its
   // row honestly renders "—" instead of a wrong or invented number.
-  const { data: suiBalanceData } = useSuiClientQuery(
+  const { data: suiBalanceData, isLoading: suiBalanceLoading } = useSuiClientQuery(
     'getBalance',
     { owner: suiOwner ?? '' },
     { enabled: isSui && !!suiOwner },
@@ -522,8 +507,8 @@ export function TokenSelectSheet({
   // address, so a bare address lookup handed a Citrea cBTC row the active
   // chain's ether price. A zero is the ASP's testnet reading for "unknown",
   // not a price; priceFromMap drops those.
-  const priceFor = (token: TokenSelectSheetToken): number | undefined =>
-    priceFromMap(priceMap, { chainId: chainOf(token), address: token.address, symbol: token.symbol });
+  const priceFor = useCallback((token: TokenSelectSheetToken): number | undefined =>
+    priceFromMap(priceMap, { chainId: chainOf(token), address: token.address, symbol: token.symbol }), [priceMap, chainOf]);
 
   // --- Paste-any-address: REAL on-chain metadata ---
 
@@ -562,7 +547,7 @@ export function TokenSelectSheet({
     query: { enabled: customEnabled },
   });
 
-  const { data: customBalanceRaw } = useReadContract({
+  const { data: customBalanceRaw, isLoading: customBalanceLoading } = useReadContract({
     address: customAddress,
     abi: erc20Abi,
     functionName: 'balanceOf',
@@ -646,7 +631,7 @@ export function TokenSelectSheet({
           : (token.unavailableReason ? token.walletUsdValue : undefined),
         // Custom (pasted) tokens are not pool assets, so they have no shielded
         // balance by definition.
-        ...(!custom && priv && balanceMode !== 'none' ? { privateBalance: priv.text, privateHint: priv.hint } : {}),
+        ...(!custom && priv && balanceMode !== 'none' ? { privateBalance: priv.text } : {}),
         poolSupported: !custom,
         custom,
         poolAsset: !custom && !!token.poolAsset,
@@ -709,18 +694,17 @@ export function TokenSelectSheet({
       })
       : sorted;
     return customToken ? [{ ...toRow(customToken, true), section: hideZeroBalances && balanceMode === 'wallet' ? 'wallet' : undefined }, ...grouped] : grouped;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
+    chainOf,
+    priceFor,
     tokens,
     query,
-    isSui,
     suiBalanceData,
     nativeBalanceByChain,
     erc20BalanceByAddress,
     walletBalancesLoading,
     customToken,
     customBalanceRaw,
-    priceMap,
     privateByToken,
     hideZeroBalances,
     balanceMode,
@@ -751,16 +735,10 @@ export function TokenSelectSheet({
     [rows, showSuspicious, isAddressQuery, query],
   );
 
-  // Theme tokens only — they resolve per design variant AND per color scheme, so
-  // there is no isDark branch here. A hardcoded light-mode grey (#F5F5F5 on
-  // #B8BBBF) rendered a neutral box on all five LIGHT variants, clashing with
-  // Warm Vault's beige and the Electric/Mono surfaces. Matches how every other
-  // ported input is styled (zero isDark color branches app-wide).
-  const searchClass =
-    'rounded-pill border border-border bg-background-secondary px-[14px] py-[9px] font-pp-regular text-[13px] text-text';
+  // Shared input tokens resolve in both color schemes.
 
   // One row, shared by the grouped and the flat list.
-  const renderRow = (row: TokenRow) => {
+  const renderRow = useCallback(({ item: row }: { item: TokenRow }) => {
     const isSelected = row.address.toLowerCase() === selectedAddress.toLowerCase()
       && row.chainId === (selectedChainId ?? chainId);
     // Only pool assets are selectable, with one deliberate exception:
@@ -784,7 +762,6 @@ export function TokenSelectSheet({
       && (row.poolSupported || (row.custom && allowCustomSelection));
     // No chain filter ⇒ the list spans chains, and the same symbol
     // appears once per chain. Name it.
-    const chainSuffix = activeNetworkId === null ? ` · ${chainNameOf(row.chainId)}` : '';
     // The share this row earns through: itself when it IS a share, else
     // the share its deposit wraps into. By pay token, not by ERC-20
     // underlying: the native coin (ETH into ppETH) has none, and the
@@ -810,31 +787,31 @@ export function TokenSelectSheet({
         ?? (balanceMode !== 'shielded'
           ? wrapsIntoShareSubtitle(getKnownTokenMetadata(shareAddress ?? '', row.chainId)?.symbol)
           : null);
-    const configured = tokens.find(
-      (t) => t.address.toLowerCase() === row.address.toLowerCase()
-        && (t.chainId ?? chainId) === row.chainId,
-    );
+    const assetLabel = balanceMode === 'shielded' ? poolDisplayLabel(row.symbol, row.chainId) : displayTokenSymbol(row.symbol);
     return (
-      <Pressable
-        key={row.key}
-        disabled={!selectable}
-        onPress={() => {
-          // A pasted token is in no caller list, so `configured` misses
-          // it; hand back the resolved custom token instead of dropping
-          // the press silently.
-          if (configured) onSelectToken(configured);
-          else if (row.custom && allowCustomSelection && customToken) onSelectToken(customToken);
-        }}
-        className={`flex-row items-center gap-[12px] rounded-inner px-[8px] py-[10px] ${isSelected ? 'bg-background-secondary' : 'active:bg-background-secondary'} ${selectable ? 'opacity-100' : 'opacity-50'}`}
-        testID={`token-select-row-${row.symbol}`}
-        accessibilityRole="button"
-        accessibilityLabel={`${balanceMode === 'shielded' ? poolDisplayLabel(row.symbol, row.chainId) : displayTokenSymbol(row.symbol)} on ${chainNameOf(row.chainId)}`}
-      >
-        <TokenNetworkIcon symbol={row.symbol} size={28} badgeSize={15} chainId={row.chainId} logoUri={row.logoUrl} />
-        <View className="min-w-0 flex-1 gap-[2px]">
+      <PickerRow key={row.key} selected={isSelected}
+          disabled={!selectable}
+          onPress={() => {
+            // A pasted token is in no caller list, so `configured` misses
+            // it; hand back the resolved custom token instead of dropping
+            // the press silently.
+            const configured = tokens.find(
+              (t) => t.address.toLowerCase() === row.address.toLowerCase()
+                && (t.chainId ?? chainId) === row.chainId,
+            );
+            if (configured) onSelectToken(configured);
+            else if (row.custom && allowCustomSelection && customToken) onSelectToken(customToken);
+          }}
+          accessibilityState={{ selected: isSelected, disabled: !selectable }}
+          aria-pressed={isSelected}
+          testID={`token-select-row-${row.symbol}`}
+          accessibilityRole="button"
+          accessibilityLabel={`${assetLabel} on ${chainNameOf(row.chainId)}`}>
+        <View pointerEvents="none" className={!selectable ? 'opacity-50' : ''}><TokenNetworkIcon symbol={row.symbol} chainId={row.chainId} logoUri={row.logoUrl} /></View>
+        <View pointerEvents="none" className="min-w-0 flex-1 gap-[2px]">
           <View className="flex-row flex-wrap items-center gap-[6px]">
-            <Text className="font-pp-bold text-[15px] text-text" numberOfLines={1}>
-              {balanceMode === 'shielded' ? poolDisplayLabel(row.symbol, row.chainId) : displayTokenSymbol(row.symbol)}
+            <Text className={`font-pp-sans-medium text-[18px] leading-[24px] ${optionLabelColor(!selectable)}`} numberOfLines={1}>
+              {assetLabel}
             </Text>
           </View>
           {row.suspicious ? (
@@ -842,239 +819,152 @@ export function TokenSelectSheet({
               Unverified · check the address
             </Text>
           ) : null}
-          {/* The headline is the money (USDC); this line is what
-              happens to it: a yield share says so and names itself, a
-              closed legacy asset says deposits are over
-              (services/share-display.ts). */}
-          {yieldLine ? (
-            <ShareYieldSubtitle chainId={row.chainId} shareAddress={shareAddress} fallback={yieldLine} suffix={chainSuffix} />
-          ) : (
-          <Text className="font-pp-regular text-[12px] text-text-muted" numberOfLines={1}>
-            {(comingSoonSubtitle(row)
-              ?? row.unavailableReason
-              ?? (getKnownTokenMetadata(row.address, row.chainId)?.withdrawOnly ? LEGACY_ASSET_SUBTITLE : undefined)
-              ?? row.name
-              ?? (row.isNative ? 'Native asset' : `${row.address.slice(0, 6)}…${row.address.slice(-4)}`))
-              + chainSuffix}
+          <Text className="font-pp-regular text-[14px] leading-[20px] text-text-secondary" numberOfLines={1}>
+            {activeNetworkId !== null && !row.isNative
+              ? `${row.address.slice(0, 6)}…${row.address.slice(-4)}`
+              : chainNameOf(row.chainId)}
           </Text>
-          )}
+          {yieldLine && balanceMode !== 'wallet' ? (
+            <ShareYieldSubtitle chainId={row.chainId} shareAddress={shareAddress} fallback={yieldLine} suffix="" />
+          ) : (comingSoonSubtitle(row) ?? row.unavailableReason ?? (!yieldLine && getKnownTokenMetadata(row.address, row.chainId)?.withdrawOnly ? LEGACY_ASSET_SUBTITLE : null)) ? (
+            <Text className="font-pp-regular text-[12px] text-text-secondary" numberOfLines={1}>
+              {comingSoonSubtitle(row) ?? row.unavailableReason ?? LEGACY_ASSET_SUBTITLE}
+            </Text>
+          ) : null}
           {balanceMode === 'wallet' && !row.comingSoon && !row.unavailableReason && !row.poolSupported && !swapRouteAvailable ? (
             <Text className="font-pp-regular text-[11px] text-text-muted">
               Not accepted by this pool
             </Text>
           ) : null}
         </View>
-        <View className="items-end gap-[2px]">
-          {/* "—" when the balance is not readable — never a fake 0. In
-              'none' there is no balance column at all: a dash on every
-              row would read as "you cannot have this one". */}
-          {balanceMode !== 'none' ? (
-            <Text className="font-pp-medium text-[13px] text-text">
-              {row.balance != null ? formatTokenBalance(row.balance, row.symbol) : '—'}
+        <View pointerEvents="box-none" className="items-end gap-[4px]">
+          {/* A pending read gets Skullet; a settled unknown is omitted. */}
+          {balanceMode === 'wallet' && row.balance == null && (row.custom ? customBalanceLoading : isSui ? suiBalanceLoading : walletBalancesLoading) && <Skeleton width={72} height={24} accessibilityLabel="Loading wallet balance" />}
+          {balanceMode !== 'none' && row.balance != null ? (
+            <Text pointerEvents="none" className="font-pp-sans-medium text-[18px] leading-[24px] text-text">
+              {formatTokenBalance(row.balance, row.symbol)}
             </Text>
           ) : null}
-          {/* The already-shielded balance, which is the figure that
-              actually informs the choice here. The USD value of the
-              wallet balance restated the line above it in another unit.
-              Omitted entirely when the asset has nothing shielded, so a
-              "0 private" line never competes with a real one. */}
-          {row.privateHint ? <ShareCountHint hint={row.privateHint} /> : null}
-          {row.privateBalance ? (
-            <Text className="font-pp-regular text-[11px] text-text-muted">
-              {row.privateBalance} private
+          {balanceMode === 'wallet' && row.usdValue != null && (
+            <Text pointerEvents="none" className="font-pp-regular text-[14px] leading-[20px] text-text-secondary">
+              {pickerUsd.format(row.usdValue)}
             </Text>
+          )}
+          {row.privateBalance && balanceMode !== 'wallet' ? (
+            <View pointerEvents="box-none" className="flex-row items-center gap-[5px]">
+              <Text pointerEvents="none" className="font-pp-sans-medium text-[18px] leading-[24px] text-text"><FigureText text={row.privateBalance} /> private</Text>
+            </View>
           ) : null}
         </View>
-        {isSelected ? (
-          // nw-keep(data-color): check stroke is the tint theme token into the SVG icon prop
-          <CheckIcon color={colors.tint} />
-        ) : null}
-      </Pressable>
+      </PickerRow>
     );
-  };
+  }, [selectedAddress, selectedChainId, chainId, allowCustomSelection, balanceMode, tokens, onSelectToken,
+    customToken, chainNameOf, activeNetworkId, swapRouteAvailable, customBalanceLoading, isSui, suiBalanceLoading, walletBalancesLoading]);
 
-  // The pay sheet's two groups (see hideZeroBalances). Headings only when
-  // both have rows: an empty or disconnected wallet just sees the pools.
-  const walletRows = visibleRows.filter((r) => r.section !== 'pools');
-  const poolRows = visibleRows.filter((r) => r.section === 'pools');
-  const groupHeadings = walletRows.length > 0 && poolRows.length > 0;
-  const poolsHeading = activeNetworkId === null ? 'Pools' : `Pools on ${chainNameOf(activeNetworkId)}`;
-  const listItems: ListItem[] = [
-    ...(groupHeadings ? [{ kind: 'heading' as const, key: 'heading:wallet', section: 'wallet' as const }] : []),
-    ...walletRows.map((row) => ({ kind: 'row' as const, key: row.key, row })),
-    ...(groupHeadings ? [{ kind: 'heading' as const, key: 'heading:pools', section: 'pools' as const }] : []),
-    ...poolRows.map((row) => ({ kind: 'row' as const, key: row.key, row })),
-  ];
-  const renderListItem = ({ item }: { item: ListItem }) => {
-    if (item.kind === 'row') return renderRow(item.row);
-    return item.section === 'wallet'
-      ? <Text className="px-[8px] pb-[4px] pt-[6px] font-pp-medium text-[11.5px] text-text-muted" testID="token-select-heading-wallet">In your wallet</Text>
-      : <Text className="px-[8px] pb-[4px] pt-[14px] font-pp-medium text-[11.5px] text-text-muted" testID="token-select-heading-pools">{poolsHeading}</Text>;
-  };
+  // A single list: retain funded-first ordering without implying a separate
+  // portfolio-discovery source for the configured assets below it.
+  const listItems = useMemo(() => [
+    ...visibleRows.filter((r) => r.section !== 'pools'),
+    ...visibleRows.filter((r) => r.section === 'pools'),
+  ], [visibleRows]);
 
   return (
-    <View
-      // Narrow vs wide are MUTUALLY EXCLUSIVE branches: two co-active classes
-      // on the same CSS property resolve by emission order on web, not class
-      // order, so neither justify-* nor p-* has an unconditional base here.
-      className={`inset-0 z-[1000000] items-center ${narrow ? 'justify-start p-0' : 'justify-center p-[20px]'}`}
-      // nw-keep(platform-css): position fixed on web / absolute full-screen on native (RN has no 'fixed')
-      style={OVERLAY_POSITION}
-    >
-      {/* Scheme-neutral single scrim: this sheet layers OVER the deposit modal,
-          which already laid its own rgba(0,0,0,0.5) scrim down, so a second
-          heavy scrim would double-darken. Deliberately not the --pp-overlay
-          token: every sibling modal uses a hardcoded black scrim (the port kept
-          those literals rather than retokenizing them), and a per-variant
-          overlay here would tint differently from the layer beneath it. */}
-      <Pressable className="absolute inset-0 bg-[rgba(0,0,0,0.35)]" onPress={onClose} />
-
-      {/* Full-screen on phones, centered card on desktop — again a single
-          exclusive ternary per CSS property (size, radius, border). */}
-      <View
-        className={`overflow-hidden border-border bg-card-background ${
-          narrow
-            ? 'h-full w-full max-w-full rounded-none border-0'
-            : 'h-[620px] max-h-[86%] w-full max-w-[520px] rounded-card border'
-        }`}
-        testID="token-select-sheet"
-      >
-        {/* Header */}
-        <View className="flex-row items-center justify-between gap-[12px] px-[16px] pb-[12px] pt-[16px]">
-          <Text className="font-pp-bold text-[16px] text-text">{title}</Text>
-          <Pressable onPress={onClose} hitSlop={10} accessibilityRole="button" accessibilityLabel="Close token selector">
-            {/* nw-keep(data-color): close glyph stroke is the text theme token into the SVG icon prop */}
-            <CloseIcon color={colors.text} />
-          </Pressable>
-        </View>
-
-        {/* Network — the app-wide chain selection, unchanged semantics (same
-            `onSelectNetwork` contract the two-pane selector had). Rendered
-            even with a single supported network so the sheet always states
-            which chain the balances and routes below belong to. */}
-        {networks.length > 0 && (() => {
-          const renderChip = (net: TokenSelectSheetNetwork) => {
-            const active = net.id === activeNetworkId;
-            if (net.unavailableReason) {
-              return (
-                <View
-                  key={net.id}
-                  accessible
-                  className="flex-row items-center gap-[6px] rounded-pill border border-border px-[10px] py-[5px] opacity-50"
-                  accessibilityLabel={`${net.name}: ${net.unavailableReason}`}
-                  accessibilityState={{ disabled: true }}
-                  testID={`token-sheet-network-unavailable-${net.id}`}
-                >
-                  <ChainLogo chain={chainLogoChainFor(net.id)} size={16} />
-                  <Text className="font-pp-medium text-[12px] text-text-secondary">{net.name}</Text>
-                  <Text className="font-pp-medium text-[11px] text-text-muted">{net.unavailableReason}</Text>
-                </View>
-              );
-            }
-            return (
-              <Pressable
-                key={net.id}
-                className={`flex-row items-center gap-[6px] rounded-pill border px-[10px] py-[5px] ${active ? 'border-tint bg-background-secondary' : 'border-border active:bg-background-secondary'}`}
-                // Tapping the ACTIVE chip clears the filter (back to every
-                // chain) rather than re-selecting what is already selected —
-                // unless it is the ONLY chain, where the chip is just a label
-                // for the balances below and there is nothing to clear to.
-                onPress={() => {
-                  onSelectNetwork(active && networks.length > 1 ? null : net.id);
-                }}
-                accessibilityRole="button"
-                accessibilityState={{ selected: active }}
-              >
-                <ChainLogo chain={chainLogoChainFor(net.id)} size={16} />
-                <Text className={`font-pp-medium text-[12px] ${active ? 'text-text' : 'text-text-secondary'}`}>
-                  {net.name}
-                </Text>
-              </Pressable>
-            );
-          };
-          return (
-            <View className="pb-[12px]">
-              <View
-                className="flex-row flex-wrap items-center gap-[8px] px-[16px]"
-              >
-                {[...networks]
-                  .sort((a, b) => supportedChainIds.indexOf(a.id) - supportedChainIds.indexOf(b.id))
-                  .map(renderChip)}
-                {/* Discreet clear — only while a chain is filtering a list that
-                    spans several. With one network the chip states the chain and
-                    there is nothing to widen to. */}
-                {activeNetworkId !== null && networks.length > 1 && (
-                  <Pressable
-                    className="flex-row items-center gap-[4px] rounded-pill px-[8px] py-[5px] active:bg-background-secondary"
-                    onPress={() => onSelectNetwork(null)}
-                    accessibilityRole="button"
-                    accessibilityLabel="Show every chain"
-                    testID="token-sheet-clear-chain"
-                  >
-                    {/* nw-keep(data-color): glyph color is a runtime theme token (vector-icon sink) */}
-                    <Ionicons name="close" size={11} color={colors.textMuted} />
-                    <Text className="font-pp-medium text-[11.5px] text-text-muted">All chains</Text>
-                  </Pressable>
-                )}
-              </View>
-
-            </View>
-          );
-        })()}
-
-        {/* Search — symbol, name, or a pasted contract address. */}
-        <View className="px-[16px] pb-[12px]">
-          <TextInput
-            className={searchClass}
-            placeholder="Search name or paste address"
-            // nw-keep(data-color): placeholder color is a TextInput sink (theme token, no className path)
+    <PickerSheetFrame title={title} closeLabel="Close token selector" testID="token-select-sheet" onClose={onClose}>
+        <View className="flex-row items-center gap-[8px] px-[16px]" onLayout={({ nativeEvent: { layout } }) => setFilterRowBottom(layout.y + layout.height)}>
+          <SearchField
+            className="min-w-0 flex-1"
+            placeholder="Search tokens"
+            accessibilityLabel="Search name or paste address"
             placeholderTextColor={colors.textMuted}
             value={search}
             onChangeText={setSearch}
+            onFocus={() => setChainMenuOpen(false)}
             autoCapitalize="none"
             autoCorrect={false}
           />
+          {networks.length > 0 && (
+            <SelectorTrigger filter onPress={() => setChainMenuOpen(!chainMenuOpen)} expanded={chainMenuOpen}
+              className="max-w-[160px]" accessibilityLabel="Filter by chain" testID="token-sheet-chain-trigger">
+              {activeNetworkId !== null && <ChainLogo chain={chainLogoChainFor(activeNetworkId)} size={18} />}
+              <Text numberOfLines={1} className="max-w-[100px] shrink font-pp-sans-medium text-[15px] text-text">{activeNetworkId === null ? 'All chains' : chainNameOf(activeNetworkId)}</Text>
+            </SelectorTrigger>
+          )}
         </View>
-
-        {/* Pasted-address states. Resolution is a real on-chain read, so it
-            can be pending or fail. Never a crash, never a guessed token. */}
-        {customEnabled && customLoading && (
-          <Text className="px-[16px] pb-[10px] font-pp-regular text-[12px] text-text-muted">
-            Reading token from chain…
-          </Text>
+        <View className="h-[12px]" />
+        {chainMenuOpen && (
+          <>
+            <Pressable className="absolute inset-x-0 bottom-0 z-20"
+              // nw-keep(measured-or-inset): cover the list while keeping the search, trigger and close button reachable.
+              style={{ top: filterRowBottom }} accessibilityRole="button" accessibilityLabel="Dismiss chain filter" onPress={() => setChainMenuOpen(false)} />
+            <MenuSurface onAccessibilityEscape={() => setChainMenuOpen(false)} className="absolute right-[16px] z-30 mt-[4px] max-h-[360px] w-[240px] p-[6px]"
+              // nw-keep(measured-or-inset): anchor to the filter row including the sheet safe area and scaled header.
+              style={{ top: filterRowBottom }}>
+              <ScrollView keyboardShouldPersistTaps="handled">
+                {networks.length > 1 && (
+                  <MenuOption showCheck selected={activeNetworkId === null} className="min-h-[40px]"
+                    onPress={() => { onSelectNetwork(null); setChainMenuOpen(false); }} accessibilityRole="button" aria-pressed={activeNetworkId === null}>
+                    <Text className="flex-1 font-pp-medium text-[14px] text-text">All chains</Text>
+                  </MenuOption>
+                )}
+                {[...networks].sort((a, b) => supportedChainIds.indexOf(a.id) - supportedChainIds.indexOf(b.id)).map(net => (
+                  <MenuOption showCheck key={net.id} selected={net.id === activeNetworkId} disabled={!!net.unavailableReason}
+                    className="min-h-[40px]"
+                    onPress={() => { onSelectNetwork(net.id); setChainMenuOpen(false); }}
+                    aria-pressed={net.id === activeNetworkId} testID={`token-sheet-network-${net.id}`}>
+                    <ChainLogo chain={chainLogoChainFor(net.id)} size={18} />
+                    <View className="flex-1"><Text className={`font-pp-medium text-[14px] ${optionLabelColor(!!net.unavailableReason)}`}>{net.name}</Text>
+                      {net.unavailableReason && <Text className="font-pp-regular text-[12px] leading-[16px] text-text-secondary">{net.unavailableReason}</Text>}
+                    </View>
+                  </MenuOption>
+                ))}
+              </ScrollView>
+            </MenuSurface>
+          </>
         )}
-        {customFailed ? (
-          <Text
-            className="px-[16px] pb-[10px] font-pp-regular text-[12px] text-warning"
-            testID="token-select-custom-error"
-          >
-            Couldn&apos;t read this token. No ERC-20 symbol/decimals at that address on this network.
-          </Text>
-        ) : null}
 
         {/* Virtualized: a wallet can hold hundreds of tokens, and each row
             carries a logo and a balance. Only the rows near the viewport mount. */}
         <FlatList
+          accessibilityElementsHidden={chainMenuOpen} importantForAccessibility={chainMenuOpen ? 'no-hide-descendants' : 'auto'}
           className="flex-1"
-          contentContainerClassName="px-[8px] pb-[16px]"
+          contentContainerClassName="px-[16px] pb-[16px]"
           keyboardShouldPersistTaps="handled"
           data={listItems}
           keyExtractor={(item) => item.key}
-          renderItem={renderListItem}
+          renderItem={renderRow}
           initialNumToRender={14}
           maxToRenderPerBatch={14}
           windowSize={7}
           ListHeaderComponent={
             <>
-              {visibleRows.length === 0 && !customEnabled ? (
-                <Text className="px-[8px] py-[16px] font-pp-regular text-[13px] text-text-muted">
+              {balanceMode !== 'none' && (visibleRows.length > 0 || (customEnabled && customLoading) || (walletBalancesLoading && hideZeroBalances)) && (
+                <View className={`flex-row items-center justify-between gap-[12px] ${TOKEN_ROW_INSET} pt-[8px] pb-[4px]`}>
+                  <Text className="font-pp-regular text-[14px] leading-[20px] text-text-secondary" testID="token-select-asset-label">Asset</Text>
+                  <Text className="text-right font-pp-regular text-[14px] leading-[20px] text-text-secondary" testID="token-select-balance-label">
+                    {balanceMode === 'wallet' ? 'Wallet balance' : 'Shielded balance'}
+                  </Text>
+                </View>
+              )}
+              {customEnabled && customLoading && (
+                <SkeletonGroup className={pickerRowClass(false)} label={`Reading token ${query.slice(0, 6)}…${query.slice(-4)} from chain`}>
+                  <View aria-hidden className="h-[32px] w-[32px] shrink-0" />
+                  <View className="min-w-0 flex-1 gap-[2px]">
+                    <Skeleton width={80} height={24} />
+                    <Text className="font-pp-regular text-[14px] leading-[20px] text-text-secondary">{query.slice(0, 6)}…{query.slice(-4)}</Text>
+                  </View>
+                </SkeletonGroup>
+              )}
+              {customFailed && (
+                <Text className={`${TOKEN_ROW_INSET} pb-[10px] font-pp-regular text-[12px] text-warning`} testID="token-select-custom-error">
+                  Couldn&apos;t read this token. No ERC-20 symbol/decimals at that address on this network.
+                </Text>
+              )}
+              {visibleRows.length === 0 && !customEnabled ? (<Text className={`${TOKEN_ROW_INSET} py-[16px] font-pp-regular text-[13px] text-text-muted`}>
                   {/* Loading is checked BEFORE the search: while balances are still
                       in flight a matching row is merely withheld, and "No token
                       matches USDC" would be a lie about a token that is only
                       waiting on its balance (codex finding 2, 2026-09-05). */}
-                  {walletBalancesLoading && hideZeroBalances
-                    ? 'Reading wallet balances…'
-                    : query
+                  {walletBalancesLoading && hideZeroBalances ? <InlineFigureSkeleton width={128} label="Reading wallet balances" /> : query
                       ? `No token matches “${query}”.`
                       : balanceMode === 'shielded'
                         ? 'No pools with a shielded balance yet.'
@@ -1091,14 +981,14 @@ export function TokenSelectSheet({
                   network is ever marked. */}
               {suspiciousCount > 0 ? (
                 <Pressable
-                  className="mt-[6px] flex-row items-center justify-center gap-[6px] rounded-inner py-[10px] active:bg-background-secondary"
+                  className="mt-[6px] flex-row items-center justify-center gap-[6px] rounded-inner py-[10px] interaction-surface active:bg-control-pressed"
                   onPress={() => setShowSuspicious((v) => !v)}
                   accessibilityRole="button"
                   accessibilityState={{ expanded: showSuspicious }}
                   testID="token-sheet-toggle-suspicious"
                 >
                   {/* nw-keep(data-color): glyph color is a runtime theme token (vector-icon sink) */}
-                  <Ionicons name={showSuspicious ? 'eye-off-outline' : 'eye-outline'} size={13} color={colors.textMuted} />
+                  <AppIcon name={showSuspicious ? "eye-off" : "eye"} size={13} color={colors.textMuted} />
                   <Text className="font-pp-regular text-[12px] text-text-muted">
                     {showSuspicious
                       ? `Hide ${suspiciousCount} unknown or suspicious`
@@ -1110,7 +1000,6 @@ export function TokenSelectSheet({
           }
         />
 
-      </View>
-    </View>
+    </PickerSheetFrame>
   );
 }

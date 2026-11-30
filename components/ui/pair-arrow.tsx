@@ -1,66 +1,38 @@
-import { Pressable, View } from 'react-native';
-import Ionicons from '@expo/vector-icons/Ionicons';
+import type { ReactNode } from 'react';
+import { Pressable, Text, View } from 'react-native';
 
-/**
- * The Uniswap-style connector between an IN card and an OUT card: a rounded
- * arrow chip that straddles the seam between the two. Ring in the page-card
- * color (reads punched through the seam), hairline border, fill matching the
- * OUT card's grey. Shared by the hub's Shield/Swap pairs and the withdraw
- * provider's inline receive card.
- *
- * With `onPress` the chip is a button (the Swap pair: press to reverse the
- * two tokens, Pat 2026-09-03); without it the chip is decoration and lets
- * presses fall through to the cards.
- *
- * The negative margins bridge whatever spacing separates the two cards down
- * to a ~6px seam. They are RUNTIME style, not -mt-[..] classes, on purpose:
- * fresh negative arbitrary margin classes have compiled to 0px in this
- * pipeline until a full rebuild, which silently breaks the overlap.
- * Defaults fit the hub (gap 12 above and below); the withdraw pair crosses
- * the inline-portal boundary (gap 12 above, 16 below) and passes its own.
- */
-export function PairArrow({
-  color,
-  icon = 'arrow-down',
-  marginTop = -28,
-  marginBottom = -28,
-  onPress,
-  accessibilityLabel,
-  testID,
-}: {
-  /** Glyph color — a runtime theme token (vector-icon sink). */
-  color: string;
-  /** Per-operation glyph: shield / globe / send; Swap keeps the arrow. */
-  icon?: keyof typeof Ionicons.glyphMap;
-  marginTop?: number;
-  marginBottom?: number;
-  /** Makes the chip a button. Omit for a purely decorative connector. */
-  onPress?: () => void;
-  accessibilityLabel?: string;
+/** Keep paired panels 8px apart. The optional arrow overlaps both edges. */
+export function PairOutput({ children, precedingGap = 0, showArrow = false, onReverse, testID }: {
+  children: ReactNode;
+  precedingGap?: number;
+  showArrow?: boolean;
+  onReverse?: () => void;
   testID?: string;
 }) {
-  const chip = (
-    <View className="rounded-[17px] bg-card-background p-[3px]">
-      <View className="h-[32px] w-[32px] items-center justify-center rounded-control border border-border-light bg-background-secondary">
-        <Ionicons name={icon} size={17} color={color} />
+  if (!showArrow) {
+    // nw-keep(measured-or-inset): the input may sit in a separate form or portal with its own gap.
+    return <View testID="amount-pair-output" className="w-full" style={{ marginTop: 8 - precedingGap }}>{children}</View>;
+  }
+  const arrow = (
+    <View pointerEvents="none" className="h-[36px] w-[36px] items-center justify-center rounded-inner bg-card-background">
+      <View className="h-[30px] w-[30px] items-center justify-center rounded-control border border-border bg-surface-raised">
+        <Text allowFontScaling={false} accessible={false} aria-hidden
+          className="text-center font-pp-sans-semi-bold text-[20px] leading-[24px] text-text">↓</Text>
       </View>
     </View>
   );
   return (
-    // nw-keep(measured-or-inset): the caller passes the exact overlap that seams
-    // this arrow into the two cards it straddles.
-    <View pointerEvents={onPress ? 'box-none' : 'none'} className="z-[10] items-center self-stretch" style={{ marginTop, marginBottom }}>
-      {onPress ? (
-        <Pressable
-          onPress={onPress}
-          accessibilityRole="button"
-          accessibilityLabel={accessibilityLabel}
-          testID={testID}
-          hitSlop={6}
-        >
-          {chip}
-        </Pressable>
-      ) : chip}
+    // nw-keep(measured-or-inset): absorb the existing form or inline portal gap before the output.
+    <View pointerEvents="box-none" className="z-[1] w-full" style={{ marginTop: -(precedingGap + 18) }}>
+      <View pointerEvents="box-none" className="z-[1] h-[44px] -mb-[18px] items-center justify-center" testID="amount-pair-direction">
+        {onReverse ? (
+          <Pressable accessibilityRole="button" accessibilityLabel="Reverse the swap pair" onPress={onReverse}
+            testID={testID} className="interaction-artwork h-[44px] w-[44px] shrink-0 items-center justify-center rounded-control menu-option-focus">
+            {arrow}
+          </Pressable>
+        ) : arrow}
+      </View>
+      {children}
     </View>
   );
 }
