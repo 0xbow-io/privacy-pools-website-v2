@@ -70,7 +70,6 @@ export function usePublishViewingKey(chainId: number) {
         readFeeMarket(publicClient as unknown as FeeReadClient, chainId),
         publicClient.getBalance({ address }),
       ]);
-      const { gasPriceWei } = market;
       let gasEstimate: bigint | null = null;
       if (calldata) {
         try {

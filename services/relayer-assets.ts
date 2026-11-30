@@ -9,7 +9,7 @@ import { policedFetch } from '@/services/egress-fetch';
 // Asset-level read of a public endpoint; nothing here names a note.
 
 type RelayerDetailsLike = {
-  chains?: Array<{ id?: number | string; assets?: Array<{ address?: string }> }>;
+  chains?: { id?: number | string; assets?: { address?: string }[] }[];
 };
 
 /** Pure: lowercase asset addresses the relayer lists for `chainId`. */

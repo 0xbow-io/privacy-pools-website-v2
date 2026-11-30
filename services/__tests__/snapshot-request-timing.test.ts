@@ -263,7 +263,7 @@ describe('opening Withdraw and typing an amount puts nothing on the wire', () =>
     const effect = provider.slice(start, provider.indexOf('}, [poolSession', start) + 160);
     // Its dependencies are the session and the chain: no modal, tab, amount or
     // selection can re-run it.
-    expect(effect).toMatch(/\}, \[poolSession, noteManager, effectiveAddress, chainId, syncFromSnapshot, discoverSiblingChain, refreshNotes\]\);/);
+    expect(effect).toMatch(/\}, \[poolSession, noteManager, effectiveAddress, chainId, syncFromSnapshot, discoverSiblingChain, refreshNotes, siblingWorld, siblingWorldUnchanged\]\);/);
   });
 
   test("the e2e's discovery keep-out uses the snapshot feed's real period", async () => {

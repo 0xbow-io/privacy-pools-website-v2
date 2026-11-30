@@ -2,6 +2,9 @@ import { getChainConfig } from '@/config/chains';
 import { LEGACY_CONFIG } from '@/config/env';
 import { NoteStatus } from '@/services/sdk-types';
 import type { Address, Hash, Hex, IKeystoreManager, INoteManager, Note } from '@/services/sdk-types';
+import { TRANSFER_MAX_INPUTS } from '@/services/transfer-note-selection';
+import { parseUnits } from 'viem';
+import { shareWeiText, type ShareRate } from '@/services/share-rates';
 
 // Pure note-selection math lives in transfer-note-selection (no SDK/network
 // imports, so it stays unit-testable under the bun runner); re-exported here
@@ -14,9 +17,6 @@ export {
   topNValueSum,
 } from '@/services/transfer-note-selection';
 export type { GreedyTransferSelection } from '@/services/transfer-note-selection';
-import { TRANSFER_MAX_INPUTS } from '@/services/transfer-note-selection';
-import { parseUnits } from 'viem';
-import { shareWeiText, type ShareRate } from '@/services/share-rates';
 
 // Must match the SDK witness leaf: Poseidon(COMMITMENT_LEAF_TAG, commitment, timestamp).
 const COMMITMENT_LEAF_TAG =
@@ -471,10 +471,7 @@ function shortHex(value: string): string {
   return value.length > 18 ? `${value.slice(0, 10)}...${value.slice(-6)}` : value;
 }
 
-function normalizeBigIntHex(value: string): Hex {
-  const parsed = BigInt(value);
-  return `0x${parsed.toString(16)}` as Hex;
-}
+
 
 function parseBigInt(value: unknown): bigint | null {
   try {

@@ -76,7 +76,7 @@ type Shared = {
    */
   gridKeys: Map<number, GridKey>;
   /** Readers that arrived before the grid's first refresh of their chain. */
-  keyWaiters: Map<number, Array<() => void>>;
+  keyWaiters: Map<number, (() => void)[]>;
 };
 
 function poolKeyOf(chainId: number, entrypoint: string | undefined): string {
@@ -133,7 +133,6 @@ function gridOwnedPayload(opts: {
           : mergeSnapshotDelta(held as unknown as Record<string, unknown>, delta as unknown as Record<string, unknown>, since, opts.include);
         return merged ? followSnapshotPages(merged as unknown as SnapshotPayload, opts.include, nextPage) : full();
       },
-      onDecision: (line) => { try { console.log(`[perf] · ${opts.label} ${line}`); } catch { /* ignore */ } },
     });
     const created: Shared = { store, gridKeys: new Map(), keyWaiters: new Map() };
     (globalThis as Record<string, unknown>)[opts.flag] = created;

@@ -95,7 +95,6 @@ export async function refreshKeystoreRoot(chainId: number): Promise<string> {
       return events;
     },
     computeRoot: computePublicMerkleRoot,
-    onDecision: (line) => { try { console.log(`[perf] · ${line}`); } catch { /* ignore */ } },
   });
   return verdict.status === 'repaired' ? `repaired:${verdict.tier}` : verdict.status;
 }

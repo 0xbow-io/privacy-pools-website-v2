@@ -40,12 +40,7 @@ import {
   addressToU256,
   encodePayoutRouting,
 } from './crypto';
-import {
-  createTreeWithLeaves,
-  generateProof,
-  padSiblings,
-  type MerkleProof,
-} from './merkle';
+import { padSiblings, type MerkleProof } from './merkle';
 import {
   encryptNotes,
   ciphertextBlob,

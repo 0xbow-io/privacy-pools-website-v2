@@ -16,6 +16,7 @@ export * from './constants';
 export * from './crypto';
 export * from './merkle';
 export * from './global-view-key';
-export * from './witness';
+export { buildDepositWitness, buildTransactWitness, buildRagequitWitness, EMPTY_ADDRESS, RagequitAddresslessNoteError } from './witness';
+export type { CircuitInputs, DepositWitnessParams, DepositWitness, InputNote, OutputNote, TransactWitnessParams, TransactWitness, RagequitNote, RagequitWitnessParams, RagequitWitness } from './witness';
 export * from './reconstruct';
 export * as noteCrypto from './note-crypto';

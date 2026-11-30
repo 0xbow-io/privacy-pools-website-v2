@@ -9,7 +9,7 @@ import { resetSharedWitnessWorker, WorkerWitnessPreparationService } from '../wo
 class FakeWorker {
   static created = 0;
   static terminated = 0;
-  private listeners: Record<string, Array<(e: unknown) => void>> = {};
+  private listeners: Record<string, ((e: unknown) => void)[]> = {};
   constructor() { FakeWorker.created += 1; }
   addEventListener(type: string, fn: (e: unknown) => void) { (this.listeners[type] ??= []).push(fn); }
   postMessage(msg: { id: number; type: string }) {
