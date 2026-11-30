@@ -7,7 +7,7 @@
  * clickstream. This adds, while debug mode is on:
  *
  * - console: every console.log/info/warn/error/debug line, which is where the
- *   app's flows ("[Transfer] RELAY SUBMITTED", proof and quote steps, "[perf]")
+ *   app's flows ("[Transfer] RELAY SUBMITTED", proof and quote steps)
  *   and the SDK's logger (services/sdk-logger.ts) already report;
  * - errors: uncaught errors and unhandled promise rejections, with stacks;
  * - network: every fetch with method, URL, request body, status, time waited
@@ -93,7 +93,7 @@ export function uncaptured<T>(fn: () => T): T {
 
 /** Install every capture; returns the uninstall. */
 export function installDebugCapture(log: CaptureLog, target: typeof globalThis = globalThis): () => void {
-  const undo: Array<() => void> = [];
+  const undo: (() => void)[] = [];
 
   // Console.
   const levels = [['log', 'info'], ['info', 'info'], ['debug', 'debug'], ['warn', 'warn'], ['error', 'error']] as const;

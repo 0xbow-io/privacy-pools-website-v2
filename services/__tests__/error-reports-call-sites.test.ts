@@ -91,7 +91,7 @@ function scan() {
     let importsSink = false;
     source.forEachChild((node) => {
       if (!ts.isImportDeclaration(node) || !ts.isStringLiteral(node.moduleSpecifier)) return;
-      const from = node.moduleSpecifier.text;
+
       const bindings = node.importClause?.namedBindings;
       if (!bindings || !ts.isNamedImports(bindings)) return;
       for (const element of bindings.elements) {

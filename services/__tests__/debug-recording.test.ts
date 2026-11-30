@@ -1,3 +1,5 @@
+import { join } from 'node:path';
+import { readFileSync } from 'node:fs';
 import { describe, expect, test } from 'bun:test';
 
 import { buildDebugRecording, debugRecordingFileName, jsonSafe, MAX_RECORDED_ENTRIES } from '../debug-recording';
@@ -34,7 +36,7 @@ describe('debug recording file', () => {
   });
 });
 
-const read = (rel: string) => require('node:fs').readFileSync(require('node:path').join(__dirname, '..', '..', rel), 'utf8') as string;
+const read = (rel: string) => readFileSync(join(__dirname, '..', '..', rel), 'utf8') as string;
 
 describe('the record button', () => {
 

@@ -334,7 +334,7 @@ describe('privacy: a custom endpoint stays between storage, the form and viem', 
     // Every row carries the prefix, and the form has exactly as many URL
     // inputs as it has exempted ids: a row added without the prefix would
     // start recording that endpoint into an exportable buffer.
-    const inputs = modal.match(/<TextInput/g) ?? [];
+    const inputs = modal.match(/<(?:TextInput|TextField)\b/g) ?? [];
     const exempt = modal.match(/nativeID=\{`\$\{SENSITIVE_INPUT_ID_PREFIX\}/g) ?? [];
     expect(inputs.length).toBeGreaterThan(0);
     expect(exempt.length).toBe(inputs.length);

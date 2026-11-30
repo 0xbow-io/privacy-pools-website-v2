@@ -1,3 +1,12 @@
+import { ProgressIndicator } from '@/components/ui/progress-indicator';
+import { DialogNotice } from '@/components/ui/dialog-notice';
+import { SelectionMark } from '@/components/ui/selection-mark';
+import { DialogActions, DIALOG_WIDTHS } from '@/components/ui/utility-dialog';
+import { ChoiceButton, TextField } from '@/components/ui/form-controls';
+import { DialogText, DialogTitle } from '@/components/ui/dialog-typography';
+import { DialogButton } from '@/components/ui/dialog-button';
+import { SheetHandle, ModalCloseButton } from '@/components/ui/modal-parts';
+import { AppIcon } from '@/components/ui/app-icon';
 /**
  * Custom RPC modal: point each chain at your own node.
  *
@@ -19,34 +28,14 @@
  * docs/privacy-request-discipline.md.
  */
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  ActivityIndicator,
-  Pressable,
-  ScrollView,
-  Text,
-  TextInput,
-  View,
-  useWindowDimensions,
-} from 'react-native';
+import { Pressable, ScrollView, View, useWindowDimensions } from 'react-native';
 import { Modal } from '@/components/ui/modal';
-import Ionicons from '@expo/vector-icons/Ionicons';
 
 import { useTheme } from '@/components/theme-provider';
 import { SENSITIVE_INPUT_ID_PREFIX } from '@/components/debug-provider';
 import { Colors } from '@/constants/theme';
 import { getChainConfig, supportedChainIds } from '@/config/chains';
-import {
-  activeCustomRpcUrl,
-  ACTIVE_CUSTOM_RPC_PERSISTENCE,
-  applyCustomRpcMany,
-  deriveSiblingRpcUrls,
-  detectRpcProvider,
-  probeRpcUrl,
-  previewCustomRpcMany,
-  skippedChainIds,
-  RPC_PROBE_MESSAGES,
-  validateCustomRpcUrl,
-} from '@/config/custom-rpc';
+import { activeCustomRpcUrl, ACTIVE_CUSTOM_RPC_PERSISTENCE, applyCustomRpcMany, deriveSiblingRpcUrls, detectRpcProvider, probeRpcUrl, previewCustomRpcMany, skippedChainIds, RPC_PROBE_MESSAGES, validateCustomRpcUrl } from '@/config/custom-rpc';
 import { ACTIVE_TOR_SETTINGS, SUGGESTED_TOR_GATEWAY, TOR_ON_DEVICE, TOR_PROVIDERS, saveTorSettings, torNeedsGateway, validateTorGatewayFor, type TorProviderId } from '@/config/tor';
 import { HoverHint } from '@/components/ui/hover-hint';
 import { reloadAppAsync } from 'expo';
@@ -120,7 +109,7 @@ type RowState = {
  * evaluates.
  */
 function TorSection({
-  colors, colorScheme, checking,
+  colors, checking,
   torEnabled, setTorEnabled,
   torProvider, setTorProvider,
   torGateway, setTorGateway,
@@ -129,7 +118,6 @@ function TorSection({
   usingSuggestedGateway, testTorGateway,
 }: {
   colors: (typeof Colors)['light'];
-  colorScheme: 'light' | 'dark';
   checking: boolean;
   torEnabled: boolean;
   setTorEnabled: React.Dispatch<React.SetStateAction<boolean>>;
@@ -159,23 +147,18 @@ function TorSection({
               which is why the address is the user's to supply and there is
               no default.
             */}
-            <View className="h-[1px] bg-border-light" />
             <Pressable
-              className="flex-row items-center gap-[10px]"
+              className="interaction-surface menu-option-focus flex-row items-center gap-[10px] rounded-control"
               onPress={() => setTorEnabled((on) => !on)}
               testID="custom-rpc-tor"
               accessibilityRole="checkbox"
               accessibilityState={{ checked: torEnabled }}
             >
               {/* nw-keep(data-color): checkbox glyph color is a theme token into the vector-icon sink */}
-              <Ionicons
-                name={torEnabled ? 'checkbox' : 'square-outline'}
-                size={18}
-                color={torEnabled ? colors.buttonPrimary : colors.textMuted}
-              />
-              <Text className="flex-1 font-pp-regular text-[12px] leading-[17px] text-text">
+              <SelectionMark selected={torEnabled} />
+              <DialogText tone="default" className="flex-1">
                 Use anon-rpc
-              </Text>
+              </DialogText>
             </Pressable>
 
             {torEnabled && (
@@ -188,36 +171,28 @@ function TorSection({
                   {TOR_PROVIDERS.map((provider) => {
                     const selected = provider.id === torProvider;
                     return (
-                      <Pressable
-                        key={provider.id}
-                        className={`rounded-[10px] border px-[12px] py-[6px] ${selected ? 'border-button-primary' : 'border-border'}`}
-                        onPress={() => { if (!selected) { setTorProvider(provider.id); setTorError(null); setTorChecked(false); } }}
-                        disabled={checking || torProbing}
-                        testID={`custom-rpc-tor-provider-${provider.id}`}
-                        accessibilityRole="radio"
-                        accessibilityState={{ checked: selected }}
-                      >
-                        <Text className="font-pp-medium text-[12px] text-text">{provider.label}</Text>
-                      </Pressable>
+                      <ChoiceButton key={provider.id} radio selected={selected} label={provider.label}
+                        testID={`custom-rpc-tor-provider-${provider.id}`} disabled={checking || torProbing}
+                        onPress={() => { if (!selected) { setTorProvider(provider.id); setTorError(null); setTorChecked(false); } }} />
                     );
                   })}
                   {selectedProvider && !TOR_ON_DEVICE && (
                     <HoverHint hint={selectedProvider.hint} testID="custom-rpc-tor-provider-hint" wrap>
                       {/* nw-keep(data-color): glyph colour is a runtime theme token (vector-icon sink) */}
-                      <Ionicons name="information-circle-outline" size={14} color={colors.textMuted} />
+                      <AppIcon name="info-circle" size={14} color={colors.textMuted} />
                     </HoverHint>
                   )}
                 </View>
                 {torProvider === 'nox' && (
-                  <Text className="font-pp-regular text-[11px] leading-[16px] text-text-muted" testID="custom-rpc-tor-nox-demo">
-                    Nox is a demo network. Expect it to be slow or to go away.
-                  </Text>
+                  <DialogText tone="muted" testID="custom-rpc-tor-nox-demo">
+                    Nox is a demo network and may be slow or unavailable.
+                  </DialogText>
                 )}
                 {/* On a device the client dials Tor relays itself, and Nym and
                     Nox bring their own way in, so there is no gateway to name
                     or accept for those. */}
                 {needsGateway && (<>
-                <TextInput
+                <TextField comfortable
                   autoCapitalize="none"
                   autoCorrect={false}
                   keyboardType="url"
@@ -236,7 +211,7 @@ function TorSection({
                   // Same treatment as an endpoint: the gateway names a host
                   // the user chose and must not ride the debug clickstream.
                   nativeID={`${SENSITIVE_INPUT_ID_PREFIX}custom-rpc-tor-gateway`}
-                  className={`rounded-[12px] border border-border-light px-[14px] py-[12px] font-pp-regular text-[13px] leading-[18px] text-text ${colorScheme === 'dark' ? 'bg-[#121314]' : 'bg-[#FAFAFA]'}`}
+                  className=""
                 />
                 {/* Only when we are suggesting one. Accepting OUR gateway is
                     its own decision: the gateway sees that this browser
@@ -244,67 +219,62 @@ function TorSection({
                     ticking "send over Tor". */}
                 {usingSuggestedGateway && (
                   <Pressable
-                    className="flex-row items-center gap-[10px]"
+                    className="interaction-surface menu-option-focus flex-row items-center gap-[10px] rounded-control"
                     onPress={() => setTorAcceptedSuggested((on) => !on)}
                     testID="custom-rpc-tor-accept-suggested"
                     accessibilityRole="checkbox"
                     accessibilityState={{ checked: torAcceptedSuggested }}
                   >
                     {/* nw-keep(data-color): checkbox glyph color is a theme token into the vector-icon sink */}
-                    <Ionicons
-                      name={torAcceptedSuggested ? 'checkbox' : 'square-outline'}
-                      size={18}
-                      color={torAcceptedSuggested ? colors.buttonPrimary : colors.textMuted}
-                    />
-                    <Text className="flex-1 font-pp-regular text-[12px] leading-[17px] text-text">
-                      Use the gateway we suggest. It will see that you connected, but not what you asked for.
-                    </Text>
+                    <SelectionMark selected={torAcceptedSuggested} />
+                    <DialogText tone="default" className="flex-1">
+                      Use the suggested gateway
+                    </DialogText>
                   </Pressable>
                 )}
                 </>)}
                 <View className="flex-row items-center justify-between gap-[10px]">
-                  <Text className="flex-1 font-pp-regular text-[11px] leading-[16px] text-text-muted">
+                  <DialogText tone="muted" className="flex-1">
                     {TOR_ON_DEVICE
                       ? 'Tor runs on this device. No gateway needed.'
                       : needsGateway
-                        ? 'Works with our endpoints, so you do not need your own. A browser cannot reach the network on its own, so tor-js connects through a gateway. The one you pick sees that you connected, never what you asked for. Paste the ip:port:certhash address printed by a gateway you run, or accept ours above.'
+                        ? 'tor-js needs a gateway to connect from your browser. Enter its ip:port:certhash address or accept the suggested gateway. The gateway sees your connection, not your requests. Our RPC endpoints work with either choice.'
                         : 'Works with our endpoints. No gateway needed.'}
-                  </Text>
+                  </DialogText>
                   <Pressable
-                    className="rounded-[10px] border border-border bg-transparent px-[12px] py-[8px]"
+                    className="interaction-feedback rounded-control border border-border bg-transparent px-[12px] py-[8px]"
                     onPress={testTorGateway}
                     disabled={torProbing}
                     testID="custom-rpc-tor-test"
                   >
-                    <Text className="font-pp-medium text-[12px] text-text">
+                    <DialogText tone="default" weight="medium">
                       {torProbing ? 'Checking' : 'Test'}
-                    </Text>
+                    </DialogText>
                   </Pressable>
                 </View>
                 {torProbing && torStatus && (
                   <View className="flex-row items-center gap-[6px]" testID="custom-rpc-tor-status">
-                    <ActivityIndicator size="small" color={colors.textMuted} />
-                    <Text className="font-pp-regular text-[11px] leading-[16px] text-text-muted">{torStatus}</Text>
+                    <ProgressIndicator label="Checking connection" color={colors.textMuted} />
+                    <DialogText tone="muted">{torStatus}</DialogText>
                   </View>
                 )}
                 {!torProbing && torChecked && !torError && (
-                  <Text className="font-pp-regular text-[11px] leading-[16px] text-[#2E9B5B]" testID="custom-rpc-tor-ok">
+                  <DialogText tone="success" testID="custom-rpc-tor-ok">
                     {needsGateway ? 'Connected through that gateway.' : 'Connected.'}
-                  </Text>
+                  </DialogText>
                 )}
                 {torError && (
-                  <Text className="font-pp-regular text-[11px] leading-[16px] text-[#C24131]" testID="custom-rpc-tor-error">
+                  <DialogText tone="danger" testID="custom-rpc-tor-error">
                     {torError}
-                  </Text>
+                  </DialogText>
                 )}
-                <Text className="font-pp-regular text-[11px] leading-[16px] text-text-muted">
+                <DialogText tone="muted">
                   {TOR_ON_DEVICE
                     ? 'Building a circuit takes a while, and every call is slower over anon-rpc.'
                     : 'Connecting takes a while, and every call is slower over anon-rpc. The client is only downloaded once you turn this on.'}
-                </Text>
+                </DialogText>
               </View>
             )}
-            <View className="h-[1px] bg-border-light" />
   </>);
 }
 
@@ -391,6 +361,7 @@ export function CustomRpcModalProvider({ children }: { children: React.ReactNode
   // Changing providers must also invalidate endpoint tests still in flight.
   useEffect(() => {
     routeEpoch.current++;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- Invalidate results and confirmations for in-flight endpoint probes when their route changes.
     setConfirmable(false);
     setRows((prev) => Object.fromEntries(Object.entries(prev).map(([id, row]) => [
       id, { ...row, status: 'idle' as const, warning: null },
@@ -400,6 +371,7 @@ export function CustomRpcModalProvider({ children }: { children: React.ReactNode
   // Closing the form or changing the draft revokes an explicit Test. Merely
   // rendering or selecting a provider never starts a client or sends a call.
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- Revoke the prior external probe together with its abort cleanup before accepting another result.
     setTorProbing(false);
     setTorStatus(null);
     setTorChecked(false);
@@ -586,7 +558,7 @@ export function CustomRpcModalProvider({ children }: { children: React.ReactNode
   const skippedIds = skippedChainIds(chains.map(({ chainId }) => chainId), previewCustomRpcMany(draftEntries));
   const skipped = chains.filter(({ chainId }) => skippedIds.includes(chainId));
 
-  const handleSave = useCallback(async (useOurs = false) => {
+  const handleSave = async (useOurs = false) => {
     if (checking) return;
     const epoch = formEpoch.current;
     const route = routeEpoch.current;
@@ -741,7 +713,7 @@ export function CustomRpcModalProvider({ children }: { children: React.ReactNode
     }
     formEpoch.current++;
     setVisible(false);
-  }, [checking, chains, rows, confirmable, persist, torEnabled, torProvider, torGateway, usingSuggestedGateway, torAcceptedSuggested, skippedIds, rpcFetch]);
+  };
 
   /**
    * Check the gateway before saving.
@@ -782,9 +754,9 @@ export function CustomRpcModalProvider({ children }: { children: React.ReactNode
     setTorError(result.ok ? null : result.message);
   }, [torEnabled, torProbing, torProvider, torGateway, usingSuggestedGateway, torAcceptedSuggested]);
 
-  const handleUseOurs = useCallback(() => {
+  const handleUseOurs = () => {
     void handleSave(true);
-  }, [handleSave]);
+  };
 
   const anySaved = chains.some(({ chainId }) => rows[chainId]?.saved) || Object.keys(previewCustomRpcMany({})).length > 0;
   const anyFilled = chains.some(({ chainId }) => (rows[chainId]?.value?.trim() ?? '').length > 0);
@@ -796,7 +768,6 @@ export function CustomRpcModalProvider({ children }: { children: React.ReactNode
     return value.length > 0 && value !== rows[chainId]?.saved && rows[chainId]?.status === 'idle';
   });
 
-
   return (
     <CustomRpcModalContext.Provider value={ctx}>
       {children}
@@ -806,20 +777,18 @@ export function CustomRpcModalProvider({ children }: { children: React.ReactNode
         animationType={isMobileSheet ? 'slide' : 'fade'}
         onRequestClose={closeCustomRpcModal}
       >
-        <Pressable className="absolute inset-0 bg-[rgba(0,0,0,0.6)]" onPress={closeCustomRpcModal} />
+        <Pressable className="absolute inset-0 bg-overlay" onPress={closeCustomRpcModal} />
         <View
           className={`flex-1 items-center ${isMobileSheet ? 'justify-end p-0' : 'justify-center p-[20px]'}`}
           pointerEvents="box-none"
         >
-          <View
-            className={`w-full overflow-hidden border border-border bg-card-background ${isMobileSheet ? 'max-w-full max-h-[94%] rounded-t-[24px] rounded-b-none border-b-0 pt-[26px]' : `${twoColumn ? 'max-w-[680px]' : 'max-w-[460px]'} max-h-[88%] rounded-[20px]`}`}
+          <View testID="connection-settings-dialog" role="dialog" accessibilityLabel="Connection settings"
+            // nw-keep(measured-or-inset): shared dialog widths preserve the specialized pinned-footer shell.
+            style={{ maxWidth: isMobileSheet ? undefined : DIALOG_WIDTHS[twoColumn ? 'wide' : 'standard'] }}
+            className={`w-full overflow-hidden border border-border bg-card-background ${isMobileSheet ? 'max-w-full max-h-[94%] rounded-t-card rounded-b-none border-b-0 pt-[26px]' : `max-h-[88%] rounded-card`}`}
           >
-            {/* nw-keep(data-color): sheet grabber fill is a runtime theme token (no class value) */}
             {isMobileSheet && (
-              <View
-                className="absolute top-[10px] z-[10] h-[4px] w-[44px] self-center rounded-[2px]"
-                style={{ backgroundColor: colors.border }}
-              />
+              <SheetHandle />
             )}
 
             {/*
@@ -837,13 +806,10 @@ export function CustomRpcModalProvider({ children }: { children: React.ReactNode
               the bottom edge, and the whole arrangement quietly degrades back
               into the bug it replaced.
             */}
-            <View className="shrink-0 flex-row items-center justify-between px-[20px] pb-[14px] pt-[20px]">
+            <View className="shrink-0 flex-row items-center justify-between px-[24px] pb-[20px] pt-[24px]">
               {/* One form for routing and optional custom endpoints. */}
-              <Text className="font-pp-bold text-[18px] text-text">Connection settings</Text>
-              <Pressable onPress={closeCustomRpcModal} hitSlop={8} testID="custom-rpc-close">
-                {/* nw-keep(data-color): close glyph color is the text-secondary theme token into the vector-icon sink */}
-                <Ionicons name="close" size={22} color={colors.textSecondary} />
-              </Pressable>
+              <DialogTitle className="min-w-0 flex-1">Connection settings</DialogTitle>
+              <ModalCloseButton onPress={closeCustomRpcModal} />
             </View>
 
             <ScrollView
@@ -851,21 +817,21 @@ export function CustomRpcModalProvider({ children }: { children: React.ReactNode
               // collapsed this band to nothing there. Web keeps the bounded
               // window it scrolls within.
               className={TOR_ON_DEVICE ? 'grow-0' : 'min-h-0 flex-1'}
-              contentContainerClassName="gap-[14px] px-[20px] pb-[16px]"
+              contentContainerClassName="gap-[20px] px-[24px] pb-[24px]"
               // Hides the web scrollbar. The band still scrolls by wheel,
               // trackpad, touch drag and keyboard; only the bar is gone.
               showsVerticalScrollIndicator={false}
               testID="custom-rpc-scroll"
             >
               {torFirst && (
-                <Text className="font-pp-regular text-[13px] leading-[18px] text-text-muted">
-                  Choose how this app connects. Your wallet uses its own connection.
-                </Text>
+                <DialogText tone="muted">
+                  Set the app’s connection. Your wallet connects separately.
+                </DialogText>
               )}
 
               {/* Tor leads when that is what the user came for. */}
               {torFirst && <TorSection
-                colors={colors} colorScheme={colorScheme} checking={checking}
+                colors={colors} checking={checking}
                 torEnabled={torEnabled} setTorEnabled={setTorEnabled}
                 torProvider={torProvider} setTorProvider={setTorProvider}
                 torGateway={torGateway} setTorGateway={setTorGateway}
@@ -876,9 +842,9 @@ export function CustomRpcModalProvider({ children }: { children: React.ReactNode
               />}
 
               {showEndpoints && (
-              <Text className="font-pp-regular text-[13px] leading-[18px] text-text-muted">
-                Custom RPCs change where app reads go. Set one per network; empty networks are excluded. Clear all to use our RPCs.
-              </Text>
+              <DialogText tone="muted">
+                Set an endpoint for each network you use. Networks left blank are excluded. Clear all to use our RPCs.
+              </DialogText>
               )}
 
               {showEndpoints && (<>
@@ -891,12 +857,12 @@ export function CustomRpcModalProvider({ children }: { children: React.ReactNode
                 out (Mike, 2026-09-22, after a 20 minute login on a public
                 gateway).
               */}
-              <View className="flex-row items-start gap-[8px] rounded-[8px] bg-background-secondary p-[10px]">
+              <View className="flex-row items-start gap-[8px] rounded-control bg-background-secondary p-[10px]">
                 {/* nw-keep(data-color): hint glyph color is the text-muted theme token into the vector-icon sink */}
-                <Ionicons name="time-outline" size={14} color={colors.textMuted} />
-                <Text className="flex-1 font-pp-regular text-[12px] leading-[17px] text-text-muted" testID="custom-rpc-speed-notice">
+                <AppIcon name="clock" size={14} color={colors.textMuted} />
+                <DialogText tone="muted" className="flex-1" testID="custom-rpc-speed-notice">
                   Free public RPCs can make account loading much slower.
-                </Text>
+                </DialogText>
               </View>
 
               <View className={twoColumn ? 'flex-row flex-wrap justify-between gap-y-[14px]' : 'gap-[14px]'}>
@@ -913,22 +879,22 @@ export function CustomRpcModalProvider({ children }: { children: React.ReactNode
                   // there is nothing runtime about either value.
                   <View key={chainId} className={`gap-[6px] ${twoColumn ? 'w-[48.5%]' : 'w-full'}`}>
                     <View className="flex-row items-center justify-between">
-                      <Text className="font-pp-medium text-[12px] text-text-secondary">{name}</Text>
+                      <DialogText weight="medium">{name}</DialogText>
                       <View className="flex-row items-center gap-[8px]">
                         {row?.saved && (
-                          <Text className="font-pp-regular text-[11px] text-text-muted">in use</Text>
+                          <DialogText tone="muted">in use</DialogText>
                         )}
                         {/* nw-keep(data-color): verdict glyph colors are literal status colors into the vector-icon sink */}
-                        {row?.status === 'checking' && <ActivityIndicator size="small" color={colors.textMuted} />}
+                        {row?.status === 'checking' && <ProgressIndicator label="Checking connection" color={colors.textMuted} />}
                         {row?.status === 'ok' && (
-                          <Ionicons name="checkmark-circle" size={16} color="#2E9B5B" testID={`custom-rpc-ok-${chainId}`} />
+                          <AppIcon name="circle-check-filled" size={16} color={colors.success} testID={`custom-rpc-ok-${chainId}`} />
                         )}
                         {row?.status === 'fail' && (
-                          <Ionicons name="close-circle" size={16} color="#C24131" testID={`custom-rpc-fail-${chainId}`} />
+                          <AppIcon name="circle-x-filled" size={16} color={colors.danger} testID={`custom-rpc-fail-${chainId}`} />
                         )}
                       </View>
                     </View>
-                    <TextInput
+                    <TextField comfortable
                       autoCapitalize="none"
                       autoCorrect={false}
                       keyboardType="url"
@@ -942,17 +908,17 @@ export function CustomRpcModalProvider({ children }: { children: React.ReactNode
                       // Keeps the value out of the debug clickstream, which
                       // records every other field edit and can be exported.
                       nativeID={`${SENSITIVE_INPUT_ID_PREFIX}custom-rpc-${chainId}`}
-                      className={`rounded-[12px] border border-border-light px-[14px] py-[12px] font-pp-regular text-[13px] leading-[18px] text-text ${colorScheme === 'dark' ? 'bg-[#121314]' : 'bg-[#FAFAFA]'}`}
+                      className=""
                     />
                     {row?.error && (
-                      <Text className="font-pp-regular text-[11px] leading-[16px] text-[#C24131]" testID={`custom-rpc-error-${chainId}`}>
+                      <DialogText tone="danger" testID={`custom-rpc-error-${chainId}`}>
                         {row.error}
-                      </Text>
+                      </DialogText>
                     )}
                     {row?.warning && (
-                      <Text className="font-pp-regular text-[11px] leading-[16px] text-[#B26B00]" testID={`custom-rpc-warning-${chainId}`}>
+                      <DialogText tone="warning" testID={`custom-rpc-warning-${chainId}`}>
                         {row.warning}
-                      </Text>
+                      </DialogText>
                     )}
                   </View>
                 );
@@ -961,13 +927,13 @@ export function CustomRpcModalProvider({ children }: { children: React.ReactNode
 
               {prefill && prefill.count > 0 && (
                 <Pressable
-                  className="rounded-[12px] border border-border bg-transparent px-[14px] py-[10px]"
+                  className="interaction-feedback rounded-inner border border-border bg-transparent px-[14px] py-[10px]"
                   onPress={applyPrefill}
                   testID="custom-rpc-prefill"
                 >
-                  <Text className="font-pp-medium text-[12px] text-text">
+                  <DialogText tone="default" weight="medium">
                     {`That looks like ${PROVIDER_LABELS[prefill.provider] ?? prefill.provider}. Fill the other ${prefill.count === 1 ? 'network' : `${prefill.count} networks`} from it.`}
-                  </Text>
+                  </DialogText>
                 </Pressable>
               )}
 
@@ -975,40 +941,33 @@ export function CustomRpcModalProvider({ children }: { children: React.ReactNode
                   one-click way out of this warning, so it should already have
                   been read by the time the warning explains why it matters. */}
               {skipped.length > 0 && (
-                <View
-                  className="flex-row items-start gap-[8px] rounded-[8px] border border-[#E0A93B] bg-transparent p-[10px]"
-                  testID="custom-rpc-skipped"
-                >
-                  {/* nw-keep(data-color): warning glyph color is a literal status color into the vector-icon sink */}
-                  <Ionicons name="alert-circle-outline" size={14} color="#B26B00" />
-                  <Text className="flex-1 font-pp-regular text-[12px] leading-[17px] text-[#B26B00]">
-                    {`${skipped.length === 1 ? '1 network has' : `${skipped.length} networks have`} no endpoint: ${skipped
-                      .map(({ name }) => name)
-                      .join(', ')}. Once you save, those are not checked at all and your funds there will not show. Fill them in to see everything.`}
-                  </Text>
-                </View>
+                <DialogNotice tone="warning" title="Some networks will be hidden" testID="custom-rpc-skipped">
+                  <DialogText>
+                    {`No endpoint for ${skipped.map(({ name }) => name).join(', ')}. After saving, these networks will not be checked and their balances will be hidden. Add endpoints to include them.`}
+                  </DialogText>
+                </DialogNotice>
               )}
 
               {anyFilled && (
                 <View className="flex-row items-center justify-between gap-[10px]">
-                  <Text className="flex-1 font-pp-regular text-[11px] leading-[16px] text-text-muted">
+                  <DialogText tone="muted" className="flex-1">
                     {anyDerived
                       ? 'Filled from the one you entered, so please check each is right. A tick means it answered for that network.'
                       : 'A tick means the endpoint answered for that network.'}
-                  </Text>
+                  </DialogText>
                   <Pressable
-                    className="rounded-[10px] border border-border bg-transparent px-[12px] py-[8px]"
+                    className="interaction-feedback rounded-control border border-border bg-transparent px-[12px] py-[8px]"
                     onPress={testAll}
                     testID="custom-rpc-test-all"
                   >
-                    <Text className="font-pp-medium text-[12px] text-text">Test all</Text>
+                    <DialogText tone="default" weight="medium">Test all</DialogText>
                   </Pressable>
                 </View>
               )}
               {prefill && prefill.count === 0 && prefill.provider === 'dappnode' && (
-                <Text className="font-pp-regular text-[11px] leading-[16px] text-text-muted">
+                <DialogText tone="muted">
                   DAppNode runs a separate node per network, so the others have to be set by hand.
-                </Text>
+                </DialogText>
               )}
               </>)}
 
@@ -1022,33 +981,33 @@ export function CustomRpcModalProvider({ children }: { children: React.ReactNode
                   accessibilityState={{ expanded: false }}
                 >
                   {/* nw-keep(data-color): checkbox glyph color is a theme token into the vector-icon sink */}
-                  <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
-                  <Text className="flex-1 font-pp-regular text-[12px] leading-[17px] text-text">
+                  <AppIcon name="chevron-right" size={18} color={colors.textMuted} />
+                  <DialogText tone="default" className="flex-1">
                     Custom RPCs · advanced
-                  </Text>
+                  </DialogText>
                 </Pressable>
               )}
 
               {formError && (
-                <View className="rounded-[12px] border border-[#F2B8B5] bg-[#FFF4F4] px-[14px] py-[12px]">
-                  <Text className="font-pp-regular text-[12px] leading-[18px] text-[#C24131]" testID="custom-rpc-error">
+                <DialogNotice tone="danger">
+                  <DialogText testID="custom-rpc-error">
                     {formError}
-                  </Text>
-                </View>
+                  </DialogText>
+                </DialogNotice>
               )}
 
               {!TOR_ON_DEVICE && (
-              <View className="flex-row items-start gap-[8px] rounded-[8px] bg-background-secondary p-[10px]">
+              <View className="flex-row items-start gap-[8px] rounded-control bg-background-secondary p-[10px]">
                 {/* nw-keep(data-color): warning glyph color is the text-muted theme token into the vector-icon sink */}
-                <Ionicons name="eye-outline" size={14} color={colors.textMuted} />
-                <Text className="flex-1 font-pp-regular text-[12px] leading-[17px] text-text-muted">
-                  RPC operators see app requests. anon-rpc changes the route, not the endpoint.
-                </Text>
+                <AppIcon name="eye" size={14} color={colors.textMuted} />
+                <DialogText tone="muted" className="flex-1">
+                  RPC operators can see app requests, including requests routed through anon-rpc.
+                </DialogText>
               </View>
               )}
 
               {!torFirst && <TorSection
-                colors={colors} colorScheme={colorScheme} checking={checking}
+                colors={colors} checking={checking}
                 torEnabled={torEnabled} setTorEnabled={setTorEnabled}
                 torProvider={torProvider} setTorProvider={setTorProvider}
                 torGateway={torGateway} setTorGateway={setTorGateway}
@@ -1059,32 +1018,28 @@ export function CustomRpcModalProvider({ children }: { children: React.ReactNode
               />}
 
               {TOR_ON_DEVICE ? (
-                <Text className="font-pp-regular text-[11px] leading-[16px] text-text-muted">
+                <DialogText tone="muted">
                   Saving restarts the app.
-                </Text>
+                </DialogText>
               ) : (<>
               <Pressable
-                className="flex-row items-center gap-[10px]"
+                className="interaction-surface menu-option-focus flex-row items-center gap-[10px] rounded-control"
                 onPress={() => setPersist((on) => !on)}
                 testID="custom-rpc-persist"
                 accessibilityRole="checkbox"
                 accessibilityState={{ checked: persist }}
               >
                 {/* nw-keep(data-color): checkbox glyph color is a theme token into the vector-icon sink */}
-                <Ionicons
-                  name={persist ? 'checkbox' : 'square-outline'}
-                  size={18}
-                  color={persist ? colors.buttonPrimary : colors.textMuted}
-                />
-                <Text className="flex-1 font-pp-regular text-[12px] leading-[17px] text-text">
-                  Keep these after I close this tab
-                </Text>
+                <SelectionMark selected={persist} />
+                <DialogText tone="default" className="flex-1">
+                  Remember these settings
+                </DialogText>
               </Pressable>
-              <Text className="font-pp-regular text-[11px] leading-[16px] text-text-muted">
+              <DialogText tone="muted">
                 {persist
                   ? 'Saving reloads the page.'
-                  : 'Saving reloads the page. These endpoints stay for this tab only and are gone when you close it.'}
-              </Text>
+                  : 'Saving reloads the page. These settings apply to this tab only.'}
+              </DialogText>
               </>)}
             </ScrollView>
 
@@ -1094,31 +1049,23 @@ export function CustomRpcModalProvider({ children }: { children: React.ReactNode
               screen. The top border tells the eye where the scrolling stops,
               which also makes it obvious that there is more above.
             */}
-            <View className="shrink-0 flex-row flex-wrap items-center justify-end gap-[10px] border-t border-border-light px-[20px] py-[14px]">
+            <View className="shrink-0 px-[24px] pb-[20px]">
+              <DialogActions>
               {/* Clearing endpoints is meaningless while they are hidden, and
                   the Tor-only view never hides a saved one, so this cannot be
                   the only way to reach a setting that is in force. */}
               {anySaved && showEndpoints && (
-                <Pressable
-                  className="h-[46px] min-w-[120px] items-center justify-center rounded-[12px] border border-border bg-transparent px-[18px]"
-                  onPress={handleUseOurs}
-                  disabled={checking}
-                  testID="custom-rpc-use-ours"
-                >
-                  <Text className="font-pp-medium text-[14px] text-text">Use our RPCs</Text>
-                </Pressable>
+                <DialogButton variant="secondary" onPress={handleUseOurs}
+disabled={checking}
+testID="custom-rpc-use-ours">Use our RPCs</DialogButton>
               )}
-              <Pressable
-                className="h-[46px] min-w-[132px] flex-row items-center justify-center gap-[8px] rounded-[12px] bg-button-primary px-[18px]"
-                onPress={() => { void handleSave(); }}
-                disabled={checking}
-                testID="custom-rpc-save"
-              >
-                {checking && <ActivityIndicator size="small" color={colors.buttonPrimaryText} />}
-                <Text className="font-pp-medium text-[14px] text-button-primary-text">
+              <DialogButton onPress={closeCustomRpcModal} disabled={checking}>Cancel</DialogButton>
+              <DialogButton variant="primary" onPress={() => { void handleSave(); }}
+disabled={checking}
+testID="custom-rpc-save" leading={checking && <ProgressIndicator color={colors.buttonActionText} />}>
                   {checking ? 'Checking' : confirmable ? 'Save anyway' : 'Save'}
-                </Text>
-              </Pressable>
+                </DialogButton>
+              </DialogActions>
             </View>
           </View>
         </View>
