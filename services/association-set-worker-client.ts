@@ -42,6 +42,11 @@ export class AssociationSetWorkerClient {
       } else {
         this.pending.delete(id);
         if (error !== undefined) pending.reject(new Error(error));
+        else if (read) {
+          // A cached older worker interpreted computeRoot as a verify request.
+          pending.reject(new AssociationSetWorkerUnavailable('Incompatible association-set worker'));
+          this.dispose();
+        }
         else pending.resolve(result);
       }
     });
@@ -60,6 +65,10 @@ export class AssociationSetWorkerClient {
         reject(new AssociationSetWorkerUnavailable(String(error)));
       }
     });
+  }
+
+  computeRoot(leaves: readonly Hash[]): Promise<Hash> {
+    return this.request({ type: 'computeRoot', leaves });
   }
 
   deployment(chainId: number): Promise<(typeof DEPLOYMENTS)[number] | undefined> {
