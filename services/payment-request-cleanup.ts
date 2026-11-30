@@ -6,7 +6,7 @@
  * request (so a caller writes nothing). Pure, so the DEV-515 cleanup rule is
  * tested without the react-native storage around it.
  */
-export function withoutPaymentRequest<T extends { requests: ReadonlyArray<{ paymentId: string }> }>(
+export function withoutPaymentRequest<T extends { requests: readonly { paymentId: string }[] }>(
   state: T | null | undefined,
   paymentId: string,
 ): T | null {

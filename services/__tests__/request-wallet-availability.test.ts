@@ -18,7 +18,7 @@ test('a yield-pool request is refused for wallet payment', () => {
 test('the /pay page hides Pay via Wallet behind the shared refusal', () => {
   const src = read('app/pay/[encoded].tsx');
   expect(src).toContain('requestWalletRefusalFor(request)');
-  const gate = src.indexOf("identityMode !== 'key' && walletRefusal ?");
+  const gate = src.indexOf("identityMode !== 'key' && !walletRefusal && (");
   expect(gate).toBeGreaterThan(-1);
   expect(gate).toBeLessThan(src.indexOf("onPress={() => launchPay('wallet')}"));
 });
@@ -28,7 +28,7 @@ test('the modal hides Pay via Wallet behind the same refusal the handler throws'
   expect(src).toContain('const walletRefusal = requestWalletRefusalFor(request);');
   expect(src).toContain('if (walletRefusal) throw new Error(walletRefusal);');
   expect(src).toContain('requestWalletRefusalFor(previewPayRequest)');
-  const gate = src.indexOf('{!walletAddress ? null : previewWalletRefusal ? (');
+  const gate = src.indexOf('{walletAddress && !previewWalletRefusal && (');
   expect(gate).toBeGreaterThan(-1);
   expect(gate).toBeLessThan(src.indexOf('onPress={handlePayRequest}'));
   expect(src).not.toContain('requestWalletRefusal(');

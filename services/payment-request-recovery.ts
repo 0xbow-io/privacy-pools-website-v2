@@ -8,6 +8,7 @@ import type {
 import { ACTIVE_APP_ENVIRONMENT, type AppEnvironment } from '@/config/app-environment';
 import { importSessionPaymentRequests, listSessionPaymentRequests, type SessionPaymentRequest } from '@/services/session-payment-requests';
 import { parseSessionRequestBackup } from '@/services/session-payment-request-backup';
+import { getPayUrlBase } from '@/config/env';
 import { getSupportedChains } from '@/config/chains';
 import {
   getSdkStorageService,
@@ -155,7 +156,7 @@ export function serializePaymentRequestBackup(backup: PaymentRequestBackupPayloa
   return stringifyWithMaps(backup);
 }
 
-export async function importAllPaymentRequests(rawPayload: string, ownerAddress: string, linkBase = ''): Promise<PaymentRequestImportResult> {
+export async function importAllPaymentRequests(rawPayload: string, ownerAddress: string, linkBase = getPayUrlBase() ?? ''): Promise<PaymentRequestImportResult> {
   let parsed: unknown = null;
   let jsonParseFailed = false;
   try {
@@ -189,6 +190,7 @@ export async function importAllPaymentRequests(rawPayload: string, ownerAddress:
   const sessionRequests = parseSessionRequestBackup(
     backup.version === 1 ? (backup.sessionRequests ?? []) : backup.sessionRequests,
     ownerAddress,
+    linkBase,
   );
   // Validate all saved records before either store is changed.
   const { PaymentRequestServiceStateSchema } = await import('@/services/payment-request-state-schema');
@@ -281,7 +283,7 @@ async function importSingleRequestPayload(
         createdAtMs: Number.isFinite(createdAt) ? createdAt : Date.now(),
         payLink,
         signed: !!payload.signature,
-      }], ownerAddress);
+      }], ownerAddress, linkBase);
       const result = importSessionPaymentRequests(records);
       if (result.restored) bumpPaymentRequestRevision();
       return { ...result, chains: 1 };
