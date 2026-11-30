@@ -47,7 +47,7 @@ async function pass(phase: string) {
 
   await open(page, '/?panel=balances');
   await sleep(4000);
-  check(/My balances/.test(await s.text()), `${phase}: My balances opens`);
+  check(await page.getByTestId('private-balance-card').isVisible(), `${phase}: the private balance card is visible`);
   await s.guardStep(`${phase} / My balances`);
 
   await open(page, '/portfolio');
@@ -71,7 +71,7 @@ async function pass(phase: string) {
     await s.guardStep(where);
     // The public activity list prints other people's amounts: the place a
     // share count used to be labelled with the share's symbol.
-    const all = page.getByText('All', { exact: true }).first();
+    const all = page.getByLabel('All transactions', { exact: true }).first();
     if (await all.isVisible().catch(() => false)) {
       await all.click().catch(() => {});
       await sleep(4000);
@@ -79,8 +79,9 @@ async function pass(phase: string) {
     if (asset === 'usdc') {
       // The events feed is on a two-minute grid: give it one tick to land, so
       // the rows (and their (i) hints) are on screen when the guard looks.
-      await page.locator('[data-testid="transaction-row"]').first().waitFor({ timeout: 150_000 }).catch(() => {});
-      console.log(`  ${where}: ${await page.locator('[data-testid="transaction-row"]').count()} public activity rows on screen`);
+      const rows = page.getByTestId('my-pools-transaction-row');
+      check(await rows.first().waitFor({ state: 'visible', timeout: 150_000 }).then(() => true, () => false),
+        `${where}: public activity rows render`);
     }
     await s.guardStep(`${where} / all activity`);
     await tabs(where);

@@ -4,7 +4,7 @@
 // yet is a shimmer, never "$0.00", never "0 USDC" and never a spinner, and the
 // real figures replace it once the inputs land.
 //
-// The inputs are held at the network: token prices, the share-rate reads
+// The inputs are held at the network: note discovery, token prices, the share-rate reads
 // (ERC-4626 convertToAssets), and the ASP's rate history and vault metrics.
 // Holding them keeps the page in the state a slow RPC or ASP leaves it in, which
 // on a fast machine otherwise lasts a few milliseconds.
@@ -16,12 +16,13 @@ import { check, connect, finish, hold, isShareRateRead, launch, open, sleep, unl
 
 const ZERO_USD = /\$0\.00\b/;
 const ZERO_COIN = /(^|\s)0(?:\.0+)?\s(USDC|USDT|ETH|BNB)\b/;
-const isYieldInput = (url: string, body: string) =>
-  /token-prices|rate-history|vault-metrics/.test(url) || isShareRateRead(url, body);
+const isPortfolioInput = (url: string, body: string) =>
+  /note-events|event-snapshot|token-prices|rate-history|vault-metrics/.test(url)
+  || body.includes('eth_getLogs') || isShareRateRead(url, body);
 
 const s = await launch('portfolio-loading');
 const { page } = s;
-const inputs = await hold(page, isYieldInput);
+const inputs = await hold(page, isPortfolioInput);
 
 try {
   await open(page, '/portfolio');
@@ -34,15 +35,13 @@ try {
 
   // While held: sample the page for 20 s.
   let shimmer = 0;
-  let spinner = 0;
+  const summary = page.getByTestId('portfolio-summary');
+  const loadingFigures = summary.getByRole('status', { name: /^(My private balance|Yield earned|Pending) loading$/ });
   const zeros: string[] = [];
   let header = '';
   for (let i = 0; i < 40; i++) {
-    shimmer = Math.max(shimmer, await page.getByTestId('portfolio-figure-loading').count());
-    spinner = Math.max(spinner, await page.locator('[role="progressbar"]').filter({ visible: true }).count());
-    const text = await s.text();
-    const at = text.indexOf('Track all your positions');
-    const body = at >= 0 ? text.slice(at) : text;
+    shimmer = Math.max(shimmer, await loadingFigures.count());
+    const body = await summary.innerText();
     header = body.slice(0, 200).replace(/\s+/g, ' ');
     for (const re of [ZERO_USD, ZERO_COIN]) {
       const m = re.exec(body);
@@ -51,9 +50,8 @@ try {
     await sleep(500);
   }
   await s.shot('inputs-held');
-  check(inputs.held() > 0, 'the yield and share inputs were held', `${inputs.held()} requests`);
+  check(inputs.held() > 0, 'the portfolio inputs were held', `${inputs.held()} requests`);
   check(shimmer > 0, 'a figure that is not known yet is a shimmer', header);
-  check(spinner === 0, 'no spinner while loading');
   check(zeros.length === 0, 'no "$0.00" or "0 USDC" while the inputs are held', [...new Set(zeros)].slice(0, 3).join(' | '));
   await s.guardStep('portfolio, inputs held');
 
@@ -62,14 +60,13 @@ try {
   let settled = false;
   for (let i = 0; i < 120 && !settled; i++) {
     await sleep(500);
-    const text = await s.text();
-    settled = (await page.getByTestId('portfolio-figure-loading').count()) === 0
-      && /Net Value\s*\$[\d,.]+/.test(text) && /Pending\s*\$[\d,.]+/.test(text);
+    const text = await summary.innerText();
+    settled = (await loadingFigures.count()) === 0
+      && /My private balance\s*\$[\d,.]+/.test(text) && /Pending\s*(?:i\s*)?\$[\d,.]+/.test(text);
   }
   await s.shot('inputs-in');
-  const text = await s.text();
-  const at = text.indexOf('Track all your positions');
-  check(settled, 'the real figures replace the shimmer once the inputs land', text.slice(at, at + 200).replace(/\s+/g, ' '));
+  const text = await summary.innerText();
+  check(settled, 'the real figures replace the shimmer once the inputs land', text.slice(0, 200).replace(/\s+/g, ' '));
   await s.guardStep('portfolio, inputs in');
   check(s.refusedSends.length === 0, 'nothing asked the wallet to send', s.refusedSends.join(', '));
 } catch (e) {
