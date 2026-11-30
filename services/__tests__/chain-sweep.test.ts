@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { createChainLimiter, feedHasData, snapshotActivityFingerprint, sweepChains, syncingLabel, waitForFeed } from '../chain-sweep';
+import { createChainLimiter, feedHasData, snapshotActivityFingerprint, sweepChains, waitForFeed } from '../chain-sweep';
 
 
 describe('sweepChains', () => {
@@ -64,11 +64,6 @@ describe('chains-left count', () => {
     expect(stale).toEqual([1]);
   });
 
-  test('label', () => {
-    expect(syncingLabel(3)).toBe('Syncing (3 chains left)');
-    expect(syncingLabel(1)).toBe('Syncing (1 chain left)');
-    expect(syncingLabel(0)).toBe('Syncing');
-  });
 });
 
 describe('snapshot readiness gate', () => {

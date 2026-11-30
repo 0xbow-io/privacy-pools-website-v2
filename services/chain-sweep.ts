@@ -67,16 +67,6 @@ export async function sweepChains(
   return stale ? 'stale' : 'done';
 }
 
-/**
- * The balance's sync marker text. Counts down as each chain of the sweep
- * finishes (a failed chain counts as done); at 0 the plain word stays only for
- * whatever non-sweep phase is still running, and the marker goes with it.
- */
-export function syncingLabel(chainsLeft: number): string {
-  if (chainsLeft <= 0) return 'Syncing';
-  return `Syncing (${chainsLeft} ${chainsLeft === 1 ? 'chain' : 'chains'} left)`;
-}
-
 /** The part of the feed grid this module needs (services/public-feed-scheduler.ts). */
 export type FeedReader = {
   read: (key: string) => { status: string; data?: unknown };

@@ -828,6 +828,7 @@ interface SdkContextValue {
   syncChainsLeft: number;
   /** "identity:chainId" keys whose note discovery SUCCEEDED this session, identity lower-cased. */
   syncedHoldings: ReadonlySet<string>;
+  firstHoldingsSweepFinished: boolean;
   /** Association-set leaves (normalized label hashes) for the active pool. A
    *  note is only spendable once its label leaf is published, so this gates the
    *  home balance the same way the withdraw flow does. */
@@ -1104,6 +1105,7 @@ export function SdkProvider({ children }: { children: React.ReactNode }) {
   // saves chain A's export into chain B's bucket, overwriting B-only notes.
   // Everything that persists FROM the live session must key on this instead.
   const [sessionTarget, setSessionTarget] = useState<{ address: string; chainId: number } | null>(null);
+  const [sweptManager, setSweptManager] = useState(() => new WeakSet<INoteManager>());
   const [noteManager, setNoteManager] = useState<INoteManager | null>(null);
   const [keystoreManager, setKeystoreManager] = useState<IKeystoreManager | null>(null);
   const [isInitialized, setIsInitialized] = useState(false);
@@ -3495,7 +3497,11 @@ export function SdkProvider({ children }: { children: React.ReactNode }) {
         if (others.length > 0) refreshNotes();
         return primary;
       } finally {
-        if (siblingWorldUnchanged(started)) { setIsSyncingAll(false); setSyncChainsLeft(0); }
+        if (siblingWorldUnchanged(started)) {
+          setSweptManager(previous => previous.has(owner.noteManager) ? previous : new WeakSet([owner.noteManager]));
+          setIsSyncingAll(false);
+          setSyncChainsLeft(0);
+        }
       }
     };
     const flight = sweep();
@@ -4393,6 +4399,7 @@ export function SdkProvider({ children }: { children: React.ReactNode }) {
     isSyncing: isSyncing || isSyncingAll,
     syncChainsLeft,
     syncedHoldings,
+    firstHoldingsSweepFinished: !!noteManager && sweptManager.has(noteManager),
     associationSetLeaves,
     blockedLabelHashes: blockedLabelsReady ? blockedLabelHashes : undefined,
     blockedLabelsError: blockedLabelsError ? String(blockedLabelsError) : null,
