@@ -1,6 +1,9 @@
-import { useEffect, useRef } from 'react';
-import { Animated, Easing, Modal, Platform, Pressable, ScrollView, Text, View, useWindowDimensions } from 'react-native';
-import Ionicons from '@expo/vector-icons/Ionicons';
+import { DialogTitle } from './dialog-typography';
+import { useKeyboardViewport } from '@/hooks/use-keyboard-viewport';
+import { useReducedMotion } from '@/hooks/use-reduced-motion';
+import { DIALOG_HEADER_BOTTOM, DIALOG_HEADER_TOP, ModalCloseButton, SheetHandle } from '@/components/ui/modal-parts';
+import { useEffect, useRef, useState } from 'react';
+import { Animated, Easing, Modal, Platform, Pressable, ScrollView, View, useWindowDimensions } from 'react-native';
 import { Colors } from '@/constants/theme';
 import { useTheme } from '@/components/theme-provider';
 import { useNativeBottomInset } from '@/hooks/use-native-bottom-inset';
@@ -19,7 +22,30 @@ import { SheetDragArea, useSheetDrag } from '@/hooks/use-sheet-drag';
  * container. A `position: fixed` element is still confined by an ancestor that
  * creates a stacking context, so a high z-index here does not save you.
  */
-export function BottomSheet({
+export function BottomSheet(props: BottomSheetProps) {
+  const content = props.visible ? <SheetBody {...props} /> : null;
+  if (Platform.OS === 'web') return content;
+  return <Modal visible={props.visible} transparent animationType="none" onRequestClose={props.onClose}>{content}</Modal>;
+}
+
+type BottomSheetProps = {
+  visible: boolean;
+  onClose: () => void;
+  title?: string;
+  headerLeft?: React.ReactNode;
+  headerRight?: React.ReactNode;
+  heightRatio?: number;
+  maxHeightRatio?: number;
+  nativeModal?: boolean;
+  testID?: string;
+  dragTestID?: string;
+  closeTestID?: string;
+  bodyContentClassName?: string;
+  scrollBody?: boolean;
+  children: React.ReactNode;
+};
+
+function SheetBody({
   visible,
   onClose,
   title,
@@ -37,40 +63,37 @@ export function BottomSheet({
   bodyContentClassName = 'px-[16px] pb-[28px] pt-[4px]',
   scrollBody = true,
   children,
-}: {
-  visible: boolean;
-  onClose: () => void;
-  title?: string;
-  headerLeft?: React.ReactNode;
-  headerRight?: React.ReactNode;
-  heightRatio?: number;
-  maxHeightRatio?: number;
-  nativeModal?: boolean;
-  testID?: string;
-  dragTestID?: string;
-  closeTestID?: string;
-  bodyContentClassName?: string;
-  scrollBody?: boolean;
-  children: React.ReactNode;
-}) {
+}: BottomSheetProps) {
   const { colorScheme } = useTheme();
   const colors = Colors[colorScheme];
-  const { height } = useWindowDimensions();
+  const { height: windowHeight } = useWindowDimensions();
+  const keyboardViewport = useKeyboardViewport(Platform.OS === 'web' && visible);
+  const height = keyboardViewport?.height ?? windowHeight;
   const bottomInset = useNativeBottomInset();
-  const slide = useRef(new Animated.Value(0)).current;
-  const drag = useSheetDrag({ height, onClose, enabled: visible });
+  const reducedMotion = useReducedMotion();
+  const [slide] = useState(() => new Animated.Value(reducedMotion ? 1 : 0));
+  const entered = useRef(false);
+  const drag = useSheetDrag({ height, onClose, reducedMotion });
   const { dragY } = drag;
 
   useEffect(() => {
-    if (!visible) return;
-    slide.setValue(0);
-    Animated.timing(slide, {
+    if (!visible || Platform.OS === 'web') return;
+    if (reducedMotion) {
+      entered.current = true;
+      slide.setValue(1);
+      return;
+    }
+    if (entered.current) return;
+    entered.current = true;
+    const animation = Animated.timing(slide, {
       toValue: 1,
       duration: 300,
       easing: Easing.out(Easing.cubic),
-      useNativeDriver: Platform.OS !== 'web',
-    }).start();
-  }, [visible, slide]);
+      useNativeDriver: true,
+    });
+    animation.start();
+    return () => { animation.stop(); entered.current = false; };
+  }, [visible, slide, reducedMotion]);
 
   useEffect(() => {
     if (Platform.OS !== 'web' || !visible || typeof window === 'undefined') return;
@@ -83,94 +106,66 @@ export function BottomSheet({
 
   // The drag offset rides ON TOP of the entrance translate, so the two never
   // fight: `slide` owns the entrance, `dragY` owns the finger.
-  const translateY = Animated.add(
-    slide.interpolate({ inputRange: [0, 1], outputRange: [height, 0] }),
-    dragY,
-  );
-  const opacity = Animated.multiply(
-    slide.interpolate({ inputRange: [0, 1], outputRange: [0, 1] }),
-    dragY.interpolate({
-      inputRange: [0, Math.max(1, height * 0.5)],
-      outputRange: [1, 0],
-      extrapolate: 'clamp',
-    }),
-  );
-
   const isWeb = Platform.OS === 'web';
-  if (!visible && isWeb) return null;
+  const dragOpacity = dragY.interpolate({
+    inputRange: [0, Math.max(1, height * 0.5)],
+    outputRange: [1, 0],
+    extrapolate: 'clamp',
+  });
+  const entranceY = slide.interpolate({ inputRange: [0, 1], outputRange: [height, 0] });
 
   const body = (
     <View
       className="flex-1 items-center justify-end"
       // nw-keep(platform-css): web-only fixed full-viewport overlay in the app's own stacking context, so the provider modals (z 999999) still stack above it
-      style={isWeb ? (WEB_FIXED_OVERLAY as object) : undefined}
+      style={isWeb ? [WEB_FIXED_OVERLAY, keyboardViewport && { top: keyboardViewport.top, height, bottom: 'auto' }] : undefined}
     >
       {/* nw-keep(animated): scrim opacity is Animated-driven */}
       {/* nw-keep(data-color): overlay color is the runtime theme token */}
-      <Animated.View className="absolute inset-0" style={{ backgroundColor: colors.overlay, opacity }}>
+      <Animated.View className={isWeb ? 'sheet-scrim-enter' : undefined}
+        style={{ position: 'absolute', inset: 0, backgroundColor: colors.overlay, opacity: isWeb ? dragOpacity : Animated.multiply(slide, dragOpacity) }}>
         <Pressable className="absolute inset-0" onPress={onClose} accessibilityLabel="Close" />
       </Animated.View>
 
-      <Animated.View
-        className="w-full overflow-hidden rounded-t-card border border-b-0 border-border bg-background"
-        // nw-keep(animated): sheet slide is an Animated translateY
-        // nw-keep(measured-or-inset): height / cap is a measured fraction of the window
-        style={{
-          transform: [{ translateY }],
-          ...(heightRatio ? { height: height * heightRatio } : { maxHeight: height * maxHeightRatio }),
-          // Native draws edge to edge, so keep the content above the system nav bar.
-          paddingBottom: bottomInset,
-        }}
-        testID={testID}
-      >
-        <SheetDragArea drag={drag} testID={dragTestID}>
-          <View className="flex-row items-center justify-between px-[18px] pb-[8px] pt-[16px]">
-            {/* Grab handle — what reads as "sheet" rather than "dialog". */}
-            <View className="absolute left-1/2 top-[8px] ml-[-22px] h-[4px] w-[44px] rounded-[2px] bg-border" />
-            {headerLeft ?? (
-              <Text className="font-pp-sans-semi-bold text-[17px] text-text">{title}</Text>
-            )}
-            <View className="flex-row items-center gap-[8px]">
-              {headerRight}
-              <Pressable
-                onPress={onClose}
-                className="h-[30px] w-[30px] items-center justify-center rounded-inner bg-background-secondary"
-                accessibilityRole="button"
-                accessibilityLabel="Close"
-                testID={closeTestID}
-              >
-                {/* nw-keep(data-color): close glyph color is the secondary theme token into the vector-icon sink */}
-                <Ionicons name="close" size={16} color={colors.textSecondary} />
-              </Pressable>
+      {/* Keep animated nodes on unstyled native wrappers. The inner view owns
+          the theme and geometry, and the drag never replaces the entrance. */}
+      <Animated.View className={isWeb ? 'sheet-panel-enter' : undefined}
+        // nw-keep(animated): the independent entrance and finger offsets compose on the native driver.
+        style={{ alignSelf: 'stretch', transform: [{ translateY: isWeb ? dragY : Animated.add(entranceY, dragY) }] }}>
+        <View className="w-full overflow-hidden rounded-t-card border border-b-0 border-border bg-background"
+          // nw-keep(measured-or-inset): sheet height follows the window and the system bottom inset.
+          style={{ ...(heightRatio ? { height: height * heightRatio } : { maxHeight: height * maxHeightRatio }), paddingBottom: bottomInset }}
+          testID={testID}>
+          <SheetDragArea drag={drag} testID={dragTestID}>
+            <View className={`flex-row items-center justify-between px-[18px] ${DIALOG_HEADER_BOTTOM} ${DIALOG_HEADER_TOP}`}>
+              {/* Grab handle — what reads as "sheet" rather than "dialog". */}
+              <SheetHandle />
+              {headerLeft ?? (
+                <DialogTitle className="min-w-0 flex-1">{title}</DialogTitle>
+              )}
+              <View className="flex-row items-center gap-[8px]">
+                {headerRight}
+                <ModalCloseButton onPress={onClose} testID={closeTestID} />
+              </View>
             </View>
-          </View>
-        </SheetDragArea>
+          </SheetDragArea>
 
-        {scrollBody ? (
-          <ScrollView
-            className={heightRatio ? 'flex-1' : 'grow-0'}
-            contentContainerClassName={bodyContentClassName}
-          >
-            {children}
-          </ScrollView>
-        ) : (
-          children
-        )}
+          {scrollBody ? (
+            <ScrollView
+              className={heightRatio ? 'flex-1' : 'grow-0'}
+              contentContainerClassName={bodyContentClassName}
+            >
+              {children}
+            </ScrollView>
+          ) : (
+            children
+          )}
+        </View>
       </Animated.View>
     </View>
   );
 
-  if (isWeb) return body;
-
-  // Native: always a full-screen Modal. Rendered inline, the sheet only got the
-  // flex share of wherever it was mounted (half the screen went grey) and the
-  // bottom bar painted over it.
-
-  return (
-    <Modal visible={visible} transparent animationType="none" onRequestClose={onClose}>
-      {body}
-    </Modal>
-  );
+  return body;
 }
 
 // react-native-web escape hatch: a fixed full-viewport overlay in the app's own
