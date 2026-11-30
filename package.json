@@ -18,7 +18,6 @@
     "android": "expo start --android",
     "ios": "expo start --ios",
     "web": "expo start --web",
-    "web:gallery": "PPV2_NW_GALLERY=1 expo start --web --port 8082",
     "e2e:sepolia": "bun ./scripts/e2e/sepolia.ts",
     "e2e:request": "bun ./scripts/e2e/payment-request.ts",
     "e2e:tab-race": "bun ./scripts/e2e/tab-race.ts",
