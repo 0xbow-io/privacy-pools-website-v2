@@ -1,3 +1,8 @@
+import { FlowProgress } from '@/components/ui/flow-progress';
+import { InlineFigureSkeleton } from '@/components/ui/share-figure';
+import { DialogText } from '@/components/ui/dialog-typography';
+import { UtilityDialog } from '@/components/ui/utility-dialog';
+import { DialogButton } from '@/components/ui/dialog-button';
 // RULE (Pat 2026-10-21): underlying is DISPLAY ONLY. All maths, MAX,
 // amounts, validation, quotes, relayer and on-chain values stay in shares
 // (exact strings/bigints). Never convert an amount to underlying and back,
@@ -8,18 +13,13 @@
 // Exception: Withdraw/Send edits cross shareAmountFromUnderlying once; untouched
 // MAX retains the original exact shares. USD edits use an exact decimal price
 // in that same boundary. No other operation converts display back.
-import { useBalanceDisplay } from '@/hooks/use-balance-display';
-import { ShareCountHint } from '@/components/pools/share-count-hint';
-import React, { createContext, useContext, useState, useCallback, useEffect, useRef, useMemo } from 'react';
+import React, { useLayoutEffect, createContext, useContext, useState, useCallback, useEffect, useRef, useMemo } from 'react';
 import { ExplorerPrivacyHint } from '@/components/ui/explorer-privacy-hint';
 import { DOCS_URL, SUPPORT_TELEGRAM_URL } from '@/config/support';
-import { CheckCircleIcon, CloseIcon, SpinnerIcon } from '@/components/ui/modal-icons';
-import { WEB_FIXED_POSITION, WEB_BLUR_BACKDROP } from '@/components/ui/web-style-shims';
+import { CheckCircleIcon } from '@/components/ui/modal-icons';
 import { useActiveEvmChain } from '@/hooks/use-active-evm-chain';
 import { useOpLock } from '@/hooks/use-op-lock';
-import { View, Text, Pressable, Platform, useWindowDimensions, Animated, Easing, Linking, ScrollView } from 'react-native';
-import type { ViewStyle } from 'react-native';
-import Svg, { Path, Circle, Ellipse } from 'react-native-svg';
+import { View, Text, Pressable, Platform, Linking, ScrollView } from 'react-native';
 import { useAccount, useConfig, useSendTransaction, usePublicClient } from 'wagmi';
 import { getAccount, sendCalls, getCallsStatus } from '@wagmi/core';
 import { walletCapabilities } from '@/services/wallet-signature-timeout';
@@ -33,7 +33,6 @@ import { NoteStatus, type Note } from '@/services/sdk-types';
 import { exitableNotes } from '@/services/exit-eligibility';
 import { invalidateTransactionCaches } from '@/services/cache';
 import { redactNoteIdentifiers } from '@/services/debug-log-filter';
-import { formatUnits } from 'viem';
 import type { Hex as ViemHex } from 'viem';
 import { Colors } from '@/constants/theme';
 import { useTheme } from '@/components/theme-provider';
@@ -61,7 +60,6 @@ import { shareWeiText } from '@/services/share-rates';
 import { getTokenMetadata } from '@/config/tokens';
 
 import { useBackHandler } from '@/hooks/use-back-handler';
-import { useNativeMockBlock } from '@/hooks/use-native-mock-block';
 import { HubErrorBoundary } from '@/components/home/hub-error-boundary';
 import { isUnknownKeystoreRoot, keystoreRootRefreshingMessage } from '@/services/keystore-root-error';
 
@@ -119,20 +117,6 @@ function resolvePreferredRagequitNote(notes: Note[], transaction: Transaction | 
   return null;
 }
 
-// --- Icons ---
-
-
-
-
-// Decorative ellipse behind the modal content
-function DecorativeEllipse({ strokeColor = '#D9D9D9' }: { strokeColor?: string }) {
-  return (
-    <Svg width={400} height={400} viewBox="0 0 400 400" fill="none">
-      <Ellipse cx={200} cy={200} rx={199} ry={199} stroke={strokeColor} strokeWidth={1} fill="none" />
-    </Svg>
-  );
-}
-
 // --- Context ---
 
 type RagequitModalContextType = {
@@ -159,11 +143,6 @@ export function RagequitModalProvider({ children }: { children: React.ReactNode 
   const [isOpen, setIsOpen] = useState(false);
   const { colorScheme } = useTheme();
   const colors = Colors[colorScheme];
-  const isDark = colorScheme === 'dark';
-  const { width } = useWindowDimensions();
-  const isMobile = width <= 540;
-  // On a phone the modal presents as a bottom sheet.
-  const isSheet = isMobile;
 
   // The chain this flow ACTS ON — the app's selection, not the wallet's.
   //
@@ -180,7 +159,6 @@ export function RagequitModalProvider({ children }: { children: React.ReactNode 
   // chainId` switch guard below meaningful: it used to compare the wallet's
   // chain against itself and could never fire.
   const chainId = useActiveEvmChain().id;
-  const balanceDisplay = useBalanceDisplay(chainId);
   const shareText = useShareNameText(chainId);
   const withOpLock = useOpLock();
   // Chain FROZEN at submission (codex round 3, P2).
@@ -201,14 +179,14 @@ export function RagequitModalProvider({ children }: { children: React.ReactNode 
   // connect). Ref so the onSigned continuation re-enters with fresh state.
   const { keysReady, identityMode } = usePoolSession();
   const keysReadyRef = useRef(keysReady);
-  keysReadyRef.current = keysReady;
+  useLayoutEffect(() => { keysReadyRef.current = keysReady; });
   const { openSeedDerivationModal } = useSeedDerivationModal();
   const queryClient = useQueryClient();
   const { sendTransactionAsync } = useSendTransaction();
   const { openKeystoreRegistrationModal } = useKeystoreRegistrationModal();
   const publicClient = usePublicClient({ chainId });
   const { noteManager, isInitialized, isInitializing, ensureInitialized, exportAccount, unconfirmedExitCommitments, clearUnconfirmedExit } = usePoolSession();
-  const { notes, refetch: refetchNotes } = useNotes();
+  const { notes, refetch: refetchNotes, isLoading: notesLoading } = useNotes();
   const { beginTx, endTx } = useTxActivity();
   const { log } = useDebug();
   const noteManagerRef = useRef(noteManager);
@@ -223,21 +201,6 @@ export function RagequitModalProvider({ children }: { children: React.ReactNode 
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [loadingMessage, setLoadingMessage] = useState('');
   const [exitResult, setExitResult] = useState<string | null>(null);
-  const spinAnim = useRef(new Animated.Value(0)).current;
-
-  // Entrance animation: bottom drawer slide-up on mobile, settle-in on desktop.
-  const sheetAnim = useRef(new Animated.Value(0)).current;
-  useEffect(() => {
-    if (isOpen) {
-      sheetAnim.setValue(0);
-      Animated.timing(sheetAnim, {
-        toValue: 1,
-        duration: 300,
-        easing: Easing.out(Easing.cubic),
-        useNativeDriver: Platform.OS !== 'web',
-      }).start();
-    }
-  }, [isOpen, sheetAnim]);
 
   useEffect(() => {
     noteManagerRef.current = noteManager;
@@ -272,7 +235,6 @@ export function RagequitModalProvider({ children }: { children: React.ReactNode 
     [notes, unconfirmedExitCommitments],
   );
 
-
   const initializeSdkForRagequit = useCallback(async () => {
     // Sui notes come from the local Sui store (no EVM SDK init needed) — just
     // refresh them; initializing the EVM session here would error with no EVM
@@ -298,28 +260,7 @@ export function RagequitModalProvider({ children }: { children: React.ReactNode 
     }
   }, [isSui, ensureInitialized, exportAccount, log, notes.length, refetchNotes]);
 
-  // Spinner animation
-  useEffect(() => {
-    if (step === 'loading') {
-      const loop = Animated.loop(
-        Animated.timing(spinAnim, {
-          toValue: 1,
-          duration: 1000,
-          easing: Easing.linear,
-          useNativeDriver: Platform.OS !== 'web',
-        })
-      );
-      loop.start();
-      return () => loop.stop();
-    } else {
-      spinAnim.setValue(0);
-    }
-  }, [step, spinAnim]);
 
-  const spinInterpolate = spinAnim.interpolate({
-    inputRange: [0, 1],
-    outputRange: ['0deg', '360deg'],
-  });
 
   const explorerChainId = txChainId ?? (isStellar ? STELLAR_TESTNET_ID : isSuiChain ? SUI_TESTNET_ID : chainId);
   const explorerUrl = txHash ? getExplorerTxUrl(explorerChainId, txHash) : '';
@@ -355,13 +296,6 @@ export function RagequitModalProvider({ children }: { children: React.ReactNode 
     },
     [noteMeta, rateFor, chainId, isSui, isStellar],
   );
-  const formatNote = useCallback(
-    (note: Note) => {
-      try { return formatUnits(BigInt(note.value), noteMeta(note).decimals); } catch { return '0'; }
-    },
-    [noteMeta],
-  );
-
   const handleSelectNote = useCallback((note: Note) => {
     setSelectedNote(note);
     setErrorMessage(null);
@@ -372,6 +306,7 @@ export function RagequitModalProvider({ children }: { children: React.ReactNode 
     log('info', 'Ragequit', 'Note selected for ragequit', { status: note.status });
   }, [log]);
 
+  const handleAcceptAndExitRef = useRef<() => Promise<void>>(async () => {});
   const handleAcceptAndExitUnlocked = useCallback(async () => {
     if (!selectedNote) return;
 
@@ -385,7 +320,7 @@ export function RagequitModalProvider({ children }: { children: React.ReactNode 
     // Operation binding (codex P1-5): abort pre-broadcast if the modal moved on.
     const runEpoch = opEpochRef.current;
     const live = () => opEpochRef.current === runEpoch;
-    setLoadingMessage('Generating exit proof...');
+    setLoadingMessage('Preparing exit…');
     log('info', 'Ragequit', 'Starting ragequit flow');
 
     // Pause background polling (balances, ASP queries) while the tx
@@ -417,7 +352,6 @@ export function RagequitModalProvider({ children }: { children: React.ReactNode 
       }
       // --- Sui path: exit via the native Sui session ---
       if (isSui) {
-        setLoadingMessage('Generating exit proof...');
         // Recover the original stored Sui note (with secrets + coinType) by
         // commitment — the UI Note only carries a hex-encoded commitment.
         const target = suiSession.loadNotes().find((n) => {
@@ -425,8 +359,9 @@ export function RagequitModalProvider({ children }: { children: React.ReactNode 
         });
         if (!target) throw new Error('Note not found in local Sui store.');
         if (!live()) { log('warn', 'Ragequit', 'Stale run aborted before Sui broadcast'); return; }
-        setLoadingMessage('Submitting exit transaction...');
-        const { txDigest } = await suiSession.ragequit({ note: target, coinType: target.coinType, shouldContinue: live });
+        const { txDigest } = await suiSession.ragequit({ note: target, coinType: target.coinType, shouldContinue: live,
+          onProgress: (message) => { if (live()) setLoadingMessage(message); },
+        });
         log('info', 'Ragequit', 'Sui ragequit submitted', { txDigest });
         if (live()) { setTxHash(txDigest); setTxChainId(SUI_TESTNET_ID); }
         refetchNotes();
@@ -477,7 +412,7 @@ export function RagequitModalProvider({ children }: { children: React.ReactNode 
           allowGasless: false,
           onSuccess: () => {
             setIsOpen(true);
-            void handleAcceptAndExit();
+            void handleAcceptAndExitRef.current();
           },
           // "Not now" restores the exit modal instead of leaving it hidden in
           // a loading state (codex round 2).
@@ -494,6 +429,7 @@ export function RagequitModalProvider({ children }: { children: React.ReactNode 
 
       // Step 1: Prepare the ragequit via SDK (generates ZK proof)
       log('debug', 'Ragequit', 'Calling prepareRageQuit');
+      if (live()) setLoadingMessage('Building the exit proof…');
       const result = await session.prepareRageQuit({
         commitment: selectedNote.commitment,
         // Only ever true for a note this client listed BECAUSE it could not
@@ -665,10 +601,11 @@ export function RagequitModalProvider({ children }: { children: React.ReactNode 
     } finally {
       releaseTx();
     }
-  }, [connector, wagmiConfig, walletShareBalances, selectedNote, sendTransactionAsync, publicClient, log, refetchNotes, ensureInitialized, identityMode, exportAccount, queryClient, chainId, connectedAddress, beginTx, endTx, openKeystoreRegistrationModal, isSui, isStellar, suiSession, stellarSession]);
+  }, [connector, wagmiConfig, walletShareBalances, selectedNote, sendTransactionAsync, publicClient, log, refetchNotes, ensureInitialized, identityMode, exportAccount, queryClient, chainId, connectedAddress, beginTx, endTx, openKeystoreRegistrationModal, isSui, isStellar, suiSession, stellarSession, clearUnconfirmedExit]);
 
   // Same-tick double-press guard — see hooks/use-op-lock.ts.
-  const handleAcceptAndExit = useMemo(() => withOpLock(handleAcceptAndExitUnlocked), [withOpLock, handleAcceptAndExitUnlocked]);
+  const handleAcceptAndExit = useCallback(() => withOpLock(handleAcceptAndExitUnlocked)(), [withOpLock, handleAcceptAndExitUnlocked]);
+  useLayoutEffect(() => { handleAcceptAndExitRef.current = handleAcceptAndExit; }, [handleAcceptAndExit]);
 
   useEffect(() => {
     if (!isOpen || step !== 'select' || selectedNote || ragequittableNotes.length === 0) {
@@ -687,10 +624,7 @@ export function RagequitModalProvider({ children }: { children: React.ReactNode 
     handleSelectNote(matchedNote);
   }, [handleSelectNote, isOpen, log, preferredTransaction, ragequittableNotes, selectedNote, step]);
 
-  // Native mock mode: no real flow starts from the pretend account.
-  const blockMockFlow = useNativeMockBlock();
-  const openRagequitModal = useCallback((transaction?: Transaction) => {
-    if (blockMockFlow()) return;
+  const openRagequitModal = useCallback(function openRagequitModal(transaction?: Transaction) {
     // Keys not derived yet → one-time signature first, then continue here. This
     // is the EVM pool-key gate; Sui derives its own keys inside the Sui ragequit
     // path, so don't force an EVM signature on a Sui user who happens to also
@@ -711,7 +645,7 @@ export function RagequitModalProvider({ children }: { children: React.ReactNode 
     refetchNotes();
     initializeSdkForRagequit();
     log('debug', 'Ragequit', 'Ragequit modal opened');
-  }, [blockMockFlow, initializeSdkForRagequit, log, refetchNotes, isSui, connectedAddress, openSeedDerivationModal]);
+  }, [initializeSdkForRagequit, log, refetchNotes, isSui, connectedAddress, openSeedDerivationModal]);
 
   const closeRagequitModal = useCallback(() => {
     opEpochRef.current += 1;
@@ -750,65 +684,20 @@ export function RagequitModalProvider({ children }: { children: React.ReactNode 
     });
   }, [errorMessage, isInitialized, isInitializing, isOpen, log, notes, ragequittableNotes.length]);
 
-  // Loading/success centre the card (paddingTop 40 on desktop) — styling only.
-  const isLoadingOrSuccess = step === 'loading' || step === 'success';
-
   return (
     <RagequitModalContext.Provider value={{ openRagequitModal, closeRagequitModal }}>
       {children}
-      {isOpen && (
-        <View
-          className={`inset-0 z-[999999] items-center ${isSheet ? 'justify-end' : 'justify-center'}`}
-          // nw-keep(platform-css): web-only position:fixed anchors the overlay over scrolling content; empty object on native
-          style={WEB_FIXED_POSITION as ViewStyle}
-        >
-          <HubErrorBoundary onRetry={closeRagequitModal}>
-          {/* Blur overlay */}
-          <Pressable
-            className={`absolute inset-0 ${isDark ? 'bg-[rgba(0,0,0,0.6)]' : 'bg-[rgba(255,255,255,0.6)]'}`}
-            // nw-keep(platform-css): web-only backdrop blur; empty object on native
-            style={WEB_BLUR_BACKDROP as ViewStyle}
-            onPress={closeRagequitModal}
-          />
-
-          {/* Modal — bottom drawer on mobile, centered card on desktop */}
-          <Animated.View
-            className={`relative items-center justify-center gap-[20px] overflow-hidden border border-border bg-card-background ${
-              isSheet
-                ? 'w-full max-w-full rounded-t-card rounded-b-none border-b-0 px-[24px] pt-[40px] pb-[16px]'
-                : isMobile
-                  // Old flatten kept modal's edge paddings (pt 60/40, pb 20) OVER modalMobileClassic's
-                  // paddingVertical: 24 (edge beats axis on native Yoga and RN-Web alike) — so the
-                  // classic branch must split pt/pb, not collapse to py-[24px].
-                  ? `w-[95%] max-w-[95%] rounded-card px-[16px] pb-[20px] ${isLoadingOrSuccess ? 'pt-[40px]' : 'pt-[60px]'}`
-                  : `w-[504px] max-w-[95%] rounded-card px-[60px] pb-[20px] ${isLoadingOrSuccess ? 'pt-[40px]' : 'pt-[60px]'}`
-            }`}
-            // nw-keep(animated): entrance opacity + slide/scale are Animated values (sheet translateY / desktop scale)
-            style={{
-              opacity: sheetAnim,
-              transform: isSheet
-                ? [{ translateY: sheetAnim.interpolate({ inputRange: [0, 1], outputRange: [420, 0] }) }]
-                : [{ scale: sheetAnim.interpolate({ inputRange: [0, 1], outputRange: [0.97, 1] }) }],
-            }}
-          >
-            {isSheet && <View className="absolute top-[10px] z-[10] h-[4px] w-[44px] self-center rounded-[2px] bg-border" />}
-            {/* Decorative Ellipse */}
-            <View className="absolute left-0 right-0 top-[12px] items-center opacity-100" pointerEvents="none">
-              <DecorativeEllipse strokeColor={colors.borderLight} />
-            </View>
-
-            {/* Close Button */}
-
-            <Pressable className="absolute right-[12px] top-[12px] z-[10] h-[24px] w-[24px] items-center justify-center" onPress={closeRagequitModal}>
-              <CloseIcon color={colors.text} />
-            </Pressable>
-
+      {isOpen && <UtilityDialog footer={step === 'select' ? <DialogButton onPress={closeRagequitModal}>Cancel</DialogButton>
+        : step === 'confirm' && selectedNote ? (<>
+          <DialogButton onPress={() => { setStep('select'); setErrorMessage(null); }}>Back</DialogButton>
+          <DialogButton variant="primary" onPress={handleAcceptAndExit}>Accept and exit</DialogButton>
+        </>) : step === 'success' ? <DialogButton variant="primary" onPress={closeRagequitModal}>Done</DialogButton> : undefined}
+        dismissOnBackdrop visible onClose={closeRagequitModal} title={step === 'select' ? 'Select note to exit' : step === 'confirm' ? 'Exit Privacy Pools' : step === 'loading' ? 'Processing exit' : 'Exit successful'}>
+        <HubErrorBoundary onRetry={closeRagequitModal}>
+          <View className="gap-[20px]">
             {step === 'select' && (
               <>
-                <View className="w-full items-center gap-[8px] pb-[32px]">
-                  <Text className="font-pp-sans-bold text-[24px] text-center text-text">
-                    Select Note to Exit
-                  </Text>
+                <View className="w-full items-center gap-[8px] pb-[8px]">
                   <Text className="text-[14px] leading-[20px] text-center text-text">
                     <Text className="font-pp-regular">
                       Choose a note to exit. Funds return to this wallet, the note owner, without privacy.
@@ -816,14 +705,16 @@ export function RagequitModalProvider({ children }: { children: React.ReactNode 
                   </Text>
                 </View>
 
-                {(!isSui && !isInitialized) ? (
-                  <Text className="font-pp-regular text-[14px] leading-[20px] text-center text-[#737373]">
+                {(!isSui && notesLoading) ? (
+                  <DialogText className="text-center" accessibilityLabel="Loading exit notes"><InlineFigureSkeleton width={96} label="Loading exit notes" /></DialogText>
+                ) : (!isSui && !isInitialized) ? (
+                  <DialogText className="text-center">
                     {shareText(errorMessage) ?? (isInitializing ? 'Initializing SDK...' : 'Preparing your notes...')}
-                  </Text>
+                  </DialogText>
                 ) : ragequittableNotes.length === 0 ? (
-                  <Text className="font-pp-regular text-[14px] leading-[20px] text-center text-[#737373]">
+                  <DialogText className="text-center">
                     No notes to exit.
-                  </Text>
+                  </DialogText>
                 ) : (
                   <ScrollView className="w-full max-h-[240px]" contentContainerClassName="gap-[8px]">
                     {ragequittableNotes.map((note) => {
@@ -835,21 +726,21 @@ export function RagequitModalProvider({ children }: { children: React.ReactNode 
                       return (
                         <Pressable
                           key={note.commitment}
-                          className="flex-row items-center justify-between rounded-control border border-border bg-primary-soft px-[16px] py-[12px]"
+                          className="interaction-feedback flex-row items-center justify-between rounded-control border border-border bg-primary-soft px-[16px] py-[12px]"
                           onPress={() => handleSelectNote(note)}
                         >
                           <View className="gap-[2px]">
-                            <Text className="font-pp-medium text-[14px] text-text">
+                            <DialogText tone="default" weight="medium">
                               {noteAmountText(note)}
-                            </Text>
-                            <ShareCountHint hint={balanceDisplay(formatNote(note), noteMeta(note).symbol, chainId).hint} />
-                            <Text className="font-pp-regular text-[11px] text-[#737373]">
+                            </DialogText>
+
+                            <DialogText >
                               {truncateHash(note.commitment)}
-                            </Text>
+                            </DialogText>
                             {exitUnconfirmed && (
-                              <Text className="font-pp-regular text-[11px] text-[#737373]">
+                              <DialogText >
                                 Exit reported by the operator, not confirmed on chain.
-                              </Text>
+                              </DialogText>
                             )}
                           </View>
                           <Text className="text-[18px] text-text">→</Text>
@@ -858,29 +749,16 @@ export function RagequitModalProvider({ children }: { children: React.ReactNode 
                     })}
                   </ScrollView>
                 )}
-
-
-                <Pressable
-                  className="h-[38px] w-full items-center justify-center rounded-control border border-[#B8BBBF] bg-card-background px-[20px] py-[10px]"
-                  onPress={closeRagequitModal}
-                >
-                  <Text className="font-pp-medium text-[14px] text-center text-text">
-                    Cancel
-                  </Text>
-                </Pressable>
               </>
             )}
 
             {step === 'confirm' && selectedNote && (
               <>
                 {/* Info Section */}
-                <View className="w-full items-center gap-[8px] pb-[32px]">
-                  <Text className="font-pp-sans-bold text-[24px] text-center text-text">
-                    Exit Privacy Pools
-                  </Text>
+                <View className="w-full items-center gap-[8px] pb-[8px]">
                   <Text className="text-[14px] leading-[20px] text-center text-text">
                     <Text className="font-pp-regular">
-                      By exiting this Pool, you are withdrawing all funds you have shielded or pending to this account's wallet address, even for deposits someone else made for you.{' '}
+                      By exiting this Pool, you are withdrawing all funds you have shielded or pending to this account&apos;s wallet address, even for deposits someone else made for you.{' '}
                     </Text>
                     <Text className="font-pp-bold">
                       You will not gain any privacy
@@ -894,70 +772,37 @@ export function RagequitModalProvider({ children }: { children: React.ReactNode 
                 </View>
 
                 {/* Selected note summary */}
-                <View className="w-full items-center gap-[4px] border-y border-border py-[12px]">
-                  <Text className="font-pp-regular text-[12px] text-[#737373]">
+                <View className="w-full items-center gap-[4px] py-[12px]">
+                  <DialogText >
                     Exiting note
-                  </Text>
+                  </DialogText>
                   <Text className="font-pp-medium text-[18px] text-text">
                     {noteAmountText(selectedNote)}
                   </Text>
-                  <Text className="font-pp-regular text-[11px] text-[#737373]">
+                  <DialogText >
                     {truncateHash(selectedNote.commitment)}
-                  </Text>
+                  </DialogText>
                 </View>
 
                 {errorMessage && (
-                  <Text className="font-pp-regular text-[13px] text-center text-[#DC2626]">
+                  <DialogText tone="danger" className="text-center">
                     {shareText(errorMessage)}
-                  </Text>
+                  </DialogText>
                 )}
-
-                {/* Buttons */}
-                <View className="w-full gap-[8px]">
-                  {/* Primary: Accept and exit */}
-                  <Pressable
-                    className="h-[38px] w-full items-center justify-center rounded-control border border-text bg-text px-[20px] py-[10px]"
-                    onPress={handleAcceptAndExit}
-                  >
-                    <Text className="font-pp-medium text-[14px] text-center text-card-background">
-                      Accept and exit
-                    </Text>
-                  </Pressable>
-                  {/* Secondary: Back */}
-                  <Pressable
-                    className="h-[38px] w-full items-center justify-center rounded-control border border-[#B8BBBF] bg-card-background px-[20px] py-[10px]"
-                    onPress={() => { setStep('select'); setErrorMessage(null); }}
-                  >
-                    <Text className="font-pp-medium text-[14px] text-center text-text">
-                      Back
-                    </Text>
-                  </Pressable>
-                </View>
               </>
             )}
 
             {step === 'loading' && (
               <>
-                <Text className="font-pp-sans-bold text-[24px] text-center text-text">
-                  Processing Exit
-                </Text>
 
-                <View className="items-center gap-[16px] py-[20px]">
-                  {/* nw-keep(animated): spinner rotation is an Animated interpolate */}
-                  <Animated.View style={{ transform: [{ rotate: spinInterpolate }] }}>
-                    <SpinnerIcon color={colors.text} />
-                  </Animated.View>
-                  <Text className="font-pp-regular text-[14px] text-center text-[#737373]">
-                    {shareText(loadingMessage) || 'Withdrawing all funds...'}
-                  </Text>
-                </View>
+                <FlowProgress message={loadingMessage || 'Preparing exit…'} chainId={chainId} />
 
                 {txHash && explorerUrl ? (
                   <View className="flex-row items-center gap-[6px]">
 <Pressable onPress={() => Linking.openURL(explorerUrl)}>
-                    <Text className="font-pp-medium text-[14px] text-[#3B82F6] underline">
+                    <DialogText weight="medium" className="text-button-action underline">
                       View on {explorerName}
-                    </Text>
+                    </DialogText>
                   </Pressable>
                     <ExplorerPrivacyHint explorerName={explorerName} />
                   </View>
@@ -967,62 +812,50 @@ export function RagequitModalProvider({ children }: { children: React.ReactNode 
 
             {step === 'success' && (
               <>
-                <Text className="font-pp-sans-bold text-[24px] text-center text-text">
-                  Exit Successful
-                </Text>
 
                 <View className="items-center gap-[16px] py-[20px]">
+                  {/* nw-keep(data-color): the success icon uses the current theme stroke. */}
                   <CheckCircleIcon color={colors.success} />
                   <Text className="font-pp-medium text-[16px] text-center text-success">
                     All funds withdrawn
                   </Text>
                   {selectedNote && (
-                    <Text className="font-pp-regular text-[14px] text-center text-[#737373]">
+                    <DialogText className="text-center">
                       {shareText(exitResult) ?? `${noteAmountText(selectedNote)} returned to this wallet`}
-                    </Text>
+                    </DialogText>
                   )}
                 </View>
 
                 {txHash && explorerUrl ? (
                   <View className="flex-row items-center gap-[6px]">
 <Pressable onPress={() => Linking.openURL(explorerUrl)}>
-                    <Text className="font-pp-medium text-[14px] text-[#3B82F6] underline">
+                    <DialogText weight="medium" className="text-button-action underline">
                       View on {explorerName}
-                    </Text>
+                    </DialogText>
                   </Pressable>
                     <ExplorerPrivacyHint explorerName={explorerName} />
                   </View>
                 ) : null}
-
-                <Pressable
-                  className="h-[38px] w-full items-center justify-center rounded-control border border-[#B8BBBF] bg-card-background px-[20px] py-[10px]"
-                  onPress={closeRagequitModal}
-                >
-                  <Text className="font-pp-medium text-[14px] text-center text-text">
-                    Done
-                  </Text>
-                </Pressable>
               </>
             )}
 
             {/* Footer */}
-            <View className="flex-row items-center gap-[16px] pt-[40px]">
+            <View className="flex-row items-center gap-[16px] pt-[8px]">
               <Pressable onPress={() => Linking.openURL(DOCS_URL)}>
-                <Text className="font-pp-regular text-[12px] text-[#4D4D4D]">
+                <DialogText >
                   FAQ
-                </Text>
+                </DialogText>
               </Pressable>
-              <View className="h-[12px] w-[1px] bg-[#4D4D4D]" />
+              <View className="h-[12px] w-[1px] bg-border" />
               <Pressable onPress={() => Linking.openURL(SUPPORT_TELEGRAM_URL)}>
-                <Text className="font-pp-regular text-[12px] text-[#4D4D4D]">
+                <DialogText >
                   Telegram
-                </Text>
+                </DialogText>
               </Pressable>
             </View>
-          </Animated.View>
-          </HubErrorBoundary>
-        </View>
-      )}
+          </View>
+        </HubErrorBoundary>
+      </UtilityDialog>}
     </RagequitModalContext.Provider>
   );
 }

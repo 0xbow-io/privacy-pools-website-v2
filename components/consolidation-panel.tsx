@@ -1,3 +1,11 @@
+import { FigureText } from '@/components/ui/share-figure';
+import { optionLabelColor } from '@/components/ui/menu-controls';
+import { InlineAction } from '@/components/ui/inline-action';
+import { DialogTitle } from '@/components/ui/dialog-typography';
+import { DialogActions } from '@/components/ui/utility-dialog';
+import { DialogButton } from '@/components/ui/dialog-button';
+import { SupportingText } from '@/components/ui/typography';
+import { AppIcon } from '@/components/ui/app-icon';
 // RULE (Pat 2026-10-21): underlying is DISPLAY ONLY. All maths, MAX,
 // amounts, validation, quotes, relayer and on-chain values stay in shares
 // (exact strings/bigints). Never convert an amount to underlying and back,
@@ -10,11 +18,9 @@
 // in that same boundary. No other operation converts display back.
 import { useBalanceDisplay } from '@/hooks/use-balance-display';
 import { useActiveEvmChain } from '@/hooks/use-active-evm-chain';
-import { ShareCountHint } from '@/components/pools/share-count-hint';
 import { useRef, useState } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import { formatUnits } from 'viem';
-import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '@/components/theme-provider';
 import { Colors } from '@/constants/theme';
 import { displayTokenSymbol } from '@/services/share-display';
@@ -33,15 +39,15 @@ export function ConsolidationSummary({ total, fee, decimals, symbol }: {
   const units = (value: bigint) => balanceDisplay(formatUnits(value, decimals), symbol, chainId).text;
   return (
     <View className="w-full rounded-control border border-border-light bg-background-secondary p-[14px] gap-[10px]">
-      <ShareCountHint hint={balanceDisplay(formatUnits(total, decimals), symbol, chainId).hint} />
+
       {[
         ['Selected value', units(total)],
         ['Estimated relayer fee', fee === null ? 'Unavailable' : units(fee)],
-        ['Value after fee', net === null ? '—' : units(net)],
+        ['Value after fee', net !== null ? units(net) : fee === total ? units(0n) : 'Unavailable'],
       ].map(([label, value]) => (
         <View key={label} className="flex-row justify-between gap-[16px]">
           <Text className="font-pp-regular text-[13px] text-text-secondary">{label}</Text>
-          <Text className="flex-1 text-right font-pp-medium text-[13px] text-text" selectable>{value}</Text>
+          <Text className="flex-1 text-right font-pp-medium text-[13px] text-text" selectable><FigureText text={value} /></Text>
         </View>
       ))}
     </View>
@@ -91,10 +97,10 @@ export function ConsolidationPanel({ groups, selected, fee, decimals, symbol, er
   return (
     <View className="w-full gap-[16px] shrink" testID="consolidation-select">
       <View className="gap-[6px] pr-[30px]">
-        <Text className="font-pp-bold text-[22px] leading-[28px] text-text">Consolidate notes</Text>
-        <Text className="font-pp-regular text-[13px] leading-[19px] text-text-secondary">
+        <DialogTitle>Consolidate notes</DialogTitle>
+        <SupportingText >
           Select at least two notes per group, up to five in total. Each group becomes one larger note in your private balance.
-        </Text>
+        </SupportingText>
       </View>
       {groups.length > 1 && (
         /* Bounded and scrollable: an account with dozens of two-note groups
@@ -116,9 +122,9 @@ export function ConsolidationPanel({ groups, selected, fee, decimals, symbol, er
                     {/* nw-keep(data-color): shared themed checkbox glyphs. */}
                     {candidate.notes.some((note) => selected.includes(note.commitment)) && !candidate.notes.every((note) => selected.includes(note.commitment)) ? (
                       <View className="w-[18px] h-[18px] rounded-[3px] bg-button-primary items-center justify-center">
-                        <Ionicons name="remove" size={14} color={colors.buttonPrimaryText} />
+                        <AppIcon name="minus" size={14} color={colors.buttonPrimaryText} />
                       </View>
-                    ) : <Ionicons name={candidate.notes.every((note) => selected.includes(note.commitment)) ? 'checkbox' : 'square-outline'} size={18}
+                    ) : <AppIcon name={candidate.notes.every((note) => selected.includes(note.commitment)) ? "square-check-filled" : "square"} size={18}
                       color={candidate.notes.some((note) => selected.includes(note.commitment)) ? colors.buttonPrimary : colors.textMuted} />}
                   </Pressable>
                   <Pressable accessibilityRole="button" accessibilityState={{ selected: active }}
@@ -145,14 +151,10 @@ export function ConsolidationPanel({ groups, selected, fee, decimals, symbol, er
           <View className="flex-row flex-wrap justify-between items-center gap-[12px]">
             <Text className="font-pp-regular text-[12px] text-text-secondary">{currentCount} selected in this group</Text>
             <View className="flex-row gap-[12px]">
-              <Pressable accessibilityRole="button" testID="consolidation-select-all" disabled={selectCount <= currentCount}
-                onPress={() => groupAction(group, 'fill')} className={`py-[8px] ${selectCount <= currentCount ? 'opacity-40' : ''}`}>
-                <Text className="font-pp-medium text-[12px] text-text">{selectCount === group.notes.length ? 'Select all' : `Select ${selectCount}`}</Text>
-              </Pressable>
-              <Pressable accessibilityRole="button" testID="consolidation-deselect-all" disabled={currentCount === 0}
-                onPress={() => groupAction(group, 'clear')} className={`py-[8px] ${currentCount === 0 ? 'opacity-40' : ''}`}>
-                <Text className="font-pp-medium text-[12px] text-text">Deselect all</Text>
-              </Pressable>
+              <InlineAction compact testID="consolidation-select-all" disabled={selectCount <= currentCount}
+                onPress={() => groupAction(group, 'fill')}>{selectCount === group.notes.length ? 'Select all' : `Select ${selectCount}`}</InlineAction>
+              <InlineAction compact testID="consolidation-deselect-all" disabled={currentCount === 0}
+                onPress={() => groupAction(group, 'clear')}>Deselect all</InlineAction>
             </View>
           </View>
           {/* Keep the same scroll view mounted when a checkbox changes. Only switching groups resets it. */}
@@ -168,13 +170,13 @@ export function ConsolidationPanel({ groups, selected, fee, decimals, symbol, er
                   testID={`consolidation-note-${note.commitment}`}
                   disabled={disabled}
                   onPress={() => change(checked ? selected.filter((c) => c !== note.commitment) : [...selected, note.commitment])}
-                  className={`flex-row items-center gap-[12px] px-[14px] py-[12px] ${noteIndex > 0 ? 'border-t border-border-light' : ''} ${disabled ? 'opacity-40' : ''}`}
+                  className={`flex-row items-center gap-[12px] px-[14px] py-[12px] ${noteIndex > 0 ? 'border-t border-border-light' : ''} interaction-surface`}
                 >
                   {/* nw-keep(data-color): same themed checkbox glyph as the RPC modal. */}
-                  <Ionicons name={checked ? 'checkbox' : 'square-outline'} size={18}
+                  <AppIcon name={checked ? "square-check-filled" : "square"} size={18}
                     color={checked ? colors.buttonPrimary : colors.textMuted} />
                   <Text className="font-pp-regular text-[13px] text-text-secondary">Note {noteIndex + 1}</Text>
-                  <Text className="flex-1 text-right font-pp-medium text-[13px] text-text">{balanceDisplay(formatUnits(BigInt(note.value), decimals), symbol, chainId).text}</Text>
+                  <Text className={`flex-1 text-right font-pp-medium text-[13px] ${optionLabelColor(disabled)}`}>{balanceDisplay(formatUnits(BigInt(note.value), decimals), symbol, chainId).text}</Text>
                 </Pressable>
               );
             })}
@@ -183,16 +185,10 @@ export function ConsolidationPanel({ groups, selected, fee, decimals, symbol, er
       ) : <Text className="font-pp-regular text-[14px] text-text-secondary">No compatible notes are available for this asset.</Text>}
       <ConsolidationGroupSummary groups={groups} selected={selected} fee={fee} />
       {(selectionMessage || invalid) && <Text accessibilityRole="alert" className="font-pp-regular text-[13px] leading-[18px] text-warning">{shareText(selectionMessage ?? invalid)}</Text>}
-      <View className="flex-row gap-[10px]">
-        <Pressable accessibilityRole="button" onPress={onBack ?? onClose} className="h-[46px] px-[18px] items-center justify-center rounded-control border border-border">
-          <Text className="font-pp-medium text-[14px] text-text">{onBack ? 'Back' : 'Cancel'}</Text>
-        </Pressable>
-        <Pressable accessibilityRole="button" disabled={!!invalid} onPress={onReview}
-          testID="consolidation-review"
-          className={`flex-1 h-[46px] items-center justify-center rounded-control bg-button-primary ${invalid ? 'opacity-50' : ''}`}>
-          <Text className="font-pp-medium text-[14px] text-button-primary-text">Review consolidation</Text>
-        </Pressable>
-      </View>
+      <DialogActions>
+        <DialogButton onPress={onBack ?? onClose}>{onBack ? 'Back' : 'Cancel'}</DialogButton>
+        <DialogButton variant="primary" disabled={!!invalid} onPress={onReview} testID="consolidation-review">Review consolidation</DialogButton>
+      </DialogActions>
     </View>
   );
 }
