@@ -486,11 +486,11 @@ describe('review regressions: fail closed without leaking refusals', () => {
     expect(seen.length).toBe(6);
     expect(seen.join()).not.toContain(LABEL);
   });
-});
 
- test('public protocol history allows only fixed public pagination selectors', () => {
-   expect(checkAspRequest(get('https://api-v2.0xbow.io/1/public/points/cohorts?breakdown=true&limit=200&since=2026-11-12T00%3A00%3A00.000Z'))).toEqual({ allowed: true });
-   expect(checkAspRequest(get('/1/public/note-events?since=2026-11-12T00%3A00%3A00.000Z'))).toMatchObject({ allowed: false });
-   expect(checkAspRequest(get('/1/public/note-events?since=10930000&until=10930500'))).toEqual({ allowed: true });
-   expect(checkAspRequest(get('https://api-v2.0xbow.io/1/public/points/cohorts?wallet=0x123'))).toMatchObject({ allowed: false });
- });
+  test('public protocol history allows only fixed public pagination selectors', () => {
+    expect(checkAspRequest(get('https://api-v2.0xbow.io/1/public/points/cohorts?breakdown=true&limit=200&since=2026-11-12T00%3A00%3A00.000Z'))).toEqual({ allowed: true });
+    expect(checkAspRequest(get('/1/public/note-events?since=2026-11-12T00%3A00%3A00.000Z'))).toMatchObject({ allowed: false });
+    expect(checkAspRequest(get('/1/public/note-events?since=10930000&until=10930500'))).toEqual({ allowed: true });
+    expect(checkAspRequest(get('https://api-v2.0xbow.io/1/public/points/cohorts?wallet=0x123'))).toMatchObject({ allowed: false });
+  });
+});

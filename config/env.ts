@@ -124,10 +124,11 @@ export const ENS_RESOLUTION_ENABLED = getBooleanEnv(
   process.env.EXPO_PUBLIC_ENS_RESOLUTION,
   process.env.ENS_RESOLUTION,
 );
-export const TEST_MODE = typeof __DEV__ !== 'undefined' && __DEV__ && getBooleanEnv(
+export const TEST_MODE_CONFIGURED = getBooleanEnv(
   process.env.EXPO_PUBLIC_TEST_MODE,
   process.env.TEST_MODE,
 );
+export const TEST_MODE = typeof __DEV__ !== 'undefined' && __DEV__ && TEST_MODE_CONFIGURED;
 // Seedphrase-free embedded "smart wallet" onboarding (the app IS the wallet:
 // a passkey-derived EOA signs locally, no external wallet). Preview, OFF by
 // default. Mobile-first: see config/smart-wallet.ts → smartWalletActive(), which

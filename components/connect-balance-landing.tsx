@@ -69,6 +69,10 @@ function overlayFromSearch(search: string): boolean {
   return OVERLAY_PARAMS.some((key) => params.get(key) !== null);
 }
 
+function hasLiveOverlay(): boolean {
+  return OVERLAY_PARAMS.some((key) => getUiParam(key) !== null);
+}
+
 function readLiveUiUrl(revision = 0): LiveUiUrl {
   if (Platform.OS !== 'web' || typeof window === 'undefined') {
     return { pathname: '/', panel: null, overlay: false, revision };
@@ -76,7 +80,7 @@ function readLiveUiUrl(revision = 0): LiveUiUrl {
   return {
     pathname: window.location.pathname,
     panel: getUiParam('panel'),
-    overlay: overlayFromSearch(window.location.search),
+    overlay: hasLiveOverlay(),
     revision,
   };
 }
@@ -230,7 +234,7 @@ export function ConnectBalanceLanding() {
   const { requiresWalletUnlock } = useWalletUnlockGate();
   useEffect(() => {
     if (seedOpenedRef.current || landingDismissedRef.current || machineRef.current.phase === 'stopped') return;
-    if (Platform.OS === 'web' && (window.location.pathname !== '/' || overlayFromSearch(window.location.search))) return;
+    if (Platform.OS === 'web' && (window.location.pathname !== '/' || hasLiveOverlay())) return;
     if (!requiresWalletUnlock || !funded) return;
     seedOpenedRef.current = true;
     if (typeof __DEV__ !== 'undefined' && __DEV__) console.log('[PP-LAND] opening sign-in on load (locked session with a balance or deposits)');
@@ -418,7 +422,7 @@ export function ConnectBalanceLanding() {
     // Read the location DIRECTLY — an overlay entry pushed before the URL
     // wrappers installed never published an event, so state can be stale.
     const overlayNow = Platform.OS === 'web' && typeof window !== 'undefined'
-      ? overlayFromSearch(window.location.search)
+      ? hasLiveOverlay()
       : liveUiUrl.overlay;
     if ((decision === 'open' || decision === 'repair') && overlayNow) {
       if (typeof __DEV__ !== 'undefined' && __DEV__) console.log('[PP-LAND] managed overlay open; landing deferred');

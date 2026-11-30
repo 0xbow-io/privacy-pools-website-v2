@@ -9,6 +9,8 @@ const SOURCE = readFileSync(
 function ctaDisabled(env: {
   a: string;
   walletConnected: boolean;
+  walletBalanceLoading: boolean;
+  crossPayShield: boolean;
   pageAmount: string;
   amountField: { error: string | null };
   swapOutToken: unknown;
@@ -28,6 +30,8 @@ function ctaDisabled(env: {
 const BASE = {
   a: 'shield',
   walletConnected: true,
+  walletBalanceLoading: false,
+  crossPayShield: false,
   pageAmount: '1',
   amountField: { error: null },
   swapOutToken: 'ETH',
@@ -91,4 +95,11 @@ test('Shield requires a positive finite amount, while onboarding remains reachab
     expect(ctaDisabled({ ...BASE, walletConnected: false, pageAmount })).toBe(false);
   }
   for (const pageAmount of ['0.1', '1']) expect(ctaDisabled({ ...BASE, pageAmount })).toBe(false);
+});
+
+test('a direct Shield waits for the connected wallet balance', () => {
+  expect(ctaDisabled({ ...BASE, walletBalanceLoading: true })).toBe(true);
+  expect(ctaDisabled({ ...BASE, walletBalanceLoading: true, crossPayShield: true })).toBe(false);
+  expect(ctaDisabled({ ...BASE, walletBalanceLoading: true, walletConnected: false })).toBe(false);
+  expect(ctaDisabled({ ...BASE, walletBalanceLoading: true, a: 'send' })).toBe(false);
 });

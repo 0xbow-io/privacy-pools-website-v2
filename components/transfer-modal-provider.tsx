@@ -36,7 +36,7 @@ import { noteFigureText } from '@/services/note-figure';
 import { reportErrorReport } from '@/services/error-reports';
 import { classifyFailure } from '@/services/error-reports-cause';
 import { stellarErrorReportStage, type ErrorReportStage } from '@/services/error-reports-failure';
-import { TEST_MODE } from '@/config/env';
+import { TEST_MODE_CONFIGURED } from '@/config/env';
 
 
 import { View, Text, Pressable, Platform, Linking } from 'react-native';
@@ -583,7 +583,7 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
     // in the withdraw provider. The values below ride in a separate bag that
     // only a staging build sends - services/error-reports.ts decides.
     if (msg) {
-      reportErrorReport('transfer-failed', { testMode: TEST_MODE === true, ...classifyFailure(msg, cause) }, {
+      reportErrorReport('transfer-failed', { testMode: TEST_MODE_CONFIGURED === true, ...classifyFailure(msg, cause) }, {
         ...(stage ? { stage } : {}),
         detail: cause instanceof Error ? `${cause.name}: ${cause.message}` : msg,
         ...(connectedAddress ? { address: connectedAddress } : {}),
@@ -1450,7 +1450,7 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
     fromAddress: getSwapProcessorAddress(chainId) ?? null,
   });
   const swapSendPreviewText = swapSendPreview.status === 'ok' && receiveAsset
-    ? `${formatSwapExitEstimate(swapSendPreview.toAmount, receiveAsset.decimals, receiveAsset.symbol)}`
+    ? formatSwapExitEstimate(swapSendPreview.toAmount, receiveAsset.decimals, receiveAsset.symbol)
     : null;
   // The net/gross rule itself lives in services/relay-fee-split.ts so it is
   // unit-tested rather than only exercised by driving the UI.
@@ -4018,7 +4018,7 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
                   <SwapPairCard
                     expanded={receiveSelectorOpen}
                     borderless={inlineHubActive}
-                    label="Recipient receives"
+                    label={isSwapSend ? 'Estimated recipient amount' : 'Recipient receives'}
                     symbol={isSwapSend && receiveAsset ? receiveAsset.symbol : selectedSymbol}
                     chainId={sendChainId}
                     onPress={() => { if (receiveAsAvailable) setReceiveSelectorOpen(true); }}

@@ -84,7 +84,7 @@ import { useLeafGate } from '@/hooks/use-leaf-gate';
 import { selectSuiNotes, maxSuiLineageTotal, SUI_SINGLE_NOTE_ERROR, type SuiNoteSelection } from '@/services/sui-witness/note-selection';
 import type { StoredSuiNote } from '@/services/sui-witness/note-store';
 import { relaySupportsBatchWithdrawals } from '@/config/relayer-eras';
-import { BATCH_WITHDRAWALS_ENABLED, LEGACY_CONFIG, TEST_MODE } from '@/config/env';
+import { BATCH_WITHDRAWALS_ENABLED, LEGACY_CONFIG, TEST_MODE, TEST_MODE_CONFIGURED } from '@/config/env';
 import {
   batchProgressFraction,
   batchProgressMessage,
@@ -798,7 +798,7 @@ export function WithdrawModalProvider({ children }: { children: React.ReactNode 
     // addresses and relayer responses. The values below ride in a separate bag
     // that only a staging build sends - services/error-reports.ts decides.
     if (msg) {
-      reportErrorReport('withdraw-failed', { testMode: TEST_MODE === true, ...classifyFailure(msg, cause) }, {
+      reportErrorReport('withdraw-failed', { testMode: TEST_MODE_CONFIGURED === true, ...classifyFailure(msg, cause) }, {
         ...(stage ? { stage } : {}),
         detail: cause instanceof Error ? `${cause.name}: ${cause.message}` : msg,
         ...(connectedAddress ? { address: connectedAddress } : {}),
@@ -1639,7 +1639,7 @@ export function WithdrawModalProvider({ children }: { children: React.ReactNode 
     return () => { clearTimeout(timer); controller.abort(); };
   }, [isOpen, step, isSwapExit, receiveAsset, receiveChainId, chainId, selectedToken, tokenDecimalsForDisplay, selectedTokenAddress, enteredAmountWei, relayerQuote, swapExitEstimateFromAddress]);
   const swapExitEstimateText = swapExitEstimate.status === 'ok' && swapExitEstimate.toAmount !== undefined && receiveAsset
-    ? `${formatSwapExitEstimate(swapExitEstimate.toAmount, receiveAsset.decimals, receiveAsset.symbol)}`
+    ? formatSwapExitEstimate(swapExitEstimate.toAmount, receiveAsset.decimals, receiveAsset.symbol)
     : null;
   // Full-balance intent (explicit Max/100% or a to-the-wei match): the
   // relayer fee comes OUT of the final amount — "receive exact" cannot add a
@@ -1933,8 +1933,7 @@ export function WithdrawModalProvider({ children }: { children: React.ReactNode 
     : reviewNetUnderlyingNum != null
       ? reviewNetUnderlyingNum * (priceMap[shareUnderlyingSymbol] || (isStablecoin(shareUnderlyingSymbol) ? 1 : 0))
       : null;
-  // Success headline: the router quote captured at submit, which is what was
-  // actually paid out (the disclosure under it names the guaranteed minimum).
+  // Success headline: the router quote captured at submit, an estimate of the underlying paid out.
   const successNetLabel = yieldRedemption
     ? `${sharedFormatTokenBalance(Number(formatUnits(yieldRedemption.quotedOut, yieldRedemption.underlyingDecimals)), displayTokenSymbol(yieldRedemption.underlyingSymbol))} ${displayTokenSymbol(yieldRedemption.underlyingSymbol).toUpperCase()}`
     : reviewNetLabel;
@@ -5476,7 +5475,7 @@ export function WithdrawModalProvider({ children }: { children: React.ReactNode 
                       <PairOutput precedingGap={8}>
                         <AmountPanel compact={isMobile} output className="w-full">
                           <AmountPanelHeader>
-                            <AmountPanelLabel>You receive publicly</AmountPanelLabel>
+                            <AmountPanelLabel>{isSwapExit ? 'Estimated public payout' : 'You receive publicly'}</AmountPanelLabel>
                           </AmountPanelHeader>
                           <OutputAmount compact={isMobile} symbol={recvSymbol} figureID="withdraw-receive-figure" equivalentID="withdraw-output-usd"
                             figure={enteredAmount > 0
@@ -6104,7 +6103,7 @@ export function WithdrawModalProvider({ children }: { children: React.ReactNode 
               <>
                 <ModalTitle>{swapSnapshot && swapSnapshot.destinationChainId !== swapSnapshot.poolChainId
                   ? 'Source transaction confirmed' : 'Withdrawal confirmed'}</ModalTitle>
-                <OperationSummary receipt label="You receive" amount={groupThousands(swapSnapshot
+                <OperationSummary receipt label={yieldRedemption && !swapSnapshot ? 'Estimated payout' : 'You receive'} amount={groupThousands(swapSnapshot
                       ? `≥ ${balanceDisplay(swapSnapshot.display.minReceived, swapSnapshot.outputToken.symbol, swapSnapshot.destinationChainId).text}`
                       : successNetLabel)}>
                   <Text className="text-[14px] text-text-secondary font-pp-regular">

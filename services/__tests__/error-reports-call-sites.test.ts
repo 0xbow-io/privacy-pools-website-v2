@@ -182,9 +182,9 @@ const REVIEWED: Record<string, {
    */
   failure?: string[];
 }> = {
-  'components/withdraw-modal-provider.tsx': { message: 'withdraw-failed', flags: { testMode: 'TEST_MODE === true' }, failure: FLOW_FAILURE },
-  'components/deposit-modal-provider.tsx': { message: 'deposit-failed', flags: { testMode: 'TEST_MODE === true' }, failure: FLOW_FAILURE },
-  'components/transfer-modal-provider.tsx': { message: 'transfer-failed', flags: { testMode: 'TEST_MODE === true' }, failure: FLOW_FAILURE },
+  'components/withdraw-modal-provider.tsx': { message: 'withdraw-failed', flags: { testMode: 'TEST_MODE_CONFIGURED === true' }, failure: FLOW_FAILURE },
+  'components/deposit-modal-provider.tsx': { message: 'deposit-failed', flags: { testMode: 'TEST_MODE_CONFIGURED === true' }, failure: FLOW_FAILURE },
+  'components/transfer-modal-provider.tsx': { message: 'transfer-failed', flags: { testMode: 'TEST_MODE_CONFIGURED === true' }, failure: FLOW_FAILURE },
   'components/app-error-boundary.tsx': {
     message: 'client-failed',
     flags: {},

@@ -30,7 +30,7 @@ import { plainNativeDepositRefused, resolveDepositPayAsset } from '@/services/sh
 import { reportErrorReport } from '@/services/error-reports';
 import { classifyFailure } from '@/services/error-reports-cause';
 import { stellarErrorReportStage, type ErrorReportStage } from '@/services/error-reports-failure';
-import { TEST_MODE } from '@/config/env';
+import { TEST_MODE_CONFIGURED } from '@/config/env';
 import { ENTRYPOINT_ASSETS_ABI, getMinimumDepositAmount, getVettingFeeBPS, type EntrypointAssetConfig } from '@/services/entrypoint-assets';
 import { sameSymbol } from '@/services/symbol-match';
 import { formatDepositMinimum, friendlyDepositError, PREVIEW_MINT_ABI, requiredUnderlyingForMinShares, scaleUnits } from '@/services/deposit-limits';
@@ -1007,7 +1007,7 @@ export function DepositModalProvider({ children }: { children: React.ReactNode }
     // a boolean that cannot. The values below ride in a separate bag that only
     // a staging build sends - services/error-reports.ts decides, not this line.
     if (msg) {
-      reportErrorReport('deposit-failed', { testMode: TEST_MODE === true, ...classifyFailure(msg, cause) }, {
+      reportErrorReport('deposit-failed', { testMode: TEST_MODE_CONFIGURED === true, ...classifyFailure(msg, cause) }, {
         ...(stage ? { stage } : {}),
         detail: cause instanceof Error ? `${cause.name}: ${cause.message}` : msg,
         ...(depositOwnerAddress ? { address: depositOwnerAddress } : {}),
@@ -1519,6 +1519,11 @@ export function DepositModalProvider({ children }: { children: React.ReactNode }
     // the live field validation here so neither path can bypass it (e.g. the
     // leave-ETH-for-gas balance rule).
     depositErrorReportRef.current = { phase: 'validate' };
+    if (!swapDepositActive && walletBalanceLoading) {
+      reportDepositError('Wallet balance unavailable. Try again in a moment.');
+      setStep('deposit');
+      return;
+    }
     if (validationError) {
       setStep('deposit');
       reportDepositError(validationError);
@@ -3550,7 +3555,7 @@ export function DepositModalProvider({ children }: { children: React.ReactNode }
     } finally {
       releaseTx();
     }
-  }, [walletBalanceWei, depositVettingFeeBps, amount, assertCanDeposit, keystoreStatusForChain, chainId, walletChainId, wagmiConfig, validationError, depositMinPayWei, depositMinIsEstimate, refetchMinAssets, connectedAddress, connector, depositOwnerAddress, yieldAvailable, yieldDeployment, ensureInitialized, exportAccount, getCommittedManagers, isSui, isStellar, stellarOwner, suiSession, stellarSession, keyOwnedDeposit, log, openKeystoreRegistrationModal, noteManager, poolSession, publicClient, queryClient, refreshNotes, sdkError, sdkReady, selectedToken, sendWalletTx, switchChainAsync, beginTx, endTx, payToken, swapDepositActive, reportDepositError, createCrossChainShieldSession, signTypedDataAsync, chainConfig?.displayName, gasReserveWei, yieldOn]);
+  }, [walletBalanceLoading, walletBalanceWei, depositVettingFeeBps, amount, assertCanDeposit, keystoreStatusForChain, chainId, walletChainId, wagmiConfig, validationError, depositMinPayWei, depositMinIsEstimate, refetchMinAssets, connectedAddress, connector, depositOwnerAddress, yieldAvailable, yieldDeployment, ensureInitialized, exportAccount, getCommittedManagers, isSui, isStellar, stellarOwner, suiSession, stellarSession, keyOwnedDeposit, log, openKeystoreRegistrationModal, noteManager, poolSession, publicClient, queryClient, refreshNotes, sdkError, sdkReady, selectedToken, sendWalletTx, switchChainAsync, beginTx, endTx, payToken, swapDepositActive, reportDepositError, createCrossChainShieldSession, signTypedDataAsync, chainConfig?.displayName, gasReserveWei, yieldOn]);
 
   // Same-tick double-press guard — see hooks/use-op-lock.ts.
   const handleConfirm = useCallback(() => withOpLock(handleConfirmUnlocked)(), [withOpLock, handleConfirmUnlocked]);

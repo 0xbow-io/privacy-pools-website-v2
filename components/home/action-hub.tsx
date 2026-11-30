@@ -227,37 +227,36 @@ function ActionPageContent({ action, active }: {
   return useMemo(() => renderPage?.(action) ?? null, [action, renderPage]);
 }
 
-const ActionPagerPages = memo(function ActionPagerPages({ visibleActions, action, pagerW, pageRefs, isFocused, setPageHeights }: {
-  visibleActions: typeof ACTIONS; action: Action; pagerW: number; isFocused: boolean;
+const ActionPagerPage = memo(function ActionPagerPage({ page, action, pagerW, pageRefs, isFocused, setPageHeights }: {
+  page: Action; action: Action; pagerW: number; isFocused: boolean;
   pageRefs: ReadonlyMap<Action, (node: View | null) => void>;
   setPageHeights: React.Dispatch<React.SetStateAction<Partial<Record<Action, number>>>>;
 }) {
-  return visibleActions.map((x) => (
+  return (
     <View
-      key={x.key}
-      testID={`hub-page-${x.key}`}
-      ref={pageRefs.get(x.key)}
+      testID={`hub-page-${page}`}
+      ref={pageRefs.get(page)}
       /* nw-keep(measured-or-inset): each page is exactly one measured pager width */
       style={{ width: pageStride(pagerW), paddingLeft: PAGE_EDGE, paddingRight: PAGE_GUTTER, alignSelf: 'flex-start' }}
       onLayout={WEB ? undefined : (event) => {
         const height = event.nativeEvent.layout.height;
         if (height <= 0) return;
-        setPageHeights((previous) => previous[x.key] === height ? previous : { ...previous, [x.key]: height });
+        setPageHeights((previous) => previous[page] === height ? previous : { ...previous, [page]: height });
       }}
       className="gap-[12px]"
       // Every page stays mounted (the pager scrolls between them),
       // so a screen reader on the Send tab could still walk the
       // Shield page's off-screen text. Hide inactive pages from the
       // a11y tree on every platform; visuals are untouched.
-      aria-hidden={x.key !== action}
-      accessibilityElementsHidden={x.key !== action}
-      importantForAccessibility={x.key === action ? 'auto' : 'no-hide-descendants'}
+      aria-hidden={page !== action}
+      accessibilityElementsHidden={page !== action}
+      importantForAccessibility={page === action ? 'auto' : 'no-hide-descendants'}
     >
-      <ActiveActionPage.Provider value={isFocused && x.key === action}>
-        <ActionPageContent action={x.key} active={action === x.key} />
+      <ActiveActionPage.Provider value={isFocused && page === action}>
+        <ActionPageContent action={page} active={action === page} />
       </ActiveActionPage.Provider>
     </View>
-  ));
+  );
 });
 
 function InlineWalletPicker({ picker, open, onClose, error }: {
@@ -3359,7 +3358,7 @@ export function ActionHub({
     const ctaDisabled = ((a === 'withdraw' || a === 'send') && !!amountField.error)
       || (a === 'swap' && (!swapOutToken || swapRecipientBlocks))
       || (a === 'shield' && (shieldRecipientInvalid || shieldPricing || shieldDepositsPaused || directVaultDisabled
-        || (walletConnected && (!Number.isFinite(Number(pageAmount)) || Number(pageAmount) <= 0))));
+        || (walletConnected && ((!crossPayShield && walletBalanceLoading) || !Number.isFinite(Number(pageAmount)) || Number(pageAmount) <= 0))));
     const active = ACTIONS.find((x) => x.key === a)!;
     // A settling deposit keeps the FORM on screen (input visible, disabled)
     // and swaps only the bottom half (presets/fee/info/CTA) for the progress
@@ -4384,31 +4383,34 @@ export function ActionHub({
         onLayout={(e) => { if ((WEB && !isFocused) || e.nativeEvent.layout.width <= 2 * PAGE_EDGE) return; const nextWidth = pagerWidthDamper.current.next(Math.round(e.nativeEvent.layout.width) - 2 * PAGE_EDGE, pagerW); if (nextWidth !== null) setPagerW(nextWidth); }}
       >
         {pagerW > 0 && (
-          <RNScrollView
-            ref={pagerRef}
-            keyboardShouldPersistTaps="handled"
-            horizontal
-            pagingEnabled
-            showsHorizontalScrollIndicator={false}
-            decelerationRate="fast"
-            /* nw-keep(measured-or-inset): pager width is measured from the viewport; the
-               ScrollView starts PAGE_EDGE left of the content so its clip edge does too */
-            style={{ width: pageStride(pagerW), marginLeft: -PAGE_EDGE }}
-            onScroll={onPagerScroll}
-            onScrollBeginDrag={onPagerDragStart}
-            onTouchStart={onPagerDragStart}
-            // While an operation locks the tabs, swiping must not desync the
-            // pager from the URL-selected tab either.
-            scrollEnabled={!tabsDisabled}
-            scrollEventThrottle={32}
-            // Web: a mouse-wheel pan fires neither drag nor touch events.
-            {...(WEB ? ({ onWheel: onPagerDragStart } as object) : null)}
-          >
-            <ActionPageRenderer.Provider value={renderZone}>
-              <ActionPagerPages visibleActions={visibleActions} action={action} pagerW={pagerW} isFocused={isFocused}
-                pageRefs={pageRefs} setPageHeights={setPageHeights} />
-            </ActionPageRenderer.Provider>
-          </RNScrollView>
+          <ActionPageRenderer.Provider value={renderZone}>
+            <RNScrollView
+              ref={pagerRef}
+              keyboardShouldPersistTaps="handled"
+              horizontal
+              pagingEnabled
+              showsHorizontalScrollIndicator={false}
+              decelerationRate="fast"
+              /* nw-keep(measured-or-inset): pager width is measured from the viewport; the
+                 ScrollView starts PAGE_EDGE left of the content so its clip edge does too */
+              style={{ width: pageStride(pagerW), marginLeft: -PAGE_EDGE }}
+              onScroll={onPagerScroll}
+              onScrollBeginDrag={onPagerDragStart}
+              onTouchStart={onPagerDragStart}
+              // While an operation locks the tabs, swiping must not desync the
+              // pager from the URL-selected tab either.
+              scrollEnabled={!tabsDisabled}
+              scrollEventThrottle={32}
+              // Web: a mouse-wheel pan fires neither drag nor touch events.
+              {...(WEB ? ({ onWheel: onPagerDragStart } as object) : null)}
+            >
+              {/* Web paging wraps each direct child in a snap target. */}
+              {visibleActions.map(({ key }) => (
+                <ActionPagerPage key={key} page={key} action={action} pagerW={pagerW} isFocused={isFocused}
+                  pageRefs={pageRefs} setPageHeights={setPageHeights} />
+              ))}
+            </RNScrollView>
+          </ActionPageRenderer.Provider>
         )}
       </View>
       </View>

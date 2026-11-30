@@ -3,6 +3,7 @@ import { useRouter, type Href } from 'expo-router';
 import { Pressable } from 'react-native';
 import { useDrawerHost } from '@/components/home/drawer-host';
 import { TokenNetworkIcon } from '@/components/ui/token-network-icon';
+import { displayTokenSymbol } from '@/services/share-display';
 import { getPoolPath } from '@/config/pool-paths';
 import { getKnownTokenMetadata } from '@/config/tokens';
 
@@ -25,7 +26,7 @@ export function PoolAssetLink({ asset, chainId, children, walletTokenAddress, be
   return (
     <Pressable
       accessibilityRole="link"
-      accessibilityLabel={`View ${symbol} pool`}
+      accessibilityLabel={`View ${displayTokenSymbol(symbol)} pool`}
       className="interaction-surface items-center justify-center rounded-control p-[2px]"
       onPress={event => {
         event.stopPropagation();
