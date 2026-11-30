@@ -12,27 +12,14 @@ describe('portfolio signed-out gate', () => {
     expect(src).toContain('useWalletUnlockGate()');
     expect(src).toMatch(/const signedOut = requiresWalletUnlock \|\| keyInitFailed;/);
     expect(src).toContain('openSeedDerivationModal()');
-    expect(src).toContain('Sign in to see your positions');
+    expect(src).toContain('portfolio-sign-in');
   });
 
-  test('stats and positions render only behind the gate', () => {
-    const gate = src.indexOf('{signedOut ? (');
-    expect(gate).toBeGreaterThan(-1);
-    const prompt = src.indexOf('Sign in to see your positions', gate);
-    const stats = src.indexOf('<PortfolioStats', gate);
-    const positions = src.indexOf('<AllPositions', gate);
-    // The figures live in the ternary's ELSE branch: after `) : (` and before
-    // the `)}` that closes it, and nowhere else in the file (review of #257:
-    // ordering alone would also pass if they rendered after the ternary).
-    const elseStart = src.indexOf(') : (', gate);
-    const elseEnd = src.indexOf('\n          )}', elseStart);
-    expect(prompt).toBeGreaterThan(gate);
-    expect(prompt).toBeLessThan(elseStart);
-    expect(elseStart).toBeGreaterThan(-1);
-    expect(elseEnd).toBeGreaterThan(elseStart);
-    for (const [tag, at] of [['<PortfolioStats', stats], ['<AllPositions', positions]] as const) {
-      expect(at).toBeGreaterThan(elseStart);
-      expect(at).toBeLessThan(elseEnd);
+  test('sign-in is an action in the header and keeps the portfolio mounted', () => {
+    expect(src).toContain('<PortfolioProvider locked={signedOut}>');
+    expect(src).toContain('signInAction={signInAction}');
+    expect(src).not.toContain('{signedOut ? (');
+    for (const tag of ['<PortfolioStats', '<AllPositions', '<PortfolioHistory', '<MyTransactionsSection']) {
       expect(src.split(tag).length - 1).toBe(1);
     }
   });
@@ -41,7 +28,7 @@ describe('portfolio signed-out gate', () => {
 describe('yield earned recomputes when the snapshot lands', () => {
   const hook = readFileSync(join(process.cwd(), 'hooks/use-yield-earned.ts'), 'utf8');
   test('a snapshot change runs the current tick, not only the 60s interval', () => {
-    expect(hook).toMatch(/useEffect\(\(\) => \{\s*tickRef\.current\?\.\(\);\s*\}, \[params\.snapshot\]\);/);
+    expect(hook).toMatch(/useEffect\(\(\) => \{\s*tickRef\.current\?\.\(\);\s*\}, \[params\.snapshot, params\.notes, params\.syncedHoldings\]\);/);
     expect(hook).toContain('tickRef.current = null;');
   });
 });
