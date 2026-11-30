@@ -222,7 +222,7 @@ function bpsMultiplier(bps: number): string {
 }
 
 export function formatCohort(cohort: { min: number; max: number } | null): string {
-  if (!cohort) return '—';
+  if (!cohort) return '';
   return cohort.min === cohort.max ? bpsMultiplier(cohort.max) : `${bpsMultiplier(cohort.min)}–${bpsMultiplier(cohort.max)}`;
 }
 

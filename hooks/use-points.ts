@@ -34,6 +34,7 @@ export const POINTS_TICK_MS = 60_000;
 
 export type PointsState =
   | { status: 'disabled' }
+  | { status: 'locked' }
   | { status: 'loading' }
   | { status: 'no-epochs' }
   | { status: 'error' }
@@ -82,8 +83,8 @@ const publishedParamsCache = new WeakMap<PointsFeedValue, PointsEpochParams[]>()
 // "chainId:account" whose persisted spend times this page has restored.
 const restoredSpendTimes = new Set<string>();
 
-export function usePoints(): PointsState {
-  const { sessionAddress, notesRevision } = useSdkContext();
+export function usePoints(locked = false): PointsState {
+  const { sessionAddress, notesRevision, firstHoldingsSweepFinished } = useSdkContext();
   const { address: walletAddress } = useAccount();
   const sessionChainId = useSessionChainId();
   const { notes: sessionNotes } = useNotes();
@@ -108,14 +109,16 @@ export function usePoints(): PointsState {
       if (notes.length > 0) byChain.set(cid, notes);
     }
     return byChain;
+  // Stored exports are mutable. A session revision invalidates the cross-chain reads above.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [account, sessionChainId, sessionNotes, notesRevision]);
 
   // Keyed by account, so a wallet switch shows loading rather than the previous
   // account's totals until this account's are computed.
-  const [result, setResult] = useState<{ account: string; state: PointsState } | null>(null);
+  const [result, setResult] = useState<{ account: string; emptyNotes: boolean; state: PointsState } | null>(null);
 
   useEffect(() => {
-    if (!POINTS_ENABLED || !account) return undefined;
+    if (!POINTS_ENABLED || !account || (!firstHoldingsSweepFinished && !(locked && notesByChain.size))) return undefined;
     // A reloaded tab is locked until sign-in and cannot derive spend times, so
     // restore what an earlier pass persisted beside each chain's notes.
     for (const cid of notesByChain.keys()) {
@@ -126,7 +129,7 @@ export function usePoints(): PointsState {
     }
     let cancelled = false;
     const publish = (next: PointsState) => {
-      if (!cancelled) setResult({ account, state: next });
+      if (!cancelled) setResult({ account, emptyNotes: notesByChain.size === 0, state: next });
     };
     void (async () => {
       try {
@@ -201,9 +204,10 @@ export function usePoints(): PointsState {
     return () => {
       cancelled = true;
     };
-  }, [account, notesByChain, nowSeconds, inputsVersion]);
+  }, [account, locked, firstHoldingsSweepFinished, notesByChain, nowSeconds, inputsVersion]);
 
   if (!POINTS_ENABLED) return { status: 'disabled' };
-  if (!account || result?.account !== account) return { status: 'loading' };
+  if (locked && !notesByChain.size) return { status: 'locked' };
+  if ((!firstHoldingsSweepFinished && !locked) || !account || result?.account !== account || (result.emptyNotes && notesByChain.size > 0)) return { status: 'loading' };
   return result.state;
 }

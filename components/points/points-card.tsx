@@ -1,11 +1,12 @@
 import type { ReactNode } from 'react';
 import { Text, View, useWindowDimensions } from 'react-native';
 
-import { Card } from '@/components/ui/card';
+import { Card, CardTitle } from '@/components/ui/card';
 import { TokenNetworkIcon } from '@/components/ui/token-network-icon';
 import { displayTokenSymbol } from '@/services/share-display';
 import { getChainConfig } from '@/config/chains';
-import { usePoints } from '@/hooks/use-points';
+import { Skeleton } from '@/components/ui/skeleton';
+import { usePoints, type PointsState } from '@/hooks/use-points';
 import {
   formatCohort,
   formatCountdown,
@@ -32,17 +33,17 @@ const STATUS_TONE: Record<PointsRowStatus, { border: string; text: string }> = {
 function StatusChip({ status }: { status: PointsRowStatus }) {
   const tone = STATUS_TONE[status];
   return (
-    <View className={`self-start rounded-[4px] border px-[7px] py-[2px] ${tone.border}`}>
+    <View className={`self-start rounded-control border px-[7px] py-[2px] ${tone.border}`}>
       <Text className={`font-pp-semi-bold text-[10px] uppercase tracking-[0.4px] ${tone.text}`}>{STATUS_LABEL[status]}</Text>
     </View>
   );
 }
 
-function Stat({ label, value, hint }: { label: string; value: string; hint?: string }) {
+function Stat({ label, value, hint, loading = false }: { label: string; value: string; hint?: string; loading?: boolean }) {
   return (
     <View className="min-w-[140px] flex-1 gap-[6px] p-[20px]">
       <Text className="font-pp-regular text-[12px] leading-[12px] text-text-secondary">{label}</Text>
-      <Text className="font-pp-bold text-[24px] text-text">{value}</Text>
+      {loading ? <Skeleton width={104} height={28} accessibilityLabel={`${label} loading`} /> : <Text className={value === 'Unavailable' ? "font-pp-bold text-[16px] leading-[28px] text-text" : "font-pp-bold text-[24px] leading-[28px] text-text"}>{value}</Text>}
       {!!hint && <Text className="font-pp-regular text-[11px] text-text-muted">{hint}</Text>}
     </View>
   );
@@ -57,9 +58,7 @@ function PositionRow({ row, nowSeconds, compact }: { row: PointsRow; nowSeconds:
   const chainName = getChainConfig(row.chainId)?.displayName ?? '';
   const rateText = row.status === 'activating' && row.activatesAt !== null
     ? `starts in ${formatCountdown(Math.max(0, row.activatesAt - nowSeconds))}`
-    : row.pointsPerDay > 0n
-      ? `${formatPoints(row.pointsPerDay)}/day`
-      : '—';
+    : `${formatPoints(row.pointsPerDay)}/day`;
   return (
     <View className="flex-row items-center gap-[8px] border-t border-t-border-light py-[10px]" testID="points-row">
       <View className="flex-[1.4] flex-row items-center gap-[8px]">
@@ -107,30 +106,35 @@ function Footnote({ children, tone = 'muted' }: { children: ReactNode; tone?: 'm
  * SDK, from the account's own notes and the parameters the ASP publishes with
  * each epoch (hooks/use-points.ts). With points disabled it renders nothing.
  */
-export function PointsCard() {
-  const state = usePoints();
+export function PointsCard({ locked = false }: { locked?: boolean }) {
+  return <PointsCardView state={usePoints(locked)} />;
+}
+
+/** Presentation only; the account-scoped calculation remains in usePoints. */
+export function PointsCardView({ state }: { state: PointsState }) {
   const { width } = useWindowDimensions();
   const compact = width < 640;
 
   if (state.status === 'disabled') return null;
 
   const totals = state.status === 'ready' ? state.totals : null;
-  const placeholder = state.status === 'error' ? 'Unavailable' : '—';
   const unavailableChains = state.status === 'ready'
     ? state.unavailableChainIds.map((chainId) => getChainConfig(chainId)?.displayName ?? `chain ${chainId}`)
     : [];
 
   return (
     <Card noPadding testID="portfolio-points-card">
-      <View className="flex-row flex-wrap items-baseline gap-[8px] border-b border-b-border-light p-[16px]">
-        <Text className="font-pp-bold text-[16px] text-text">Points</Text>
+      <View className="flex-row flex-wrap items-baseline gap-[8px] border-b border-b-border-light px-[16px] pt-[20px] pb-[16px]">
+        <CardTitle>Points</CardTitle>
         {totals?.latestEpoch != null && (
           <Text className="font-pp-bold text-[12px] text-text-muted">Epoch {String(totals.latestEpoch)}</Text>
         )}
         <Text className="ml-auto font-pp-regular text-[12px] text-text-secondary">Calculated on this device</Text>
       </View>
 
-      {state.status === 'no-epochs' ? (
+      {state.status === 'locked' ? (
+        <Text className="px-[16px] py-[14px] font-pp-regular text-[12px] text-text-secondary">Sign in to sync your points.</Text>
+      ) : state.status === 'no-epochs' ? (
         <View className="px-[16px] py-[14px]">
           <Text className="font-pp-regular text-[12px] text-text-secondary">
             Points start with the first published epoch. Funds already in the pool will be counted from when they arrived.
@@ -139,17 +143,20 @@ export function PointsCard() {
       ) : (
         <View className="flex-row flex-wrap border-b border-b-border-light">
           <Stat
+            loading={state.status === 'loading'}
             label="Total points"
-            value={totals ? formatPoints(pointsTotal(totals)) : placeholder}
+            value={totals ? formatPoints(pointsTotal(totals)) : 'Unavailable'}
             hint={totals && totals.pending > 0n ? `${formatPoints(totals.pending)} under ASP review` : undefined}
           />
           <Stat
+            loading={state.status === 'loading'}
             label="Accrual rate"
-            value={totals ? `${formatPoints(totals.pointsPerDay)}/day` : placeholder}
+            value={totals ? `${formatPoints(totals.pointsPerDay)}/day` : 'Unavailable'}
           />
           <Stat
+            loading={state.status === 'loading'}
             label="Since last epoch"
-            value={totals ? formatPoints(totals.estimated) : placeholder}
+            value={totals ? formatPoints(totals.estimated) : 'Unavailable'}
             hint="Estimate until the next epoch is published"
           />
         </View>
