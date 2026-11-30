@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 
-export const INLINE_OP_HOST_ID = 'pp-inline-op-host';
+export function InlineOpHost(_props: { active: boolean; needsConnection?: boolean }) { return null; }
 
 /** Native no-op — inline (modal-less) operations are a desktop-web surface;
  *  native keeps the sheet/modal presentation. */
