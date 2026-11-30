@@ -1,3 +1,4 @@
+import { publicKeystoreLogs } from '@/services/public-keystore-logs';
 import { createPublicClient, fallback, parseAbi } from 'viem';
 import { getChainConfig } from '@/config/chains';
 import { policedHttp } from '@/services/egress-transport';
@@ -34,7 +35,7 @@ export async function refreshBulkKeystoreRegistry(chainId: number, keystore?: st
       return block.hash;
     },
     events: async (fromBlock, toBlock) => {
-      const logs = await client.getLogs({ address: keystore as `0x${string}`, events: EVENTS, fromBlock, toBlock });
+      const logs = await publicKeystoreLogs(client, keystore as `0x${string}`, EVENTS, fromBlock, toBlock);
       return logs.map(log => {
         const args = log.args as { _account?: string; _nullifyingKeyHash?: bigint; _newViewingKey?: string };
         if (log.removed || log.blockNumber == null || log.logIndex == null || !args._account) throw new Error('Incomplete keystore log');

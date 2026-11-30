@@ -7,12 +7,14 @@
  * LeafUpdated log range, neither of which names a note or an account, and they
  * run on wall-clock instants nothing a user does can move.
  */
+import { publicKeystoreLogs } from '@/services/public-keystore-logs';
 import { createPublicClient, fallback, parseAbi } from 'viem';
 import { getChainConfig } from '@/config/chains';
 import { policedHttp } from '@/services/egress-transport';
 
 
 import { resolveConfiguredEntrypoint } from '@/services/pool-entrypoint';
+import { computePublicMerkleRoot } from '@/services/public-association-set';
 import { loadPoolLeaves } from '@/services/snapshot-source';
 import {
   checkKeystoreRoot,
@@ -71,7 +73,7 @@ export async function refreshKeystoreRoot(chainId: number): Promise<string> {
     // One call per window; the guard owns chunking, the budget and the stop
     // on a rejection or a rate limit.
     getEvents: async (from, to) => {
-      const logs = await client.getLogs({ address: keystore, events: EVENTS, fromBlock: from, toBlock: to });
+      const logs = await publicKeystoreLogs(client, keystore, EVENTS, from, to);
       const events: KeystoreEvent[] = [];
       for (const log of logs) {
         const args = log.args as { _newLeaf?: bigint; _root?: bigint; _leafIndex?: bigint };
@@ -92,11 +94,7 @@ export async function refreshKeystoreRoot(chainId: number): Promise<string> {
       }
       return events;
     },
-    computeRoot: async (leaves) => {
-      const { createHashService, createMerkleService } = await import('@/services/sdk-runtime');
-      const merkle = createMerkleService(await createHashService());
-      return BigInt(await merkle.computeRoot([...leaves]));
-    },
+    computeRoot: computePublicMerkleRoot,
     onDecision: (line) => { try { console.log(`[perf] · ${line}`); } catch { /* ignore */ } },
   });
   return verdict.status === 'repaired' ? `repaired:${verdict.tier}` : verdict.status;
