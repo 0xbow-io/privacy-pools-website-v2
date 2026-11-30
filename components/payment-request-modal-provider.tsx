@@ -245,11 +245,6 @@ type PaymentRequestModalContextType = {
   requestToken: { symbol: string; address: string; decimals: number; chainId: number };
   /** The amount a request would be created for; the provider owns it. */
   requestAmount: string;
-  /**
-   * A share pool's request is waiting on its rate: the amount is the COIN the
-   * requester types and converts to shares at creation, so with no rate the
-   * field waits (shimmer, not editable) instead of guessing.
-   */
   /** A request has been created: its amount is frozen into the payload. */
   requestCreated: boolean;
   /** The hub's card pushes each edit here. */
@@ -675,6 +670,7 @@ export function PaymentRequestModalProvider({ children }: { children: React.Reac
   // the modal stays open, and a backup must never be ledgered to another owner.
   const backupOwnerRef = useRef<string | null>(null);
   const [backupSaved, setBackupSaved] = useState(false);
+  const [backupUrgent, setBackupUrgent] = useState(false);
   // A Stellar request backup names its file after the Stellar account (there
   // is no EVM address) and, once written, lets those requests leave this
   // browser at sign-out. Null for an EVM backup.
@@ -689,7 +685,7 @@ export function PaymentRequestModalProvider({ children }: { children: React.Reac
   // will still have it. Saved, the warning is a reminder to keep it and does
   // NOT ask for another download (Pat, 2026-08-31); unsaved, it asks for the
   // download that has not happened.
-  const hasBrowserOnlyRequest = !!backupFileText;
+  const hasBrowserOnlyRequest = !!backupFileText || backupUrgent;
   const backupAtRisk = hasBrowserOnlyRequest && !backupSaved;
   useTabCloseGuard(
     ((!!payLink || !!receiveLink) && !linksSecured)
@@ -770,8 +766,6 @@ export function PaymentRequestModalProvider({ children }: { children: React.Reac
   const [unregisteredPrompt, setUnregisteredPrompt] = useState<
     { resolve: (choice: 'register' | 'download' | 'cancel') => void } | null
   >(null);
-  /** Set when a request was created without registering, so the UI can lead with the backup. */
-  const [backupUrgent, setBackupUrgent] = useState(false);
   /** Payload copy/download live behind More; the share link is the primary act. */
   const [exportOptionsOpen, setExportOptionsOpen] = useState(false);
   /**
@@ -786,17 +780,19 @@ export function PaymentRequestModalProvider({ children }: { children: React.Reac
    * and the click.
    */
 
-  const buildBackupText = useCallback(async (): Promise<string | null> => {
+  const buildBackupText = useCallback(async (paymentId: string): Promise<string | null> => {
     if (!address) return null;
     try {
       const { exportAllPaymentRequests, serializePaymentRequestBackup } =
         await import('@/services/payment-request-recovery');
-      return serializePaymentRequestBackup(await exportAllPaymentRequests(address));
+      const backup = await exportAllPaymentRequests(address);
+      if (!backup.chains[chainId]?.requests.some(request => request.paymentId === paymentId)) return null;
+      return serializePaymentRequestBackup(backup);
     } catch (err) {
       log('warn', 'PaymentRequest', 'Could not build the recovery file', err);
       return null;
     }
-  }, [address, log]);
+  }, [address, chainId, log]);
 
   /** What a saved backup is worth, and what losing it costs. Stated once. */
   const BACKUP_SAVED_TOAST = 'Backup saved. Without the file, clearing this browser loses the payment.';
@@ -973,6 +969,10 @@ export function PaymentRequestModalProvider({ children }: { children: React.Reac
     setExportOptionsOpen(false);
     setPayLink(null);
     setCreatedAmountLabel(null);
+    setBackupFileText(null);
+    backupOwnerRef.current = null;
+    setBackupSaved(false);
+    setBackupUrgent(false);
   }, [requestDraftKey, mode]);
 
   // Whether the CREATED request is recoverable from wallet keys alone:
@@ -1019,6 +1019,7 @@ export function PaymentRequestModalProvider({ children }: { children: React.Reac
     setBackupFileText(null);
     backupOwnerRef.current = null;
     setBackupSaved(false);
+    setBackupUrgent(false);
     // A warning armed in one session must not carry into the next: an unused
     // "press again to leave anyway" would let the FIRST close press of a brand
     // new payment abandon it after approval gas was spent (code review
@@ -1380,9 +1381,24 @@ export function PaymentRequestModalProvider({ children }: { children: React.Reac
     setErrorMessage(null);
   }, [outputPayload, toast]);
 
-  const handleDownloadOutput = useCallback(() => {
+  const handleDownloadOutput = useCallback(async () => {
     if (!canUseBrowserApis() || !outputPayload || !address) return;
-    const blob = new Blob([backupFileText ?? outputPayload], { type: 'application/json' });
+    // The shared SDK request omits the recovery secrets. Retry the export
+    // if the recovery file was unavailable when this request was created.
+    let text = backupFileText;
+    if (!text && mode === 'request' && !isSui && !isStellar) {
+      const request = JSON.parse(outputPayload);
+      if (request.kind === 'ppv2-sdk-payment-request') {
+        text = await buildBackupText(request.paymentId);
+        if (!text) {
+          setErrorMessage('Could not prepare the request backup. Please try again.');
+          return;
+        }
+        backupOwnerRef.current = address;
+        setBackupFileText(text);
+      }
+    }
+    const blob = new Blob([text ?? outputPayload], { type: 'application/json' });
     const url = window.URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
@@ -1394,7 +1410,7 @@ export function PaymentRequestModalProvider({ children }: { children: React.Reac
     setSuiReceiptLifecycle((prev) => (prev === 'at-risk' ? 'secured' : prev));
     toast({ title: 'Downloaded payload.' });
     setErrorMessage(null);
-  }, [address, chainId, mode, backupFileText, outputPayload, toast]);
+  }, [address, chainId, mode, isSui, isStellar, backupFileText, outputPayload, buildBackupText, toast]);
 
   // DEV-383: on a virgin wallet session the key derivation waits for the
   // SeedDerivationModal's explicit Sign, and these inline handlers used to
@@ -1845,14 +1861,17 @@ export function PaymentRequestModalProvider({ children }: { children: React.Reac
       }
       if (!includeWalletAddress) {
         // A blind request uses a local SDK record even for a registered wallet.
-        const backup = await buildBackupText();
+        const backup = await buildBackupText(sdkRequest.paymentId);
         backupOwnerRef.current = backup ? address : null;
         setBackupFileText(backup);
+        // Start the download on creation. A browser can drop an async click,
+        // so keep the explicit save action and the local recovery record.
+        saveBackupFile(backup);
         setBackupUrgent(true);
       } else if (pendingKeyDownloadRef.current) {
         pendingKeyDownloadRef.current = false;
         stellarBackupRef.current = null;
-        const text = await buildBackupText();
+        const text = await buildBackupText(sdkRequest.paymentId);
         backupOwnerRef.current = text ? address : null;
         setBackupFileText(text);
         const target = pendingBackupTargetRef.current ? await pendingBackupTargetRef.current : null;
