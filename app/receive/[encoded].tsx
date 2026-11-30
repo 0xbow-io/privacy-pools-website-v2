@@ -1,3 +1,7 @@
+import { ShareLinkDialog } from '@/components/ui/share-link-dialog';
+import { DialogNotice } from '@/components/ui/dialog-notice';
+import { DialogButton } from '@/components/ui/dialog-button';
+import { DialogDetail, DialogText } from '@/components/ui/dialog-typography';
 // RULE (Pat 2026-10-21): underlying is DISPLAY ONLY. All maths, MAX,
 // amounts, validation, quotes, relayer and on-chain values stay in shares
 // (exact strings/bigints). Never convert an amount to underlying and back,
@@ -8,8 +12,8 @@
 import { useBalanceDisplay } from '@/hooks/use-balance-display';
 import { FigureText } from '@/components/ui/share-figure';
 
-import React, { useMemo } from 'react';
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import { useMemo } from 'react';
+import {  Text, View } from 'react-native';
 import { formatUnits } from 'viem';
 
 import { usePaymentRequestModal } from '@/components/payment-request-modal-provider';
@@ -57,77 +61,52 @@ export default function ReceivePaymentScreen() {
     : null;
 
   return (
-    <ScrollView
-      className="flex-1 bg-background"
-      contentContainerClassName="items-center gap-[16px] px-[24px] py-[32px]"
-    >
-      <Text className="font-pp-medium text-[11px] tracking-[2px] text-text-muted">PRIVACY POOLS V2</Text>
-      <Text className="font-pp-bold text-[20px] text-center text-text">Receive Payment</Text>
-      <Text className="font-pp-regular text-[12px] text-center text-text-secondary">
-        Import a private payment on {chainName}
-      </Text>
-
-      <View className="w-full max-w-[560px] gap-[18px] border border-border-light bg-card-background px-[24px] py-[24px]">
-        {receipt && amountLabel ? (
-          <>
-            <View className="gap-[4px]">
-              <Text className="font-pp-bold text-[16px] text-text">Payment Receipt</Text>
-              <Text className="font-pp-regular text-[12px] text-text-muted">Import this note into your local account</Text>
-            </View>
-
-            <View className="flex-row items-center justify-between gap-[12px]">
-              <Text className="font-pp-medium text-[14px] text-text">1x Received private payment</Text>
-              <Text className="font-pp-semi-bold text-[14px] text-text"><FigureText text={amountLabel} /></Text>
-            </View>
-
-            <View className="border-t border-dashed border-border-light" />
-
-            <View className="flex-row items-center justify-between">
-              <Text className="font-pp-bold text-[16px] text-text">Total</Text>
-              <Text className="font-pp-bold text-[16px] text-text"><FigureText text={amountLabel} /></Text>
-            </View>
-
-            <View className="gap-[8px]">
-              <View className="flex-row items-center justify-between gap-[12px]">
-                <Text className="font-pp-medium text-[12px] text-text-muted">Payment code</Text>
-                <Text className="font-pp-medium text-[12px] text-right text-text-secondary">{formatRequestCode(receipt.requestId)}</Text>
-              </View>
-              <View className="flex-row items-center justify-between gap-[12px]">
-                <Text className="font-pp-medium text-[12px] text-text-muted">Commitment</Text>
-                <Text className="font-pp-medium text-[12px] text-right text-text-secondary">{`${receipt.commitment.slice(0, 8)}...${receipt.commitment.slice(-6)}`}</Text>
-              </View>
-              <View className="flex-row items-center justify-between gap-[12px]">
-                <Text className="font-pp-medium text-[12px] text-text-muted">Status</Text>
-                <Text className="font-pp-medium text-[12px] text-right text-success">Ready to import</Text>
-              </View>
-            </View>
-
-            <View className="gap-[6px] border border-border bg-warning-bg px-[14px] py-[12px]">
-              <Text className="font-pp-semi-bold text-[13px] text-warning">Saved to this browser only. Until claimed</Text>
-              <Text className="font-pp-regular text-[12px] leading-[18px] text-text-secondary">
-                Importing merges this payment into this browser's local notes; it won't survive a different browser or wallet unless you claim it on-chain afterwards (the import flow offers the claim). The original payment request must exist on this device.
-              </Text>
-            </View>
-
-            <Pressable
-              className={`items-center justify-center bg-button-primary py-[14px] ${importLocked ? 'opacity-[0.45]' : 'opacity-100'}`}
+    <ShareLinkDialog title="Receive payment" footer={receipt && amountLabel ? (
+            <DialogButton variant="primary"
               onPress={() => openReceivePaymentModal(encoded)}
               disabled={importLocked}
             >
-              <Text className="font-pp-semi-bold text-[15px] text-button-primary-text">
                 {importLocked ? 'Importing...' : 'Import Payment'}
-              </Text>
-            </Pressable>
+            </DialogButton>
+          ) : undefined} visible={!importLocked}>
+        {receipt && amountLabel ? (
+          <>
+            <View className="flex-row flex-wrap items-center justify-between">
+              <Text className="font-pp-sans-semi-bold text-[16px] text-text">Amount received</Text>
+              <Text className="font-pp-sans-semi-bold text-[16px] text-text"><FigureText text={amountLabel} /></Text>
+            </View>
+
+            <View className="gap-[8px]">
+              <DialogDetail label="Chain" value={chainName} />
+              <View className="flex-row flex-wrap items-center justify-between gap-[12px]">
+                <DialogText tone="muted" weight="medium">Payment code</DialogText>
+                <DialogText weight="medium" className="text-right">{formatRequestCode(receipt.requestId)}</DialogText>
+              </View>
+              <View className="flex-row flex-wrap items-center justify-between gap-[12px]">
+                <DialogText tone="muted" weight="medium">Commitment</DialogText>
+                <DialogText weight="medium" className="text-right">{`${receipt.commitment.slice(0, 8)}...${receipt.commitment.slice(-6)}`}</DialogText>
+              </View>
+              <View className="flex-row flex-wrap items-center justify-between gap-[12px]">
+                <DialogText tone="muted" weight="medium">Status</DialogText>
+                <DialogText tone="success" weight="medium" className="text-right">Ready to import</DialogText>
+              </View>
+            </View>
+
+            <DialogNotice tone="warning" title="Saved to this browser only. Until claimed">
+              <DialogText>
+                Importing merges this payment into this browser&apos;s local notes; it won&apos;t survive a different browser or wallet unless you claim it on-chain afterwards (the import flow offers the claim). The original payment request must exist on this device.
+              </DialogText>
+              </DialogNotice>
+
+
           </>
         ) : (
           <>
-            <Text className="font-pp-bold text-[16px] text-center text-text">Invalid receive link</Text>
-            <Text className="font-pp-regular text-[13px] text-center leading-[20px] text-text-secondary">
-              This receipt link could not be decoded. Ask the sender to create a new one.
-            </Text>
+            <DialogNotice tone="warning" title="Invalid receive link">
+              <DialogText>This receipt link could not be decoded. Ask the sender to create a new one.</DialogText>
+            </DialogNotice>
           </>
         )}
-      </View>
-    </ScrollView>
+    </ShareLinkDialog>
   );
 }
