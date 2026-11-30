@@ -6,17 +6,19 @@ const read = (rel: string) => readFileSync(fileURLToPath(new URL(`../../${rel}`,
 
 // Mike's QA pass of 2026-09-24, the UI half.
 describe('QA 2026-09-24 UI', () => {
-  test('the balances card lists every pool, with no "Show all" footer', () => {
+  test('Home uses the ranked summary while non-EVM balances remain uncapped', () => {
     const src = read('components/pools/my-privacy-pools.tsx');
     expect(src).not.toContain('Show all my Privacy Pools');
     expect(src).not.toContain('POOL_ROW_LIMIT');
-    expect(src).toContain('const visiblePools = pools;');
+    expect(src).toContain('const visiblePools = !isSui && !isStellar ? largestHoldings(balancePools, 5) : balancePools;');
+    expect(src).toContain('View portfolio');
   });
 
   test('the Payment Requests card collapses', () => {
     const src = read('components/payment-requests-card.tsx');
-    expect(src).toContain("useCollapsed('payment-requests')");
-    expect(src).toContain('owner && !collapsed ?');
+    expect(src).toContain("useCollapsed(home ? 'home-payment-requests' : 'payment-requests', home)");
+    expect(src).toContain('<DisclosureBody expanded={!collapsed}>');
+    expect(src).toContain('if (embedded) return <View>{body}</View>');
   });
 
   test('the hub asset chips show logos, not dots', () => {
