@@ -20,7 +20,7 @@ export const CLAIM_LINK_LEAVE: LinkLeaveCopy = {
 };
 
 /** The one-line instruction beside the claim link on the success card. */
-export const CLAIM_LINK_INSTRUCTION = 'Send this link to the recipient. They need it to claim the funds.';
+export const CLAIM_LINK_INSTRUCTION = 'Share this link so the recipient can claim the funds.';
 
 /**
  * Send with a one-time receipt (DEV-487). `recoverable` is whether the receipt

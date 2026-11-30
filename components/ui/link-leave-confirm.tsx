@@ -1,5 +1,9 @@
-import React, { useState } from 'react';
-import { Platform, Pressable, Text, View, type ViewStyle } from 'react-native';
+import { DialogActions } from './utility-dialog';
+import { DialogTitle, DialogText } from './dialog-typography';
+import { DialogButton } from './dialog-button';
+import { TooltipPortal as ViewportPortal } from './tooltip-portal';
+import React, { useEffect, useRef, useState } from 'react';
+import { Platform, ScrollView, View, type ViewStyle } from 'react-native';
 
 import { Modal } from '@/components/ui/modal';
 import type { LinkLeaveCopy } from '@/services/link-leave-guard';
@@ -32,25 +36,70 @@ export function LinkLeaveConfirm({
   testID?: string;
 }) {
   const [copyFailed, setCopyFailed] = useState(false);
+  const panelRef = useRef<View>(null);
+  useEffect(() => {
+    if (!visible || Platform.OS !== 'web') return;
+    const panel = panelRef.current as unknown as HTMLElement | null;
+    const previous = document.activeElement as HTMLElement | null;
+    if (!panel) return;
+    const buttons = () => Array.from(panel.querySelectorAll<HTMLButtonElement>('button:not(:disabled)'));
+    buttons()[0]?.focus({ preventScroll: true });
+    const handleKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        if (event.type === 'keyup') {
+          setCopyFailed(false);
+          onCancel();
+        }
+      } else if (event.type === 'keydown' && event.key === 'Tab') {
+        const items = buttons();
+        const index = items.indexOf(document.activeElement as HTMLButtonElement);
+        if (event.shiftKey ? index <= 0 : index === items.length - 1 || index < 0) {
+          event.preventDefault();
+          (event.shiftKey ? items.at(-1) : items[0])?.focus();
+        }
+      }
+    };
+    document.addEventListener('keydown', handleKey, true);
+    document.addEventListener('keyup', handleKey, true);
+    return () => {
+      document.removeEventListener('keydown', handleKey, true);
+      document.removeEventListener('keyup', handleKey, true);
+      if (previous?.isConnected) previous.focus({ preventScroll: true });
+    };
+  }, [visible, onCancel]);
   if (!visible) return null;
   const card = (
       <View
-        className="inset-0 z-[1000001] items-center justify-center bg-[rgba(0,0,0,0.45)] p-[16px]"
+        className="inset-0 z-[1000001] items-center justify-center bg-overlay p-[16px]"
         // nw-keep(platform-css): fixed on web so it sits over the flow sheets (z 999999), which RN-web's Modal (z 9999) would not
         style={OVERLAY_POSITION}
       >
-        <View role="dialog" aria-label={copy.title} testID={testID} className="w-full max-w-[420px] gap-[12px] rounded-card border border-border bg-card-background p-[20px]">
-          <Text className="font-pp-semi-bold text-[16px] text-text">{copy.title}</Text>
-          <Text className="font-pp-regular text-[13px] leading-[19px] text-text-secondary">{copy.body}</Text>
+        <View ref={panelRef} role="dialog" accessibilityViewIsModal aria-modal={true} aria-label={copy.title} testID={testID} className="w-full max-w-[420px] max-h-full shrink gap-[16px] rounded-card border border-border bg-card-background p-[20px]">
+          <DialogTitle>{copy.title}</DialogTitle>
+          <ScrollView className="min-h-0 shrink" contentContainerClassName="gap-[16px]" keyboardShouldPersistTaps="handled">
+          <DialogText>{copy.body}</DialogText>
           {copyFailed ? (
-            <Text className="font-pp-regular text-[12px] leading-[17px] text-danger">
+            <DialogText tone="danger" accessibilityRole="alert">
               {copy.copyFailed ?? 'Could not copy. Copy the link from the screen, then close.'}
-            </Text>
+            </DialogText>
           ) : null}
-          <View className="gap-[8px] pt-[4px]">
-            <Pressable
-              className="items-center justify-center rounded-control bg-button-primary px-[16px] py-[12px]"
-              accessibilityRole="button"
+          </ScrollView>
+          <DialogActions>
+            <DialogButton
+              testID={`${testID}-cancel`}
+              onPress={() => { setCopyFailed(false); onCancel(); }}
+            >
+              Cancel
+            </DialogButton>
+            <DialogButton
+              testID={`${testID}-leave`}
+              onPress={() => { setCopyFailed(false); onLeave(); }}
+            >
+              Leave anyway
+            </DialogButton>
+            <DialogButton variant="primary"
               testID={`${testID}-copy`}
               onPress={() => {
                 void (async () => {
@@ -61,29 +110,13 @@ export function LinkLeaveConfirm({
                 })();
               }}
             >
-              <Text className="font-pp-semi-bold text-[13px] text-button-primary-text">{copy.copyLabel ?? 'Copy link and close'}</Text>
-            </Pressable>
-            <Pressable
-              className="items-center justify-center rounded-control border border-border px-[16px] py-[12px]"
-              accessibilityRole="button"
-              testID={`${testID}-leave`}
-              onPress={() => { setCopyFailed(false); onLeave(); }}
-            >
-              <Text className="font-pp-regular text-[13px] text-text">Leave anyway</Text>
-            </Pressable>
-            <Pressable
-              className="items-center justify-center px-[16px] py-[10px]"
-              accessibilityRole="button"
-              testID={`${testID}-cancel`}
-              onPress={() => { setCopyFailed(false); onCancel(); }}
-            >
-              <Text className="font-pp-regular text-[13px] text-text-secondary">Cancel</Text>
-            </Pressable>
-          </View>
+              {copy.copyLabel ?? 'Copy link and close'}
+            </DialogButton>
+          </DialogActions>
         </View>
       </View>
   );
-  if (Platform.OS === 'web') return card;
+  if (Platform.OS === 'web') return <ViewportPortal>{card}</ViewportPortal>;
   return (
     <Modal animationType="fade" transparent visible onRequestClose={onCancel}>
       {card}

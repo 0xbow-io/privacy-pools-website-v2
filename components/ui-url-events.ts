@@ -66,7 +66,7 @@ export function subscribeUiUrl(listener: Listener): () => void {
 function currentSnapshot(): UiUrlSnapshot {
   return {
     pathname: window.location.pathname,
-    search: window.location.search,
+    search: managedUrl().search,
   };
 }
 
@@ -82,7 +82,25 @@ function isObjectState(state: unknown): state is Record<string, unknown> {
   return typeof state === 'object' && state !== null && !Array.isArray(state);
 }
 
+// Expose transaction details as a managed parameter internally, but serialize
+// the identifier in the fragment. Reloading a receipt must not name the
+// user's transaction to the site or its CDN. Old query links remain readable.
+function managedUrl(href = window.location.href): URL {
+  const url = new URL(href, window.location.href);
+  const receipt = /#tx=([^#&]+)$/.exec(url.hash);
+  if (receipt) {
+    url.searchParams.set('tx', new URLSearchParams(receipt[0].slice(1)).get('tx') ?? '');
+    url.hash = url.hash.slice(0, receipt.index);
+  }
+  return url;
+}
+
 function pathOf(url: URL): string {
+  const tx = url.searchParams.get('tx');
+  if (tx) {
+    url.searchParams.delete('tx');
+    url.hash += '#tx=' + encodeURIComponent(tx);
+  }
   return `${url.pathname}${url.search}${url.hash}`;
 }
 
@@ -136,14 +154,14 @@ export function getUiParam(key: string): string | null {
     const held = heldForRouter.params.find(([k]) => k === key);
     if (held) return held[1];
   }
-  return new URL(window.location.href).searchParams.get(key);
+  return managedUrl().searchParams.get(key);
 }
 
 /** Push a marked history entry with `key=value` added to the current URL. */
 export function pushUiParamEntry(key: string, value: string) {
   if (Platform.OS !== 'web' || typeof window === 'undefined') return;
   installUiUrlGuard();
-  const url = new URL(window.location.href);
+  const url = managedUrl();
   if (url.searchParams.get(key) === value) return;
   url.searchParams.set(key, value);
   const state = { ...(isObjectState(window.history.state) ? window.history.state : {}), [UI_ENTRY_MARKER]: true };
@@ -159,7 +177,7 @@ export function pushUiParamEntry(key: string, value: string) {
 export function setUiParamEntry(key: string, value: string) {
   if (Platform.OS !== 'web' || typeof window === 'undefined') return;
   installUiUrlGuard();
-  const url = new URL(window.location.href);
+  const url = managedUrl();
   const had = url.searchParams.get(key);
   if (had === value) return;
   url.searchParams.set(key, value);
@@ -178,7 +196,7 @@ export function setUiParamEntry(key: string, value: string) {
 export function replaceMissingUiParam(key: string, value: string): boolean {
   if (Platform.OS !== 'web' || typeof window === 'undefined') return false;
   installUiUrlGuard();
-  const url = new URL(window.location.href);
+  const url = managedUrl();
   if (url.searchParams.has(key)) return false;
   url.searchParams.set(key, value);
   const state = { ...(isObjectState(window.history.state) ? window.history.state : {}), [UI_ENTRY_MARKER]: true };
@@ -189,7 +207,7 @@ export function replaceMissingUiParam(key: string, value: string): boolean {
 /** Retire the entry for `key`: pop it if we pushed it, else rewrite in place. */
 export function retireUiParamEntry(key: string, opts?: { followedByAction?: boolean }) {
   if (Platform.OS !== 'web' || typeof window === 'undefined') return;
-  const url = new URL(window.location.href);
+  const url = managedUrl();
   const plan = planUiParamRetire({
     hasKey: url.searchParams.has(key),
     state: window.history.state,
@@ -212,11 +230,17 @@ export function retireUiParamEntry(key: string, opts?: { followedByAction?: bool
  */
 export function rebaseUiParamEntry(key: string) {
   if (Platform.OS !== 'web' || typeof window === 'undefined') return;
-  const url = new URL(window.location.href);
+  const url = managedUrl();
   if (!url.searchParams.get(key)) return;
   installUiUrlGuard();
-  if (isObjectState(window.history.state) && window.history.state[UI_ENTRY_MARKER] === true) return;
-  const without = new URL(window.location.href);
+  if (isUiParamEntry()) {
+    // A retained history entry from an older build is already marked.
+    if (key === 'tx' && new URLSearchParams(window.location.search).has('tx')) {
+      window.history.replaceState(window.history.state, '', pathOf(url));
+    }
+    return;
+  }
+  const without = managedUrl();
   without.searchParams.delete(key);
   const baseState = isObjectState(window.history.state) ? window.history.state : {};
   window.history.replaceState(baseState, '', pathOf(without));
@@ -277,7 +301,7 @@ function holdManagedParamsForRouter(): void {
   if (!rawReplaceState) return;
   const state = window.history.state;
   if (!isObjectState(state) || typeof state.id !== 'string') return;
-  const url = new URL(window.location.href);
+  const url = managedUrl();
   const params = [...url.searchParams].filter(([key]) => MANAGED_PARAMS.has(key));
   if (params.length === 0) return;
   for (const [key] of params) url.searchParams.delete(key);
@@ -301,7 +325,7 @@ function withHeldParams(args: Parameters<History['replaceState']>): Parameters<H
     heldForRouter = null;
     return args;
   }
-  const url = new URL(args[2] != null ? String(args[2]) : window.location.href, window.location.href);
+  const url = managedUrl(args[2] != null ? String(args[2]) : window.location.href);
   if (url.pathname !== held.pathname) return args;
   heldForRouter = null;
   for (const [key, value] of held.params) url.searchParams.set(key, value);
@@ -316,7 +340,7 @@ function releaseHeldParams(): void {
   const state = window.history.state;
   if (!isObjectState(state) || state.id !== held.id) return;
   const previous = currentSnapshot();
-  const url = new URL(window.location.href);
+  const url = managedUrl();
   for (const [key, value] of held.params) url.searchParams.set(key, value);
   rawReplaceState({ ...held.state, ...state }, '', pathOf(url));
   last = currentSnapshot();
@@ -353,7 +377,7 @@ export function installUiUrlGuard(): void {
     const target = args[2] != null ? new URL(String(args[2]), window.location.href) : null;
     if (target && target.pathname !== previous.pathname
       && changedParamKeys('', previous.search).some((key) => MANAGED_PARAMS.has(key))) {
-      args[0] = { ...(isObjectState(args[0]) ? args[0] : {}), [FROM_UI_ENTRY]: `${previous.pathname}${previous.search}` };
+      args[0] = { ...(isObjectState(args[0]) ? args[0] : {}), [FROM_UI_ENTRY]: `${previous.pathname}${window.location.search}` };
     }
     origPushState(...args);
     const current = currentSnapshot();
@@ -368,6 +392,15 @@ export function installUiUrlGuard(): void {
   window.history.replaceState = (...rawArgs: Parameters<History['replaceState']>) => {
     const args = withHeldParams(rawArgs);
     const previous = currentSnapshot();
+    // Router hydration assigns a fresh id after a reload. If it rewrites
+    // the same open receipt, keep ownership so Close still has a Back entry.
+    const receipt = new URLSearchParams(previous.search).get('tx');
+    if (receipt && isUiParamEntry() && isObjectState(args[0]) && Object.keys(args[0]).every(key => key === 'id')) {
+      const target = managedUrl(args[2] != null ? String(args[2]) : window.location.href);
+      if (target.pathname === previous.pathname && target.searchParams.get('tx') === receipt) {
+        args[0] = { ...args[0], [UI_ENTRY_MARKER]: true };
+      }
+    }
     // Keep the stamp when the router rewrites this entry's state in place.
     const from = isObjectState(window.history.state) ? window.history.state[FROM_UI_ENTRY] : undefined;
     if (typeof from === 'string' && !(isObjectState(args[0]) && FROM_UI_ENTRY in args[0])) {
