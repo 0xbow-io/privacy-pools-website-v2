@@ -8,7 +8,7 @@
 import { displayTokenSymbol } from '@/services/share-display';
 import { getPoolDetailPath } from '@/config/chains';
 import { getActionableTokens } from '@/config/tokens';
-import type { TokenMetadata } from '@/config/environments';
+import { ACTIVE_ENVIRONMENT, type TokenMetadata } from '@/config/environments';
 import { getConfiguredNativeYieldDeployment, isConfiguredYieldUnderlying } from '@/config/yield';
 import { isSupersededPlainPool, poolLabel, poolSlug, poolSymbolFromSlug, type PoolSlugContext } from '@/services/pool-slug';
 
@@ -28,15 +28,22 @@ export function isLegacyPlainToken(token: Pick<TokenMetadata, 'address' | 'isNat
   return isConfiguredYieldUnderlying(chainId, token.address);
 }
 
+// Pool identity depends only on this build's token registry and configured yield
+// routes. Live vault status and account state are deliberately excluded.
+const configuredPoolContexts = new Map<number, PoolSlugContext>();
+
 export function poolSlugContext(chainId: number): PoolSlugContext {
+  const cached = configuredPoolContexts.get(chainId);
+  if (cached) return cached;
+  const tokens = getActionableTokens(chainId);
   // Existing pools remain addressable when new yield deposits are disabled.
   // The registry describes pool identity; the yield flag only gates actions.
-  const shareSymbols = getActionableTokens(chainId)
+  const shareSymbols = tokens
     .filter((token) => token.yieldShare)
     .map((token) => token.symbol.toUpperCase());
   const openPlainSymbols: string[] = [];
   const legacyPlainSymbols: string[] = [];
-  for (const token of getActionableTokens(chainId)) {
+  for (const token of tokens) {
     const upper = token.symbol.toUpperCase();
     if (shareSymbols.includes(upper)) continue;
     // Directory identity must not change when deposits are disabled. A known
@@ -44,7 +51,9 @@ export function poolSlugContext(chainId: number): PoolSlugContext {
     const replaced = shareSymbols.some((share) => displayTokenSymbol(share).toUpperCase() === upper);
     (replaced || isLegacyPlainToken(token, chainId) ? legacyPlainSymbols : openPlainSymbols).push(upper);
   }
-  return { shareSymbols, openPlainSymbols, legacyPlainSymbols };
+  const context = { shareSymbols, openPlainSymbols, legacyPlainSymbols };
+  if (ACTIVE_ENVIRONMENT.tokensByChain[chainId]) configuredPoolContexts.set(chainId, context);
+  return context;
 }
 
 /** `/chains/<chain>/<slug>` for a pool symbol; the chain-agnostic path when no chain is known. */

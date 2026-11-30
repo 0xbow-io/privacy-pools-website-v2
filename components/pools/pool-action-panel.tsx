@@ -1,3 +1,6 @@
+// nw-keep(platform-css): preparedAmountData forwards only the exact prepared-amount data attribute on web.
+import { ActionButton, ActionTabButton, AmountPanel, AmountInput, AmountMetadata, AmountPreset } from '@/components/ui/action-controls';
+import { AssetSelector } from '@/components/ui/asset-selector';
 import { useShareAmountField } from '@/hooks/use-share-amount-field';
 // RULE (Pat 2026-10-21): underlying is DISPLAY ONLY. All maths, MAX,
 // amounts, validation, quotes, relayer and on-chain values stay in shares
@@ -7,23 +10,18 @@ import { useShareAmountField } from '@/hooks/use-share-amount-field';
 // only in the (i) hint, in fields labelled with the share symbol, or while the
 // rate is unknown. Never print a share count under the underlying symbol.
 import { useBalanceDisplay } from '@/hooks/use-balance-display';
-import { ShareCountHint } from '@/components/pools/share-count-hint';
 import { sameSymbol } from '@/services/symbol-match';
 import { useMemo, useState } from 'react';
-import { WEB_NO_OUTLINE } from '@/components/ui/web-style-shims';
-import { Pressable, Text, TextInput, View } from 'react-native';
+import { Text, View } from 'react-native';
 
 import { formatUnits } from 'viem';
 import { Card } from '@/components/ui/card';
-import { Colors } from '@/constants/theme';
-import { useTheme } from '@/components/theme-provider';
 import { usePools } from '@/components/pools-provider';
 import { getTokenMetadataBySymbol } from '@/config/tokens';
 import { intentSwapsEnabledForChain } from '@/config/intent-swaps';
 import { swapSurfaceEnabled } from '@/config/intent-lockdown';
 import { useChainRouter } from '@/hooks/use-chain-router';
 import { parseTokenAmount, sanitizeAmountInput } from '@/services/token-amount';
-import { tokenIconFor } from '@/components/pools/pool-page-shared';
 import { displayTokenSymbol} from '@/services/share-display';
 import { FigureText } from '@/components/ui/share-figure';
 import { LOADING_FIGURE } from '@/services/token-format';
@@ -87,7 +85,7 @@ export function PoolActionPanel({
   depositSymbol,
   depositDecimals,
   actionsDisabled,
-  narrow,
+  balanceLoading = false,
   onLaunch,
 }: {
   /** The pool page's asset — the panel is single-asset by construction. */
@@ -108,16 +106,13 @@ export function PoolActionPanel({
    * action bar consumes; never recomputed here.
    */
   actionsDisabled: boolean;
-  /** Stacked (full-width) presentation instead of the 50/50 pair. */
-  narrow: boolean;
+  balanceLoading?: boolean;
   /**
    * Opens the action's modal. The OWNER supplies this so the launch keeps
    * running through the page's existing wallet-connect gate.
    */
   onLaunch: (action: PoolPanelAction, amount: string) => void;
 }) {
-  const { colorScheme } = useTheme();
-  const colors = Colors[colorScheme];
   const { data, isLoading: poolsLoading } = usePools();
   const symbol = poolToken.toUpperCase();
 
@@ -176,10 +171,11 @@ export function PoolActionPanel({
   const spendableExact = pool?.balanceTokenExact ?? '0';
   const balanceDisplay = useBalanceDisplay(activeChainId);
   const balanceView = balanceDisplay(spendableExact, symbol, activeChainId, pool?.tokenAddress);
+  const balancePending = balanceLoading || poolsLoading || balanceView.loading;
   // Swap is typed in the coin too ("10 USDC", never 10 shares) and hands exact
   // shares to the swap modal; like the hub's Swap tab it is never cut to the
   // balance, so the swap flow's own insufficient-balance error answers it.
-  const amountField = useShareAmountField({ amount, symbol, chainId: activeChainId, maxSharesExact: spendableExact, capKnown: !poolsLoading, onAmountResolved: setTypedAmount,
+  const amountField = useShareAmountField({ amount, symbol, chainId: activeChainId, maxSharesExact: spendableExact, capKnown: !balancePending, onAmountResolved: setTypedAmount,
     underlyingEntry: action === 'withdraw' || action === 'transfer' || action === 'swap', clampToMax: action !== 'swap' });
 
   /**
@@ -189,6 +185,7 @@ export function PoolActionPanel({
    * sanitizer — no raw writes.
    */
   const fillPercent = (percent: number) => {
+    if (balancePending) return;
     const base = parseTokenAmount(spendableExact, decimals);
     // Nothing spendable → leave the field alone rather than typing a "0".
     if (base === 0n) return;
@@ -197,142 +194,41 @@ export function PoolActionPanel({
   };
 
   const amountNum = parseFloat(amount) || 0;
-  const ctaDisabled = active.spendsPool && actionsDisabled;
-  const TokenIcon = tokenIconFor(symbol);
+  const ctaDisabled = active.spendsPool && (actionsDisabled || balancePending);
 
   return (
-    // 50/50 half in the pair, full width when stacked. Height comes from the
-    // row (align-items: stretch) and from the body's floor below — never from
-    // the selected tab.
-    <Card noPadding className={narrow ? 'w-full' : 'flex-1'}>
-      {/* Action tabs — one row, unavailable actions are absent, not disabled. */}
-      <View className="flex-row gap-[4px] border-b border-b-border-light p-[8px]">
-        {tabs.map((t) => {
-          const selected = t.key === action;
-          return (
-            <Pressable
-              key={t.key}
-              onPress={() => setRequested(t.key)}
-              accessibilityRole="tab"
-              accessibilityState={{ selected }}
-              // Pressed/selected states are class-authored: a `style` FUNCTION
-              // on a className'd Pressable is wrapped into an array by
-              // css-interop and never invoked, which silently drops the fill.
-              className={`flex-1 items-center justify-center rounded-control px-[2px] py-[8px] ${selected ? 'bg-button-primary' : 'bg-transparent active:bg-background-secondary'}`}
-            >
-              <Text
-                numberOfLines={1}
-                className={`text-[12px] leading-[16px] ${selected ? 'font-pp-semi-bold text-button-primary-text' : 'font-pp-medium text-text-secondary'}`}
-              >
-                {t.label}
-              </Text>
-            </Pressable>
-          );
-        })}
+    <Card noPadding testID="pool-action-panel" className="w-full">
+      <View accessibilityRole="tablist" className="flex-row flex-wrap px-[12px] pt-[12px]">
+        {tabs.map(t => <View key={t.key} className="min-w-[64px] flex-1">
+          <ActionTabButton compact narrow staticThumb selected={t.key === action} onPress={() => setRequested(t.key)}>{t.label}</ActionTabButton>
+        </View>)}
       </View>
-
-      {/* CONSTANT-HEIGHT BODY. `min-h` is a floor above the tallest tab's
-          content (every text block is line-capped, so that bound holds), and
-          `grow` + `justify-center` absorb the slack. Vertically centred. So
-          flipping tabs cannot change the card's height, and the card still
-          stretches to its 50/50 partner instead of leaving dead space. */}
-      <View className="grow justify-center gap-[12px] min-h-[300px] p-[16px]">
-        <Text numberOfLines={2} className="text-center font-pp-regular text-[12px] leading-[16px] text-text-muted">
-          {active.hint}
-        </Text>
-
-        {active.showAmount ? (
-          <View className="gap-[8px] rounded-inner border border-border bg-background-secondary p-[14px]">
-            <View className="flex-row items-center gap-[10px]">
-              <TextInput
-                value={active.spendsPool ? amountField.value : amount}
-                onChangeText={(text) => setTypedAmount(sanitizeAmountInput(active.spendsPool ? amountField.toShares(text) : text, decimals))}
-                placeholder="0"
-                // nw-keep(data-color): placeholder color is a TextInput sink (theme token, no className path)
-                placeholderTextColor={colors.textMuted}
-                keyboardType="decimal-pad"
-                accessibilityLabel={`Amount to ${action}`}
-                className="min-w-0 flex-1 p-0 font-pp-bold text-[28px] leading-[34px] text-text"
-                // nw-keep(platform-css): web-only focus-ring removal (outlineStyle) — null on native
-                style={WEB_NO_OUTLINE}
-                testID="pool-amount-input"
-                // The exact amount this action prepares (shares for a share
-                // pool), for the browser smoke to check against the rate. Web only.
-                {...preparedAmountData(amount)}
-              />
-              {/* Token pill — the pool's asset, shown not chosen: a pool page
-                  is single-asset, so there is nothing to switch. */}
-              <View className="flex-row items-center gap-[6px] rounded-pill border border-border bg-card-background px-[10px] py-[5px]">
-                <TokenIcon size={18} />
-                <Text numberOfLines={1} className="font-pp-semi-bold text-[13px] text-text">
-                  {active.spendsPool ? amountField.unitLabel : displayTokenSymbol(amountSymbol)}
-                </Text>
-              </View>
-            </View>
-            <View className="flex-row flex-wrap items-center justify-between gap-[8px]">
-              <Text numberOfLines={1} className="font-pp-regular text-[11px] leading-[14px] text-text-muted">
-                {active.spendsPool && balanceView.loading
-                  ? <FigureText text={LOADING_FIGURE} />
-                  : formatUsdBalance(active.spendsPool ? balanceDisplay(amount || '0', symbol, activeChainId).usd : amountNum * amountPriceUsd)}
-              </Text>
-              <Text numberOfLines={1} className="font-pp-regular text-[11px] leading-[14px] text-text-muted">
-                {active.spendsPool
-                  ? <FigureText text={`Spendable: ${balanceView.text}`} />
-                  : 'From your wallet balance'}
-              </Text>
-              {active.spendsPool ? <ShareCountHint hint={balanceView.hint} /> : null}
+      <View className="gap-[16px] p-[16px]">
+        <Text className="font-pp-sans text-[14px] leading-[20px] text-text-secondary">{active.hint}</Text>
+        {active.showAmount ? <AmountPanel compact focusWithin>
+          <View className="flex-row items-center gap-[8px]">
+            <AmountInput compact
+              value={active.spendsPool ? amountField.value : amount}
+              onChangeText={(text) => setTypedAmount(sanitizeAmountInput(active.spendsPool ? amountField.toShares(text) : text, decimals))}
+              keyboardType="decimal-pad" accessibilityLabel={`Amount to ${action}`}
+              className="min-w-0 flex-1" testID="pool-amount-input" {...preparedAmountData(amount)} />
+            <AssetSelector symbol={amountSymbol} chainId={activeChainId} label={active.spendsPool ? amountField.unitLabel : displayTokenSymbol(amountSymbol)} />
+          </View>
+          <View className="flex-row flex-wrap items-center justify-between gap-[8px]">
+            <AmountMetadata>{(active.spendsPool && balanceView.loading) || (amountNum > 0 && data.pricesLoading) ? <FigureText text={LOADING_FIGURE} /> : formatUsdBalance(active.spendsPool ? balanceDisplay(amount || '0', symbol, activeChainId).usd : amountNum * amountPriceUsd)}</AmountMetadata>
+            <View className="flex-row flex-wrap items-center gap-[6px]">
+              <AmountMetadata>{active.spendsPool ? <FigureText text={`Spendable: ${balancePending ? LOADING_FIGURE : balanceView.text}`} /> : 'From your wallet balance'}</AmountMetadata>
             </View>
           </View>
-        ) : (
-          <View className="gap-[6px] rounded-inner bg-background-secondary p-[14px]">
-            <Text numberOfLines={1} className="font-pp-semi-bold text-[14px] leading-[18px] text-text">
-              Request a private payment
-            </Text>
-            <Text numberOfLines={2} className="font-pp-regular text-[12px] leading-[17px] text-text-secondary">
-              Share a payment link. Review identity details before sharing.
-            </Text>
-          </View>
-        )}
-
-        {/* Percentage quick-fill — only for the actions that spend the pool
-            balance, which is the only max this page owns exactly. Deposits are
-            capped by the WALLET balance; the deposit modal owns that number,
-            so we don't fake a percentage of it here. */}
-        {active.spendsPool && (
-          <View className="flex-row gap-[8px]">
-            {PERCENTS.map((p) => (
-              <Pressable
-                key={p.label}
-                onPress={() => fillPercent(p.value)}
-                accessibilityRole="button"
-                accessibilityLabel={`Fill ${p.label} of the spendable balance`}
-                className="flex-1 items-center justify-center rounded-control border border-border bg-card-background py-[7px] active:bg-background-secondary"
-              >
-                <Text numberOfLines={1} className="font-pp-medium text-[11px] leading-[14px] text-text-secondary">
-                  {p.label}
-                </Text>
-              </Pressable>
-            ))}
-          </View>
-        )}
-
-        {/* CTA — hands off to the owner's gated launcher. */}
-        <Pressable
-          onPress={() => onLaunch(action, amount)}
-          disabled={ctaDisabled}
-          accessibilityRole="button"
-          className={`items-center justify-center rounded-inner bg-button-primary py-[13px] active:bg-button-primary-pressed ${ctaDisabled ? 'opacity-40' : 'opacity-100'}`}
-        >
-          <Text numberOfLines={1} className="font-pp-medium text-[15px] leading-[19px] text-center text-button-primary-text">
-            {active.cta}
-          </Text>
-        </Pressable>
-
-        {ctaDisabled ? (
-          <Text numberOfLines={1} className="text-center font-pp-regular text-[11px] leading-[14px] text-text-muted">
-            Nothing spendable yet. Deposit first.
-          </Text>
-        ) : null}
+          {active.spendsPool && <View className="flex-row flex-wrap gap-[8px]">
+            {PERCENTS.map(p => <AmountPreset key={p.label} onPress={() => fillPercent(p.value)} accessibilityLabel={`Fill ${p.label} of the spendable balance`}>{p.label}</AmountPreset>)}
+          </View>}
+        </AmountPanel> : <View className="gap-[8px] rounded-inner bg-background-secondary p-[16px]">
+          <Text className="font-pp-sans-medium text-[18px] leading-[24px] text-text">Request a private payment</Text>
+          <Text className="font-pp-sans text-[14px] leading-[20px] text-text-secondary">Share a payment link. Review identity details before sharing.</Text>
+        </View>}
+        <ActionButton onPress={() => onLaunch(action, amount)} disabled={ctaDisabled}>{active.cta}</ActionButton>
+        {ctaDisabled && !balancePending && <Text className="font-pp-sans text-[14px] leading-[20px] text-text-secondary text-center">Nothing spendable yet. Deposit first.</Text>}
       </View>
     </Card>
   );

@@ -2,7 +2,7 @@ import { useEffect } from 'react';
 import { TOKEN_MARKS } from '@/components/ui/token-network-icon';
 import { ChainLogo } from '@/components/ui/chain-logo';
 import { DaiTokenIcon, EtcTokenIcon, CbtcTokenIcon, UsdgIcon, UsdcTokenIcon as SharedUsdcTokenIcon, UsdtTokenIcon as SharedUsdtTokenIcon } from '@/components/ui/token-icons';
-import { CaretDownIcon } from '@/components/ui/modal-icons';
+
 import { Platform } from 'react-native';
 import type { ViewStyle } from 'react-native';
 import Svg, { Path, Circle } from 'react-native-svg';
@@ -167,7 +167,7 @@ export function ExitIcon({ color = '#BA6B5D' }: { color?: string }) {
 }
 
 // Keyed by the uppercase token symbol — callers look up `pool.name` /
-// `token.symbol` verbatim (pool-page-content.tsx, yield-positions-card.tsx).
+// `token.symbol` verbatim (pool-page-content.tsx).
 export const TOKEN_ICONS: Record<string, TokenIconComponent> = {
   ...TOKEN_MARKS,
   ETH: EthTokenIcon,

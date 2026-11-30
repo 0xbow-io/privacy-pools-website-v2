@@ -1,13 +1,13 @@
-import { View, Text } from 'react-native';
-import type { AssetStatistics, GlobalStatistics } from '@/services/api-types';
-import { Card } from '@/components/ui/card';
+import { View } from 'react-native';
+import type { AssetStatistics } from '@/services/api-types';
+import { CARD_CONTENT_INSET, Card, CardTitle } from '@/components/ui/card';
 import { formatUsd } from '@/components/pools-provider';
-import { resolveTransfersCount } from '@/services/global-stats';
-import { StatRows, type StatItem } from '@/components/pools/stat-display';
+import type { StatsAssetRow } from '@/hooks/use-global-statistics';
+import { StatGrid, type StatItem } from '@/components/pools/stat-display';
 
 type Props = {
-  isMobile: boolean;
-  statistics: GlobalStatistics | null;
+  publicStats?: StatsAssetRow;
+  loading?: boolean;
   /**
    * Pool-SCOPED statistics (per-asset endpoint, asp-v2 PR #92). The ONLY
    * legitimate source for the transfers row here: `statistics` is
@@ -19,75 +19,76 @@ type Props = {
   tvlToken: string;
   totalDeposited: string;
   depositCount: number;
-  avgDepositUsd: number;
+  averageDeposit: { token: string; usd: number | null; loading: boolean } | null;
+  averagePending?: boolean;
   withdrawalCount: number;
   transferCount: number;
 };
 
-/**
- * Pool statistics as a compact list.
- *
- * Was a 2x3 grid of 24px bold figures with a 360px floor. Two things were wrong
- * with it: values like "$326.58k" did not fit half the card at that size and
- * broke mid-number onto a second line, and the height floor plus three 107px
- * rows made the card taller than a phone could show, so it was clipped. One
- * list now serves both widths — no floor, no wrapping, about a third less
- * height — and matches the activity feed's label/value idiom.
- */
+/** Pool-scoped figures in the shared responsive statistics layout. */
 export function PoolPageStatsCard({
-  isMobile,
-  statistics,
+  publicStats,
+  loading = false,
   tvlUsd,
   tvlToken,
   totalDeposited,
   depositCount,
-  avgDepositUsd,
+  averageDeposit,
+  averagePending = false,
   withdrawalCount,
   transferCount,
   assetStats = null,
 }: Props) {
-  // Transfers is a pool-scoped row and reads ONLY from the per-asset stats
-  // (null until asp-v2 PR #92 deploys). The GLOBAL payload is never consulted
-  // for it: on a pool page it would show the protocol-wide figure under a
-  // pool-local label — the review P1. The other rows keep their pre-#92
-  // sources, upgraded to the per-asset figure when it is available.
+  // Every fallback remains asset-and-chain scoped. Never borrow global totals
+  // when this endpoint is unavailable; the public asset snapshot is already loaded.
   const scoped = assetStats?.allTime ?? null;
 
   const items: StatItem[] = [
-    { label: 'Pool TVL', value: tvlUsd, sub: tvlToken },
-    { label: 'Total deposited', value: totalDeposited },
     {
-      label: 'Deposits',
-      value: (scoped?.totalDepositsCount ?? (statistics ? statistics.allTime.totalDepositsCount : depositCount)).toLocaleString('en-US'),
+      label: 'Pool TVL',
+      value: publicStats ? publicStats.tvlTokenText ?? '—' : tvlToken,
+      loading: publicStats?.tokenLoading || (loading && !publicStats?.tvlTokenText),
+      sub: publicStats?.tvlUsd != null ? formatUsd(publicStats.tvlUsd) : tvlUsd,
+      subLoading: loading && publicStats?.tvlUsd == null,
+    },
+    {
+      label: 'Total deposited',
+      value: publicStats?.totalDepositedTokenText ?? '—',
+      loading: publicStats?.tokenLoading || (loading && !publicStats?.totalDepositedTokenText),
+      sub: publicStats?.depositsUsd != null ? formatUsd(publicStats.depositsUsd) : totalDeposited,
+      subLoading: loading && publicStats?.depositsUsd == null,
     },
     {
       label: 'Average deposit',
-      value: scoped
-        ? formatUsd(parseFloat(scoped.avgDepositSizeUsd) || 0)
-        : statistics
-          ? formatUsd(parseFloat(statistics.allTime.avgDepositSizeUsd) || 0)
-          : formatUsd(avgDepositUsd),
+      value: averageDeposit?.token ?? '—',
+      sub: averageDeposit?.usd != null ? formatUsd(averageDeposit.usd) : averagePending ? '…' : undefined,
+      loading: averageDeposit?.loading || (!averageDeposit && (averagePending || loading)),
+      subLoading: averageDeposit?.usd == null && (averagePending || loading),
+    },
+    {
+      label: 'Deposits',
+      loading: (averagePending || loading) && scoped?.totalDepositsCount == null && publicStats?.depositsCount == null,
+      value: (scoped?.totalDepositsCount ?? publicStats?.depositsCount ?? depositCount).toLocaleString('en-US'),
     },
     {
       label: 'Withdrawals',
-      value: (scoped?.totalWithdrawalsCount ?? statistics?.allTime.totalWithdrawalsCount ?? withdrawalCount).toLocaleString('en-US'),
+      loading: (averagePending || loading) && scoped?.totalWithdrawalsCount == null && publicStats?.withdrawalsCount == null,
+      value: (scoped?.totalWithdrawalsCount ?? publicStats?.withdrawalsCount ?? withdrawalCount).toLocaleString('en-US'),
     },
     {
       label: 'Transfers',
-      value: resolveTransfersCount(scoped, transferCount).toLocaleString('en-US'),
+      loading: (averagePending || loading) && scoped?.totalTransfersCount == null && publicStats?.transfersCount == null,
+      value: (scoped?.totalTransfersCount ?? publicStats?.transfersCount ?? transferCount).toLocaleString('en-US'),
     },
   ];
 
   return (
-    <Card noPadding className={isMobile ? 'w-full' : 'flex-1'}>
-      <View className="px-[16px] pb-[6px] pt-[14px]">
-        <Text className="font-pp-bold text-[16px] leading-[20px] text-text">Statistics</Text>
+    <Card noPadding className="w-full">
+      <View className={`${CARD_CONTENT_INSET} pt-[20px]`}>
+        <CardTitle>Statistics</CardTitle>
       </View>
-      <StatRows items={items} />
-      <Text className="px-[16px] pb-[8px] font-pp-regular text-[11px] leading-[16px] text-text-muted">
-        Activity counts are not an anonymity score. Amounts and timing also matter.
-      </Text>
-      <View className="h-[6px]" />
+      <StatGrid columns={3} items={items} />
+
     </Card>
   );
 }
