@@ -1,8 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useIsFocused } from 'expo-router';
+import { useReducedMotion } from '@/hooks/use-reduced-motion';
+import { PositiveColors } from '@/constants/theme-data';
+import { AppIcon } from '@/components/ui/app-icon';
+import { useCallback, useEffect, useState } from 'react';
 import { Animated, Easing, Pressable, Text, View, useWindowDimensions } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import * as Haptics from 'expo-haptics';
-import Ionicons from '@expo/vector-icons/Ionicons';
 import Svg, { Defs, LinearGradient, Line, Polygon, Rect, Stop } from 'react-native-svg';
 
 import { Logo } from '@/components/ui/logo';
@@ -39,17 +42,24 @@ export function OrigamiCard() {
   const half = width / 2;
   const { toast } = useToast();
 
+  const focused = useIsFocused();
+  const reduced = useReducedMotion();
   const [open, setOpen] = useState(false);
   const [copied, setCopied] = useState<'pan' | 'cvv' | null>(null);
-  const enter = useRef(new Animated.Value(0)).current;
-  const fold = useRef(new Animated.Value(0)).current;
-  const reveal = useRef(new Animated.Value(0)).current;
-  const sweep = useRef(new Animated.Value(0)).current;
-  const float = useRef(new Animated.Value(0)).current;
+  const [enter] = useState(() => new Animated.Value(0));
+  const [fold] = useState(() => new Animated.Value(0));
+  const [reveal] = useState(() => new Animated.Value(0));
+  const [sweep] = useState(() => new Animated.Value(0));
 
   const runFold = useCallback(
     (toOpen: boolean) => {
       Haptics.impactAsync(toOpen ? Haptics.ImpactFeedbackStyle.Medium : Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+      if (reduced) {
+        fold.setValue(toOpen ? 1 : 0);
+        reveal.setValue(toOpen ? 1 : 0);
+        sweep.setValue(0);
+        return;
+      }
       Animated.spring(fold, { toValue: toOpen ? 1 : 0, damping: 14, stiffness: 90, mass: 1, useNativeDriver: true }).start();
       Animated.timing(reveal, {
         toValue: toOpen ? 1 : 0,
@@ -63,20 +73,21 @@ export function OrigamiCard() {
         Animated.timing(sweep, { toValue: 1, duration: 1100, delay: 300, easing: Easing.inOut(Easing.cubic), useNativeDriver: true }).start();
       }
     },
-    [fold, reveal, sweep],
+    [fold, reduced, reveal, sweep],
   );
 
   useEffect(() => {
-    Animated.timing(enter, { toValue: 1, duration: 700, easing: Easing.out(Easing.back(1.4)), useNativeDriver: true }).start();
-    const loop = Animated.loop(
-      Animated.sequence([
-        Animated.timing(float, { toValue: 1, duration: 2600, easing: Easing.inOut(Easing.sin), useNativeDriver: true }),
-        Animated.timing(float, { toValue: 0, duration: 2600, easing: Easing.inOut(Easing.sin), useNativeDriver: true }),
-      ]),
-    );
-    loop.start();
-    return () => loop.stop();
-  }, [enter, float]);
+    if (reduced || !focused) {
+      enter.setValue(1);
+      return;
+    }
+    const entrance = Animated.timing(enter, {
+      toValue: 1, duration: 700, easing: Easing.out(Easing.back(1.4)),
+      useNativeDriver: true, isInteraction: false,
+    });
+    entrance.start();
+    return () => entrance.stop();
+  }, [enter, focused, reduced]);
 
   const toggle = () => {
     const next = !open;
@@ -103,27 +114,27 @@ export function OrigamiCard() {
 
   const enterScale = enter.interpolate({ inputRange: [0, 1], outputRange: [0.82, 1] });
   const enterTilt = enter.interpolate({ inputRange: [0, 1], outputRange: ['24deg', '0deg'] });
-  const floatY = float.interpolate({ inputRange: [0, 1], outputRange: [0, -8] });
-  const floatTilt = float.interpolate({ inputRange: [0, 1], outputRange: ['-3deg', '3deg'] });
+  const enterY = enter.interpolate({ inputRange: [0, 1], outputRange: [8, 0] });
+  const enterYaw = enter.interpolate({ inputRange: [0, 1], outputRange: ['-3deg', '0deg'] });
 
   const chipW = height * 0.24;
 
   return (
     <Pressable onPress={toggle} accessibilityRole="button" accessibilityLabel={open ? 'Hide card details' : 'Reveal card details'} testID="card-origami">
       <Animated.View
-        // nw-keep(animated): entrance, float and tilt are Animated transforms
+        // nw-keep(animated): entrance position, scale and tilt are Animated transforms
         style={{
           width,
           height,
           opacity: enter,
-          transform: [{ perspective: 1200 }, { translateY: floatY }, { rotateX: enterTilt }, { rotateY: floatTilt }, { scale: enterScale }],
+          transform: [{ perspective: 1200 }, { translateY: enterY }, { rotateX: enterTilt }, { rotateY: enterYaw }, { scale: enterScale }],
         }}
       >
         {/* Core plate: the card details, uncovered when the leaves open. */}
         <Animated.View
           accessibilityElementsHidden={!open}
           importantForAccessibility={open ? 'auto' : 'no-hide-descendants'}
-          className="absolute inset-0 overflow-hidden rounded-[18px] bg-[#141414]"
+          className="absolute inset-0 overflow-hidden rounded-card bg-[#141414]"
           // nw-keep(animated): core scale follows the fold
           style={{ transform: [{ scale: coreScale }] }}
         >
@@ -165,7 +176,7 @@ export function OrigamiCard() {
                 <Logo width={20} height={20} variant="white" />
                 <Text numberOfLines={1} className="font-pp-sans-semi-bold text-[12px] tracking-[1.5px] text-white">{CARD.holder}</Text>
               </View>
-              <View className="rotate-90"><Ionicons name="wifi" size={16} color="#B8A686" /></View>
+              <View className="rotate-90"><AppIcon name="wifi" size={16} color="#B8A686" /></View>
             </View>
 
             <GoldChip width={chipW} />
@@ -186,7 +197,7 @@ export function OrigamiCard() {
                     <Text className="font-pp-sans text-[8px] tracking-[1.5px] text-[#8A8A8A]">EXP</Text>
                     <Text className="font-pp-sans-semi-bold text-[12px] text-white">{CARD.exp}</Text>
                   </View>
-                  <View className="flex-row items-center gap-[6px] rounded-[8px] border border-[#B8A68659] bg-[#B8A6861F] px-[8px] py-[4px]">
+                  <View className="flex-row items-center gap-[6px] rounded-control border border-[#B8A68659] bg-[#B8A6861F] px-[8px] py-[4px]">
                     <View>
                       <Text className="font-pp-sans text-[8px] tracking-[1.5px] text-[#B8A686]">CVV</Text>
                       <Text className="font-pp-sans-bold text-[13px] text-white">{CARD.cvv}</Text>
@@ -223,7 +234,7 @@ export function OrigamiCard() {
           pointerEvents={open ? 'none' : 'auto'}
           accessibilityElementsHidden={open}
           importantForAccessibility={open ? 'no-hide-descendants' : 'auto'}
-          className="absolute bottom-0 left-0 top-0 overflow-hidden rounded-l-[18px]"
+          className="absolute bottom-0 left-0 top-0 overflow-hidden rounded-l-card"
           // nw-keep(animated): leaf folds on rotateY around its outer edge
           style={{ width: half, backfaceVisibility: 'hidden', transformOrigin: 'left center', transform: [{ perspective: 1200 }, { rotateY: leftRotate }] }}
         >
@@ -237,7 +248,7 @@ export function OrigamiCard() {
           pointerEvents={open ? 'none' : 'auto'}
           accessibilityElementsHidden={open}
           importantForAccessibility={open ? 'no-hide-descendants' : 'auto'}
-          className="absolute bottom-0 right-0 top-0 overflow-hidden rounded-r-[18px]"
+          className="absolute bottom-0 right-0 top-0 overflow-hidden rounded-r-card"
           // nw-keep(animated): leaf folds on rotateY around its outer edge
           style={{ width: half, backfaceVisibility: 'hidden', transformOrigin: 'right center', transform: [{ perspective: 1200 }, { rotateY: rightRotate }] }}
         >
@@ -257,10 +268,10 @@ function CopyButton({ copied, label, onPress, small }: { copied: boolean; label:
       hitSlop={10}
       accessibilityRole="button"
       accessibilityLabel={label}
-      className={`items-center justify-center rounded-[8px] border border-[#B8A68659] bg-[#B8A6861F] active:opacity-70 ${small ? 'h-[22px] w-[22px]' : 'h-[30px] w-[30px]'}`}
+      className={`interaction-artwork items-center justify-center rounded-control border border-[#B8A68659] bg-[#B8A6861F] ${small ? 'h-[22px] w-[22px]' : 'h-[30px] w-[30px]'}`}
     >
       {/* nw-keep(data-color): copy glyph flips to the success green once copied (vector-icon sink) */}
-      <Ionicons name={copied ? 'checkmark' : 'copy-outline'} size={small ? 12 : 15} color={copied ? '#8FCFA9' : '#E8DCC4'} />
+      <AppIcon name={copied ? "check" : "copy"} size={small ? 12 : 15} color={copied ? PositiveColors.dark : '#E8DCC4'} />
     </Pressable>
   );
 }
@@ -326,7 +337,7 @@ function Leaf({ side, width, height, chipW, copied = false, onCopy }: { side: 'l
         ) : (
           <>
             <View className="flex-row items-center gap-[5px]">
-              <Ionicons name="finger-print" size={12} color="#B8A686" />
+              <AppIcon name="fingerprint" size={12} color="#B8A686" />
               <Text className="font-pp-sans-semi-bold text-[9px] tracking-[2px] text-[#B8A686]">TAP TO REVEAL</Text>
             </View>
             <View />

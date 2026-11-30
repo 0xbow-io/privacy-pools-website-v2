@@ -1,7 +1,9 @@
-import { useEffect, useRef } from 'react';
-import { Animated, Easing, Pressable, ScrollView, Text } from 'react-native';
+import { useReducedMotion } from '@/hooks/use-reduced-motion';
+import { useEffect, useState } from 'react';
+import { Animated, Easing, ScrollView, Text } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { ActionButton } from '@/components/ui/action-controls';
 import { useToast } from '@/components/toast-provider';
 import { useTabBarClearance } from '@/hooks/use-tab-bar-clearance';
 import { OrigamiCard } from '@/components/card/origami-card.native';
@@ -16,16 +18,21 @@ export function CardScreen() {
   const { toast } = useToast();
 
   // Copy and button rise in after the card lands.
-  const rise = useRef(new Animated.Value(0)).current;
+  const reduced = useReducedMotion();
+  const [rise] = useState(() => new Animated.Value(0));
   useEffect(() => {
-    Animated.timing(rise, {
+    if (reduced) { rise.setValue(1); return; }
+    const animation = Animated.timing(rise, {
       toValue: 1,
       duration: 600,
       delay: 350,
       easing: Easing.out(Easing.cubic),
       useNativeDriver: true,
-    }).start();
-  }, [rise]);
+      isInteraction: false,
+    });
+    animation.start();
+    return () => animation.stop();
+  }, [rise, reduced]);
   const riseY = rise.interpolate({ inputRange: [0, 1], outputRange: [18, 0] });
 
   return (
@@ -49,14 +56,13 @@ export function CardScreen() {
           It takes about two minutes. Activate once, then start spending.
         </Text>
 
-        <Pressable
+        <ActionButton
           onPress={() => toast({ title: 'Account activation is coming soon.' })}
-          accessibilityRole="button"
           testID="card-activate-account"
-          className="h-[56px] w-full max-w-[360px] items-center justify-center rounded-pill bg-button-primary active:opacity-80"
+          className="w-full max-w-[360px]"
         >
-          <Text className="font-pp-sans-semi-bold text-[17px] text-button-primary-text">Activate account</Text>
-        </Pressable>
+          Activate account
+        </ActionButton>
       </Animated.View>
     </ScrollView>
   );
