@@ -39,21 +39,28 @@ export function useMyTransactionOwnership() {
   // In key mode a connected wallet is the payer, not the account being viewed.
   const ownAddress = identityMode === 'key' ? (sessionAddress ?? connectedAddress) : connectedAddress;
 
-  // My notes on EVERY chain, not just the live session's: a cross-chain shield
-  // mints its note in the destination chain's bucket, and the row for it is
-  // deposited by LiFi's executor, so only that note can claim it.
-  const allOwnedNotes = useMemo(() => {
-    if (!exportIdentity) return notes;
+  const liveChainId = useLiveNotesChainId();
+  const { syncedHoldings } = evmSession;
+  const { allOwnedNotes, notesByChain } = useMemo(() => {
+    // One read per chain supplies both ownership and per-chain status. A
+    // sibling discovery can change either while the active notes stay put.
+    const notesByChain = new Map<number, typeof notes>();
     const extra: typeof notes = [];
-    for (const cid of supportedChainIds) {
-      if (getChainConfig(cid)?.chainType !== 'evm') continue;
-      for (const n of loadStoredAccountExport(exportIdentity, cid)?.notes ?? []) extra.push(n as unknown as (typeof notes)[number]);
+    if (exportIdentity) {
+      for (const cid of supportedChainIds) {
+        if (getChainConfig(cid)?.chainType !== 'evm') continue;
+        const stored = loadStoredAccountExport(exportIdentity, cid)?.notes as typeof notes | undefined;
+        if (!stored?.length) continue;
+        notesByChain.set(cid, stored);
+        for (const note of stored) extra.push(note);
+      }
     }
-    const all = extra.length ? [...notes, ...extra] : notes;
-    // Compare a wallet session against an account-key one: which identity was
-    // used, and how many notes each source contributed. Same `ppv2_debug`
-    // switch as the panel (Pat, 2026-09-01).
-    if (Platform.OS === 'web') {
+    // Prefer the live status for duplicate commitments on the live chain.
+    if (liveChainId !== null) {
+      notesByChain.set(liveChainId, mergeNotesByCommitment(notes, [notesByChain.get(liveChainId) ?? []]));
+    }
+    const allOwnedNotes = extra.length ? [...notes, ...extra] : notes;
+    if (exportIdentity && Platform.OS === 'web') {
       try {
         if (localStorage.getItem('ppv2_debug') === '1') {
           console.log('[notes] table assembled', {
@@ -62,30 +69,15 @@ export function useMyTransactionOwnership() {
             sessionAddress: sessionAddress ?? null,
             liveNotes: notes.length,
             storedNotes: extra.length,
-            total: all.length,
+            total: allOwnedNotes.length,
           });
         }
       } catch { /* storage unavailable */ }
     }
-    return all;
-  }, [notes, exportIdentity, connectedAddress, sessionAddress]);
-  // The same notes, by the chain that holds them: the session's live notes
-  // first (the fresher status), then that chain's stored copy, each commitment
-  // once. A row's per-note state (fully spent, its proof) is read from its own
-  // chain's notes, never from whichever chain is selected.
-  const liveChainId = useLiveNotesChainId();
-  const notesByChain = useMemo(() => {
-    const map = new Map<number, typeof notes>();
-    if (exportIdentity) {
-      for (const cid of supportedChainIds) {
-        if (getChainConfig(cid)?.chainType !== 'evm') continue;
-        const stored = (loadStoredAccountExport(exportIdentity, cid)?.notes ?? []) as unknown as typeof notes;
-        if (stored.length > 0) map.set(cid, stored);
-      }
-    }
-    if (liveChainId !== null) map.set(liveChainId, mergeNotesByCommitment(notes, [map.get(liveChainId) ?? []]));
-    return map;
-  }, [notes, exportIdentity, liveChainId]);
+    return { allOwnedNotes, notesByChain };
+    // syncedHoldings changes when a sibling chain publishes its stored export.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [notes, exportIdentity, connectedAddress, sessionAddress, liveChainId, syncedHoldings]);
   const ownedIdentity = useMemo(() => noteIdentitySets(allOwnedNotes), [allOwnedNotes]);
   const noteLabels = ownedIdentity.labels;
 

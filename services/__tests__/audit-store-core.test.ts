@@ -1,6 +1,7 @@
+import type { SentNoteDisclosure } from '../audit-receipt';
 import { describe, expect, test } from 'bun:test';
 
-import { mergeSentAudits, parseStoredAudits, readStoredAudits } from '../audit-store-core';
+import { provisionalPayeeForOutputs, mergeSentAudits, parseStoredAudits, readStoredAudits } from '../audit-store-core';
 
 /**
  * These rows are the only route back to money paid to someone who never
@@ -97,4 +98,14 @@ describe('a throwing storage accessor is a failed read, not an empty store', () 
     expect(readStoredAudits(() => 'not json')).toEqual({ ok: false, list: [] });
     expect(readStoredAudits(() => JSON.stringify([d('0xa', '0x1')]))).toEqual({ ok: true, list: [d('0xa', '0x1')] });
   });
+});
+
+test('provisional payees require a matching chain, asset, anchor and recipient output', () => {
+  const tx = { txHash: 'pending:0x01', commitment: '0x02', chainId: 1, tokenId: 'ASSET', ownerAddress: 'alice' } as unknown as SentNoteDisclosure;
+  const outputs = ['1', '2'];
+  expect(provisionalPayeeForOutputs([tx], 1, 'asset', outputs)).toBe('alice');
+  expect(provisionalPayeeForOutputs([tx], 56, 'asset', outputs)).toBeNull();
+  expect(provisionalPayeeForOutputs([tx], 1, 'another', outputs)).toBeNull();
+  expect(provisionalPayeeForOutputs([tx], 1, 'asset', ['1'])).toBeNull();
+  expect(provisionalPayeeForOutputs([tx, { ...tx, ownerAddress: '0xbeef' }], 1, 'asset', outputs)).toBeNull();
 });

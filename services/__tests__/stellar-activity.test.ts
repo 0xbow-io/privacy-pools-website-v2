@@ -104,7 +104,7 @@ describe('deriveStellarActivity', () => {
   });
 
   test('deposit review and outcome follow the note status', () => {
-    const cases: Array<[string, string, string, string | undefined]> = [
+    const cases: [string, string, string, string | undefined][] = [
       ['PENDING', 'pending', 'pending', undefined],
       ['ACTIVE', 'approved', 'completed', 'ready'],
       ['SPENT', 'approved', 'completed', undefined],

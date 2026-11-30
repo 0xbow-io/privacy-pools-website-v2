@@ -202,7 +202,7 @@ function normalizeHashValue(value: string | null | undefined): string | null {
 
 export function reconstructUserSpends(
   notes: readonly SpendNoteInput[],
-  transacts: ReadonlyArray<SnapshotTransact & { chainId?: number }>,
+  transacts: readonly (SnapshotTransact & { chainId?: number })[],
   nullifyingKey: Secret,
   hashService: HashFn,
   options: ReconstructUserSpendsOptions = {},
@@ -225,7 +225,7 @@ export function reconstructUserSpends(
   // reshield spends my notes and re-deposits the swapped value in the same tx,
   // so its Transacted looks like a pure self-spend (one owned change note, no
   // recipient); this is what tells it apart (Pat, 2026-08-30).
-  const depositNotesByTx = new Map<string, Array<SwapOutputNote & { key: string; chainId?: number }>>();
+  const depositNotesByTx = new Map<string, (SwapOutputNote & { key: string; chainId?: number })[]>();
   for (const note of notes) {
     const commitment = normalizeHashValue(String(note.commitment));
     if (!commitment) continue;
@@ -262,7 +262,7 @@ export function reconstructUserSpends(
   // (union inputs/outputs, sum values) so a batch reports as one spend with
   // the aggregate amount — never N partial rows (codex finding 4). A single
   // withdrawal/transfer is a one-element bucket, so its result is unchanged.
-  const buckets = new Map<string, Array<SnapshotTransact & { chainId?: number }>>();
+  const buckets = new Map<string, (SnapshotTransact & { chainId?: number })[]>();
   const order: string[] = [];
   for (const tx of transacts) {
     const key = String(tx.txHash);
@@ -282,7 +282,6 @@ export function reconstructUserSpends(
     // The creating tx of every input, for a claim's receipt (see 'claim').
     const inputTxHashes = new Set<string>();
     let changeSum = 0n;
-    let nonOwnedOutputs = 0;
     let withdrawn = 0n;
     let tokenId = '';
     let spentCount = 0;
@@ -331,7 +330,7 @@ export function reconstructUserSpends(
         if (cKey) outputCommitments.add(cKey);
         const ownedValue = cKey ? ownedValueByCommitment.get(cKey) : undefined;
         if (ownedValue !== undefined) changeSum += ownedValue;
-        else { nonOwnedOutputs += 1; logNonOwned += 1; }
+        else { logNonOwned += 1; }
       }
       let logWithdrawn = 0n;
       try {

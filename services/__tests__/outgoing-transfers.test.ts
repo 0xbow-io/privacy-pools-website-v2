@@ -1,3 +1,5 @@
+import { join } from 'node:path';
+import { readFileSync } from 'node:fs';
 import { describe, expect, test } from 'bun:test';
 
 import { mergeClaimsByPayment, reconstructUserSpends, snapshotTimestampToMs } from '@/services/outgoing-transfers';
@@ -475,7 +477,7 @@ describe('a spend knows its chain (Mike, 2026-09-24)', () => {
 });
 
 describe('own transfers are explained from every chain\'s notes', () => {
-  const read = (rel: string) => require('node:fs').readFileSync(require('node:path').join(__dirname, '..', '..', rel), 'utf8') as string;
+  const read = (rel: string) => readFileSync(join(__dirname, '..', '..', rel), 'utf8') as string;
 
   test('the spend reconstruction reads every chain, and the row uses the spend\'s chain', () => {
     const src = read('components/pools-provider.tsx');

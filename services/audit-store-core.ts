@@ -146,3 +146,23 @@ export function sentAuditsForRow(
   }
   return [];
 }
+
+/** Match a provisional disclosure to public outputs locally, accepting ASP decimal and SDK hex. */
+export type PayeeEvidence = Pick<SentNoteDisclosure, 'txHash' | 'commitment' | 'chainId' | 'tokenId' | 'ownerAddress'>;
+export function provisionalPayeeForOutputs(rows: readonly PayeeEvidence[], chainId: number, token: string, outputs: readonly string[]) {
+  const canonical = (value: string) => {
+    if (!/^(?:0x[0-9a-f]+|[0-9]+)$/i.test(value)) return null;
+    return BigInt(value).toString();
+  };
+  const commitments = new Set(outputs.map(canonical).filter((value): value is string => value !== null));
+  const owners = new Set<string>();
+  for (const row of rows) {
+    if (row.chainId !== chainId || row.tokenId?.toLowerCase() !== token.toLowerCase() || !row.txHash?.startsWith('pending:')) continue;
+    const anchor = canonical(row.txHash.slice(8));
+    const received = canonical(row.commitment);
+    if (anchor && received && commitments.has(anchor) && commitments.has(received) && row.ownerAddress) {
+      owners.add(row.ownerAddress.toLowerCase());
+    }
+  }
+  return owners.size === 1 ? [...owners][0] : null;
+}
