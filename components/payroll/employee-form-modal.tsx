@@ -1,11 +1,9 @@
-import React, { useState } from 'react';
-import { View, Text } from 'react-native';
+import { DialogText } from '@/components/ui/dialog-typography';
+import { useState } from 'react';
+import { View } from 'react-native';
 
 import { PModal, PInput, PChip, FormField, PButton } from '@/components/payroll/ui';
-import {
-  upsertEmployee, newId, supportedNetworks, defaultNetwork, networkChainId,
-  type Employee, type EmployeeStatus,
-} from '@/services/payroll-store';
+import { upsertEmployee, newId, supportedNetworks, defaultNetwork, networkChainId, type Employee, type EmployeeStatus } from '@/services/payroll-store';
 import { getActionableTokens, getTokenMetadataBySymbol } from '@/config/tokens';
 import { safeDecimalString, payrollCurrencyOptions } from '@/components/payroll/io';
 import { displayTokenSymbol } from '@/services/share-display';
@@ -100,14 +98,14 @@ export function EmployeeFormModal({ visible, employee, onClose }: {
       title={employee ? 'Edit team member' : 'Add team member'}
       footer={
         <>
-          <PButton label="Cancel" variant="outline" onPress={onClose} className="flex-1" />
-          <PButton label={employee ? 'Save' : 'Add'} onPress={save} className="flex-1" />
+          <PButton label="Cancel" variant="outline" onPress={onClose} />
+          <PButton label={employee ? 'Save' : 'Add'} onPress={save} />
         </>
       }
     >
-      <FormField label="Name"><PInput value={name} onChangeText={setName} placeholder="Alice Smith" /></FormField>
-      <FormField label="Role"><PInput value={role} onChangeText={setRole} placeholder="Senior Engineer" /></FormField>
-      <FormField label="Wallet address"><PInput value={walletAddress} onChangeText={setWalletAddress} placeholder="0x…" /></FormField>
+      <FormField label="Name"><PInput accessibilityLabel="Name" value={name} onChangeText={setName} placeholder="Alice Smith" /></FormField>
+      <FormField label="Role"><PInput accessibilityLabel="Role" value={role} onChangeText={setRole} placeholder="Senior Engineer" /></FormField>
+      <FormField label="Wallet address"><PInput accessibilityLabel="Wallet address" value={walletAddress} onChangeText={setWalletAddress} placeholder="0x…" /></FormField>
       <FormField label="Network">
         <View className="flex-row flex-wrap gap-[8px]">
           {supportedNetworks().map((n) => (
@@ -116,11 +114,11 @@ export function EmployeeFormModal({ visible, employee, onClose }: {
         </View>
       </FormField>
       <View className="flex-row gap-[12px]">
-        <View className="flex-1"><FormField label="Salary (monthly)"><PInput value={salary} onChangeText={setSalary} placeholder="5000" keyboardType="numeric" /></FormField></View>
+        <View className="flex-1"><FormField label="Salary (monthly)"><PInput accessibilityLabel="Monthly salary" value={salary} onChangeText={setSalary} placeholder="5000" keyboardType="numeric" /></FormField></View>
         <View className="flex-1"><FormField label="Currency"><Chips options={currencyOptions} value={currency} onPick={setCurrency} labelOf={displayTokenSymbol} /></FormField></View>
       </View>
       <FormField label="Status"><Chips options={STATUSES} value={status} onPick={setStatus} /></FormField>
-      {error ? <Text className="font-pp-sans-medium text-[12px] text-danger">{error}</Text> : null}
+      {error ? <DialogText tone="danger" weight="medium">{error}</DialogText> : null}
     </PModal>
   );
 }

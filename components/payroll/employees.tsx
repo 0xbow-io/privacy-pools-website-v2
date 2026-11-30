@@ -1,17 +1,17 @@
+import { EMPTY_STATE_COPY } from '@/constants/empty-state-copy';
+import { SearchField } from '@/components/ui/form-controls';
 import React, { useMemo, useState } from 'react';
-import { View, Text, TextInput, Alert } from 'react-native';
-import Ionicons from '@expo/vector-icons/Ionicons';
+import { View, Text, Alert } from 'react-native';
 
 import { usePayroll } from '@/hooks/use-payroll';
 import {
   deleteEmployee, exportEmployees, importData, supportedNetworks, type Employee,
 } from '@/services/payroll-store';
-import { PCard, PBadge, PButton, PChip, PIconButton, CardEmptyState, useC, shortAddr, fmtToken } from '@/components/payroll/ui';
+import { PCard, PBadge, PButton, PChip, PIconButton, CardEmptyState, shortAddr, fmtToken } from '@/components/payroll/ui';
 import { EmployeeFormModal } from '@/components/payroll/employee-form-modal';
 import { downloadText, pickTextFile } from '@/components/payroll/io';
 
 export function PayrollEmployees() {
-  const c = useC();
   const { employees } = usePayroll();
   const [q, setQ] = useState('');
   const [network, setNetwork] = useState<string>('All');
@@ -50,24 +50,12 @@ export function PayrollEmployees() {
   return (
     <View className="gap-[16px]">
       <View className="flex-row flex-wrap items-center justify-between gap-[10px]">
-        <View className="min-w-[200px] grow flex-row items-center gap-[8px] rounded-control border border-border-light px-[12px] py-[9px]">
-          {/* nw-keep(data-color): muted search glyph color (theme token) into the vector-icon sink */}
-          <Ionicons name="search" size={15} color={c.textMuted} />
-          <TextInput
-            value={q}
-            onChangeText={setQ}
-            placeholder="Search name, role or address"
-            // nw-keep(data-color): placeholder color is a TextInput sink (theme token, no className path)
-            placeholderTextColor={c.textMuted}
-            autoCapitalize="none"
-            className="flex-1 font-pp-regular text-[13px] text-text"
-          />
-        </View>
-        <View className="flex-row flex-wrap gap-[8px]">
-          <PButton label="Add" icon="person-add-outline" onPress={openAdd} />
-          <PButton label="Export" icon="download-outline" variant="outline"
+        <SearchField value={q} onChangeText={setQ} placeholder="Search name, role or address" accessibilityLabel="Search team" className="min-w-[200px] grow" />
+        <View className="max-w-full flex-row flex-wrap gap-[8px]">
+          <PButton label="Add" icon="user-plus" onPress={openAdd} />
+          <PButton label="Export" icon="download" variant="outline"
             onPress={() => downloadText(`payroll-employees-${new Date().toISOString().slice(0, 10)}.json`, exportEmployees())} />
-          <PButton label="Import" icon="cloud-upload-outline" variant="outline" onPress={onImport} />
+          <PButton label="Import" icon="cloud-upload" variant="outline" onPress={onImport} />
         </View>
       </View>
 
@@ -80,10 +68,10 @@ export function PayrollEmployees() {
       {filtered.length === 0 ? (
         <PCard>
           <CardEmptyState
-            icon="people-outline"
-            description={employees.length === 0 ? 'No team members yet. Add your first one.' : 'No matches for these filters.'}
+            icon="users"
+            description={employees.length === 0 ? 'No team members yet. Add your first one.' : EMPTY_STATE_COPY.filteredTeamMembers}
           >
-            {employees.length === 0 ? <PButton label="Add team member" icon="person-add-outline" onPress={openAdd} /> : null}
+            {employees.length === 0 ? <PButton label="Add team member" icon="user-plus" onPress={openAdd} /> : null}
           </CardEmptyState>
         </PCard>
       ) : (
@@ -92,7 +80,7 @@ export function PayrollEmployees() {
             <PCard key={e.id} className="flex-row flex-wrap items-center gap-[12px]">
               <View className="min-w-[160px] flex-1 gap-[3px]">
                 <Text className="font-pp-sans-semi-bold text-[14px] text-text">{e.name}</Text>
-                <Text className="font-pp-sans text-[12px] text-text-secondary" numberOfLines={1}>{e.role || '—'}</Text>
+                <Text className="font-pp-sans text-[12px] text-text-secondary" numberOfLines={1}>{e.role}</Text>
                 <Text className="font-pp-sans text-[12px] text-text-secondary">{shortAddr(e.walletAddress)}</Text>
               </View>
               <View className="items-start gap-[6px]">
@@ -102,8 +90,8 @@ export function PayrollEmployees() {
               <View className="items-end gap-[8px]">
                 <PBadge label={e.status} variant={e.status === 'active' ? 'success' : e.status === 'onboarding' ? 'warning' : 'default'} />
                 <View className="flex-row gap-[10px]">
-                  <PIconButton name="create-outline" tone="foreground" accessibilityLabel="Edit team member" onPress={() => openEdit(e)} />
-                  <PIconButton name="trash-outline" tone="danger" accessibilityLabel="Remove team member" onPress={() => remove(e)} />
+                  <PIconButton name="edit" tone="foreground" accessibilityLabel="Edit team member" onPress={() => openEdit(e)} />
+                  <PIconButton name="trash" tone="danger" accessibilityLabel="Remove team member" onPress={() => remove(e)} />
                 </View>
               </View>
             </PCard>

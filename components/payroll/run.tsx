@@ -1,12 +1,13 @@
+import { SupportingText } from '@/components/ui/typography';
 import React, { useMemo, useState } from 'react';
 import { View, Text, Alert } from 'react-native';
 import { useRouter, type Href } from 'expo-router';
 
 import { usePools } from '@/components/pools-provider';
-import { useTransferModal } from '@/components/transfer-modal-provider';
+import { useTransferActions } from '@/components/transfer-modal-provider';
 import { usePayroll } from '@/hooks/use-payroll';
 import { usePayrollDisplayCurrency } from '@/components/payroll/use-display-currency';
-import { NATIVE_ASSET_ADDRESS, getTokenMetadataBySymbol, isStablecoin } from '@/config/tokens';
+import { NATIVE_ASSET_ADDRESS, getTokenMetadataBySymbol, isStablecoin , getKnownTokenMetadata } from '@/config/tokens';
 import {
   addRun, updateRun, deleteRun, newId, getSnapshot,
   type PayrollRun, type PayrollRunItem,
@@ -18,7 +19,6 @@ import { networkChainId } from '@/services/payroll-store';
 import { useActiveEvmChain } from '@/hooks/use-active-evm-chain';
 import { useTransferFeeEstimate } from '@/hooks/use-transfer-fee-estimate';
 import { useBalanceDisplay } from '@/hooks/use-balance-display';
-import { getKnownTokenMetadata } from '@/config/tokens';
 import { getConfiguredYieldDeploymentForAsset } from '@/config/yield';
 import { formatUnits } from 'viem';
 
@@ -27,7 +27,7 @@ const usdRate = (cur: string, eth: number) => (cur.toUpperCase() === 'ETH' ? eth
 export function PayrollRunView() {
   const router = useRouter();
   const { data } = usePools();
-  const { openTransferModal } = useTransferModal();
+  const { openTransferModal } = useTransferActions();
   const { employees, runs } = usePayroll();
   const { formatFull } = usePayrollDisplayCurrency();
   const activeEvmChainId = useActiveEvmChain().id;
@@ -149,8 +149,8 @@ export function PayrollRunView() {
     if (active.length === 0) {
       return (
         <PCard>
-          <CardEmptyState icon="people-outline" description="No active team members to pay.">
-            <PButton label="Manage team" icon="people-outline" onPress={() => router.push('/payroll/employees' as Href)} />
+          <CardEmptyState icon="users" description="No active team members to pay.">
+            <PButton label="Manage team" icon="users" onPress={() => router.push('/payroll/employees' as Href)} />
           </CardEmptyState>
         </PCard>
       );
@@ -164,10 +164,10 @@ export function PayrollRunView() {
             <View className="gap-[4px]">
               <Text className="font-pp-sans-medium text-[12px] text-text-secondary">Total this run</Text>
               <Text className="font-pp-sans-bold text-[26px] leading-[28px] text-text">{formatFull(totalUsd)}</Text>
-              <Text className="font-pp-sans text-[13px] leading-[19px] text-text-secondary">
+              <SupportingText >
                 {active.length} {active.length === 1 ? 'recipient' : 'recipients'}
                 {byCurrency.length ? ` · ${byCurrency.map(([cur, amt]) => fmtToken(amt, cur)).join('  ·  ')}` : ''}
-              </Text>
+              </SupportingText>
             </View>
           </View>
 
@@ -183,12 +183,12 @@ export function PayrollRunView() {
             ))}
           </View>
 
-          <Text className="font-pp-sans text-[12px] leading-[18px] text-text-secondary">
+          <SupportingText size="small">
             Each payment is a private transfer you sign from your Privacy Pools balance, and each pays the full salary amount.{feePreview ? ` Relayer fee ${feePreview} per transfer, on top of the salary.` : ' The relayer fee is shown when you pay, on top of the salary.'}
-          </Text>
+          </SupportingText>
         </PCard>
 
-        <PButton label={`Start payroll run · ${active.length} ${active.length === 1 ? 'payee' : 'payees'}`} icon="paper-plane-outline" size="default" onPress={startRun} className="self-end" />
+        <PButton label={`Start payroll run · ${active.length} ${active.length === 1 ? 'payee' : 'payees'}`} icon="send" onPress={startRun} className="self-end" />
       </View>
     );
   }
@@ -201,7 +201,7 @@ export function PayrollRunView() {
         <View className="flex-row items-center justify-between gap-[12px]">
           <View>
             <CardTitle>{pendingRun.periodLabel} run</CardTitle>
-            <Text className="font-pp-regular text-[12px] leading-[18px] text-text-muted">{paidCount} of {pendingRun.items.length} paid</Text>
+            <SupportingText size="small" muted>{paidCount} of {pendingRun.items.length} paid</SupportingText>
           </View>
           <PBadge label={paidCount === pendingRun.items.length ? 'complete' : 'in progress'} variant={paidCount === pendingRun.items.length ? 'success' : 'warning'} className="self-center" />
         </View>
@@ -213,27 +213,27 @@ export function PayrollRunView() {
       <View className="gap-[10px]">
         {pendingRun.items.map((it) => (
           <PCard key={it.employeeId} className="flex-row flex-wrap items-center gap-[12px]">
-            <View className="min-w-[150px] flex-1 gap-[3px]">
-              <Text className="font-pp-sans-semi-bold text-[14px] text-text">{it.name}</Text>
-              <Text className="font-pp-sans text-[12px] text-text-secondary">{shortAddr(it.walletAddress)} · {it.network}</Text>
+            <View className="w-full gap-[3px] min-[541px]:min-w-[150px] min-[541px]:flex-1 min-[541px]:basis-[150px]">
+              <Text className="font-pp-sans-semi-bold text-[14px] leading-[20px] text-text">{it.name}</Text>
+              <Text className="font-pp-sans text-[12px] leading-[18px] text-text-secondary">{shortAddr(it.walletAddress)} · {it.network}</Text>
             </View>
-            <Text className="font-pp-sans-medium text-[13px] text-text">{fmtToken(it.amount, it.currency)}</Text>
+            <Text className="mr-auto font-pp-sans-medium text-[13px] leading-[18px] text-text">{fmtToken(it.amount, it.currency)}</Text>
             {it.status === 'paid' ? (
               <PBadge label="paid" variant="success" className="self-center" />
             ) : (
-              <PButton label="Pay" icon="paper-plane-outline" onPress={() => payItem(pendingRun, it)} />
+              <PButton label="Pay" icon="send" onPress={() => payItem(pendingRun, it)} />
             )}
           </PCard>
         ))}
       </View>
 
       <View className="flex-row flex-wrap justify-between gap-[10px]">
-        <PButton label="Discard run" variant="outline" icon="trash-outline" onPress={() => cancelRun(pendingRun)} />
+        <PButton label="Discard run" variant="outline" icon="trash" onPress={() => cancelRun(pendingRun)} />
         {paidCount < pendingRun.items.length ? (
-          <PButton label="Mark all paid" variant="outline" icon="checkmark-done-outline"
+          <PButton label="Mark all paid" variant="outline" icon="checks"
             onPress={() => updateRun(pendingRun.id, { items: pendingRun.items.map((it) => ({ ...it, status: 'paid' as const })), status: 'confirmed' })} />
         ) : (
-          <PButton label="View in history" icon="time-outline" onPress={() => router.push('/payroll/history' as Href)} />
+          <PButton label="View in history" icon="clock" onPress={() => router.push('/payroll/history' as Href)} />
         )}
       </View>
     </View>

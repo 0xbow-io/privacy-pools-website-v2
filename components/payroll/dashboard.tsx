@@ -1,18 +1,20 @@
+import { EMPTY_STATE_COPY } from '@/constants/empty-state-copy';
+import { usePoolSession } from '@/hooks/use-pool-session';
+import { FinancialMetric } from '@/components/ui/asset-ledger';
+import { AppIcon } from '@/components/ui/app-icon';
 import React, { useMemo, useState } from 'react';
 import { View, Text } from 'react-native';
 import { useRouter, type Href } from 'expo-router';
-import Ionicons from '@expo/vector-icons/Ionicons';
 
 import { usePools } from '@/components/pools-provider';
-import { useDepositModal } from '@/components/deposit-modal-provider';
+import { useOpenDepositModal } from '@/components/deposit-modal-provider';
 import { usePayroll } from '@/hooks/use-payroll';
 import { useChainRouter } from '@/hooks/use-chain-router';
 import { getChainConfig } from '@/config/chains';
 import { formatShortDate } from '@/components/payroll/format';
 import { usePayrollDisplayCurrency } from '@/components/payroll/use-display-currency';
-import { NATIVE_ASSET_ADDRESS } from '@/config/tokens';
+import { NATIVE_ASSET_ADDRESS , isStablecoin } from '@/config/tokens';
 import { PCard, MiniBars, PButton, PSegmented, CardTitle, CardEmptyState, useC } from '@/components/payroll/ui';
-import { isStablecoin } from '@/config/tokens';
 
 function usdRate(currency: string, ethPrice: number): number {
   const c = currency.toUpperCase();
@@ -39,9 +41,11 @@ const RANGE_CAPTION: Record<Range, string> = {
 export function PayrollDashboard() {
   const c = useC();
   const router = useRouter();
-  const { data } = usePools();
+  const { data, isLoading: poolsLoading } = usePools();
+  const { keysReady } = usePoolSession();
+  const treasuryLoading = poolsLoading || (keysReady && !data.holdingsReady) || data.pricesLoading || data.myPoolsStats.acceptedFundsValue.includes('…');
   const { activeChainId } = useChainRouter();
-  const { openDepositModal } = useDepositModal();
+  const openDepositModal = useOpenDepositModal();
   const { employees, runs } = usePayroll();
   const { format, formatFull } = usePayrollDisplayCurrency();
   const [range, setRange] = useState<Range>('6m');
@@ -129,45 +133,27 @@ export function PayrollDashboard() {
       <PCard>
         <View className="flex-row flex-wrap items-stretch gap-x-[32px] gap-y-[24px]">
           {/* Treasury */}
-          <View className="min-w-[180px] flex-1 justify-between gap-[16px]">
-            <View className="gap-[4px]">
-              <Text className="font-pp-sans-medium text-[12px] text-text-secondary">Treasury</Text>
-              <Text className="font-pp-sans-bold text-[26px] leading-[28px] text-text">{format(data.myPoolsStats.acceptedFundsUsd)}</Text>
-              <Text className="font-pp-sans text-[13px] leading-[19px] text-text-secondary">
-                {treasuryFunded ? 'Available in Privacy Pools' : `Not funded on ${treasuryChainName} yet`}
-              </Text>
-            </View>
-            <PButton label="Fund treasury" icon="add-circle-outline" variant={treasuryFunded ? 'outline' : 'primary'} onPress={() => openDepositModal()} className="self-start" />
+          <View className="min-w-[180px] flex-1 basis-[180px] justify-between gap-[16px]">
+            <FinancialMetric label="Treasury" loading={treasuryLoading} value={keysReady && data.myPoolsStats.acceptedFundsValue !== '—' ? format(data.myPoolsStats.acceptedFundsUsd) : null} detail={!keysReady ? 'Sign in to view treasury' : treasuryFunded ? 'Available in Privacy Pools' : `Not funded on ${treasuryChainName} yet`} />
+            <PButton label="Fund treasury" icon="circle-plus" variant={treasuryFunded ? 'outline' : 'primary'} onPress={() => openDepositModal()} className="self-start" />
           </View>
 
           <View className="-my-[24px] hidden w-px self-stretch bg-border-light sm:flex" />
 
           {/* Last payroll */}
-          <View className="min-w-[180px] flex-1 justify-between gap-[16px]">
-            <View className="gap-[4px]">
-              <Text className="font-pp-sans-medium text-[12px] text-text-secondary">Last payroll</Text>
-              <Text className="font-pp-sans-bold text-[26px] leading-[28px] text-text">{lastRun ? formatFull(lastRunUsd) : format(0)}</Text>
-              <Text className="font-pp-sans text-[13px] leading-[19px] text-text-secondary">
-                {lastRun ? `${formatShortDate(lastRun.date)} · ${lastRunPaidCount} ${lastRunPaidCount === 1 ? 'payee' : 'payees'}` : 'No runs yet'}
-              </Text>
-            </View>
+          <View className="min-w-[180px] flex-1 basis-[180px] justify-between gap-[16px]">
+            <FinancialMetric label="Last payroll" value={lastRun ? formatFull(lastRunUsd) : format(0)} detail={lastRun ? `${formatShortDate(lastRun.date)} · ${lastRunPaidCount} ${lastRunPaidCount === 1 ? 'payee' : 'payees'}` : 'No runs yet'} />
             {lastRun ? (
-              <PButton label="View history" icon="time-outline" variant="outline" onPress={viewHistory} className="self-start" />
+              <PButton label="View history" icon="clock" variant="outline" onPress={viewHistory} className="self-start" />
             ) : <View className="h-0" />}
           </View>
 
           <View className="-my-[24px] hidden w-px self-stretch bg-border-light sm:flex" />
 
           {/* Next payroll */}
-          <View className="min-w-[180px] flex-1 justify-between gap-[16px]">
-            <View className="gap-[4px]">
-              <Text className="font-pp-sans-medium text-[12px] text-text-secondary">Next payroll</Text>
-              <Text className="font-pp-sans-bold text-[26px] leading-[28px] text-text">{active.length ? formatFull(upcomingUsd) : format(0)}</Text>
-              <Text className="font-pp-sans text-[13px] leading-[19px] text-text-secondary">
-                {active.length ? `${lastDay} · ${active.length} ${active.length === 1 ? 'payee' : 'payees'}` : 'No active payees'}
-              </Text>
-            </View>
-            <PButton label="Run payroll" icon="paper-plane-outline" variant={treasuryFunded ? 'primary' : 'outline'} onPress={runPayroll} className="self-start" />
+          <View className="min-w-[180px] flex-1 basis-[180px] justify-between gap-[16px]">
+            <FinancialMetric label="Next payroll" value={active.length ? formatFull(upcomingUsd) : format(0)} detail={active.length ? `${lastDay} · ${active.length} ${active.length === 1 ? 'payee' : 'payees'}` : 'No active payees'} />
+            <PButton label="Run payroll" icon="send" variant={treasuryFunded ? 'primary' : 'outline'} onPress={runPayroll} className="self-start" />
           </View>
         </View>
       </PCard>
@@ -179,7 +165,7 @@ export function PayrollDashboard() {
         {runs.length ? (
           <View className="flex-row flex-wrap items-stretch gap-x-[32px] gap-y-[20px]">
             {/* Left: title over the full-width chart. */}
-            <View className="min-w-[260px] flex-1 gap-[20px]">
+            <View className="min-w-0 w-full sm:min-w-[260px] flex-1 gap-[16px]">
               <CardTitle>Payroll outflow</CardTitle>
               <MiniBars data={outflow} currentIndex={outflow.length - 1} formatValue={format} />
             </View>
@@ -203,16 +189,16 @@ export function PayrollDashboard() {
         ) : (
           <View className="gap-[16px]">
             <CardTitle>Payroll outflow</CardTitle>
-            <CardEmptyState icon="bar-chart-outline" description="No payroll runs yet. Your monthly outflow will chart here." />
+            <CardEmptyState icon="chart-bar" description={EMPTY_STATE_COPY.payrollRuns} />
           </View>
         )}
       </PCard>
 
       <View className="flex-row items-center gap-[7px] px-[2px]">
         {/* nw-keep(data-color): muted lock glyph color (theme token) into the vector-icon sink */}
-        <Ionicons name="lock-closed-outline" size={13} color={c.textMuted} />
+        <AppIcon name="lock" size={13} color={c.textMuted} />
         <Text className="flex-1 font-pp-regular text-[11px] text-text-muted">
-          All payroll data is stored only in this browser. Treasury figures come from your Privacy Pools balance.
+          All payroll data is stored only on this device. Treasury figures come from your Privacy Pools balance.
         </Text>
       </View>
     </View>
