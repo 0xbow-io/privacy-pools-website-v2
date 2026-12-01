@@ -13,3 +13,6 @@ GHSA-mrhx-c7xc-m3w5
 
 # picomatch 2.3.2 and 4.0.4 under metro, tailwind, eslint, walletconnect storage (build tooling); no patched release exists
 GHSA-fc5q-39xc-vjpf
+
+# cross-spawn 7.0.6 under eslint, expo and react-native dev tooling, Windows only. The patched 7.1.0 passes bunfig's 7-day age on 2026-12-05
+GHSA-ghv9-86vm-4v8m
