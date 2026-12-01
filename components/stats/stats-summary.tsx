@@ -115,7 +115,7 @@ export function StatsSummary({ stats }: { stats: GlobalStatisticsView }) {
         </View>}
       </View>
 
-      <View className={`${CARD_CONTENT_INSET} pb-[24px]`}>
+      <View className={`${CARD_CONTENT_INSET} pb-[14px] min-[541px]:pb-[24px]`}>
         <StatisticsAttribution reserveOnly={!loading && (unavailable || freshness === null)} date={loading ? null : freshness} loadingLabel="Loading statistics timestamp" testnet={totals.isTestnetScope} />
       </View>
     </Card>

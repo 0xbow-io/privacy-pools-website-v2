@@ -4,7 +4,6 @@ import { AssetIdentity, AssetValue, LedgerAmount, LedgerSwapPair, LedgerTimestam
 import { TokenNetworkIcon } from '@/components/ui/token-network-icon';
 import { SupportingText, transactionValueType } from '@/components/ui/typography';
 import { TransactionStatusMark } from './transaction-status-mark';
-import { DisclosureChevron } from '@/components/ui/card';
 import React, { useState } from 'react';
 import { PoolAssetLink } from './pool-asset-link';
 import { Platform, View, Text, Pressable } from 'react-native';
@@ -16,8 +15,14 @@ import { CopyIconButton } from '@/components/ui/copy-address';
 import { MY_POOLS_TABLE_WIDTH, MY_POOLS_SUMMARY_WIDTH, myPoolsLedgerColumns, myPoolsSummaryAmountWidth, myPoolsSwapNeedsOwnLine } from '@/services/my-pools-layout';
 import { cardAmount, type LedgerStatus } from '@/services/my-pools-display';
 
-/** One content grid for both personal cards; smaller screens retain room for amounts. */
-export const myPoolsCardInset = (width: number) => width < 320 ? 'px-[14px]' : width < MY_POOLS_TABLE_WIDTH ? 'px-[22px]' : 'px-[32px]';
+/** The same inset drives both card padding and the space available to its rows. */
+export function myPoolsCardPadding(width: number) {
+  if (width < 320) return { pixels: 14, className: 'px-[14px]' };
+  if (width < MY_POOLS_TABLE_WIDTH) return { pixels: 22, className: 'px-[22px]' };
+  return { pixels: 32, className: 'px-[32px]' };
+}
+
+export const myPoolsCardInset = (width: number) => myPoolsCardPadding(width).className;
 
 // Header and rows share these slots. Empty data never shifts adjacent figures.
 // Reserve a single line for common legacy names before compacting the ledger.
@@ -84,31 +89,26 @@ export function MyPoolsBalanceRow({ symbol, name, chainId, chain, amount, usd, a
 }
 
 
-function ExpandedField({ label, children, testID, labelID }: { label: string; children: React.ReactNode; testID?: string; labelID?: string }) {
-  return <View className="min-w-0 gap-[3px]">
-    <SupportingText muted testID={labelID}>{label}</SupportingText>
-    <Text testID={testID} className={transactionValueType}>{children}</Text>
-  </View>;
-}
-
 export function MyPoolsTransactionRow({ width, date, time, title, route, status, network, amount, pair, detailsLabel, details, detailsAddress, menu, onOpen }: {
   width: number; date: string; time: string; title: string; route: string; network: string; status: LedgerStatus | null;
   amount: React.ReactNode; pair: boolean; detailsLabel: string; details: string; detailsAddress?: string; menu: React.ReactNode; onOpen: () => void;
 }) {
   const summary = width < MY_POOLS_SUMMARY_WIDTH;
   const columns = myPoolsLedgerColumns(width);
-  const [expanded, setExpanded] = useState(false);
   const DesktopContent = Platform.OS === 'web' ? View : Pressable;
-  const separateAmount = pair && myPoolsSwapNeedsOwnLine(width);
-  const summaryTracks = width < 340 ? '-mx-[4px] gap-[3px]' : 'gap-[8px]';
-  const type = <View pointerEvents={summary ? "box-none" : "auto"} className="min-w-0 flex-row items-center" style={/* nw-keep(measured-or-inset): the desktop type starts at the matching header slot. */ { gap: summary ? (width < 340 ? 3 : 10) : columns.network ? columns.gap : columns.status + columns.gap - 20 }}>
+  const dateTime = [date, time].filter(Boolean).join(' ') || 'Time unavailable';
+  const accessibleRowName = date && time ? `${title} on ${date} at ${time}` : `${title}, ${dateTime}`;
+  const separateAmount = width < 264 || (pair && myPoolsSwapNeedsOwnLine(width));
+  const summaryTracks = width < 320 ? 'gap-[4px] pr-[4px]' : 'gap-[8px] pr-[6px]';
+  const type = <View pointerEvents={summary ? "box-none" : "auto"} className={`min-w-0 flex-row items-center ${summary ? '-ml-[6px] gap-[16px]' : ''}`} style={/* nw-keep(measured-or-inset): the desktop type starts at the matching header slot. */ summary ? undefined : { gap: columns.network ? columns.gap : columns.status + columns.gap - 20 }}>
     {columns.network > 0 ? <View style={{ width: columns.status }} className="flex-row items-center gap-[6px]">
       <TransactionStatusMark status={status} />
       {status && <View className="min-w-0 shrink"><SupportingText>{status.label}</SupportingText></View>}
     </View> : <TransactionStatusMark status={status} />}
     <View pointerEvents={summary ? "none" : "auto"} testID="transaction-identity" className="min-w-0 flex-1 gap-[3px]">
-      <Text numberOfLines={summary ? 2 : 1} className={transactionValueType}>{title}</Text>
-      {!!route && <Text numberOfLines={1} className="font-pp-sans text-[12px] leading-[18px] text-text-secondary">{route}</Text>}
+      <Text numberOfLines={summary ? undefined : 1} className={transactionValueType}>{title}</Text>
+      {!!route && <Text numberOfLines={summary ? 2 : 1} className="font-pp-sans text-[12px] leading-[18px] text-text-secondary">{route}</Text>}
+      {summary && <Text testID="transaction-date-time" className="-mr-[12px] font-pp-sans text-[12px] leading-[16px] text-text-secondary">{dateTime}</Text>}
     </View>
   </View>;
   const detailValue = <><FigureText text={details} />{detailsAddress && <CopyIconButton value={detailsAddress} size={12} />}</>;
@@ -116,36 +116,19 @@ export function MyPoolsTransactionRow({ width, date, time, title, route, status,
     <SupportingText muted testID="transaction-detail-label">{detailsLabel}</SupportingText>
     <SupportingText testID="transaction-detail-value">{detailValue}</SupportingText>
   </View>;
-  const roomyDetails = myPoolsSummaryAmountWidth(width) >= 244;
   const amountTrack = { width: myPoolsSummaryAmountWidth(width) };
   return <View testID="my-pools-transaction-row" className="transaction-ledger-row relative -mx-[12px] rounded-control px-[12px] py-[10px] gap-[8px]">
-    <Pressable accessibilityRole="button" accessibilityLabel={`View details for ${title} on ${date} at ${time}`}
+    <Pressable accessibilityRole="button" accessibilityLabel={`View details for ${accessibleRowName}`}
       onPress={onOpen} className="interaction-surface absolute inset-0 rounded-control" />
     {summary ? <>
       <View pointerEvents="box-none" className={`min-h-[44px] flex-row items-center ${summaryTracks}`}>
         <View pointerEvents="box-none" className="flex-1 min-w-0">{type}</View>
-        {!separateAmount && <View pointerEvents="none" style={amountTrack} className="min-w-0 flex-row items-center">{amount}</View>}
-        <Pressable accessibilityRole="button" accessibilityLabel={`${expanded ? 'Collapse' : 'Expand'} ${title} on ${date} at ${time}`}
-          hitSlop={5} accessibilityState={{ expanded }} onPress={() => setExpanded(value => !value)}
-          className="interaction-control rounded-control">
-          <DisclosureChevron expanded={expanded} />
-        </Pressable>
+        {!separateAmount && <View pointerEvents="none" style={/* nw-keep(measured-or-inset): Size the amount track from the available ledger width. */ amountTrack} className="min-w-0 shrink flex-row items-center">{amount}</View>}
+        <View className={`w-[28px] items-center ${width < 320 ? 'ml-[8px]' : 'ml-[12px]'}`}>{menu}</View>
       </View>
       {separateAmount && <View pointerEvents="none" className="min-w-0">{amount}</View>}
-      {expanded && <View testID="my-pools-transaction-details" className={`flex-row items-start ${summaryTracks}`}>
-        <View className={roomyDetails ? 'min-w-0 flex-1 pl-[30px]' : 'min-w-0 flex-1'}>
-          <ExpandedField label="Time" labelID="transaction-time-label" testID="transaction-date-time">{date} · {time}</ExpandedField>
-        </View>
-        <View style={/* nw-keep(measured-or-inset): Align expanded details with the measured amount column. */ roomyDetails ? amountTrack : undefined} className={roomyDetails ? 'min-w-0' : 'min-w-0 flex-[2]'}>
-          <View className="w-full max-w-[244px] flex-row items-start gap-[8px]">
-            <View className="min-w-0 flex-[1.35]"><ExpandedField label={detailsLabel} labelID="transaction-detail-label" testID="transaction-detail-value">{detailValue}</ExpandedField></View>
-            <View className="min-w-[64px] flex-1"><ExpandedField label="Network">{network}</ExpandedField></View>
-          </View>
-        </View>
-        <View className="w-[28px] items-center">{menu}</View>
-      </View>}
     </> : <DesktopContent accessible={false} onPress={Platform.OS === 'web' ? undefined : onOpen} className="flex-row items-center" style={/* nw-keep(measured-or-inset): Shared card grid or measured available space determines this layout. */ { gap: columns.gap }}>
-      <View style={/* nw-keep(measured-or-inset): Shared card grid or measured available space determines this layout. */ { width: columns.time }} className="gap-[3px]"><LedgerTimestamp date={date} time={time} testID="transaction" /></View>
+      <View style={/* nw-keep(measured-or-inset): Shared card grid or measured available space determines this layout. */ { width: columns.time }} className="gap-[3px]"><LedgerTimestamp date={date || 'Time unavailable'} time={time} testID="transaction" /></View>
       <View style={/* nw-keep(measured-or-inset): Shared card grid or measured available space determines this layout. */ { width: columns.transaction }}>{type}</View>
       <View className="min-w-0 flex-1 flex-row items-center">{amount}</View>
       {columns.network > 0 && <View testID="transaction-network" style={{ width: columns.network }}>
@@ -185,10 +168,10 @@ export function MyPoolsColumnFilters({ width, groups, search, onSearch }: {
 
 type LedgerLeg = { walletTokenAddress?: string; asset: string; chainId: number; amount: string; usd: string };
 
-export function MyPoolsSwapAmounts({ from, to, width, contentWidth }: { from: LedgerLeg; to: LedgerLeg; width: number; contentWidth: number }) {
+export function MyPoolsSwapAmounts({ from, to, width }: { from: LedgerLeg; to: LedgerLeg; width: number }) {
   const columns = myPoolsLedgerColumns(width);
   const summary = width < MY_POOLS_SUMMARY_WIDTH;
-  const cellWidth = summary ? myPoolsSummaryAmountWidth(width) : contentWidth - columns.time - columns.transaction - columns.details - columns.network - columns.actions - columns.gap * (columns.network ? 5 : 4);
+  const cellWidth = summary ? myPoolsSummaryAmountWidth(width) : width - columns.time - columns.transaction - columns.details - columns.network - columns.actions - columns.gap * (columns.network ? 5 : 4);
   const compact = summary || cellWidth < 328;
   const leg = (value: LedgerLeg) => {
     const mark = <TokenNetworkIcon symbol={value.asset} chainId={value.chainId} size={compact ? 18 : 32} />;

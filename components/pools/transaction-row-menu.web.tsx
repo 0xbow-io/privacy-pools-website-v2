@@ -1,4 +1,4 @@
-import { MENU_SURFACE_CLASS } from '@/components/ui/menu-controls';
+import { MENU_SURFACE_CLASS, menuOptionClass } from '@/components/ui/menu-controls';
 import { useState } from 'react';
 import {
   useFloating,
@@ -40,9 +40,13 @@ export function TransactionRowMenu({ getItems }: TransactionRowMenuProps) {
   const colors = Colors[colorScheme];
   const [open, setOpen] = useState(false);
 
-  const { refs: { setReference, setFloating }, floatingStyles, context } = useFloating({
+  const [pointerOpened, setPointerOpened] = useState(false);
+  const { refs: { setReference, setFloating, floating }, floatingStyles, context } = useFloating({
     open,
-    onOpenChange: setOpen,
+    onOpenChange(next, event) {
+      if (next) setPointerOpened(event instanceof MouseEvent && event.detail > 0);
+      setOpen(next);
+    },
     placement: 'bottom-end',
     whileElementsMounted: autoUpdate,
     middleware: [offset(8), flip({ padding: 12 }), shift({ padding: 12 })],
@@ -73,9 +77,10 @@ export function TransactionRowMenu({ getItems }: TransactionRowMenuProps) {
       </button>
       {open && (
         <FloatingPortal>
-          <FloatingFocusManager context={context} modal={false}>
+          <FloatingFocusManager context={context} modal={false} initialFocus={pointerOpened ? floating : 0}>
             <div
               ref={setFloating}
+              tabIndex={-1}
               className={`${MENU_SURFACE_CLASS} z-[1000] min-w-[200px] border-solid p-[6px]`}
               style={{
                 // nw-keep(floating-ui): Floating UI computed anchor position (inset/transform) — runtime, no className path
@@ -99,7 +104,7 @@ export function TransactionRowMenu({ getItems }: TransactionRowMenuProps) {
                     role="menuitem"
                     aria-description={item.warning}
                     tabIndex={idx === 0 ? 0 : -1}
-                    className="flex w-full items-center gap-[10px] rounded-control bg-transparent px-[12px] py-[10px] text-left font-pp-regular text-[14px] interaction-surface active:bg-control-pressed"
+                    className={`flex w-full items-center gap-[10px] bg-transparent text-left font-pp-regular text-[14px] ${menuOptionClass()}`}
                     // nw-keep(platform-css): web-only UA button reset (no border, pointer cursor)
                     // nw-keep(data-color): per-item override color (or theme token fallback) — runtime value, not a class token
                     style={{ border: 'none', cursor: 'pointer', color: item.color ?? colors.text }}

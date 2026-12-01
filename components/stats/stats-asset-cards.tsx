@@ -4,7 +4,8 @@ import { LedgerColumnFilter, type FilterColumn } from '@/components/ui/ledger-co
 import { ClearFiltersButton } from '@/components/ui/clear-filters-button';
 import { getYieldShareToken } from '@/services/share-yield';
 import { PAGE_CONTENT_MAX_WIDTH } from '@/services/page-layout';
-import { LedgerFilterDisclosure, LedgerHeader } from '@/components/ui/ledger-header';
+import { SHEET_MAX_WIDTH } from '@/components/ui/dialog-actions';
+import { LedgerHeader } from '@/components/ui/ledger-header';
 import { PageControls } from '@/components/ui/page-controls';
 import { NavigationAction } from '@/components/ui/navigation-action';
 import { AssetIdentity, CompactMetricGrid, FinancialMetric } from '@/components/ui/asset-ledger';
@@ -45,15 +46,10 @@ const statColumnClass = (column: StatColumn) => wideStat(column) ? 'min-w-[136px
 function PoolHeadings({ columns, filters, open, onOpen, width, compact }: { columns: StatColumn[]; filters: FilterColumn[]; open: string | null; onOpen: (value: string | null) => void; width: number; compact: boolean }) {
   const control = (filter: FilterColumn, index: number) => <LedgerColumnFilter column={filter} open={open === filter.label} onOpen={onOpen} alignEnd={index > 0} alignLabelEnd={!compact && index > 0} width={width} />;
   if (compact) {
-    const headings = <LedgerHeader testID="explore-pool-headings" className={width < 480 ? "-mx-[12px] gap-x-[24px] gap-y-[4px]" : "mx-[12px] mb-[4px] gap-x-[24px] gap-y-[4px]"}>
+    if (width < 480) return null;
+    return <LedgerHeader testID="explore-pool-headings" className="mx-[12px] mb-[4px] gap-x-[24px] gap-y-[4px]">
       {filters.map((filter, index) => <View key={filter.label} className={open === filter.label ? 'z-[99999]' : 'z-[1]'}>{control(filter, index)}</View>)}
     </LedgerHeader>;
-    if (width >= 480) return headings;
-    return <View className={`z-[99999] ${CARD_CONTENT_INSET}`}>
-      <LedgerFilterDisclosure label="Pool filters" activeCount={filters.filter(filter => filter.active).length} closeMenu={() => onOpen(null)}>
-        {headings}
-      </LedgerFilterDisclosure>
-    </View>;
   }
   return <LedgerHeader testID="explore-pool-headings" className="mx-[12px] mb-[4px] gap-[20px]">
     <View className={`w-[176px] min-h-[32px] justify-center ${open === 'Asset' ? 'z-[99999]' : 'z-[1]'}`}>{control(filters[0], 0)}</View>
@@ -80,9 +76,10 @@ const AssetRow = memo(function AssetRow({ row, columns, wideColumns, compact, gr
   const router = useRouter();
   const symbol = row ? displayTokenSymbol(row.symbol) : '';
   const chainLabel = row ? getChainConfig(row.chainId)?.displayName ?? `Chain ${row.chainId}` : '';
-  const yieldMetric = row ? <LiveYieldMetric heading={compact} compact align="end" chainId={row.chainId} tokenAddress={row.tokenAddress} testID={`stats-pool-apy-${row.chainId}-${row.symbol}`} /> : <FinancialMetric compact align="end" label={compact ? "APY" : ""} loading value={null} />;
-  const tvl = <FinancialMetric compact reserveDetail={compact} align={compact ? 'start' : 'end'} label={compact ? 'Pool TVL' : ''} value={row?.tvlTokenText ?? null} loading={!row || row.tokenLoading} detailLoading={!row} detail={!row ? LOADING_FIGURE : row.tvlUsd !== null ? formatUsd(row.tvlUsd) : undefined} />;
-  const metric = (column: StatColumn) => <FinancialMetric key={column.key} compact align={compact ? 'start' : 'end'} label={compact ? column.label : ''}
+  const phone = compact && gridColumns === 2;
+  const yieldMetric = row ? <LiveYieldMetric heading={compact} compact denseValue={phone} align="end" chainId={row.chainId} tokenAddress={row.tokenAddress} testID={`stats-pool-apy-${row.chainId}-${row.symbol}`} /> : <FinancialMetric compact denseValue={phone} align="end" label={compact ? "APY" : ""} loading value={null} />;
+  const tvl = <FinancialMetric compact denseValue={phone} reserveDetail={compact} align={compact ? 'start' : 'end'} label={compact ? 'Pool TVL' : ''} value={row?.tvlTokenText ?? null} loading={!row || row.tokenLoading} detailLoading={!row} detail={!row ? LOADING_FIGURE : row.tvlUsd !== null ? formatUsd(row.tvlUsd) : undefined} />;
+  const metric = (column: StatColumn) => <FinancialMetric key={column.key} compact denseValue={phone} align={compact && !(phone && column.key === 'transfers') ? 'start' : 'end'} label={compact ? column.label : ''}
     value={!row ? null : column.key === 'deposited' ? row.totalDepositedTokenText ?? null : column.key === 'avgDeposit' ? row.avgDepositTokenText ?? null : column.key === 'medianDeposit' ? row.medianDepositTokenText ?? null : column.get(row)}
     loading={!row || (wideStat(column) && row.tokenLoading)} detailLoading={!row} detail={wideStat(column) && (row ? column.get(row) : LOADING_FIGURE)} />;
   return <View testID={row ? "explore-pool-ledger-row" : "explore-pool-loading-row"} className={`relative ${CARD_CONTENT_INSET} py-[12px]`}>
@@ -94,7 +91,7 @@ const AssetRow = memo(function AssetRow({ row, columns, wideColumns, compact, gr
       {/* The two-line identity keeps the same band whether this pool has an
           APY or not. Match the compact metric label, gap and value heights. */}
       <View className={compact ? "w-full min-h-[44px] min-[640px]:min-h-[48px] min-[1024px]:min-h-[50px] flex-row items-start gap-[12px]" : "w-[176px] flex-row"}>
-        {row ? <AssetIdentity symbol={row.symbol} name={symbol} chain={chainLabel} chainId={row.chainId} /> : (
+        {row ? <AssetIdentity inline={phone} symbol={row.symbol} name={symbol} chain={chainLabel} chainId={row.chainId} /> : (
           <View className="flex-1 flex-row items-center gap-[8px] min-[640px]:gap-[12px]">
             <View aria-hidden className="h-[32px] w-[32px] shrink-0" />
             <View className="gap-[2px]">
@@ -103,9 +100,16 @@ const AssetRow = memo(function AssetRow({ row, columns, wideColumns, compact, gr
             </View>
           </View>
         )}
-        {compact && yieldMetric}
+        {compact && !phone && yieldMetric}
       </View>
-      {compact ? <CompactMetricGrid columns={gridColumns}>
+      {phone ? <>
+        <CompactMetricGrid columns={3} tight tracks="pool">
+          {tvl}
+          {columns.filter(column => column.key === 'deposited').map(metric)}
+          {yieldMetric}
+        </CompactMetricGrid>
+        <CompactMetricGrid columns={3} tight tracks="pool">{columns.filter(column => column.key !== 'deposited').map(metric)}</CompactMetricGrid>
+      </> : compact ? <CompactMetricGrid columns={gridColumns}>
         {tvl}{columns.map(metric)}
       </CompactMetricGrid> : <View className="flex-1 flex-row gap-[20px]">
         <View className="min-w-[80px] flex-1 basis-[80px]">{yieldMetric}</View>
@@ -212,7 +216,7 @@ export function StatsAssetCards({ stats, clipOffscreen }: { stats: GlobalStatist
   // Keep dropdowns free to extend past their rows while open.
   const clipRows = clipOffscreen && !filterOpen && openColumn === null;
   const header = (
-    <View className={`z-[99999] ${CARD_TOOLBAR_ROW} min-h-[62px] justify-between gap-[10px] overflow-visible ${CARD_CONTENT_INSET} pt-[14px] pb-[10px]`}>
+    <View className={`z-[99999] ${CARD_TOOLBAR_ROW} min-[541px]:min-h-[62px] justify-between gap-[10px] overflow-visible ${CARD_CONTENT_INSET} pt-[14px] pb-0 min-[541px]:pb-[10px]`}>
       <View className="flex-row items-baseline gap-[6px]">
         <CardTitle>Pools</CardTitle>
         {loadingDirectory ? <View aria-hidden accessibilityElementsHidden importantForAccessibility="no-hide-descendants"><Skeleton width={20} height={20} /></View> : !(error && assets.length === 0) && <CardCount>{rows.length}</CardCount>}
@@ -265,7 +269,7 @@ export function StatsAssetCards({ stats, clipOffscreen }: { stats: GlobalStatist
       {/* Below the header's stacking context, so the row borders cannot paint
           over an open Chain menu (DROPDOWN_ZINDEX_PATTERN.md §6). */}
       <View removeClippedSubviews={clipRows} className="z-[1] pb-[8px]">
-        <PoolHeadings columns={wideColumns} filters={columnFilters} open={openColumn} onOpen={value => { setFilterOpen(false); setOpenColumn(value); }} width={cardWidth} compact={compact} />
+        {viewport.width > SHEET_MAX_WIDTH && <PoolHeadings columns={wideColumns} filters={columnFilters} open={openColumn} onOpen={value => { setFilterOpen(false); setOpenColumn(value); }} width={cardWidth} compact={compact} />}
         {rows.length === 0 && !isAssetsLoading ? (
           <View className="p-[20px]">
             <SupportingText size="small" muted>

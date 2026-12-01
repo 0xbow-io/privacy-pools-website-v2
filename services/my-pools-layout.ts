@@ -1,4 +1,4 @@
-/** Breakpoints refer to the outer card, never the browser window. */
+/** Card padding uses outer width. Transaction tracks and breakpoints use inner width. */
 export const MY_POOLS_TABLE_WIDTH = 800;
 export const MY_POOLS_BALANCE_METRICS_WIDTH = 640;
 // Below this width the amount column cannot fit both marked swap legs and their arrow.
@@ -38,7 +38,11 @@ export function myPoolsMenuPlacement({ x, y, anchorWidth, anchorHeight, viewport
 }
 
 /** Give wide summaries room for a pair of token amounts without crowding actions. */
-export const myPoolsSummaryAmountWidth = (width: number) => width >= 440 ? Math.floor(width * 0.50) : width >= 380 ? 132 : 108;
+export const myPoolsSummaryAmountWidth = (width: number) => {
+  const track = width >= 440 ? Math.floor(width * 0.50) : Math.min(160, Math.floor(width * (width < 320 ? 0.47 : 0.46)));
+  // Take the menu clearance from the amount track to preserve the transaction text guide.
+  return width < 320 ? Math.max(126, track - 12) : track - 18;
+};
 
 /** Give a swap its own line when two marked amounts and a spaced arrow cannot share the summary column. */
 export const myPoolsSwapNeedsOwnLine = (width: number) => width < MY_POOLS_SUMMARY_WIDTH && myPoolsSummaryAmountWidth(width) < 244;

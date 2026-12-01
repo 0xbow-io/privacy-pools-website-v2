@@ -104,15 +104,15 @@ export function LedgerTimestamp({ date, time, testID }: { date: string; time: st
   </View>;
 }
 
-export function LedgerAmount({ icon, amount, usd, hint, intrinsic = false, compact = false }: { compact?: boolean; icon?: ReactNode; amount: string; usd: string; hint?: ReactNode; intrinsic?: boolean }) {
-  return <View className={`min-w-0 flex-row items-center ${compact ? 'gap-[4px]' : 'gap-[8px]'} ${intrinsic ? 'shrink' : 'flex-1'}`}>
-    {icon && <View className="shrink-0">{icon}</View>}
-    <View className={`min-w-0 gap-[3px] ${intrinsic ? 'shrink' : 'flex-1'}`}>
+export function LedgerAmount({ icon, amount, usd, hint, intrinsic = false, compact = false, summaryColumn = false }: { summaryColumn?: boolean; compact?: boolean; icon?: ReactNode; amount: string; usd: string; hint?: ReactNode; intrinsic?: boolean }) {
+  return <View className={`min-w-0 flex-row items-center ${compact ? 'gap-[4px]' : 'gap-[8px]'} ${summaryColumn ? 'max-[540px]:left-[4px] max-[540px]:gap-[8px] max-[540px]:w-full' : ''} ${intrinsic ? 'shrink' : 'flex-1'}`}>
+    {icon && <View className={summaryColumn ? "shrink-0 max-[540px]:self-start" : "shrink-0"}>{icon}</View>}
+    <View className={`min-w-0 gap-[3px] ${summaryColumn ? 'max-[540px]:grow max-[540px]:items-start' : ''} ${intrinsic ? 'shrink' : 'flex-1'}`}>
       <View className="flex-row items-center gap-[4px]">
-        <Text className={`shrink ${transactionValueType}`}><FigureText text={amount} /></Text>
+        <Text className={`shrink ${transactionValueType} ${summaryColumn ? 'max-[540px]:leading-[24px] min-[375px]:max-[540px]:text-[15px]' : ''}`}><FigureText text={amount} /></Text>
         {hint}
       </View>
-      <SupportingText size="small"><FigureText text={splitLoadingFigures(amount).length > 1 ? '…' : usd} /></SupportingText>
+      <SupportingText size="small" className={summaryColumn ? 'min-[375px]:max-[540px]:text-[13px]' : ''}><FigureText text={splitLoadingFigures(amount).length > 1 ? '…' : usd} /></SupportingText>
     </View>
   </View>;
 }
@@ -131,8 +131,8 @@ export function AssetValue({ value, quantity, hint, loadingLabel, dense = false,
 }
 
 /** Metric headings keep the same readable type and optional independent hint. */
-export function MetricLabel({ children, hint, hintLabel, testID, dense = false }: { children: string; hint?: string; hintLabel?: string; testID?: string; dense?: boolean }) {
-  const text = <Text className={`font-pp-sans ${dense ? 'text-[13px] min-[640px]:text-[14px]' : 'text-[13px] min-[640px]:text-[15px]'} leading-[20px] text-text-secondary`}>{children}</Text>;
+export function MetricLabel({ children, hint, hintLabel, testID, sectionHeading = false, dense = false }: { children: string; hint?: string; hintLabel?: string; testID?: string; sectionHeading?: boolean; dense?: boolean }) {
+  const text = <Text className={`${sectionHeading ? 'font-pp-sans-medium text-[14px]' : dense ? 'font-pp-sans text-[13px] min-[640px]:text-[14px]' : 'font-pp-sans text-[13px] min-[640px]:text-[15px]'} leading-[20px] text-text-secondary`}>{children}</Text>;
   if (!hint) return text;
   return <View className="flex-row items-center gap-[6px]">
     {text}
@@ -140,12 +140,18 @@ export function MetricLabel({ children, hint, hintLabel, testID, dense = false }
   </View>;
 }
 
-/** Equal-width cells keep the same column starts even when the last row is incomplete. */
-export function CompactMetricGrid({ children, columns = 2 }: { children: ReactNode; columns?: 2 | 3 }) {
+/** Shared tracks keep the same column starts even when the last row is incomplete. */
+const compactTracks = {
+  equal: ['flex-1', 'flex-1', 'flex-1'],
+  balance: ['flex-1', 'w-[80px] min-[541px]:w-[70px]', 'flex-1 min-[390px]:min-w-[110px]'],
+  pool: ['flex-[1.16]', 'flex-[1.16]', 'flex-[0.68]'],
+} as const;
+
+export function CompactMetricGrid({ children, columns = 2, tight = false, tracks = 'equal' }: { children: ReactNode; columns?: 2 | 3; tight?: boolean; tracks?: keyof typeof compactTracks }) {
   const metrics = Children.toArray(children);
   return <View testID="compact-metric-grid" className="w-full gap-[12px] min-[640px]:gap-[20px]">
-    {metrics.map((_, index) => index % columns === 0 && <View key={index} className="flex-row items-start gap-[12px]">
-      {Array.from({ length: columns }, (_, column) => <View key={column} className="min-w-0 flex-1">
+    {metrics.map((_, index) => index % columns === 0 && <View key={index} className={`flex-row items-start ${tight ? 'gap-[6px]' : 'gap-[12px]'}`}>
+      {Array.from({ length: columns }, (_, column) => <View key={column} className={`min-w-0 ${compactTracks[tracks][column]}`}>
         {metrics[index + column]}
       </View>)}
     </View>)}
@@ -155,9 +161,9 @@ export function CompactMetricGrid({ children, columns = 2 }: { children: ReactNo
 /** Group each label with its value more tightly on phone and tablet screens. */
 export const metricStackGap = 'gap-[2px] min-[640px]:gap-[4px] min-[1024px]:gap-[6px]';
 
-export function MetricStack({ label, hint, align = 'start', testID, children }: { label: string; hint?: string; align?: 'start' | 'end'; testID?: string; children: ReactNode }) {
+export function MetricStack({ label, hint, twoLineLabel = false, align = 'start', testID, children }: { label: string; hint?: string; twoLineLabel?: boolean; align?: 'start' | 'end'; testID?: string; children: ReactNode }) {
   return <View testID={testID} className={`min-w-0 ${metricStackGap} ${align === 'end' ? 'items-end' : ''}`}>
-    {Boolean(label) && <MetricLabel hint={hint}>{label}</MetricLabel>}
+    {Boolean(label) && (twoLineLabel ? <View className="min-h-[40px]"><MetricLabel hint={hint}>{label}</MetricLabel></View> : <MetricLabel hint={hint}>{label}</MetricLabel>)}
     {children}
   </View>;
 }
@@ -165,24 +171,25 @@ export function MetricStack({ label, hint, align = 'start', testID, children }: 
 function MetricPlaceholder({ label, prominent, compact }: { label: string; prominent: boolean; compact: boolean }) {
   const height = prominent ? 'h-[38px] min-[640px]:h-[48px]' : compact
     ? 'h-[22px] min-[640px]:h-[24px]' : 'h-[28px] min-[640px]:h-[34px]';
-  return <Skeleton width={120} className={height} accessibilityLabel={label ? `${label} loading` : 'Loading value'} />;
+  return <Skeleton width={120} className={`max-w-full ${height}`} accessibilityLabel={label ? `${label} loading` : 'Loading value'} />;
 }
 
 /** Shared financial hierarchy; callers own meaning, formatting and loading truth. */
-export function FinancialMetric({ label, value, detail, reserveDetail = false, loading = false, detailLoading = loading || splitLoadingFigures(value ?? '').length > 1, prominent = false, compact = false, align = 'start', hint, valueHint, testID }: {
-  label: string; value: string | null; detail?: ReactNode; reserveDetail?: boolean; loading?: boolean; detailLoading?: boolean; prominent?: boolean; compact?: boolean; align?: 'start' | 'end'; hint?: string; valueHint?: ReactNode; testID?: string;
+export function FinancialMetric({ label, value, emptyValue = 'Unavailable', detail, reserveDetail = false, loading = false, detailLoading = loading || splitLoadingFigures(value ?? '').length > 1, prominent = false, compact = false, denseValue = false, compactStatus = false, twoLineLabel = false, align = 'start', hint, valueHint, testID }: {
+  label: string; value: string | null; emptyValue?: string; detail?: ReactNode; reserveDetail?: boolean; loading?: boolean; detailLoading?: boolean; prominent?: boolean; compact?: boolean; denseValue?: boolean; compactStatus?: boolean; twoLineLabel?: boolean; align?: 'start' | 'end'; hint?: string; valueHint?: ReactNode; testID?: string;
 }) {
-  const displayValue = value == null || value === '—' ? 'Unavailable' : value;
+  const missing = value == null || value === '—';
+  const displayValue = missing ? emptyValue : value;
   const regularValueType = displayValue === 'Unavailable'
     ? 'text-[16px] leading-[28px] min-[640px]:leading-[34px]'
     : 'text-[22px] leading-[28px] min-[640px]:text-[26px] min-[640px]:leading-[34px]';
   const figure = loading ? <MetricPlaceholder label={label} prominent={prominent} compact={compact} />
-    : <Text className={`${prominent ? 'text-[32px] leading-[38px] min-[640px]:text-[40px] min-[640px]:leading-[48px]' : compact ? ledgerValueType : regularValueType} shrink ${prominent ? 'font-pp-sans-semi-bold' : 'font-pp-sans-medium'} text-text ${align === 'end' ? 'text-right' : ''}`}><FigureText text={displayValue} /></Text>;
+    : <Text className={`${prominent ? 'text-[32px] leading-[38px] min-[640px]:text-[40px] min-[640px]:leading-[48px]' : compactStatus && displayValue === 'Unavailable' ? 'text-[14px] leading-[22px]' : denseValue ? 'text-[15px] leading-[21px]' : compact ? ledgerValueType : regularValueType} shrink ${prominent ? 'font-pp-sans-semi-bold' : 'font-pp-sans-medium'} text-text ${align === 'end' ? 'text-right' : ''}`}>{missing ? emptyValue : <FigureText text={displayValue} />}</Text>;
   const valueLine = valueHint && !loading ? <View className={`flex-row flex-wrap items-center gap-[6px] ${align === 'end' ? 'justify-end' : ''}`}>
     {figure}{valueHint}
   </View> : figure;
   const showDetail = Boolean(detail) && (detailLoading || detail !== '—');
-  return <MetricStack testID={testID} label={label} hint={hint} align={align}>
+  return <MetricStack twoLineLabel={twoLineLabel} testID={testID} label={label} hint={hint} align={align}>
     {showDetail || reserveDetail ? <View className={`min-w-0 gap-[2px] ${align === 'end' ? 'items-end' : ''}`}>
       {valueLine}
       <Text aria-hidden={!showDetail || undefined} className={`font-pp-sans ${prominent ? 'text-[16px] leading-[22px] min-[640px]:text-[20px] min-[640px]:leading-[28px]' : compact ? ledgerDetailType : ledgerValueType} text-text-secondary ${align === 'end' ? 'text-right' : ''}`}>{!showDetail ? ' ' : detailLoading ? <FigureText text="…" /> : typeof detail === 'string' ? <FigureText text={detail} /> : detail}</Text>

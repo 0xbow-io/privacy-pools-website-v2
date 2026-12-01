@@ -17,9 +17,9 @@ import { ClearFiltersButton } from '@/components/ui/clear-filters-button';
 import { AppIcon } from '@/components/ui/app-icon';
 import { MY_POOLS_PAGE_SIZE, transactionPage } from '@/services/my-pools-pagination';
 import { LedgerFilterButton } from '@/components/ui/ledger-header';
-import { MY_POOLS_TABLE_WIDTH, MY_POOLS_SUMMARY_WIDTH } from '@/services/my-pools-layout';
+import { MY_POOLS_SUMMARY_WIDTH } from '@/services/my-pools-layout';
 import { PoolAssetLink } from './pool-asset-link';
-import { MyPoolsSwapAmounts, MyPoolsColumnFilters, MyPoolsTransactionRow } from '@/components/pools/my-pools-card-layout';
+import { myPoolsCardPadding, MyPoolsSwapAmounts, MyPoolsColumnFilters, MyPoolsTransactionRow } from '@/components/pools/my-pools-card-layout';
 import { cardAmount, myPoolsTransactionTitle, receiptClaimAvailable, transactionFundsStatus, transactionLedgerStatus, transactionParty, transactionPrivacyRoute } from '@/services/my-pools-display';
 import { formatUnits } from 'viem';
 // RULE (Pat 2026-10-21): underlying is DISPLAY ONLY. All maths, MAX,
@@ -684,7 +684,7 @@ export function TransactionDetailModal({ tx, onClose, onCloseForAction, actions,
           ) : (
           <View className="flex-row items-center gap-[12px]">
             <PoolAssetLink asset={tx.asset} chainId={tx.chainId} beforeNavigate={onCloseForAction ?? onClose}>
-              <AssetChainMark asset={tx.asset} chain={tx.chain} chainId={tx.chainId} size={48} />
+              <AssetChainMark asset={tx.asset} chain={tx.chain} chainId={tx.chainId} size={compactPair ? 32 : 48} />
             </PoolAssetLink>
             <AssetValue align="left" quantity={cardAmount(headerAmount)} value={cardAmount(headerUsd || '')} />
           </View>
@@ -930,8 +930,12 @@ export function Transactions({
   // to the window width outside a panel shell (Classic pools page).
   const availableWidth = useLayoutWidth();
   const { width: measuredCardWidth, ref: cardRef, onLayout: measureCard } = useMeasuredWidth(layoutWidth || availableWidth);
-  const narrowCard = measuredCardWidth <= 320;
-  const width = ledgerCard ? measuredCardWidth - (narrowCard ? 24 : 48) : layoutWidth ?? availableWidth;
+  const cardPadding = measuredCardWidth < MY_POOLS_SUMMARY_WIDTH
+    ? myPoolsCardPadding(measuredCardWidth)
+    : { pixels: 24, className: 'px-[24px]' };
+  const parentWidth = layoutWidth ?? availableWidth;
+  const width = ledgerCard ? measuredCardWidth - 2 * cardPadding.pixels
+    : personalLedger ? parentWidth - 2 * myPoolsCardPadding(parentWidth).pixels : parentWidth;
   const { data, activityUnavailable } = usePools();
   // Live USDC-per-ppUSDC: a share row prints the USDC it is worth, share named in a hint.
   const { rateFor } = useShareRates();
@@ -1374,7 +1378,7 @@ export function Transactions({
   return (<>
     <Card
       noPadding
-      className={ledgerCard ? `z-[80] ${narrowCard ? 'px-[12px]' : 'px-[24px]'} pt-[14px] pb-[8px]` : "z-[80]"}
+      className={ledgerCard ? `z-[80] ${cardPadding.className} pt-[14px] pb-[8px]` : "z-[80]"}
       ref={ledgerCard ? cardRef : undefined}
       onLayout={ledgerCard ? measureCard : undefined}
       // nw-keep(forwarded-style-contract): caller-last overflow:visible must beat Card's base
@@ -1741,8 +1745,6 @@ export function Transactions({
           const statusDescription = !swapRow && !isFullySpent && tx.fundsState && tx.fundsReason && tx.fundsState !== 'ready'
             ? `${ledgerStatus?.label}. ${FUNDS_REASON_COPY[tx.fundsReason]}`
             : ledgerStatus?.label;
-          // Counterparty · date · time on one subdued line, dot-separated.
-          //
           // A transfer WE sent has its payee written down locally, in one of two
           // places: the Send flow stamps sent-transfers, and paying a payment
           // request stamps paid-requests. Reading only the first showed "?" on
@@ -1772,10 +1774,10 @@ export function Transactions({
           const counterparty = tx.type === 'Transfer'
             ? (transferPayee ? shortAddr(transferPayee) : '')
             : tx.fullAddress ? shortAddr(tx.fullAddress) : tx.address;
-          // Formatted from the raw time, like Payment Requests: "Oct 6 · 00:16".
           const rowDate = tx.timestamp > 0 ? formatShortDate(tx.timestamp) : '';
           const rowTime = formatShortTime(tx.timestamp);
-          const metaLine = [counterparty, rowDate, rowTime].filter(Boolean).join(' \u00B7 ');
+          const dateTime = [rowDate, rowTime].filter(Boolean).join(' ');
+          const metaLine = [counterparty, dateTime].filter(Boolean).join(' \u00B7 ');
 
           // Token amount leads, fiat sits underneath it.
           //
@@ -1865,10 +1867,10 @@ export function Transactions({
             const canExit = (incomingInScope && incoming.canExit) || (depositTx.status === 'completed' || depositTx.status === 'pending' || depositTx.fundsState === 'at_risk') && !isFullySpent && isMine;
             // The note backup is the EVM account export; a Stellar note is not in it.
             const canExportNote = isMine && depositTx.type === 'Deposit' && depositTx.chainId !== STELLAR_TESTNET_ID;
-            return buildMenuItems(tx, { canWithdraw, canExit, canExportNote }, depositTx);
+            return buildMenuItems(tx, { canWithdraw, canExit, canExportNote }, depositTx, rowKey);
           };
           if (phoneRows) {
-            const detailActions = () => rowMenuItems().filter((item) => item.key !== 'view' && item.key !== 'explorer');
+            const detailActions = () => rowMenuItems().filter((item) => item.key !== 'view' && item.key !== 'explorer' && !(myPoolsLayout && item.key === 'origin'));
             rowActions.set(`row:${rowKey}`, detailActions);
             if (tx.txHash && !rowActions.has(`tx:${tx.txHash.toLowerCase()}`)) rowActions.set(`tx:${tx.txHash.toLowerCase()}`, detailActions);
           }
@@ -1886,9 +1888,8 @@ export function Transactions({
             };
             const legs = pair && { from: leg(pair.from, pair.fromApprox), to: leg(pair.to, !!tx.receivedAs) };
             const summary = width < MY_POOLS_SUMMARY_WIDTH;
-            const contentWidth = ledgerCard ? width : width - 2 * (width < 320 ? 14 : width < MY_POOLS_TABLE_WIDTH ? 22 : 32);
-            const amount = legs ? <MyPoolsSwapAmounts width={width} contentWidth={contentWidth} {...legs} /> : <LedgerAmount compact={summary} icon={summary
-              ? <TokenNetworkIcon symbol={tx.asset} chainId={tx.chainId} size={width < 440 ? 18 : 24} />
+            const amount = legs ? <MyPoolsSwapAmounts width={width} {...legs} /> : <LedgerAmount summaryColumn={summary} intrinsic={summary} compact={summary} icon={summary
+              ? <TokenNetworkIcon symbol={tx.asset} chainId={tx.chainId} size={24} />
               : <PoolAssetLink asset={tx.asset} chainId={tx.chainId} />} amount={cardAmount(rowTokenText)} usd={cardAmount(rowUsdText)} />;
             const route = transactionPrivacyRoute(tx);
             const localPayee = scopeTab === 'mine' && tx.type === 'Transfer' ? rowPayee(tx.txHash) ?? (keysReady && direction === 'out' ? provisionalPayee(tx.chainId, tx.tokenAddress, data.transactOutputsByTx?.get(tx.txHash.toLowerCase())) : null)
@@ -1931,11 +1932,10 @@ export function Transactions({
                         // Private counterparty: the shield stands in for the
                         // address, followed by the date/time as usual.
                         if (counterpartyPrivate) {
-                          const rest = [rowDate, rowTime].filter(Boolean).join(' · ');
                           return (
                             <>
                               <AppIcon name="shield-check" size={11} color={colors.textMuted} />
-                              {rest ? ` · ${rest}` : ''}
+                              {dateTime ? ` · ${dateTime}` : ''}
                             </>
                           );
                         }
@@ -1943,7 +1943,6 @@ export function Transactions({
                           ? (transferPayee ?? null)
                           : (tx.fullAddress || null);
                         if (!counterpartyFull || !counterparty) return metaLine;
-                        const rest = [rowDate, rowTime].filter(Boolean).join(' · ');
                         return (
                           <>
                             <AddressWithExplorer
@@ -1951,7 +1950,7 @@ export function Transactions({
                               full={counterpartyFull}
                               href={getExplorerAddressUrl(tx.chainId, counterpartyFull)}
                             />
-                            {rest ? ` · ${rest}` : ''}
+                            {dateTime ? ` · ${dateTime}` : ''}
                           </>
                         );
                       })()}
@@ -2046,7 +2045,8 @@ export function Transactions({
     tx: Transaction,
     flags: { canWithdraw: boolean; canExit: boolean; canExportNote: boolean },
     /** The deposit the fund actions act on: the row itself, or a swap's output. */
-    depositTx: Transaction = tx,
+    depositTx: Transaction,
+    rowKey: string,
   ): TransactionRowMenuItem[] {
     // nw-keep(data-color): every menu-item `icon` below feeds a theme token (or the fixed exit-red
     // literal) into an AppIcon / SVG color prop — non-class sinks, no className path.
@@ -2055,7 +2055,7 @@ export function Transactions({
         key: 'view',
         label: 'View Details',
         icon: <AppIcon name="eye" size={16} color={colors.text} />,
-        onPress: () => openDetail(tx),
+        onPress: () => openDetail(tx, rowKey),
       },
       {
         key: 'explorer',

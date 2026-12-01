@@ -1,3 +1,4 @@
+import { InlineAction } from '@/components/ui/inline-action';
 import { PendingHoldings } from '@/components/ui/pending-holdings';
 import { useMeasuredWidth } from '@/hooks/use-measured-width';
 import { ACTION_CARD_LABEL_TYPE, COMPACT_INK_BUTTON, NEUTRAL_CONTROL_FACE } from '@/components/ui/action-card-styles';
@@ -105,8 +106,7 @@ export function MyPrivacyPools() {
   // chain the app is on, and a link built without it falls back to the default
   // chain — which the pool page then pins the whole app to.
   const { activeChainId, isSui, isStellar } = useChainRouter();
-  const balancePools = pools.filter(pool => !(Number(pool.pendingTokenExact) > 0 && Number(pool.balanceTokenExact) === 0));
-  const visiblePools = !isSui && !isStellar ? largestHoldings(balancePools, 5) : balancePools;
+  const fundedPools = pools.filter(pool => !(Number(pool.pendingTokenExact) > 0 && Number(pool.balanceTokenExact) === 0));
 
   const pendingPools = pools.filter(pool => Number(pool.pendingTokenExact) > 0);
   function holdingFigures(pool: MyPool) {
@@ -183,6 +183,20 @@ export function MyPrivacyPools() {
   ));
   const showClaim = noticeChainReady && claimCalloutVisible(registrationStatus, hasSpendable);
 
+  // The provider already sums active notes per network and token, separately
+  // from deposits awaiting approval. Reuse those valuations without counting a holding twice.
+  const needsRegistration = (pool: MyPool) => showClaim && pool.chainId === activeChainId && Number(pool.balanceTokenExact) > 0;
+  const registrationPools = fundedPools.filter(needsRegistration);
+  const balancePools = showClaim ? fundedPools.filter(pool => !needsRegistration(pool)) : fundedPools;
+  const visiblePools = !isSui && !isStellar ? largestHoldings(balancePools, 5) : balancePools;
+  function pendingRow(pool: MyPool, kind: 'registration' | 'approval') {
+    const { balanceText, balanceUsdText, pendingText, pendingUsdText } = holdingFigures(pool);
+    return { id: pool.id, symbol: pool.name, name: poolDisplayLabel(pool.name, pool.chainId), chainId: pool.chainId,
+      chain: getChainConfig(pool.chainId)?.displayName ?? String(pool.chainId),
+      quantity: kind === 'registration' ? balanceText : pendingText, usd: kind === 'registration' ? balanceUsdText : pendingUsdText,
+      onPress: () => router.push(getPoolRoute(pool.name, pool.chainId)) };
+  }
+
   // A SECOND, different question: do I hold value that is only reachable through
   // a receipt link?
   //
@@ -240,27 +254,6 @@ export function MyPrivacyPools() {
         <AccountUnlockNotice network={getChainConfig(sessionChainId)?.displayName ?? 'this network'} />
       ) : null}
       <FinishSetupBanner />
-      {showClaim && (
-        <View
-          testID="claim-callout"
-          className="flex-row items-center gap-[8px] rounded-inner border border-border-light bg-warning-bg px-[12px] py-[10px]"
-        >
-          {/* nw-keep(data-color): warning glyph color is a theme token into the AppIcon sink (no className path) */}
-          <AppIcon name="key-filled" size={14} color={colors.warning} />
-          <Text className="flex-1 font-pp-regular text-[12px] text-text">
-            {unanchoredWhileUnregistered
-              ? 'Funds received, saved in this tab only. Register to keep and spend them.'
-              : 'Funds received. Register this wallet to spend them.'}
-          </Text>
-          <Pressable
-            className={COMPACT_INK_BUTTON}
-            accessibilityRole="button"
-            onPress={() => openKeystoreRegistrationModal(REGISTER_TO_SPEND_OPTIONS)}
-          >
-            <Text className="font-pp-medium text-[12px] text-button-primary-text">{REGISTER_TO_SPEND_OPTIONS.primaryLabel}</Text>
-          </Pressable>
-        </View>
-      )}
       {showUnanchored && (
         <View
           testID="unanchored-callout"
@@ -353,15 +346,20 @@ export function MyPrivacyPools() {
             apy={isShareSymbol(pool.name) ? <MyPoolsAssetYield chainId={pool.chainId} tokenAddress={pool.tokenAddress} /> : null}
             earned={earned} />;
         })}
-        <PendingHoldings testID="balance-pending-summary" dense rows={pendingPools.map(pool => {
-          const { pendingText, pendingUsdText } = holdingFigures(pool);
-          return { id: pool.id, symbol: pool.name, name: poolDisplayLabel(pool.name, pool.chainId), chainId: pool.chainId,
-            chain: getChainConfig(pool.chainId)?.displayName ?? String(pool.chainId), quantity: pendingText, usd: pendingUsdText,
-            onPress: () => router.push(getPoolRoute(pool.name, pool.chainId)) };
-        })} />
+        <PendingHoldings testID="balance-pending-summary" dense
+          rows={pendingPools.map(pool => pendingRow(pool, 'approval'))}
+          registrationRows={registrationPools.map(pool => pendingRow(pool, 'registration'))}
+          headerAction={showClaim && <InlineAction compact panelLabel testID="claim-callout"
+            onPress={() => openKeystoreRegistrationModal(REGISTER_TO_SPEND_OPTIONS)}>
+            {REGISTER_TO_SPEND_OPTIONS.primaryLabel}
+          </InlineAction>}>
+          {unanchoredWhileUnregistered && <Text className="font-pp-sans text-[13px] leading-[18px] text-text-secondary">
+            Funds received, saved in this tab only. Register to keep and spend them.
+          </Text>}
+        </PendingHoldings>
       </Card>
       {!isSui && !isStellar && <View className="mt-[8px] flex-row flex-wrap items-center justify-end gap-[8px]">
-        {keysReady && sessionAddress && balancePools.length > 0 && <ConsolidationAction pools={balancePools.filter(pool => supportedEvmChainIds.includes(pool.chainId))}
+        {keysReady && sessionAddress && fundedPools.length > 0 && <ConsolidationAction pools={fundedPools.filter(pool => supportedEvmChainIds.includes(pool.chainId))}
           activeChainId={activeChainId} activeNotes={notes} owner={sessionAddress} onPress={openConsolidation} />}
         <Pressable accessibilityRole="button" accessibilityLabel="View portfolio" className={`directional-action ${NEUTRAL_CONTROL_FACE} gap-[6px]`} onPress={() => router.push('/portfolio')}>
           <Text className={`${ACTION_CARD_LABEL_TYPE} text-text`}>View portfolio</Text>
