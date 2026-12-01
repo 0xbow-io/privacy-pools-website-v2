@@ -112,7 +112,7 @@ export function ExploreTabBar({
                 onPress={() => onSelect(tab.key)}
                 className="group interaction-tab interaction-tab-dock h-full flex-1 basis-0 items-center justify-center rounded-control"
               >
-                <View pointerEvents="none" className={`dock-selection absolute inset-x-[2px] inset-y-[4px] rounded-control ${selected ? 'bg-selection-surface' : 'bg-transparent group-active:bg-selection-surface'}`} />
+                <View pointerEvents="none" className={`dock-selection absolute inset-0 rounded-control ${selected ? 'bg-selection-surface' : 'bg-transparent group-active:bg-selection-surface'}`} />
                 <AppIcon name={TAB_ICONS[tab.key]} size={18} color={color} />
                 <Text
                   numberOfLines={1}

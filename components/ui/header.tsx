@@ -483,6 +483,7 @@ export function Header({ overlay = false }: { overlay?: boolean }) {
     openImportPaymentRequestsModal();
   };
 
+  const tightHeader = width < 400 || (menuActive && width < 480);
   const accountLabel = displayAddress
     ? `${ensName ?? truncateAddress(displayAddress)}${keySession ? ' · key' : ''}`
     : '';
@@ -501,10 +502,10 @@ export function Header({ overlay = false }: { overlay?: boolean }) {
           // nw-keep(data-color): the current theme background at 82 percent opacity tints the glass.
           style={[NAVIGATION_GLASS, { backgroundColor: `${colors.background}D1` }]} />
       )}
-      <View className={`relative mx-auto h-full w-full max-w-[1280px] flex-row items-center justify-between overflow-visible ${width < 400 ? 'px-[16px]' : 'px-[20px]'} py-[16px]`}
+      <View className={`relative mx-auto h-full w-full max-w-[1280px] flex-row items-center justify-between overflow-visible ${menuActive && width < 360 ? 'px-[8px]' : tightHeader ? 'px-[16px]' : 'px-[20px]'} py-[16px]`}
         // nw-keep(platform-css): grid centers the nav on first paint, while allowing
         // asymmetric sides when the action cluster needs more room. No measurement pass.
-        style={Platform.OS === 'web' ? ({ display: 'grid', gridTemplateColumns: 'minmax(max-content, 1fr) auto minmax(max-content, 1fr)', columnGap: width < 400 ? 4 : 12 } as unknown as ViewStyle) : undefined}
+        style={Platform.OS === 'web' ? ({ display: 'grid', gridTemplateColumns: 'minmax(max-content, 1fr) auto minmax(max-content, 1fr)', columnGap: menuActive && width < 360 ? 0 : tightHeader ? 4 : 12 } as unknown as ViewStyle) : undefined}
       >
         <View
           className="shrink-0 flex-row items-center"
@@ -534,7 +535,7 @@ export function Header({ overlay = false }: { overlay?: boolean }) {
         {/* shrink-0: the flex nav must never squeeze the cluster — the actions
             are fixed affordances, the nav is the elastic one. */}
         <View
-          className={`z-[99999] shrink-0 flex-row items-center ${width < 400 ? 'gap-[4px]' : 'gap-[8px]'}`}
+          className={`z-[99999] shrink-0 flex-row items-center ${menuActive && width < 360 ? 'gap-[2px]' : tightHeader ? 'gap-[4px]' : 'gap-[8px]'}`}
           onLayout={Platform.OS !== 'web' ? (e) => setClusterWidth(Math.round(e.nativeEvent.layout.width)) : undefined}
           // nw-keep(platform-css): align the actions to the outer edge of the grid.
           style={Platform.OS === 'web' ? ({ justifySelf: 'end' } as unknown as ViewStyle) : undefined}
@@ -636,7 +637,7 @@ export function Header({ overlay = false }: { overlay?: boolean }) {
           )}
           <View className="relative z-[99999]">
             <Pressable
-              className={`${HEADER_CONTROL_FACE} relative z-[9999] interaction-surface py-[4px] ${menuActive ? 'gap-[8px] px-[10px]' : 'px-[14px]'}`}
+              className={`${HEADER_CONTROL_FACE} relative z-[9999] interaction-surface py-[4px] ${menuActive ? (tightHeader && (width < 360 || width >= 440) ? 'gap-[2px] px-[4px]' : 'gap-[8px] px-[10px]') : 'px-[14px]'}`}
               // Disconnected: skip the dropdown — it only ever held a
               // single "Connect Wallet" item, so go straight to the
               // picker. Connected: keep the dropdown (Copy / Sign Out).
@@ -651,16 +652,14 @@ export function Header({ overlay = false }: { overlay?: boolean }) {
             >
               {menuActive ? (
                 <>
-                  {displayAddress ? <AccountIdenticon address={displayAddress} /> : <View className="h-[20px] w-[20px] shrink-0" />}
-                  {width >= (Platform.OS === 'web' ? 480 : 400) && (
-                    <Text
-                      className={`text-[14px] text-text ${isCompact ? 'font-pp-sans-medium' : `${keySession ? 'w-[142px]' : 'w-[96px]'} ${ensName ? 'font-pp-sans-medium' : 'font-pp-mono'}`}`}
-                      numberOfLines={1}
-                      ellipsizeMode="tail"
-                    >
-                      {isCompact ? 'Actions' : accountLabel}
-                    </Text>
-                  )}
+                  {!isCompact && displayAddress && <AccountIdenticon address={displayAddress} />}
+                  <Text
+                    className={`text-[14px] text-text ${isCompact ? 'font-pp-sans-medium' : `${keySession ? 'w-[142px]' : 'w-[96px]'} ${ensName ? 'font-pp-sans-medium' : 'font-pp-mono'}`}`}
+                    numberOfLines={1}
+                    ellipsizeMode="tail"
+                  >
+                    {isCompact ? (displayAddress ? truncateAddress(displayAddress) : 'Account') : accountLabel}
+                  </Text>
                 </>
               ) : (
                 <Text className="max-w-[180px] font-pp-sans-medium text-[14px] text-text">

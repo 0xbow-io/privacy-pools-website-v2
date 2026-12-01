@@ -16,13 +16,15 @@ describe('mobile bottom bar hit targets', () => {
     expect(src).toContain('onPress={() => onSelect(tab.key)}');
   });
 
-  test('slots are equal width and their inset highlight cannot intercept taps', () => {
+  test('equal slots share the track inset and their highlight cannot intercept taps', () => {
     expect(src).toContain('flex-1 basis-0');
     const slot = src.slice(src.indexOf('<Pressable'), src.indexOf('</Pressable>'));
     const highlight = slot.indexOf('<View pointerEvents="none"');
     expect(highlight).toBeGreaterThan(-1);
     expect(slot.indexOf('<AppIcon')).toBeGreaterThan(highlight);
-    expect(slot).toContain('absolute inset-x-[2px] inset-y-[4px]');
+    expect(src).toContain('p-[4px] gap-[4px]');
+    expect(slot).toContain('dock-selection absolute inset-0');
+    expect(read('global.css')).toContain('.interaction-tab-dock::after { inset: 0; }');
     expect(slot).toContain('TAB_ICONS[tab.key]');
     expect(slot).not.toMatch(/translate|scale|-m[xlr]?-\[|marginHorizontal: -/);
   });
