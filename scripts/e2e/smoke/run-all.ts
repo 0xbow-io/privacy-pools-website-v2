@@ -14,7 +14,10 @@ import { spawn } from 'node:child_process';
 
 const DIR = new URL('.', import.meta.url).pathname;
 const filter = process.argv[2];
-const smokes = readdirSync(DIR).filter((f) => f.endsWith('.smoke.ts') && (!filter || f.includes(filter))).sort();
+// share-names takes about 6 minutes, about 3 times the next longest smoke, so starting it first ends the run sooner.
+const SLOWEST = 'share-names.smoke.ts';
+const found = readdirSync(DIR).filter((f) => f.endsWith('.smoke.ts') && (!filter || f.includes(filter))).sort();
+const smokes = [...found.filter((f) => f === SLOWEST), ...found.filter((f) => f !== SLOWEST)];
 if (smokes.length === 0) {
   console.log('no smokes to run');
   process.exit(0);
@@ -30,15 +33,23 @@ function run(file: string): Promise<[string, number]> {
     const child = spawn(runner, [`${DIR}${file}`], { env: process.env, stdio: ['ignore', 'pipe', 'pipe'] });
     child.stdout.on('data', (d) => out.push(d));
     child.stderr.on('data', (d) => out.push(d));
-    const timer = setTimeout(() => child.kill('SIGKILL'), TIMEOUT_MS);
-    child.on('close', (status, signal) => {
+    // SIGTERM lets Playwright close the Chrome it launched. SIGKILL follows if the smoke is still running 10 s later.
+    const timer = setTimeout(() => {
+      child.kill('SIGTERM');
+      setTimeout(() => child.kill('SIGKILL'), 10_000).unref();
+    }, TIMEOUT_MS);
+    let done = false;
+    const finish = (code: number, reason: string | number) => {
+      if (done) return;
+      done = true;
       clearTimeout(timer);
-      const code = status ?? 1;
       const secs = Math.round((Date.now() - started) / 1000);
       process.stdout.write(`\n===== ${file} =====\n${Buffer.concat(out).toString()}`);
-      console.log(`===== ${file}: ${code === 0 ? 'PASS' : `FAIL (${signal ?? code})`} in ${secs}s =====`);
+      console.log(`===== ${file}: ${code === 0 ? 'PASS' : `FAIL (${reason})`} in ${secs}s =====`);
       resolve([file, code]);
-    });
+    };
+    child.on('error', (err) => finish(1, err.message));
+    child.on('close', (status, signal) => finish(status ?? 1, signal ?? status ?? 1));
   });
 }
 
