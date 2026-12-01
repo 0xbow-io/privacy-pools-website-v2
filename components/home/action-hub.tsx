@@ -2361,13 +2361,27 @@ export function ActionHub({
     return true;
   }, [poolSheetOpen, poolSheetNetwork, poolSheetMode, shieldPools, shieldPool, chainId, isSui, isStellar, isFocused, selectChain, openPoolPageFor, tokenMeta.symbol, amount, withdrawInline, withdrawStep, reopenInlineFlow, transferInline, setToken, toast, data.myPools, identityMode]);
 
+  // A deep link can move focus while a native picker still covers the navigator.
+  // Close the departing screen's picker just as if its close button was pressed.
+  useEffect(() => navigation.addListener('blur', () => {
+    setTokenSheetOpen(false);
+    setPayNetwork(null);
+    setPoolSheetOpen(false);
+    setPoolSheetNetwork(null);
+    setRequestSheetOpen(false);
+    setRequestSheetNetwork(null);
+    setSwapOutSheetOpen(false);
+    setSwapOutSheetAllChains(false);
+  }), [navigation]);
+
   useEffect(() => {
+    if (!isFocused) return;
     // One host, three possible sheets — whichever picker the user just tapped
     // wins while open; the asset picker is the fallback.
     if (!publishSwapOutSheet() && !publishPoolSheet() && !publishRequestSheet()) publishTokenSheet();
     // Retract on unmount so a sheet can't outlive the hub that asked for it.
     return () => requestTokenSheet(null);
-  }, [publishTokenSheet, publishSwapOutSheet, publishPoolSheet, publishRequestSheet]);
+  }, [isFocused, publishTokenSheet, publishSwapOutSheet, publishPoolSheet, publishRequestSheet]);
   const tokenAddress = useMemo(() => {
     // Alchemy-picked pay tokens live outside the config registry — use their
     // own address; native resolves to undefined either way (useBalance path).
