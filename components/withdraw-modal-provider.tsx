@@ -227,7 +227,7 @@ import { decodeGasTopUpWei, formatGasTopUp } from '@/services/gas-top-up';
 import { setReceiveSetup } from '@/services/receive-setup';
 import { tokenAmountLabel, displayTokenSymbol, isShareSymbol, netSharesWei, presetChipLabel, previewReceiveFigure, shareReviewHeadline, swapRateText } from '@/services/share-display';
 import { sdkErrorText, type ErrorUnits } from '@/services/sdk-error-amounts';
-import { RelayFeeIncreasedError, relayWithdrawalWithFreshQuote } from '@/services/relayed-withdrawal';
+import { isThrottledWithdrawalSubmission, RelayFeeIncreasedError, relayWithdrawalWithFreshQuote } from '@/services/relayed-withdrawal';
 import { associationSetRootWatch } from '@/services/public-asp-cache';
 import {
   associationSetMovedPast,
@@ -4862,7 +4862,8 @@ export function WithdrawModalProvider({ children }: { children: React.ReactNode 
       // (DEV-400): the raw "HTTP 400 {...statusCode:400}" blob told the user
       // nothing about whose problem it was or whether funds moved.
       reportWithdrawError(
-        isRelayerOutOfGas(message) ? relayerOutOfGasMessage('withdrawal')
+        isThrottledWithdrawalSubmission(err, withdrawPhaseRef.current) ? relayerRateLimitedMessage('withdrawal')
+          : isRelayerOutOfGas(message) ? relayerOutOfGasMessage('withdrawal')
           : isRelayerFeeShort(message) ? relayerFeeShortMessage('withdrawal', message)
           : isUnknownKeystoreRoot(message) ? keystoreRootRefreshingMessage('withdrawal')
           : isPendingRelayBlocked(message) ? message

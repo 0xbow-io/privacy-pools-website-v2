@@ -44,6 +44,11 @@ export function isStaleAspRootRejection(error: unknown): boolean {
   return error instanceof Error && error.name === 'RelayerRejected' && mentionsInvalidAspRoot(error.message);
 }
 
+/** A 429 while waiting for a receipt can follow a broadcast. Only the relay POST's own refusal is safe to retry. */
+export function isThrottledWithdrawalSubmission(error: unknown, phase: string): boolean {
+  return phase === 'submit' && error instanceof Error && error.name === 'RelayerRejected' && /^HTTP 429\b/.test(error.message);
+}
+
 /**
  * Relay a plain withdrawal against a committed quote fetched right before the
  * proof, so the relayer's ~60 s commitment covers one proof, not two.

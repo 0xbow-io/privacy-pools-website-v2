@@ -25,6 +25,7 @@ import {
   selectToken, awaitNativeDeposit, openTransactionDetail, accountNotes, waitForApprovedDeposit, waitForInitialDiscovery,
 } from './lib';
 import { fixtureBarrier } from './fixture-barrier';
+import { relayerRateLimitedMessage } from '../../services/transfer-outcome';
 import { canRetryExpiredWithdrawal } from './withdrawal-retry';
 import { DISCOVERY_GRID, PRICE_GRID, phaseShift } from './window-phase';
 import { collectJourneySecrets, resolveHosts, runNetworkPrivacyGate, reportJourneyPrivacy, type TimingWindow } from './privacy-gate';
@@ -329,7 +330,7 @@ async function doShield(p: Page, requested: string): Promise<string | null> {
  * balance can only move one way. E2E_WITHDRAW_TO overrides it, and CI's drain
  * sends the leftovers to the mother instead.
  */
-async function doWithdraw(p: Page, requested: string, capRetriesLeft = 1, quoteRetriesLeft = 2): Promise<boolean> {
+async function doWithdraw(p: Page, requested: string, capRetriesLeft = 1, refusalRetriesLeft = 2): Promise<boolean> {
   const amt = capped(requested, 'withdrawal');
   const to = (process.env.E2E_WITHDRAW_TO as `0x${string}` | undefined) ?? acct.address;
   if (!(await tab(p, 'Withdraw'))) { record('withdraw', false, 'Withdraw tab never became active'); return false; }
@@ -403,11 +404,20 @@ async function doWithdraw(p: Page, requested: string, capRetriesLeft = 1, quoteR
     /Withdrawal confirmed|transaction reverted|Withdrawal failed|Withdrawal outcome unknown|most you can withdraw right now is/i,
     900_000,
   );
-  if (canRetryExpiredWithdrawal(panel ?? '') && quoteRetriesLeft > 0) {
+  // Only the live error notice can authorize a retry. Page text also includes
+  // debug logs from earlier operations, which cannot establish this outcome.
+  const rateLimitNotice = p.getByRole('alert').getByText(relayerRateLimitedMessage('withdrawal'), { exact: true });
+  if (refusalRetriesLeft > 0 && await rateLimitNotice.isVisible() && !/Withdrawal confirmed|outcome unknown|transaction reverted/i.test(panel ?? '')) {
+    console.log('  the relayer refused this withdrawal before broadcast; waiting a minute before a fresh review');
+    await sleep(60_000);
+    if (!(await rateLimitNotice.isVisible()) || !(await clickButton(p, 'Try Again'))) throw new Error('The withdrawal refusal is no longer actionable');
+    return doWithdraw(p, requested, capRetriesLeft, refusalRetriesLeft - 1);
+  }
+  if (canRetryExpiredWithdrawal(panel ?? '') && refusalRetriesLeft > 0) {
     console.log('  quote expired before submission; accepting the explicit fresh-quote retry');
     if (!(await clickButton(p, 'Try Again'))) throw new Error('Expired quote did not offer Try Again');
     await sleep(2000);
-    return doWithdraw(p, requested, capRetriesLeft, quoteRetriesLeft - 1);
+    return doWithdraw(p, requested, capRetriesLeft, refusalRetriesLeft - 1);
   }
   // A balance split across many small deposits caps a single withdrawal (up to
   // 5 notes from ONE deposit), and the app says exactly what that cap is. The
@@ -431,7 +441,7 @@ async function doWithdraw(p: Page, requested: string, capRetriesLeft = 1, quoteR
     }
     await clickButton(p, 'Try Again');
     await sleep(2000);
-    return doWithdraw(p, retry, capRetriesLeft - 1, quoteRetriesLeft);
+    return doWithdraw(p, retry, capRetriesLeft - 1, refusalRetriesLeft);
   }
   if (!/Withdrawal confirmed/i.test(panel ?? '')) {
     record('withdraw', false, (await cardError(p)) ?? 'withdrawal did not report success; no payout polling or resubmission');
