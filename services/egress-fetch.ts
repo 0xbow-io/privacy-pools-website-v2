@@ -22,15 +22,15 @@ export function configuredEgressPath(party: EgressParty, baseUrl: string, url: s
 
 // Priorities follow fixed public resources across all configured chains. The
 // deposit facts and event snapshot can settle direct deposits before history.
-// The activity feed's later pages count as history too. Behind the ~100
-// requests of a page load, prod Ethereum's full list took 26 s to arrive.
+// The activity feed's first page is queued at page load, so it leaves early as ordinary traffic. Its
+// later pages go with the basis, because otherwise they wait behind every rate-history request.
 function accountingPriority(path: string) {
   const [pathname, query] = path.split('?');
   if (pathname === '/global/public/entrypoints' || pathname.endsWith('/public/yield-deposits')) return 'basis';
   const params = new URLSearchParams(query);
   if (pathname.endsWith('/public/event-snapshot/payload') && params.get('include') === 'deposits,transacts,ragequits,notes') return 'basis';
   if (pathname.endsWith('/public/ppusdc-rate-history') && params.has('asset')) return 'history';
-  if (pathname === '/global/public/events') return 'history';
+  if (pathname === '/global/public/events' && params.get('page') !== '1') return 'basis';
   return 'ordinary';
 }
 
