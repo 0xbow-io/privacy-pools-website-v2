@@ -3,6 +3,8 @@
 // privacypools.com, the v1 site on v1.privacypools.com.
 // Plain module (no react-native import) so bun tests can load it.
 
+export const SITE_BUILDER = { name: '0xbow', url: 'https://0xbow.io' } as const;
+
 export const DEFAULT_APP_ORIGIN = 'https://privacypools.com';
 export const DEFAULT_V1_URL = 'https://v1.privacypools.com';
 

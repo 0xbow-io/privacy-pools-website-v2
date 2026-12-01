@@ -1,3 +1,4 @@
+import { optionLabelColor } from '@/components/ui/menu-controls';
 import React, { useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 
@@ -62,17 +63,17 @@ export function ShieldElsewherePanel({
             return (
               <View
                 key={row.chainId}
-                className={`flex-row flex-wrap items-center gap-x-[10px] gap-y-[6px] border-t border-border-light px-[12px] py-[10px] ${disabled ? 'opacity-50' : 'opacity-100'}`}
+                className="flex-row flex-wrap items-center gap-x-[10px] gap-y-[6px] border-t border-border-light px-[12px] py-[10px]"
                 testID={`hub-shield-elsewhere-row-${row.chainId}`}
                 accessibilityState={{ disabled }}
               >
                 <ChainLogo chain={chainLogoChainFor(row.chainId)} size={18} testnetLabel={false} />
                 <View className="min-w-[140px] flex-1 gap-[1px]">
-                  <Text className="font-pp-sans-medium text-[13px] text-text" numberOfLines={1}>{row.chainName}</Text>
+                  <Text className={`font-pp-sans-medium text-[13px] ${optionLabelColor(disabled)}`} numberOfLines={1}>{row.chainName}</Text>
                   <Text className="font-pp-sans text-[11.5px] text-text-muted" numberOfLines={2}>
                     {disabled
                       ? row.disabledReason
-                      : `${row.feeUsd === null ? 'Fee estimate unavailable' : `~${usd(row.feeUsd)} est. to shield`}${walletUsd === null ? '' : ` · Wallet ${usd(walletUsd)}`}`}
+                      : `${row.feeUsd === null ? 'Fee estimate unavailable' : `${usd(row.feeUsd)} est. to shield`}${walletUsd === null ? '' : ` · Wallet ${usd(walletUsd)}`}`}
                   </Text>
                 </View>
                 {!disabled && (
@@ -87,7 +88,7 @@ export function ShieldElsewherePanel({
                         accessibilityRole="button"
                         accessibilityLabel={`Shield as ${displayTokenSymbol(pool.symbol)} on ${row.chainName}`}
                         testID={`hub-shield-elsewhere-pick-${row.chainId}-${pool.symbol}`}
-                        className="rounded-full border border-border px-[10px] py-[4px] active:bg-primary-soft"
+                        className="interaction-control rounded-control border border-border px-[10px] py-[4px]"
                       >
                         <Text className="font-pp-sans-medium text-[12px] text-text">{displayTokenSymbol(pool.symbol)}</Text>
                       </Pressable>

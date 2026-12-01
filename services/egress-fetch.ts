@@ -20,6 +20,20 @@ export function configuredEgressPath(party: EgressParty, baseUrl: string, url: s
   }
 }
 
+// Priorities follow fixed public resources across all configured chains. The
+// deposit facts and event snapshot can settle direct deposits before history.
+// The activity feed's first page is queued at page load, so it leaves early as ordinary traffic. Its
+// later pages go with the basis, because otherwise they wait behind every rate-history request.
+function accountingPriority(path: string) {
+  const [pathname, query] = path.split('?');
+  if (pathname === '/global/public/entrypoints' || pathname.endsWith('/public/yield-deposits')) return 'basis';
+  const params = new URLSearchParams(query);
+  if (pathname.endsWith('/public/event-snapshot/payload') && params.get('include') === 'deposits,transacts,ragequits,notes') return 'basis';
+  if (pathname.endsWith('/public/ppusdc-rate-history') && params.has('asset')) return 'history';
+  if (pathname === '/global/public/events' && params.get('page') !== '1') return 'basis';
+  return 'ordinary';
+}
+
 /** The same transport is used in production and tests; clocks can be injected. */
 export function createEgressFetch(
   backoff = createAspBackoff(),
@@ -77,7 +91,9 @@ export function createEgressFetch(
       return send(url, { ...init, headers, redirect: 'error', credentials: 'omit', referrerPolicy: 'no-referrer' });
     };
     // Policy first, backoff before queueing, and again at the actual send.
-    const response = await (party === 'asp' ? pacer.run(dispatch, init.signal) : dispatch());
+    const response = await (party === 'asp'
+      ? pacer.run(dispatch, init.signal, intent ? 'ordinary' : accountingPriority(path))
+      : dispatch());
     if (party === 'asp' && !probe) {
       if (await responseIsRateLimit(response)) backoff.recordRateLimited(sentAt);
       else if (response.ok) backoff.recordSuccess(sentAt);

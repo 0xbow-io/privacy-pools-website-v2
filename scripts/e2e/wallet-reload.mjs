@@ -13,7 +13,7 @@ try {
       window.marketingFrames = 0;
       const sample = () => {
         const story = document.querySelector('[data-testid="front-page"]');
-        const hero = [...document.querySelectorAll('h1')].find(element => element.textContent.includes('Privacy for public chains.'));
+        const hero = document.querySelector('#landing-document h1, h1.hero-heading');
         const visibleHero = hero && !hero.closest('[aria-hidden="true"]') && hero.getBoundingClientRect().height > 0;
         if (story?.getBoundingClientRect().height || visibleHero) window.marketingFrames++;
         requestAnimationFrame(sample);
@@ -23,7 +23,7 @@ try {
     await page.route('**/global/public/events?**', route => route.fulfill({ json: { events: [], total: 0, page: 1, perPage: 100 } }));
     await page.goto(process.env.PROBE_URL ?? 'http://localhost:8081');
     await page.getByTestId('front-page').waitFor();
-    await page.getByText('Connect Wallet', { exact: true }).first().click();
+    await page.getByTestId('header-account').filter({ visible: true }).click();
     await page.getByRole('button', { name: 'Landing Test Wallet Browser' }).click();
     await page.getByTestId('notification-bell').waitFor();
     await page.evaluate(() => sessionStorage.setItem('landing-test-hold-restore', 'true'));
@@ -45,7 +45,7 @@ try {
     await identityReset;
     await page.evaluate(() => window.disconnectLandingWallet());
     await page.getByTestId('front-page').waitFor();
-    await page.getByText('Connect Wallet', { exact: true }).first().click();
+    await page.getByTestId('header-account').filter({ visible: true }).click();
     await page.getByRole('button', { name: 'Landing Test Wallet Browser' }).click();
     await page.getByTestId('notification-bell').waitFor();
     await page.evaluate(() => sessionStorage.removeItem('landing-test-connected'));

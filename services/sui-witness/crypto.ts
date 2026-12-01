@@ -34,7 +34,7 @@ import {
   NULLIFIER_LEAF_TAG,
 } from './constants';
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
+
 type Poseidon = any;
 
 let poseidonInstance: Poseidon | null = null;

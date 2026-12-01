@@ -1,6 +1,6 @@
 // @ts-nocheck - drives a real browser with real playwright types; playwright is a
 // local dev tool here, not a declared dependency, so the repo type-checks these
-// scripts against a fallback stub (see scripts/visual/playwright-fallback.d.ts).
+// scripts against a fallback stub (see scripts/e2e/playwright-fallback.d.ts).
 // Regression test for the manager's "withdraw shows this double arrow" report.
 //
 // The hub opens the active tab's inline flow on a 320ms timer. Before 170b86b

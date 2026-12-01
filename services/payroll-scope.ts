@@ -26,7 +26,7 @@ export function legacyMigratedKey(envId: string): string {
 export const SECURE_STORE_KEY = /^[A-Za-z0-9._-]+$/;
 
 type LegacyEmployee = { network?: string };
-type LegacyRun = { chainId?: number; items?: Array<{ network?: string }> };
+type LegacyRun = { chainId?: number; items?: { network?: string }[] };
 
 export type LegacyServes = {
   network: (displayName: string) => boolean;

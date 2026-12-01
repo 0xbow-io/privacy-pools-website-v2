@@ -120,7 +120,7 @@ function checkHeaders(headers: EgressRequest['headers'], extra: string[] = []): 
 const isAddress = (value: string): boolean => /^0x(?:[0-9a-fA-F]{40}|[0-9a-fA-F]{64})$/.test(value);
 const isAsset = (value: string): boolean => isAddress(value) || /^0x[0-9a-fA-F]{1,64}::[a-zA-Z_][\w]*::[a-zA-Z_][\w]*$/.test(value);
 
-function validQueryValue(key: string, value: string): boolean {
+function validQueryValue(route: AspRoute, key: string, value: string): boolean {
   switch (key) {
     case 'entrypoint': case 'address': return isAddress(value);
     case 'token': return isAsset(value);
@@ -130,6 +130,11 @@ function validQueryValue(key: string, value: string): boolean {
     case 'asset': return isAsset(value);
     case 'action': return ['deposit', 'withdrawal', 'ragequit', 'transfer'].includes(value);
     case 'status': return ['pending', 'approved', 'declined'].includes(value);
+    case 'since':
+      // Note-event ranges use public block numbers. Only the daily cohort feed paginates by date.
+      return /^\d{1,11}$/.test(value) || (route.dateCursor === true
+        && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/.test(value) && Number.isFinite(Date.parse(value)));
+    case 'breakdown':
     case 'includeRagequit': return value === 'true' || value === 'false';
     case 'window': return ['7d', '30d', '90d'].includes(value);
     case 'include': return value.split(',').every((v) => ['deposits', 'transacts', 'ragequits', 'leaves', 'keystoreLeaves', 'notes'].includes(v));
@@ -167,6 +172,7 @@ type AspRoute = {
   path: RegExp;
   /** Query keys this route may carry. Anything else is refused. */
   params?: string[];
+  dateCursor?: boolean;
   /**
    * Params allowed to hold a high-entropy value because the value is PUBLIC
    * configuration, not user data: a pool entrypoint, a token contract. Named
@@ -219,6 +225,8 @@ export const ASP_ROUTES: AspRoute[] = [
   },
   { path: /^\/global\/public\/statistics$/ },
   { path: new RegExp(`^/${CHAIN}/public/asset-statistics$`), headers: ['x-asset'] },
+  // Every asset's statistics in one read that names no asset (asp-v2#252).
+  { path: new RegExp(`^/${CHAIN}/public/asset-statistics/all$`) },
   { path: /^\/global\/public\/token-prices$/, params: ['chainId'] },
   { path: new RegExp(`^/${CHAIN}/public/assets-stats$`) },
   // The yield feeds behind "yield earned". Both are ASSET-level bulk data: the
@@ -318,6 +326,8 @@ export const ASP_ROUTES: AspRoute[] = [
     params: ['include', 'sinceBlock', 'entrypoint'],
     opaqueParams: ['entrypoint'],
   },
+  // Public daily prices/TVL, fetched on the fixed app-wide grid. No user identifiers.
+  { path: new RegExp(`^/${CHAIN}/public/points/cohorts$`), params: ['breakdown', 'limit', 'since'], dateCursor: true },
   // Points: the published epochs and each epoch's whole rate table. Pool-level
   // parameters, identical for every client; a balance is computed locally from
   // them. 'sinceId' is the server's own row cursor. No route here may take a
@@ -394,7 +404,7 @@ export function checkAspRequest(req: EgressRequest, intent?: EgressIntent): Egre
           + "configuration, list it in that route's opaqueParams and say why.",
       };
     }
-    if (!validQueryValue(key, value)) return { allowed: false, reason: `${path} has an invalid ${key} value` };
+    if (!validQueryValue(route, key, value)) return { allowed: false, reason: `${path} has an invalid ${key} value` };
   }
 
   const headerVerdict = checkHeaders(req.headers, route.headers);

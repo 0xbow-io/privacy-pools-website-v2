@@ -33,7 +33,7 @@ self.addEventListener("message", async (event: MessageEvent<WorkerRequest>) => {
   try {
     if (msg.type === "fullProve") {
       const result = await groth16.fullProve(msg.input as never, msg.wasm, msg.provingKey);
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+
       (self as any).postMessage({ id: msg.id, ok: true, result });
     } else if (msg.type === "verify") {
       const result = await groth16.verify(
@@ -41,14 +41,14 @@ self.addEventListener("message", async (event: MessageEvent<WorkerRequest>) => {
         msg.publicSignals as never,
         msg.proof as never,
       );
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+
       (self as any).postMessage({ id: msg.id, ok: true, result });
     } else {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+
       (self as any).postMessage({ id: (msg as any).id, ok: false, error: "Unknown message type" });
     }
   } catch (err) {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+
     (self as any).postMessage({
       id: msg.id,
       ok: false,

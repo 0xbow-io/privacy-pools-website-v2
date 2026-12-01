@@ -1,18 +1,29 @@
+import { RouteScrollView } from '@/components/ui/route-scroll-view';
+import { MenuOption } from '@/components/ui/menu-controls';
+import { SelectorTrigger } from '@/components/ui/selector-trigger';
+import { UtilityDialog } from '@/components/ui/utility-dialog';
+import { BUTTON_HEIGHT, BUTTON_LABEL, STANDARD_BUTTON_FACE, buttonInk, buttonSurface } from '@/components/ui/action-card-styles';
+import { PAGE_CONTENT_MAX_WIDTH } from '@/services/page-layout';
+import { PageContent } from '@/components/ui/page-content';
 import { useState, type ComponentProps, type ReactNode } from 'react';
-import { Image, Platform, Pressable, ScrollView, Text, View, useWindowDimensions, type ImageSourcePropType } from 'react-native';
+import { Image } from 'expo-image';
+import { Platform, Pressable, Text, View, useWindowDimensions } from 'react-native';
 import { openBrowserAsync, WebBrowserPresentationStyle } from 'expo-web-browser';
 
 import { useTabBarClearance } from '@/hooks/use-tab-bar-clearance';
-import { Card } from '@/components/ui/card';
+import { Card, CARD_CONTENT_PADDING } from '@/components/ui/card';
 import { Footer } from '@/components/ui/footer';
 import { Header } from '@/components/ui/header';
-import { SUPPORT_TELEGRAM_URL } from '@/config/support';
+import { DOCS_URL, SUPPORT_TELEGRAM_URL } from '@/config/support';
 import { ECOSYSTEM_PARTNERS, PARTNER_CATEGORIES, type EcosystemPartner, type PartnerCategory } from '@/config/ecosystem';
 
-const SDK_QUICKSTART_URL = 'https://privacy-pools-v2-docs.vercel.app/introduction/quickstart';
-const GITHUB_URL = 'https://github.com/0xbow-io/privacy-pools-v2-monorepo';
+const developerLinks = [
+  { label: 'Read the SDK docs', href: DOCS_URL, tone: 'primary' },
+  { label: 'View on GitHub', tone: 'secondary', href: 'https://github.com/0xbow-io/privacy-pools-v2-monorepo' },
+  { label: 'Join Telegram', href: SUPPORT_TELEGRAM_URL, tone: 'secondary' },
+] as const;
 
-const PARTNER_LOGOS: Record<string, ImageSourcePropType> = {
+const PARTNER_LOGOS: Record<string, number> = {
   'kohaku-sdk': require('@/assets/images/ecosystem/kohaku-sdk.png'),
   // Official site favicon (https://casberi.app), rasterized locally for native Image.
   casberi: require('@/assets/images/ecosystem/casberi.png'),
@@ -30,16 +41,16 @@ const PARTNER_LOGOS: Record<string, ImageSourcePropType> = {
 
 // Keep real anchors on web: open-in-new-tab, copy-link and keyboard navigation
 // should work just as they do elsewhere on the site.
-function ExternalLink({ href, children, ...props }: Omit<ComponentProps<typeof Pressable>, 'children'> & { href: string; children: ReactNode }) {
+function ExternalLink({ href, children, className, ...props }: Omit<ComponentProps<typeof Pressable>, 'children'> & { href: string; children: ReactNode }) {
   const linkProps = Platform.OS === 'web'
     ? { href, hrefAttrs: { target: '_blank', rel: 'noopener noreferrer' } }
     : { onPress: () => { void openBrowserAsync(href, { presentationStyle: WebBrowserPresentationStyle.AUTOMATIC }); } };
-  return <Pressable accessibilityRole="link" {...linkProps} {...props}>{children}</Pressable>;
+  return <Pressable accessibilityRole="link" className={`external-action ${className ?? ''}`} {...linkProps} {...props}>{children}</Pressable>;
 }
 
-function ExternalArrow({ primary = false }: { primary?: boolean }) {
+function ExternalArrow({ ink = 'text-text' }: { ink?: string }) {
   return (
-    <Text aria-hidden={true} accessible={false} className={`ecosystem-arrow w-[18px] shrink-0 text-center font-pp-sans-medium text-[15px] leading-[20px] ${primary ? 'text-button-primary-text' : 'text-text-secondary'}`}>
+    <Text aria-hidden={true} accessible={false} className={`directional-action-arrow w-[20px] shrink-0 text-center font-pp-sans-medium text-[18px] leading-[24px] ${ink}`}>
       ↗
     </Text>
   );
@@ -47,93 +58,88 @@ function ExternalArrow({ primary = false }: { primary?: boolean }) {
 
 export default function EcosystemScreen() {
   const tabClearance = useTabBarClearance();
-  const { width } = useWindowDimensions();
-  const compact = width < 700;
 
   return (
     <View className="flex-1 bg-background">
       <Header />
-      <ScrollView className="flex-1" contentContainerClassName="grow px-[20px]"
+      <RouteScrollView className="flex-1" contentContainerClassName="grow px-[20px]"
         // nw-keep(measured-or-inset): clearance for the shared floating bottom bar.
         contentContainerStyle={{ paddingBottom: 20 + tabClearance }}
       >
-        <View className="mx-auto w-full max-w-[1100px] grow" testID="ecosystem-page">
-          <View className={compact ? 'gap-[16px] pb-[36px] pt-[36px]' : 'gap-[20px] pb-[48px] pt-[56px]'}>
-            <Text role="heading" aria-level={1} className={`font-pp-sans-medium text-text ${compact ? 'text-[34px] leading-[40px] tracking-[-1px]' : 'text-[48px] leading-[54px] tracking-[-1.5px]'}`}>
-              Building on Privacy Pools
-            </Text>
-            <Text className="max-w-[600px] font-pp-sans text-[17px] leading-[28px] text-text-secondary">
-              Wallets, apps, and tools bringing Privacy Pools to more people.
-            </Text>
-            <ExternalLink href={SDK_QUICKSTART_URL} testID="ecosystem-hero-docs" className="ecosystem-control active:opacity-80 self-start min-h-[44px] flex-row items-center gap-[10px] rounded-pill bg-button-primary px-[20px] py-[12px]">
-              <Text className="font-pp-sans-medium text-[14px] text-button-primary-text">Read the SDK docs</Text>
-              <ExternalArrow primary />
-            </ExternalLink>
+        <PageContent testID="ecosystem-page" className="min-h-screen">
+          <View className="gap-[12px] pb-[24px] pt-[24px]">
+            <View className="gap-[6px]">
+              <Text role="heading" aria-level={1} className="font-pp-sans-medium text-[22px] leading-[28px] min-[700px]:text-[26px] min-[700px]:leading-[34px] tracking-[-0.5px] text-text">Build with Privacy Pools</Text>
+              <Text className="font-pp-sans text-[15px] leading-[22px] text-text-secondary">See how wallets and apps use Privacy Pools, then integrate the SDK into your own project.</Text>
+            </View>
+            <View role="group" accessibilityLabel="Developer resources" className="flex-row flex-wrap items-center gap-[8px]">
+              {developerLinks.map(({ label, href, tone }) => (
+                <ExternalLink key={href} href={href} hitSlop={6} className={`interaction-focus ${STANDARD_BUTTON_FACE} ${tone === 'secondary' ? 'interaction-surface bg-control-surface' : buttonSurface(tone, false)} flex-row items-center justify-center gap-[6px] rounded-control max-[539px]:px-[8px] ${tone === 'primary' ? 'max-[539px]:w-full' : 'max-[539px]:grow'}`}>
+                  <Text className={`${BUTTON_LABEL} ${buttonInk(tone, false)}`}>{label}</Text>
+                  <ExternalArrow ink={buttonInk(tone, false)} />
+                </ExternalLink>
+              ))}
+            </View>
           </View>
           <PartnersSection />
-          <Card className="my-[48px]">
-            <View className={`gap-[24px] ${width < 1040 ? '' : 'flex-row items-center justify-between'}`}>
-              <View className="min-w-0 flex-1 gap-[10px]">
-                <Text role="heading" aria-level={2} className="font-pp-sans-medium text-[26px] leading-[34px] tracking-[-0.5px] text-text">Build with Privacy Pools</Text>
-                <Text className="max-w-[520px] font-pp-sans text-[15px] leading-[24px] text-text-secondary">Bring privacy to your product with our open-source SDK.</Text>
-              </View>
-              <View className="flex-row flex-wrap items-center gap-[12px]">
-                <ExternalLink href={SDK_QUICKSTART_URL} className="ecosystem-control active:opacity-80 min-h-[44px] flex-row items-center gap-[10px] rounded-pill bg-button-primary px-[20px] py-[12px]">
-                  <Text className="font-pp-sans-medium text-[14px] text-button-primary-text">Explore the SDK</Text>
-                  <ExternalArrow primary />
-                </ExternalLink>
-                <ExternalLink href={GITHUB_URL} className="ecosystem-control active:opacity-80 min-h-[44px] flex-row items-center gap-[10px] rounded-pill border border-border px-[16px] py-[12px] hover:bg-background-secondary">
-                  <Text className="font-pp-sans-medium text-[14px] text-text">View on GitHub</Text>
-                  <ExternalArrow />
-                </ExternalLink>
-                <ExternalLink href={SUPPORT_TELEGRAM_URL} className="ecosystem-control active:opacity-80 min-h-[44px] flex-row items-center gap-[10px] rounded-pill border border-border px-[16px] py-[12px] hover:bg-background-secondary">
-                  <Text className="font-pp-sans-medium text-[14px] text-text">Join Telegram</Text>
-                  <ExternalArrow />
-                </ExternalLink>
-              </View>
-            </View>
-          </Card>
-          {Platform.OS === 'web' && <Footer />}
-        </View>
-      </ScrollView>
-      {Platform.OS !== 'web' && <View className="px-[20px] pb-[20px]"><Footer /></View>}
+        </PageContent>
+        <Footer />
+      </RouteScrollView>
     </View>
   );
 }
 
+type Category = PartnerCategory | 'all';
+
+function CategoryOptions({ active, onSelect }: { active: Category; onSelect: (category: Category) => void }) {
+  return PARTNER_CATEGORIES.map(({ value, label }) => (
+    <MenuOption key={value} selected={active === value} aria-pressed={active === value} onPress={() => onSelect(value)} className={`${BUTTON_HEIGHT} max-[767px]:min-h-[44px]`}>
+      <Text className="font-pp-sans-medium text-[14px] text-text">{label}</Text>
+    </MenuOption>
+  ));
+}
+
+function MobileCategoryFilter({ active, onSelect }: { active: Category; onSelect: (category: Category) => void }) {
+  const [open, setOpen] = useState(false);
+  const label = active === 'all' ? 'All categories' : PARTNER_CATEGORIES.find(category => category.value === active)?.label;
+  return <>
+    <SelectorTrigger className="self-start" filter expanded={open} onPress={() => setOpen(true)}>
+      <Text className="font-pp-sans-medium text-[14px] text-text">{label}</Text>
+    </SelectorTrigger>
+    <UtilityDialog visible={open} title="Categories" dismissOnBackdrop onClose={() => setOpen(false)}>
+      <View>
+        <CategoryOptions active={active} onSelect={value => { onSelect(value); setOpen(false); }} />
+      </View>
+    </UtilityDialog>
+  </>;
+}
+
 function PartnersSection() {
-  const [activeCategory, setActiveCategory] = useState<PartnerCategory | 'all'>('all');
+  const [activeCategory, setActiveCategory] = useState<Category>('all');
   const { width } = useWindowDimensions();
-  const [containerWidth, setContainerWidth] = useState(Math.min(width - 40, 1100));
+  const sidebar = width >= 768;
+  // The scroll view has two 20px gutters. A 186px sidebar and 24px gap
+  // occupy part of PageContent on wider screens, including the first frame.
+  const containerWidth = Math.min(width - 40, PAGE_CONTENT_MAX_WIDTH) - (sidebar ? 186 + 24 : 0);
   const twoColumns = containerWidth >= 660;
   const partners = ECOSYSTEM_PARTNERS.filter((partner) => activeCategory === 'all' || partner.categories.includes(activeCategory));
 
   return (
-    <View className="gap-[24px]">
-      <View role="group" accessibilityLabel="Filter projects by category" className="flex-row flex-wrap gap-[8px]">
-        {PARTNER_CATEGORIES.map((category) => {
-          const selected = activeCategory === category.value;
-          return (
-            <Pressable key={category.value} accessibilityRole="button" accessibilityState={{ selected }} aria-pressed={selected}
-              onPress={() => setActiveCategory(category.value)}
-              className="ecosystem-control group active:opacity-80 min-h-[44px] justify-center rounded-pill py-[6px]"
-            >
-              <View testID={`ecosystem-filter-pill-${category.value}`} className={`min-h-[32px] items-center justify-center rounded-pill px-[14px] py-[6px] ${selected ? 'bg-button-primary' : 'bg-background-secondary group-hover:bg-border-light'}`}>
-                <Text className={`font-pp-sans-medium text-[13px] leading-[20px] ${selected ? 'text-button-primary-text' : 'text-text-secondary'}`}>{category.label}</Text>
-              </View>
-            </Pressable>
-          );
-        })}
-      </View>
+    <View className={sidebar ? 'flex-row items-start gap-[24px]' : 'gap-[16px]'}>
+      {sidebar ? (
+        <View role="group" accessibilityLabel="Filter projects by category" className="w-[186px] rounded-card border border-border-light bg-card-background p-[12px]">
+          <CategoryOptions active={activeCategory} onSelect={setActiveCategory} />
+        </View>
+      ) : <MobileCategoryFilter active={activeCategory} onSelect={setActiveCategory} />}
       {/* Row-major source order stays the keyboard and screen-reader order.
           Cards stretch to their row, but never clamp their descriptions. */}
-      <View className="flex-row flex-wrap items-stretch gap-[16px]" testID="ecosystem-grid" onLayout={(event) => setContainerWidth(event.nativeEvent.layout.width)}>
+      <View className={`flex-row flex-wrap items-stretch gap-[16px] ${sidebar ? 'min-w-0 flex-1' : 'w-full'}`} testID="ecosystem-grid">
         {partners.map((partner) => {
           const featured = activeCategory === 'all' && !!partner.featured;
           return (
-            <View key={partner.slug} className="min-w-0"
-              // nw-keep(measured-or-inset): two equal columns with one 16px gutter; featured projects span the unfiltered grid.
-              style={{ width: twoColumns && !featured ? (containerWidth - 16) / 2 : '100%' }}
+            <View key={partner.slug} className={twoColumns && !featured ? 'min-w-0 web:w-[calc(50%_-_8px)]' : 'w-full min-w-0'}
+              // nw-keep(measured-or-inset): Yoga needs a numeric half width after the 16px gutter.
+              style={Platform.OS !== 'web' && twoColumns && !featured ? { width: (containerWidth - 16) / 2 } : undefined}
             >
               <PartnerCard partner={partner} featured={featured} wide={containerWidth >= 860 && featured} />
             </View>
@@ -153,8 +159,8 @@ function PartnerLogo({ partner, size }: { partner: EcosystemPartner; size: numbe
       style={{ width: size, height: size }}
     >
       {logo ? (
-        // nw-keep(measured-or-inset): RN-Web Image requires explicit image dimensions.
-        <Image source={logo} style={{ width: size, height: size }} resizeMode="contain" accessible={false} />
+        // nw-keep(measured-or-inset): Reserve the logo slot before its bundled image loads.
+        <Image source={logo} style={{ width: size, height: size }} contentFit="contain" loading="lazy" accessible={false} />
       ) : (
         <Text className="font-pp-sans-medium text-[22px] text-text">{partner.logoText}</Text>
       )}
@@ -168,11 +174,11 @@ function PartnerCard({ partner, featured, wide }: { partner: EcosystemPartner; f
     <Text role="heading" aria-level={2} className={`min-w-0 flex-1 font-pp-sans-medium text-text ${featured ? 'text-[20px] leading-[28px]' : 'text-[18px] leading-[24px]'}`}>{partner.name}</Text>
   );
   return (
-    <ExternalLink href={partner.url} accessibilityLabel={`Visit ${partner.name}${Platform.OS === 'web' ? ' (opens in a new tab)' : ''}`}
-      testID={`ecosystem-project-${partner.slug}`}
-      className="ecosystem-project active:opacity-80 flex-1 rounded-card"
-    >
-      <Card className="flex-1">
+    <Card noPadding className="flex-1">
+      <ExternalLink href={partner.url} accessibilityLabel={`Visit ${partner.name}${Platform.OS === 'web' ? ' (opens in a new tab)' : ''}`}
+        testID={`ecosystem-project-${partner.slug}`}
+        className={`interaction-surface menu-option-focus flex-1 rounded-card ${CARD_CONTENT_PADDING}`}
+      >
         <View className={wide ? 'flex-row items-start gap-[24px]' : 'gap-[20px] flex-1'}>
           {wide ? <PartnerLogo partner={partner} size={80} /> : (
             <View className="flex-row items-center gap-[16px]">
@@ -186,7 +192,7 @@ function PartnerCard({ partner, featured, wide }: { partner: EcosystemPartner; f
             <Text className="font-pp-sans text-[15px] leading-[24px] text-text-secondary">{partner.description}</Text>
             <View className="mt-auto flex-row flex-wrap gap-[6px]">
                 {categories.map((category) => (
-                  <View key={category} className="rounded-pill bg-background-secondary px-[10px] py-[4px]">
+                  <View key={category} className="rounded-control bg-background-secondary px-[10px] py-[4px]">
                     <Text className="font-pp-sans-medium text-[12px] leading-[18px] text-text-secondary">{category}</Text>
                   </View>
                 ))}
@@ -194,7 +200,7 @@ function PartnerCard({ partner, featured, wide }: { partner: EcosystemPartner; f
           </View>
           {wide && <ExternalArrow />}
         </View>
-      </Card>
-    </ExternalLink>
+      </ExternalLink>
+    </Card>
   );
 }

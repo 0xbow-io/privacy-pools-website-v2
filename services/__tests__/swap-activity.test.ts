@@ -87,6 +87,7 @@ function assemble(
   extraLineage: Transaction[] = [],
   records: SwapRecord[] = [],
   depositCommitments: Set<string> = new Set(),
+  submittedSwaps?: ReadonlySet<string>,
 ) {
   // The snapshot's view of the same txs: its transacts, and the feed's deposits.
   const kinds = swapRouteKinds({ transacts: transacts.map((t) => ({ ...t, chainId: t.chainId ?? MAINNET })), deposits: feedIn.filter((r) => r.type === 'Deposit') }, isSwapRouteCaller);
@@ -97,6 +98,7 @@ function assemble(
   const noteOn = (chainId: number, c: string) => byCommitment.get(`${chainId}|${c.toLowerCase()}`) ?? null;
   const priceMap = { ETH: 2500, USDC: 1 };
   const spendRows = buildSpendRows({
+    submittedSwaps,
     spends: mergeClaimsByPayment(spends), seenTxHashes: new Set(), defaultChainId: MAINNET, feedRows: feedIn,
     priceMap, projectLocalOutputs: projectLocal, records, noteOn, depositCommitments,
   });
@@ -104,6 +106,24 @@ function assemble(
   const mineFeed = feed.filter((r) => r.id !== 'stranger');
   return { spends, spendRows, lineage, feed, mine: mergeMyTransactions(mineFeed, lineage), all: withPublicSwapRows(withLineageTransfers(feed, lineage), kinds) };
 }
+
+test('a later exit leaves one completed swap even when the indexed output omits the label', async () => {
+  const { transactionLedgerStatus, transactionFundsStatus } = await import('../my-pools-display');
+  const { matchesStatusFilter } = await import('../funds-state');
+  const deposited = { ...feedOutputDeposit('approved'), label: null, ownCommitment: '195', noteStatus: 'EXITED', status: 'exit' };
+  const other = { ...deposited, id: 'other-deposit', ownCommitment: h32(0xff) };
+  const result = assemble([deposit, change, output('EXITED')], [swapTransact], [feedWithdrawal, deposited, other]);
+  for (const rows of [result.mine, result.all]) {
+    expect(rows.map(row => row.type).sort()).toEqual(['Deposit', 'Swap']);
+    expect(rows.find(row => row.type === 'Deposit')?.id).toBe(other.id);
+    const swap = rows.find(isSwapRow)!;
+    expect(transactionLedgerStatus(swap, true)?.label).toBe('Completed');
+    expect(transactionFundsStatus(swap, true)?.label).toBe('Exited');
+    expect(matchesStatusFilter('Completed', swap)).toBe(true);
+    expect(matchesStatusFilter('Exited', swap)).toBe(false);
+    expect(matchesStatusFilter('Fully spent', swap, true)).toBe(false);
+  }
+});
 
 describe('classifier', () => {
   test('a same-chain reshield with withdrawnValue is a swap of the gross, with its output', () => {
@@ -138,6 +158,13 @@ describe('classifier', () => {
 });
 
 describe('activity assembly: same-chain swap', () => {
+  test('only local submission evidence identifies the aggregator of a same-chain swap', () => {
+    const args: [TestNote[], Parameters<typeof assemble>[1], Transaction[]] = [[deposit, change, output('ACTIVE')], [swapTransact], [feedWithdrawal]];
+    const recorded = assemble(...args, [], [], new Set(), new Set([`${MAINNET}:${SWAP_TX}`]));
+    expect(recorded.mine.find(row => row.type === 'Swap')?.swapOut?.routingProvider).toBe('LI.FI');
+    expect(assemble(...args).mine.find(row => row.type === 'Swap')?.swapOut?.routingProvider).toBeUndefined();
+  });
+
   test('before the ASP indexes the output: one Swap row, pending on local evidence', () => {
     const { mine, all } = assemble([deposit, change, output('ACTIVE')], [swapTransact], [earlierDeposit, feedWithdrawal]);
     const swaps = mine.filter((r) => r.txHash === SWAP_TX);
@@ -335,6 +362,7 @@ describe('activity assembly: recorded on the sending device', () => {
     const { mine, all } = assemble([deposit, change, crossOut('PENDING')], [swapTransact], [feedWithdrawal], [preparedRow], [crossRecord()]);
     expect(mine.map((r) => r.type)).toEqual(['Swap']);
     expect(mine[0].status).toBe('pending');
+    expect(mine[0].swapOut?.routingProvider).toBe('LI.FI');
     expect(mine[0].swapOut?.delivering).toBe(true);
     expect(mine[0].swapOut?.chainId).toBe(BSC);
     expect(all.map((r) => r.type)).toEqual(['Swap']);
@@ -379,6 +407,12 @@ describe('activity assembly: recorded on the sending device', () => {
     expect(mine.map((r) => [r.type, r.receivedAs?.asset, r.receivedAs?.rawAmount])).toEqual([['Withdrawal', 'USDC', '1247900000']]);
     expect(swapHeadline(mine[0], (leg) => `${leg.tokenAmount} ${leg.asset}`)).toBe('0.5 ETH → ~1247.9 USDC');
     expect(all.map((r) => [r.type, r.receivedAs?.asset])).toEqual([['Withdrawal', 'USDC']]);
+    const settled = assemble([deposit, change], [swapTransact], [feedWithdrawal], [],
+      [{ ...receiveAs, receivedOutput: '1248123456' }]);
+    for (const row of [settled.mine[0], settled.all[0]]) {
+      expect(row.receivedAs?.rawAmount).toBe('1248123456');
+      expect(rowLegs(row)).toMatchObject({ toCaption: 'You received', toApprox: false });
+    }
     const batch = assemble([deposit, change], [swapTransact], [feedWithdrawal, strangerInBatch], [], [receiveAs]);
     expect(batch.all.every((r) => !r.receivedAs)).toBe(true);
   });

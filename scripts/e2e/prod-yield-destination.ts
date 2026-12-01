@@ -79,8 +79,7 @@ async function visibleText(): Promise<string> {
  * one people learn to scroll past, and this one guards a refusal users saw.
  *
  * The predicate settles on EITHER outcome, never on the one we want: the
- * caller waits for the world to be identifiable, staging or prod, and then
- * asserts which it is. Waiting only for the good answer would turn a genuine
+ * pool page waits for the asset or its not-found state. Waiting only for the good answer would turn a genuine
  * misconfiguration into a timeout and hide it behind the budget.
  *
  * Polling `document.body.innerText` issues no requests, so a run stays as quiet
@@ -95,18 +94,13 @@ async function textUntil(settled: (text: string) => boolean, budgetMs = 45_000):
   }
 }
 
-/** Either chain set names itself; which one it is, is the caller's assertion. */
-const WORLD_NAMED = /Ethereum|BNB|Citrea|Sepolia/i;
-
 try {
   await page.goto(`${BASE}/?env=prod`, { waitUntil: 'domcontentloaded' });
-  const home = await textUntil((text) => WORLD_NAMED.test(text));
-  check(home.length > 0, 'the prod world renders at all', `${home.length} chars`);
-  // Prod's chain set, not staging's: if ?env=prod did not take, everything
-  // below would pass vacuously against Sepolia, where USDC is not a legacy
-  // asset and the bug cannot exist.
-  check(/Ethereum|BNB|Citrea/i.test(home) && !/Sepolia/i.test(home), 'the run is on the PROD world, not staging',
-    /Sepolia/i.test(home) ? 'Sepolia named on the page' : '');
+  await page.getByTestId('hub-shield-pool').first().waitFor({ state: 'visible' });
+  const home = await visibleText();
+  // The header labels staging explicitly. On prod a signed-out Home can
+  // render without any network names, including when the pause banner is off.
+  check(!/^(?:TESTNET|STAGING)$/m.test(home), 'the run is on the PROD world, not staging');
 
   check(!CLOSED_LINE.test(home), 'the hub never says deposits are closed', CLOSED_LINE.exec(home)?.[0] ?? '');
   check(!CONVERSION_REFUSAL.test(home), 'the hub never refuses a conversion on first paint', CONVERSION_REFUSAL.exec(home)?.[0] ?? '');

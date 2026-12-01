@@ -28,8 +28,8 @@ describe('DEV-570 ENS is not supported', () => {
 describe('DEV-570 every other recipient field', () => {
   test('Shield "Deposit to", Swap tab recipient and the swap modal recipient / fallback show the message', () => {
     const hub = read('components/home/action-hub.tsx');
-    expect(hub).toMatch(/isPotentialEnsName\(shieldRecipient\) \? \(\n[^\n]*testID="hub-shield-recipient-ens">\{ENS_UNSUPPORTED_MESSAGE\}<\/Text>/);
-    expect(hub).toMatch(/isPotentialEnsName\(swapRecipient\) \? \(\n[^\n]*testID="hub-swap-recipient-ens">\{ENS_UNSUPPORTED_MESSAGE\}<\/Text>/);
+    expect(hub).toMatch(/isPotentialEnsName\(shieldRecipient\) \? \(\n[^\n]*testID="hub-shield-recipient-ens">\{ENS_UNSUPPORTED_MESSAGE\}<\/FieldFeedback>/);
+    expect(hub).toMatch(/isPotentialEnsName\(swapRecipient\) \? \(\n[^\n]*testID="hub-swap-recipient-ens">\{ENS_UNSUPPORTED_MESSAGE\}<\/FieldFeedback>/);
     const swap = read('components/swap-modal-provider.tsx');
     expect(swap).toContain("(trimmedRecipient !== '' && isPotentialEnsName(trimmedRecipient))");
     expect(swap).toMatch(/\{isPotentialEnsName\(trimmedRecipient\)\n\s+\? ENS_UNSUPPORTED_MESSAGE\n/);
@@ -79,7 +79,7 @@ describe('DEV-573 explorer links carry the privacy note', () => {
       // the wrapper right after it (sibling hint, before any other Pressable)
       // must carry a hint, so a hint left beside another link cannot count.
       const links = [...src.matchAll(/Linking\.openURL\([^)]*(?:xplorer|getExplorerTxUrl|lifiScan)/g)];
-      expect({ f, links: links.length > 0 }).toEqual({ f, links: true });
+      expect({ f, links: links.length > 0 || src.includes('<ReceiptExplorerLink ') }).toEqual({ f, links: true });
       for (const m of links) {
         const at = m.index!;
         const open = src.lastIndexOf('<Pressable', at);
@@ -91,34 +91,37 @@ describe('DEV-573 explorer links carry the privacy note', () => {
         expect({ f, line, hint: own.includes('<ExplorerPrivacyHint ') }).toEqual({ f, line, hint: true });
       }
     }
+    const receipt = read('components/ui/explorer-privacy-hint.tsx').split('export function ReceiptExplorerLink')[1];
+    expect(receipt).toMatch(/Linking\.openURL\(url\)[\s\S]*?<\/Pressable>\s*<ExplorerPrivacyHint explorerName=\{explorerName\}/);
     // Menus: red triangle, the note only on hover or tap, never inline.
     for (const m of ['components/pools/transaction-row-menu.tsx', 'components/pools/transaction-row-menu.web.tsx']) {
       expect(read(m)).toContain('<WarningTriangleHint text={item.warning}');
       expect(read(m)).not.toContain('{item.warning}<');
     }
     expect(read('components/pools/transactions.tsx')).toContain('warning: explorerPrivacyText(getExplorerName(tx.chainId))');
-    expect(read('components/pools/pool-page-transactions-table.tsx')).toContain('<ExplorerPrivacyHint explorerName={getExplorerName(tx.chainId)}');
   });
 });
 
 describe('DEV-568 / DEV-569 / DEV-572', () => {
-  test('portfolio rows: kebab on mobile only, Withdraw in the desktop row', () => {
+  test('portfolio rows offer an action menu and pool navigation', () => {
     const src = read('components/portfolio/all-positions.tsx');
-    expect(src).toContain('const menuOnly = isMobile || width < 543;');
-    expect(src).toContain('const showRowWithdraw = !menuOnly;');
-    expect(src).toContain('{!menuOnly ? (');
+    expect(src).toContain("<PositionActions");
+    expect(src).toContain("['shield', 'send', 'withdraw', 'swap', 'request']");
+    expect(src).toContain('registerPoolHubHandoff');
+    expect(src).toContain('onPress={openPool}');
+    expect(src).not.toContain('<ShareCountHint');
   });
   test('claim screens: no Advanced, device-only import for key sessions only', () => {
     for (const f of ['app/import-note/[encoded].tsx', 'components/import-note-modal-provider.tsx']) {
       const src = read(f);
       expect(src).not.toMatch(/advancedOpen|>Advanced</);
     }
-    expect(read('app/import-note/[encoded].tsx')).toContain('{!canAnchorOnChain && (');
+    expect(read('app/import-note/[encoded].tsx')).toMatch(/else if \(!canAnchorOnChain && !done\) \{[^}]*[\s\S]*?Keep on this device only/);
   });
   test('verify page copy', () => {
     const src = read('components/audit-verify-view.tsx');
-    expect(src).toContain('The transaction values below are confirmed.');
-    expect(src).toContain('{"\\n"}No wallet needed.');
+    expect(src).toContain('Verified onchain.');
+    expect(src).toContain('No wallet needed.');
     expect(src).not.toMatch(/on-chain/i);
   });
 });

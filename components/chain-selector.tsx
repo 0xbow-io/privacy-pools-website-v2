@@ -5,7 +5,8 @@
  * EVM chains use wagmi wallet connection, Sui uses dapp-kit.
  */
 import React, { useState, useCallback } from 'react';
-import { View, Text, Pressable } from 'react-native';
+import { ChoiceButton } from '@/components/ui/form-controls';
+import { View } from 'react-native';
 import { supportedChainIds, getChainConfig, type ChainConfig } from '@/config/chains';
 import { useMultiChainWallet } from '@/hooks/use-multi-chain-wallet';
 
@@ -33,22 +34,9 @@ export function ChainSelector({ onChainSelect }: ChainSelectorProps) {
         const isConnected = wallet.isConnected && wallet.chainId === chain.id;
 
         return (
-          <Pressable
-            key={chain.id}
-            className={`flex-row items-center gap-[6px] rounded-inner border px-[12px] py-[6px] ${
-              isActive ? 'border-[#7c3aed] bg-[rgba(124,58,237,0.1)]' : 'border-[#333]'
-            }`}
-            onPress={() => handleSelect(chain.id)}
-          >
-            <Text
-              className={`font-pp-regular text-[13px] ${isActive ? 'text-[#7c3aed]' : 'text-[#999]'}`}
-            >
-              {chain.displayName}
-            </Text>
-            {isConnected && (
-              <View className="h-[6px] w-[6px] rounded-[3px] bg-[#22c55e]" />
-            )}
-          </Pressable>
+          <ChoiceButton key={chain.id} selected={isActive} label={chain.displayName}
+            leading={isConnected && <View className="h-[6px] w-[6px] rounded-full bg-success" />}
+            onPress={() => handleSelect(chain.id)} />
         );
       })}
     </View>

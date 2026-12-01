@@ -1,9 +1,9 @@
-import type Ionicons from '@expo/vector-icons/Ionicons';
+import { type IconName } from '@/components/ui/app-icon';
 
 export type NativeBarTab = {
   key: 'card';
-  icon: keyof typeof Ionicons.glyphMap;
-  activeIcon: keyof typeof Ionicons.glyphMap;
+  icon: IconName;
+  activeIcon: IconName;
   label: string;
   href: string;
 };

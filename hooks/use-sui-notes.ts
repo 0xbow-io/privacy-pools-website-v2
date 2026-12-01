@@ -81,7 +81,7 @@ function pairEvents(
   noteEvents: SuiEventEnvelope[],
 ): TransactEvent[] {
   // Group NoteEvents by their source tx digest, preserving emit order.
-  const byDigest = new Map<string, Array<{ hint: Uint8Array; data: Uint8Array }>>();
+  const byDigest = new Map<string, { hint: Uint8Array; data: Uint8Array }[]>();
   for (const ev of noteEvents) {
     const digest = ev.id?.txDigest ?? '';
     const f = ev.parsedJson ?? {};
@@ -190,11 +190,6 @@ export function useSuiNotes(): UseSuiNotesResult {
     },
     [isSui, ownerAddress, activeChain, client, refetch],
   );
-
-  // Re-read on account / chain switch.
-  useEffect(() => {
-    setRevision((r) => r + 1);
-  }, [ownerAddress, isSui]);
 
   // Re-read whenever ANY instance writes the note store (deposit, exit,
   // discovery/sync) so every view updates at once instead of drifting until its

@@ -1,13 +1,13 @@
 // @ts-nocheck - drives a real browser with real playwright types; playwright is a
 // local dev tool here, not a declared dependency, so the repo type-checks these
-// scripts against a fallback stub (see scripts/visual/playwright-fallback.d.ts).
+// scripts against a fallback stub (see scripts/e2e/playwright-fallback.d.ts).
 // On-chain Sepolia e2e through the real UI: shield, withdraw, send.
 //
 //   safewrap env PROBE_URL=http://localhost:8080 bun scripts/e2e/sepolia.ts all
 //   ... probe | shield [amt] | withdraw [amt] | send [amt] | send-disclosed [amt] | send-exact [amt] | send-max-cap
 //
 // Signing and broadcasting go through the EIP-6963 headless wallet in
-// scripts/visual/evm-wallet.ts with { liveSend: true }: no MetaMask, no popups,
+// scripts/e2e/evm-wallet.ts with { liveSend: true }: no MetaMask, no popups,
 // real transactions from the .env accounts.
 //
 // `all` is the canonical run, and it is ONE browser session on purpose. The
@@ -19,12 +19,13 @@
 import {
   account, openApp, signIn, tab, enterAmount, clickButton, submit, unlockIfPrompted, forceUnlock,
   acknowledgeFullWithdrawal,
-  waitForShieldedBalance, waitForDepositHash, waitForText, fillRecipient,
+  waitForShieldedBalance, waitForDepositHash, waitForText, waitForSettledTransfer, fillRecipient,
   registerKeystoreIfPrompted, submitOrPast,
   cardError, bodyText, publicClient, reportBalance, sleep, env, BASE,
   selectToken, awaitNativeDeposit, openTransactionDetail, accountNotes, waitForApprovedDeposit, waitForInitialDiscovery,
 } from './lib';
 import { fixtureBarrier } from './fixture-barrier';
+import { relayerRateLimitedMessage } from '../../services/transfer-outcome';
 import { canRetryExpiredWithdrawal } from './withdrawal-retry';
 import { DISCOVERY_GRID, PRICE_GRID, phaseShift } from './window-phase';
 import { collectJourneySecrets, resolveHosts, runNetworkPrivacyGate, reportJourneyPrivacy, type TimingWindow } from './privacy-gate';
@@ -60,6 +61,11 @@ function capped(value: string, what: string): string {
   return String(MAX_ETH);
 }
 const amount = process.argv[3] || '';
+// CI runs the two spends of `all` on different runners (scripts/e2e/ci.ts).
+const SPENDS = new Set((process.env.E2E_SPENDS ?? 'withdraw,send').split(',').map((s) => s.trim()));
+if (!SPENDS.size || [...SPENDS].some((s) => s !== 'withdraw' && s !== 'send')) {
+  throw new Error(`E2E_SPENDS lists withdraw and/or send, not "${process.env.E2E_SPENDS}"`);
+}
 const WHICH = (process.env.E2E_ACCOUNT as 'DEV_PK' | 'DEV_PK2' | 'TEST_PHRASE') || 'DEV_PK';
 
 const acct = account(WHICH);
@@ -329,7 +335,7 @@ async function doShield(p: Page, requested: string): Promise<string | null> {
  * balance can only move one way. E2E_WITHDRAW_TO overrides it, and CI's drain
  * sends the leftovers to the mother instead.
  */
-async function doWithdraw(p: Page, requested: string, capRetriesLeft = 1, quoteRetriesLeft = 2): Promise<boolean> {
+async function doWithdraw(p: Page, requested: string, capRetriesLeft = 1, refusalRetriesLeft = 2): Promise<boolean> {
   const amt = capped(requested, 'withdrawal');
   const to = (process.env.E2E_WITHDRAW_TO as `0x${string}` | undefined) ?? acct.address;
   if (!(await tab(p, 'Withdraw'))) { record('withdraw', false, 'Withdraw tab never became active'); return false; }
@@ -370,7 +376,7 @@ async function doWithdraw(p: Page, requested: string, capRetriesLeft = 1, quoteR
   const REQUOTE = /relayer fee went up|Fee quote has expired/i;
   // Either the app is working, or it has bounced us back to re-quote. Waiting
   // for only the bounce meant paying its full timeout on every healthy run.
-  const SETTLED = /relayer fee went up|Fee quote has expired|Processing Withdrawal|Confirming|Generating|Preparing|Submitting|Building|Withdrawal Successful|transaction reverted|Withdrawal failed/i;
+  const SETTLED = /relayer fee went up|Fee quote has expired|Processing Withdrawal|Confirming|Generating|Preparing|Submitting|Building|Withdrawal confirmed|transaction reverted|Withdrawal failed/i;
   let reviewed = false;
   for (let attempt = 1; attempt <= 5; attempt += 1) {
     const logMark = appLogs.length;
@@ -400,14 +406,23 @@ async function doWithdraw(p: Page, requested: string, capRetriesLeft = 1, quoteR
   // the recipient's balance is the real assertion.
   const panel = await waitForText(
     p,
-    /Withdrawal Successful|transaction reverted|Withdrawal failed|Withdrawal outcome unknown|most you can withdraw right now is/i,
+    /Withdrawal confirmed|transaction reverted|Withdrawal failed|Withdrawal outcome unknown|most you can withdraw right now is/i,
     900_000,
   );
-  if (canRetryExpiredWithdrawal(panel ?? '') && quoteRetriesLeft > 0) {
+  // Only the live error notice can authorize a retry. Page text also includes
+  // debug logs from earlier operations, which cannot establish this outcome.
+  const rateLimitNotice = p.getByRole('alert').getByText(relayerRateLimitedMessage('withdrawal'), { exact: true });
+  if (refusalRetriesLeft > 0 && await rateLimitNotice.isVisible() && !/Withdrawal confirmed|outcome unknown|transaction reverted/i.test(panel ?? '')) {
+    console.log('  the relayer refused this withdrawal before broadcast; waiting a minute before a fresh review');
+    await sleep(60_000);
+    if (!(await rateLimitNotice.isVisible()) || !(await clickButton(p, 'Try Again'))) throw new Error('The withdrawal refusal is no longer actionable');
+    return doWithdraw(p, requested, capRetriesLeft, refusalRetriesLeft - 1);
+  }
+  if (canRetryExpiredWithdrawal(panel ?? '') && refusalRetriesLeft > 0) {
     console.log('  quote expired before submission; accepting the explicit fresh-quote retry');
     if (!(await clickButton(p, 'Try Again'))) throw new Error('Expired quote did not offer Try Again');
     await sleep(2000);
-    return doWithdraw(p, requested, capRetriesLeft, quoteRetriesLeft - 1);
+    return doWithdraw(p, requested, capRetriesLeft, refusalRetriesLeft - 1);
   }
   // A balance split across many small deposits caps a single withdrawal (up to
   // 5 notes from ONE deposit), and the app says exactly what that cap is. The
@@ -415,7 +430,7 @@ async function doWithdraw(p: Page, requested: string, capRetriesLeft = 1, quoteR
   // loop for a transaction that was never broadcast: take the app at its word
   // and retry once under the stated cap instead.
   const capped_msg = (panel ?? '').match(/most you can withdraw right now is ([\d.]+) ETH/i);
-  if (capped_msg && !/Withdrawal Successful/i.test(panel ?? '')) {
+  if (capped_msg && !/Withdrawal confirmed/i.test(panel ?? '')) {
     const room = Number(capped_msg[1]);
     // 10% under the stated cap: the relayer re-quotes at submit time and a
     // slightly higher fee would trip the same guard again.
@@ -431,9 +446,9 @@ async function doWithdraw(p: Page, requested: string, capRetriesLeft = 1, quoteR
     }
     await clickButton(p, 'Try Again');
     await sleep(2000);
-    return doWithdraw(p, retry, capRetriesLeft - 1, quoteRetriesLeft);
+    return doWithdraw(p, retry, capRetriesLeft - 1, refusalRetriesLeft);
   }
-  if (!/Withdrawal Successful/i.test(panel ?? '')) {
+  if (!/Withdrawal confirmed/i.test(panel ?? '')) {
     record('withdraw', false, (await cardError(p)) ?? 'withdrawal did not report success; no payout polling or resubmission');
     return false;
   }
@@ -572,19 +587,14 @@ async function doSend(p: Page, requested: string, opts: { disclosed?: boolean; s
   // accepted, masking the spend. The flow's own success panel is the honest one.
   // "Transfer outcome unknown" is a deliberate third state in the provider and
   // must never be read as success.
-  const settled = await waitForText(
-    p,
-    /Transfer Successful|Transfer outcome unknown|transaction reverted|Transfer failed/i,
-    900_000,
-  );
+  const ok = await waitForSettledTransfer(p);
   await shot(`${name}-after`);
   const t = await bodyText(p);
-  const ok = /Transfer Successful/i.test(t);
   const unknown = /Transfer outcome unknown/i.test(t);
   // Name the relayer refusal explicitly when it shows up. On the disclosed path
   // no relayer is involved at all, so a relayer message there means the quote
   // the SDK used to fetch unconditionally is back (DEV-370).
-  let why = settled ? 'flow surfaced an error' : 'no terminal state within 900s';
+  let why = 'no confirmed transfer receipt within 900s';
   if (!ok && !unknown) {
     const m = t.match(/All configured relayers failed to quote[^\n]{0,200}|PoolVault_[A-Za-z]+|Transfer failed:[^\n]{0,300}|No relayer quote available[^\n]{0,120}/i);
     if (m) why = m[0].replace(/\s+/g, ' ').trim();
@@ -594,7 +604,7 @@ async function doSend(p: Page, requested: string, opts: { disclosed?: boolean; s
     }
   }
   record(name, ok, ok
-    ? `${amt} ETH sent ${disclosed ? 'from the wallet directly, no relayer' : 'privately'} (flow reported Transfer Successful)`
+    ? `${amt} ETH sent ${disclosed ? 'from the wallet directly, no relayer' : 'privately'} (settled transfer receipt shown)`
     : unknown
       ? 'flow reported "Transfer outcome unknown" - treated as a failure on purpose'
       : why);
@@ -701,7 +711,7 @@ async function doDrain(p: Page): Promise<boolean> {
     for (const label of ['Confirm withdrawal', 'Confirm', 'Withdraw']) {
       if (await clickButton(p, label)) break;
     }
-    await waitForText(p, /Withdrawal Successful|transaction reverted|Withdrawal failed/i, 900_000);
+    await waitForText(p, /Withdrawal confirmed|transaction reverted|Withdrawal failed/i, 900_000);
     let after = before;
     for (let i = 0; i < 24 && after <= before; i++) {
       await sleep(15_000);
@@ -726,7 +736,7 @@ async function doDrain(p: Page): Promise<boolean> {
 async function doRagequit(p: Page): Promise<boolean> {
   const before = await client.getBalance({ address: acct.address });
   await p.goto(`${BASE}/chains/sepolia/eth`, { waitUntil: 'domcontentloaded' });
-  const sync = p.getByRole('button', { name: 'Sync full activity', exact: true });
+  const sync = p.getByRole('button', { name: 'Sign in to sync', exact: true });
   await sync.waitFor({ timeout: 60_000 });
   await sync.click();
   await unlockIfPrompted(p);
@@ -862,7 +872,7 @@ try {
     // lineage, and the withdrawal cap is per-lineage, so one deposit per spend
     // is also the shape that keeps the withdrawal inside its own note.
     const shielded = await doShield(page, amount || String(MAX_ETH));
-    const secondShield = shielded ? await doShield(page, String(MAX_ETH)) : false;
+    const secondShield = shielded && SPENDS.size > 1 ? await doShield(page, String(MAX_ETH)) : false;
     if (shielded) {
       // Finish fixture approval before proving spends: these deposits can
       // otherwise trigger an ASP root rotation while a spend is in flight.
@@ -870,25 +880,28 @@ try {
         waitForApprovedDeposit(page, acct.address, hash))));
       // Spend below the deposited value: the relayer fee comes out of the note,
       // so asking for the whole note leaves nothing to pay it with.
-      await measureFormTiming(page, SPEND_ETH);
-      await captureSpend('withdraw', () => doWithdraw(page, SPEND_ETH));
-      if (secondShield) await captureSpend('send', () => doSend(page, SPEND_ETH));
-      else record('send', false, 'skipped: the second capped deposit did not land');
+      if (SPENDS.has('withdraw')) {
+        await measureFormTiming(page, SPEND_ETH);
+        await captureSpend('withdraw', () => doWithdraw(page, SPEND_ETH));
+      }
+      if (SPENDS.has('send')) {
+        if (SPENDS.size === 1 || secondShield) await captureSpend('send', () => doSend(page, SPEND_ETH));
+        else record('send', false, 'skipped: the second capped deposit did not land');
+      }
       // The disclosed send (E2E_DISCLOSED) was retired 2026-08-29 with the
       // "Hide my wallet" toggle: every send is relayed now.
       // CI asks for this: nothing may be left in a key that is about to be
       // discarded.
       if (process.env.E2E_DRAIN) await doDrain(page);
     } else {
-      record('withdraw', false, 'skipped: shield did not land');
-      record('send', false, 'skipped: shield did not land');
+      for (const spend of SPENDS) record(spend, false, 'skipped: shield did not land');
     }
   }
 } catch (e: unknown) {
   record(phase, false, `threw: ${(e as Error).message}`);
   await shot('threw').catch(() => {});
 } finally {
-  if ((phase === 'all' || phase === 'withdraw') && !results.some((r) => r.name === 'withdraw-preparation-privacy')) {
+  if (((phase === 'all' && SPENDS.has('withdraw')) || phase === 'withdraw') && !results.some((r) => r.name === 'withdraw-preparation-privacy')) {
     record('withdraw-preparation-privacy', false, 'preparation window was not successfully measured and assessed');
   }
   await browser.close();

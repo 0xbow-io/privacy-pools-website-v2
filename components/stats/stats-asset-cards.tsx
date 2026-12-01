@@ -1,18 +1,27 @@
-import { useState } from 'react';
-import Ionicons from '@expo/vector-icons/Ionicons';
-import { Pressable, Text, useWindowDimensions, View } from 'react-native';
+import { useMeasuredWidth } from '@/hooks/use-measured-width';
+import { Skeleton, SkeletonGroup } from '@/components/ui/skeleton';
+import { LedgerColumnFilter, type FilterColumn } from '@/components/ui/ledger-column-filter';
+import { ClearFiltersButton } from '@/components/ui/clear-filters-button';
+import { getYieldShareToken } from '@/services/share-yield';
+import { PAGE_CONTENT_MAX_WIDTH } from '@/services/page-layout';
+import { SHEET_MAX_WIDTH } from '@/components/ui/dialog-actions';
+import { LedgerHeader } from '@/components/ui/ledger-header';
+import { PageControls } from '@/components/ui/page-controls';
+import { NavigationAction } from '@/components/ui/navigation-action';
+import { AssetIdentity, CompactMetricGrid, FinancialMetric } from '@/components/ui/asset-ledger';
+import { SupportingText } from '@/components/ui/typography';
+import { memo, useMemo, useState } from 'react';
+import { useWindowDimensions, Pressable, View } from 'react-native';
 import { useRouter } from 'expo-router';
-import { Card } from '@/components/ui/card';
-import { useTheme } from '@/components/theme-provider';
-import { Colors } from '@/constants/theme';
-import { TokenNetworkIcon } from '@/components/ui/token-network-icon';
+import { CARD_CONTENT_INSET, Card, CardTitle, CardCount, CARD_TOOLBAR_ROW } from '@/components/ui/card';
 import { BlockchainFilter } from '@/components/pools/blockchain-filter';
 import { getChainConfig } from '@/config/chains';
 import { getPoolPath, isSupersededLegacyPool } from '@/config/pool-paths';
+import { LOADING_FIGURE } from '@/services/token-format';
 import { formatUsd } from '@/services/format-fiat';
 import { displayTokenSymbol } from '@/services/share-display';
-import { ShareApyChip } from '@/components/yield/share-apy-chip';
-import { applyChainFilter, poolsWindow, showMoreLabel } from '@/services/explore-pools';
+import { LiveYieldMetric } from '@/components/yield/yield-metric';
+import { EXPLORE_POOLS_COLLAPSED_ROWS, applyChainFilter, poolsWindow, showMoreLabel, matchesPoolRange } from '@/services/explore-pools';
 import type { GlobalStatisticsView, StatsAssetRow } from '@/hooks/use-global-statistics';
 
 /**
@@ -31,6 +40,30 @@ const STAT_COLUMNS: { key: string; label: string; get: (row: StatsAssetRow) => s
 ];
 
 type StatColumn = (typeof STAT_COLUMNS)[number];
+const wideStat = (column: StatColumn) => ['deposited', 'avgDeposit', 'medianDeposit'].includes(column.key);
+const statColumnClass = (column: StatColumn) => wideStat(column) ? 'min-w-[136px] flex-1 basis-[136px]' : 'min-w-[80px] flex-1 basis-[80px]';
+
+function PoolHeadings({ columns, filters, open, onOpen, width, compact }: { columns: StatColumn[]; filters: FilterColumn[]; open: string | null; onOpen: (value: string | null) => void; width: number; compact: boolean }) {
+  const control = (filter: FilterColumn, index: number) => <LedgerColumnFilter column={filter} open={open === filter.label} onOpen={onOpen} alignEnd={index > 0} alignLabelEnd={!compact && index > 0} width={width} />;
+  if (compact) {
+    if (width < 480) return null;
+    return <LedgerHeader testID="explore-pool-headings" className="mx-[12px] mb-[4px] gap-x-[24px] gap-y-[4px]">
+      {filters.map((filter, index) => <View key={filter.label} className={open === filter.label ? 'z-[99999]' : 'z-[1]'}>{control(filter, index)}</View>)}
+    </LedgerHeader>;
+  }
+  return <LedgerHeader testID="explore-pool-headings" className="mx-[12px] mb-[4px] gap-[20px]">
+    <View className={`w-[176px] min-h-[32px] justify-center ${open === 'Asset' ? 'z-[99999]' : 'z-[1]'}`}>{control(filters[0], 0)}</View>
+    <View className="flex-1 flex-row items-center gap-[20px]">
+      {['APY', 'Pool TVL', ...columns.map(column => column.label)].map((label, index) => {
+        const filter = filters.find(item => item.label === label);
+        const track = index < 2 ? (index === 0 ? 'min-w-[80px] flex-1 basis-[80px]' : 'min-w-[136px] flex-1 basis-[136px]') : statColumnClass(columns[index - 2]);
+        return <View key={label} className={`${track} items-end ${open === label ? 'z-[99999]' : 'z-[1]'}`}>
+          {filter && control(filter, index + 1)}
+        </View>;
+      })}
+    </View>
+  </LedgerHeader>;
+}
 
 // The Chain menu is absolutely positioned inside the card header and has to
 // escape the card's own overflow:hidden. Card applies the caller's `style`
@@ -38,114 +71,54 @@ type StatColumn = (typeof STAT_COLUMNS)[number];
 // nw-keep(forwarded-style-contract): caller-last overflow must beat Card's base class
 const CARD_OVERFLOW = { overflow: 'visible' } as const;
 
-/**
- * One label/value pair in a row's stat strip. A column only exists at all when
- * some pool has the figure (see activeColumns); within it, a pool the ASP has
- * no value for shows "n/a": not published, never a fabricated $0 (and no em
- * dash, per the copy rule).
- */
-function MiniStat({ label, value, stacked }: { label: string; value: string | null; stacked: boolean }) {
-  return (
-    // min-w: a long USD figure on a 320px phone wraps the column instead of truncating (review of #35).
-    <View className={stacked ? 'w-1/3 min-w-[84px] gap-[2px] pr-[8px]' : 'flex-1 gap-[2px]'}>
-      <Text
-        numberOfLines={1}
-        className="font-pp-semi-bold text-[10px] uppercase leading-[12px] tracking-[0.4px] text-text-muted"
-      >
-        {label}
-      </Text>
-      {/* Colour is fully conditional (no unconditional text-* token in the
-          string) so co-active classes can't fight over CSS emission order. */}
-      <Text
-        numberOfLines={1}
-        className={`font-pp-semi-bold text-[13px] leading-[16px] ${value === null ? 'text-text-muted' : 'text-text'}`}
-      >
-        {value ?? 'n/a'}
-      </Text>
-    </View>
-  );
-}
-
-function AssetRow({
-  row,
-  columns,
-  stacked,
-  last,
-}: {
-  row: StatsAssetRow;
-  columns: StatColumn[];
-  stacked: boolean;
-  last: boolean;
-}) {
+/** Pool rows keep all published statistics visible in aligned, compact columns. */
+const AssetRow = memo(function AssetRow({ row, columns, wideColumns, compact, gridColumns }: { row: StatsAssetRow | null; columns: StatColumn[]; wideColumns: StatColumn[]; compact: boolean; gridColumns: 2 | 3 }) {
   const router = useRouter();
-  const { colorScheme } = useTheme();
-  const colors = Colors[colorScheme];
-  // The row headlines the underlying ("USDC"); the route and testID keep the pool symbol.
-  const symbol = displayTokenSymbol(row.symbol);
-  const chainLabel = getChainConfig(row.chainId)?.displayName ?? null;
-
-  return (
-    // The WHOLE row navigates to that pool's detail page. Path comes from the
-    // shared getPoolPath() helper (config/chains.ts) — the same one All
-    // Pools / My Privacy Pools / the portfolio table use — so the Sui special
-    // case and the chain-name segment stay in one place.
-    <Pressable
-      className={`px-[16px] py-[14px] active:bg-background-secondary ${last ? '' : 'border-b border-b-border-light'}`}
+  const symbol = row ? displayTokenSymbol(row.symbol) : '';
+  const chainLabel = row ? getChainConfig(row.chainId)?.displayName ?? `Chain ${row.chainId}` : '';
+  const phone = compact && gridColumns === 2;
+  const yieldMetric = row ? <LiveYieldMetric heading={compact} compact denseValue={phone} align="end" chainId={row.chainId} tokenAddress={row.tokenAddress} testID={`stats-pool-apy-${row.chainId}-${row.symbol}`} /> : <FinancialMetric compact denseValue={phone} align="end" label={compact ? "APY" : ""} loading value={null} />;
+  const tvl = <FinancialMetric compact denseValue={phone} reserveDetail={compact} align={compact ? 'start' : 'end'} label={compact ? 'Pool TVL' : ''} value={row?.tvlTokenText ?? null} loading={!row || row.tokenLoading} detailLoading={!row} detail={!row ? LOADING_FIGURE : row.tvlUsd !== null ? formatUsd(row.tvlUsd) : undefined} />;
+  const metric = (column: StatColumn) => <FinancialMetric key={column.key} compact denseValue={phone} align={compact && !(phone && column.key === 'transfers') ? 'start' : 'end'} label={compact ? column.label : ''}
+    value={!row ? null : column.key === 'deposited' ? row.totalDepositedTokenText ?? null : column.key === 'avgDeposit' ? row.avgDepositTokenText ?? null : column.key === 'medianDeposit' ? row.medianDepositTokenText ?? null : column.get(row)}
+    loading={!row || (wideStat(column) && row.tokenLoading)} detailLoading={!row} detail={wideStat(column) && (row ? column.get(row) : LOADING_FIGURE)} />;
+  return <View testID={row ? "explore-pool-ledger-row" : "explore-pool-loading-row"} className={`relative ${CARD_CONTENT_INSET} py-[12px]`}>
+    {row && <Pressable className="absolute inset-y-[4px] inset-x-[12px] rounded-control interaction-surface"
       onPress={() => router.push(getPoolPath(row.symbol, row.chainId) as Parameters<typeof router.push>[0])}
-      accessibilityRole="button"
-      // Chain-qualified, both of them: the table spans chains now, so "ETH"
-      // alone names a Sepolia row and a mainnet row at once.
-      accessibilityLabel={`${symbol} pool statistics on ${chainLabel ?? `chain ${row.chainId}`}`}
-      testID={`stats-pool-row-${row.chainId}-${row.symbol}`}
-    >
-      <View className={stacked ? 'gap-[12px]' : 'flex-row items-center gap-[16px]'}>
-        {/* Identity + TVL: the row's anchor, on one line. Given ~1.6 columns'
-            worth of the row so the ticker, chain and TVL never crowd, while
-            the figures beside it still spread over the remaining width. */}
-        <View className={stacked ? 'gap-[6px]' : 'min-w-[220px] flex-[1.6] gap-[6px]'}>
-          {/* Line 1: the chain-badged token mark (the badge says which chain, so
-              no chain name) and the symbol. The 24h TVL change used to sit here
-              and was dropped (Ameen, 2026-09-08: "just get rid of the tvl growth
-              here") — it read as yield to Nat, and on a pool this small a day's
-              inflow swings it into the thousands of percent. */}
-          <View className="flex-row items-center gap-[8px]">
-            <TokenNetworkIcon symbol={row.symbol} size={24} chainId={row.chainId} />
-            <Text className="font-pp-bold text-[14px] leading-[16px] text-text">{symbol}</Text>
+      accessibilityRole="button" accessibilityLabel={`${symbol} pool statistics on ${chainLabel}`}
+      testID={`stats-pool-row-${row.chainId}-${row.symbol}`} />}
+    <View pointerEvents="box-none" className="ledger-row-content flex-row flex-wrap items-start gap-x-[20px] gap-y-[12px]">
+      {/* The two-line identity keeps the same band whether this pool has an
+          APY or not. Match the compact metric label, gap and value heights. */}
+      <View className={compact ? "w-full min-h-[44px] min-[640px]:min-h-[48px] min-[1024px]:min-h-[50px] flex-row items-start gap-[12px]" : "w-[176px] flex-row"}>
+        {row ? <AssetIdentity inline={phone} symbol={row.symbol} name={symbol} chain={chainLabel} chainId={row.chainId} /> : (
+          <View className="flex-1 flex-row items-center gap-[8px] min-[640px]:gap-[12px]">
+            <View aria-hidden className="h-[32px] w-[32px] shrink-0" />
+            <View className="gap-[2px]">
+              <Skeleton width={52} height={22} accessibilityLabel="Loading pool asset" />
+              <Skeleton width={72} height={18} accessibilityLabel="Loading network" />
+            </View>
           </View>
-          {/* Line 2: the money, then the live net APY of a yield-bearing share
-              (the same chip as My balances); nothing for a plain asset. */}
-          <View className="flex-row flex-wrap items-center gap-x-[8px] gap-y-[4px]">
-            {row.tvlUsd === null ? null : (
-              <Text className="font-pp-bold text-[19px] leading-[23px] text-text">{formatUsd(row.tvlUsd)}</Text>
-            )}
-            {row.tvlTokenText === null ? null : (
-              <Text numberOfLines={1} className="font-pp-regular text-[11.5px] leading-[14px] text-text-secondary">
-                {row.tvlTokenText}
-              </Text>
-            )}
-            <ShareApyChip chainId={row.chainId} tokenAddress={row.tokenAddress} testID={`stats-pool-apy-${row.chainId}-${row.symbol}`} />
-          </View>
-        </View>
-
-        {/* The figures, spread across the rest of the row rather than packed
-            against the identity block. On a wide screen the old fixed-width
-            strip left most of the card empty. */}
-        <View className={stacked ? 'flex-row flex-wrap gap-y-[10px]' : 'flex-[3] flex-row items-center gap-[12px]'}>
-          {columns.map((column) => (
-            <MiniStat key={column.key} label={column.label} value={column.get(row)} stacked={stacked} />
-          ))}
-        </View>
-
-        {/* The row navigates; on a wide screen the chevron says so and closes
-            off the right edge instead of leaving it ragged. */}
-        {stacked ? null : (
-          // nw-keep(data-color): theme-token color into the vector-icon sink
-          <Ionicons name="chevron-forward" size={16} color={colors.textMuted} />
         )}
+        {compact && !phone && yieldMetric}
       </View>
-    </Pressable>
-  );
-}
+      {phone ? <>
+        <CompactMetricGrid columns={3} tight tracks="pool">
+          {tvl}
+          {columns.filter(column => column.key === 'deposited').map(metric)}
+          {yieldMetric}
+        </CompactMetricGrid>
+        <CompactMetricGrid columns={3} tight tracks="pool">{columns.filter(column => column.key !== 'deposited').map(metric)}</CompactMetricGrid>
+      </> : compact ? <CompactMetricGrid columns={gridColumns}>
+        {tvl}{columns.map(metric)}
+      </CompactMetricGrid> : <View className="flex-1 flex-row gap-[20px]">
+        <View className="min-w-[80px] flex-1 basis-[80px]">{yieldMetric}</View>
+        <View className="min-w-[136px] flex-1 basis-[136px]">{tvl}</View>
+        {wideColumns.map(column => <View key={column.key} className={statColumnClass(column)}>{columns.includes(column) && metric(column)}</View>)}
+      </View>}
+    </View>
+  </View>;
+});
 
 /**
  * Per-pool (per-asset) rows — REAL data, all of it from
@@ -166,14 +139,28 @@ function AssetRow({
  * All of the arithmetic (scope, order, window) lives in services/explore-pools.ts:
  * CI runs `bun test services scripts` and never renders a component.
  */
-export function StatsAssetCards({ stats }: { stats: GlobalStatisticsView }) {
+export function StatsAssetCards({ stats, clipOffscreen }: { stats: GlobalStatisticsView; clipOffscreen: boolean }) {
   const { assets, chainOptions, isAssetsLoading, error } = stats;
-  const { width } = useWindowDimensions();
-  const stacked = width < 620;
   // A column earns its place only if SOME pool has that figure — a field the
   // deployed API never sends stays off the card entirely, rather than becoming
   // a strip of em dashes.
-  const activeColumns = STAT_COLUMNS.filter((column) => assets.some((row) => column.get(row) !== null));
+  const loadingDirectory = isAssetsLoading && assets.length === 0;
+  // Start with the totals and counts. Deposit-size averages are optional
+  // enrichments and only gain columns when the feed actually supplies them.
+  const activeColumns = useMemo(() => STAT_COLUMNS.filter(column => loadingDirectory
+    ? column.key !== 'avgDeposit' && column.key !== 'medianDeposit'
+    : assets.some(row => column.get(row) !== null)), [assets, loadingDirectory]);
+
+  // Sparse feeds can omit entire count columns. Keep the same column tracks
+  // for the remaining headings and figures when switching to the live data.
+  const wideColumns = useMemo(() => STAT_COLUMNS.filter(column =>
+    (column.key !== 'avgDeposit' && column.key !== 'medianDeposit') || activeColumns.includes(column)), [activeColumns]);
+  const viewport = useWindowDimensions();
+  const { width: cardWidth, ref, onLayout } = useMeasuredWidth(Math.min(viewport.width - 40, PAGE_CONTENT_MAX_WIDTH));
+  // Header and data share exact column minima; switch the whole ledger together.
+  const ledgerMinWidth = 48 + 176 + 80 + 136 + wideColumns.reduce((sum, column) => sum + (wideStat(column) ? 136 : 80), 0) + (wideColumns.length + 2) * 20;
+  const compact = cardWidth < ledgerMinWidth;
+  const gridColumns = cardWidth >= 540 ? 3 : 2;
 
   const [chainFilter, setChainFilter] = useState<Set<number>>(new Set());
   const [filterOpen, setFilterOpen] = useState(false);
@@ -181,41 +168,67 @@ export function StatsAssetCards({ stats }: { stats: GlobalStatisticsView }) {
   // to explore: two rows named ETH with the closed one on top by TVL was the
   // reading this avoids (Pat, 2026-09-18). Its notes stay reachable from My
   // balances and its -legacy URL.
-  const listed = assets.filter((row) => !isSupersededLegacyPool(row.symbol, row.chainId));
-  const rows = applyChainFilter(listed, chainFilter);
+  const listed = useMemo(() => assets.filter(row => !isSupersededLegacyPool(row.symbol, row.chainId)), [assets]);
+  const [columnValues, setColumnValues] = useState<Record<string, string>>({});
+  const [openColumn, setOpenColumn] = useState<string | null>(null);
+  const numericValue = (row: StatsAssetRow, key: string): number | null => ({
+    tvl: row.tvlUsd, deposited: row.depositsUsd, deposits: row.depositsCount,
+    withdrawals: row.withdrawalsCount, transfers: row.transfersCount,
+    avgDeposit: row.avgDepositUsd, medianDeposit: row.medianDepositUsd,
+  } as Record<string, number | null>)[key] ?? null;
+  const hasColumnFilters = Object.values(columnValues).some(value => value !== 'All');
+  const scopedRows = applyChainFilter(listed, chainFilter);
+  const rows = !hasColumnFilters ? scopedRows : scopedRows.filter(row => {
+    if (columnValues.Asset && columnValues.Asset !== 'All' && displayTokenSymbol(row.symbol) !== columnValues.Asset) return false;
+    const yieldBearing = Boolean(getYieldShareToken(row.chainId, row.tokenAddress));
+    if (columnValues.APY === 'Yield-bearing' && !yieldBearing || columnValues.APY === 'Non-yield' && yieldBearing) return false;
+    return [{ key: 'tvl', label: 'Pool TVL' }, ...activeColumns].every(column => matchesPoolRange(numericValue(row, column.key), columnValues[column.label] ?? 'All'));
+  });
+  const makeFilter = (label: string, options: string[], groupLabel = label): FilterColumn => ({ label, active: !!columnValues[label] && columnValues[label] !== 'All', groups: [{
+    label: groupLabel, value: columnValues[label] ?? 'All', options,
+    onChange: value => setColumnValues(previous => ({ ...previous, [label]: value })),
+  }] });
+  const ranges = ['All', 'Zero', 'Above zero', 'At least 100', 'At least 1,000', 'At least 100,000'];
+  const columnFilters = [makeFilter('Asset', ['All', ...new Set(listed.map(row => displayTokenSymbol(row.symbol)))]),
+    makeFilter('APY', ['All', 'Yield-bearing', 'Non-yield']), makeFilter('Pool TVL', ranges, 'Pool TVL (USD)'),
+    ...activeColumns.map(column => makeFilter(column.label, ranges, wideStat(column) ? `${column.label} (USD)` : column.label))];
 
   // The expansion and the page are stored WITH the chain selection they belong
   // to, so narrowing the filter falls back to the short table by derivation:
   // no reset effect, no state write during render. (`poolsWindow` still clamps
   // the page, for the case the list shrinks under the SAME selection because a
   // refetch dropped a pool.)
-  const viewKey = [...chainFilter].sort((a, b) => a - b).join(',');
+  const viewKey = JSON.stringify([[...chainFilter].sort((a, b) => a - b), columnValues]);
   const [pager, setPager] = useState({ viewKey, expanded: false, page: 0 });
   const onCurrentView = pager.viewKey === viewKey;
-  // The top-3 collapse is for the unfiltered list. With chains picked, the
+  // The top-10 collapse is for the unfiltered list. With chains picked, the
   // three richest pools were often all on one chain (Ethereum's three, on
   // prod), so choosing Ethereum + Citrea looked like Citrea had been ignored:
   // its pool sat behind "Show more" (Pat, 2026-09-04). A chosen filter shows
   // everything it matches, paged.
   const win = poolsWindow({
     total: rows.length,
-    expanded: chainFilter.size > 0 || (onCurrentView && pager.expanded),
+    expanded: hasColumnFilters || chainFilter.size > 0 || (onCurrentView && pager.expanded),
     page: onCurrentView ? pager.page : 0,
   });
   const visible = rows.slice(win.start, win.end);
 
+  // Keep dropdowns free to extend past their rows while open.
+  const clipRows = clipOffscreen && !filterOpen && openColumn === null;
   const header = (
-    <View className="z-[99999] flex-row items-center justify-between gap-[10px] overflow-visible border-b border-b-border p-[16px]">
+    <View className={`z-[99999] ${CARD_TOOLBAR_ROW} min-[541px]:min-h-[62px] justify-between gap-[10px] overflow-visible ${CARD_CONTENT_INSET} pt-[14px] pb-0 min-[541px]:pb-[10px]`}>
       <View className="flex-row items-baseline gap-[6px]">
-        <Text className="font-pp-bold text-[16px] leading-[16px] text-text">Pools</Text>
-        <Text className="font-pp-bold text-[12px] leading-[12px] text-text-secondary">({rows.length})</Text>
+        <CardTitle>Pools</CardTitle>
+        {loadingDirectory ? <View aria-hidden accessibilityElementsHidden importantForAccessibility="no-hide-descendants"><Skeleton width={20} height={20} /></View> : !(error && assets.length === 0) && <CardCount>{rows.length}</CardCount>}
       </View>
-      <View className="flex-row items-center gap-[14px] overflow-visible">
+      <View className="flex-row flex-wrap items-center gap-[14px] overflow-visible">
+        {(hasColumnFilters || chainFilter.size > 0) && <ClearFiltersButton testID="pools-clear-filters" onPress={() => { setColumnValues({}); setChainFilter(new Set()); setOpenColumn(null); }} />}
         {/* Only worth a control when there is something to choose between. */}
         {chainOptions.length >= 2 ? (
           <BlockchainFilter
+            closeOnSelect
             open={filterOpen}
-            onToggle={() => setFilterOpen(!filterOpen)}
+            onToggle={() => { setOpenColumn(null); setFilterOpen(!filterOpen); }}
             onClose={() => setFilterOpen(false)}
             options={chainOptions}
             selected={chainFilter}
@@ -227,20 +240,18 @@ export function StatsAssetCards({ stats }: { stats: GlobalStatisticsView }) {
     </View>
   );
 
-  if (assets.length === 0) {
+  if (assets.length === 0 && !isAssetsLoading) {
     return (
       // Same overflow contract as the populated card below, so the message and
       // the table are the same shape.
-      <Card noPadding style={CARD_OVERFLOW}>
+      <Card noPadding style={CARD_OVERFLOW} ref={ref} onLayout={onLayout}>
         {header}
         <View className="p-[20px]">
-          <Text className="font-pp-regular text-[12px] leading-[18px] text-text-muted">
-            {isAssetsLoading
-              ? 'Loading pool statistics…'
-              : error
+          <SupportingText size="small" muted>
+            {error
                 ? `Pool statistics are unavailable right now (${error})`
                 : 'No pool statistics published yet.'}
-          </Text>
+          </SupportingText>
         </View>
       </Card>
     );
@@ -253,65 +264,53 @@ export function StatsAssetCards({ stats }: { stats: GlobalStatisticsView }) {
     //
     // z-[90] beats the transactions card's z-[80] below: the Chain menu opens
     // downward, over that card (DROPDOWN_ZINDEX_PATTERN.md).
-    <Card noPadding className="z-[90]" style={CARD_OVERFLOW}>
+    <Card noPadding removeClippedSubviews={clipRows} className="z-[90]" style={CARD_OVERFLOW} ref={ref} onLayout={onLayout}>
       {header}
       {/* Below the header's stacking context, so the row borders cannot paint
           over an open Chain menu (DROPDOWN_ZINDEX_PATTERN.md §6). */}
-      <View className="z-[1]">
-        {rows.length === 0 ? (
+      <View removeClippedSubviews={clipRows} className="z-[1] pb-[8px]">
+        {viewport.width > SHEET_MAX_WIDTH && <PoolHeadings columns={wideColumns} filters={columnFilters} open={openColumn} onOpen={value => { setFilterOpen(false); setOpenColumn(value); }} width={cardWidth} compact={compact} />}
+        {rows.length === 0 && !isAssetsLoading ? (
           <View className="p-[20px]">
-            <Text className="font-pp-regular text-[12px] leading-[18px] text-text-muted">
+            <SupportingText size="small" muted>
               No pools on the selected chains.
-            </Text>
+            </SupportingText>
           </View>
         ) : null}
-        {visible.map((row, index) => (
+        {loadingDirectory && <SkeletonGroup label="Loading pools">
+          {Array.from({ length: Math.min(stats.configuredPoolCount, EXPLORE_POOLS_COLLAPSED_ROWS) }, (_, index) =>
+            <AssetRow key={index} row={null} wideColumns={wideColumns} columns={activeColumns} compact={compact} gridColumns={gridColumns} />)}
+          {stats.configuredPoolCount > EXPLORE_POOLS_COLLAPSED_ROWS && (
+            <View className={`items-end ${CARD_CONTENT_INSET} pt-[4px] pb-[12px]`}>
+              <View className="h-[32px] justify-center"><Skeleton width={96} height={18} /></View>
+            </View>
+          )}
+        </SkeletonGroup>}
+        {visible.map((row) => (
           <AssetRow
             key={row.key}
             row={row}
+            gridColumns={gridColumns}
+            wideColumns={wideColumns}
             columns={activeColumns}
-            stacked={stacked}
-            last={index === visible.length - 1 && !win.showMore && !win.showPager}
+            compact={compact}
           />
         ))}
-        {win.showMore ? (
-          <Pressable
-            className="items-center px-[16px] py-[12px] active:bg-background-secondary"
-            onPress={() => setPager({ viewKey, expanded: true, page: 0 })}
-            accessibilityRole="button"
-            accessibilityLabel={`Show ${win.showMoreCount} more pools`}
-            testID="stats-pools-load-more"
-          >
-            {/* Same label and style as the transactions feed's own control, so
-                the two on this page read alike. */}
-            <Text className="font-pp-medium text-[13px] text-text-secondary">
-              {showMoreLabel(win.showMoreCount, win.hiddenCount)}
-            </Text>
-          </Pressable>
+        {!hasColumnFilters && chainFilter.size === 0 && (win.showMore || (onCurrentView && pager.expanded)) ? (
+          <View className={`items-end ${CARD_CONTENT_INSET} pt-[4px] pb-[12px]`}>
+            <NavigationAction alignEnd expanded={onCurrentView && pager.expanded}
+              label={onCurrentView && pager.expanded ? "Show less" : showMoreLabel(win.showMoreCount, win.hiddenCount)}
+              onPress={() => setPager({ viewKey, expanded: !(onCurrentView && pager.expanded), page: 0 })}
+              accessibilityState={{ expanded: onCurrentView && pager.expanded }}
+              accessibilityLabel={onCurrentView && pager.expanded ? "Show fewer pools" : `Show ${win.showMoreCount} more pools`} testID="stats-pools-load-more" />
+          </View>
         ) : null}
         {win.showPager ? (
-          <View className="flex-row items-center justify-between border-t border-t-border-light px-[16px] py-[12px]">
-            <Pressable
-              className={`py-[2px] ${win.page <= 0 ? 'opacity-40' : 'opacity-100'}`}
-              onPress={() => setPager({ viewKey, expanded: true, page: win.page - 1 })}
-              disabled={win.page <= 0}
-              accessibilityRole="button"
-              testID="stats-pools-prev-page"
-            >
-              <Text className="font-pp-medium text-[12px] leading-[14px] text-text">Prev</Text>
-            </Pressable>
-            <Text className="font-pp-regular text-[12px] text-text-secondary">
-              Page {win.page + 1} / {win.pageCount}
-            </Text>
-            <Pressable
-              className={`py-[2px] ${win.page >= win.pageCount - 1 ? 'opacity-40' : 'opacity-100'}`}
-              onPress={() => setPager({ viewKey, expanded: true, page: win.page + 1 })}
-              disabled={win.page >= win.pageCount - 1}
-              accessibilityRole="button"
-              testID="stats-pools-next-page"
-            >
-              <Text className="font-pp-medium text-[12px] leading-[14px] text-text">Next</Text>
-            </Pressable>
+          <View className="flex-row justify-end px-[16px] py-[8px]">
+            <PageControls page={win.page + 1} pages={win.pageCount} label="pools"
+              previousTestID="stats-pools-prev-page" nextTestID="stats-pools-next-page"
+              onPrevious={() => setPager({ viewKey, expanded: true, page: win.page - 1 })}
+              onNext={() => setPager({ viewKey, expanded: true, page: win.page + 1 })} />
           </View>
         ) : null}
       </View>

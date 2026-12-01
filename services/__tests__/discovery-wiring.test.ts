@@ -15,6 +15,7 @@ import { assertUnlockFor } from '../deposit-unlock-guard';
 const feedReady = (ready: (cid: number) => boolean = () => true) => ({
   waitForFeed: async (_f: unknown, key: string) => ready(Number(String(key).split(':')[1])),
   publicFeeds: {}, feedEventSnapshot: (cid: number) => `event-snapshot:${cid}`,
+  setSweptManager() {},
   discoveriesRef: { current: new WeakMap() },
   earliestScanOptions, noteManager: undefined, limitSiblingDiscoveryRef: { current: createChainLimiter() }, siblingFlightsRef: { current: new WeakMap() },
   SNAPSHOT_READY_WAIT_MS: 0, deferredPrimaryRef: { current: null as unknown },
@@ -134,7 +135,7 @@ test('old discovery completion cannot persist into a replacement session', async
   const sync = compile(declaration.getText(source) + '; return discoverNotes;', {
     useCallback: (fn: unknown) => fn, noteManager: manager, effectiveAddress: 'wallet-a', chainId: 1,
     poolSession: { discoverNotes: () => new Promise((resolve) => { finish = resolve; }) },
-    committedSessionRef, setIsSyncing(value: boolean) { busy = value; }, log() {}, perfPhaseStart() {}, perfPhaseEnd() {},
+    committedSessionRef, setIsSyncing(value: boolean) { busy = value; }, log() {},
     refreshNotes() {}, setSyncedHoldings() {}, saveStoredAccountExport() { writes++; },
     resolveNotePersistTarget() { writes++; throw new Error('stale completion reached persistence'); },
     describeRpcError: String, describeErrorFrames: () => [],
@@ -212,7 +213,7 @@ test('SDK and frontend share a snapshot while the real SDK parser retains droppe
 });
 
 // The real privacy grid and production cache sit between the index and the RPC.
-function logAdapter(events: Array<{ blockNumber: string; outputCommitment?: string; outputCommitments?: string[]; nullifierHashes?: string[] }>) {
+function logAdapter(events: { blockNumber: string; outputCommitment?: string; outputCommitments?: string[]; nullifierHashes?: string[] }[]) {
   const reads: bigint[][] = [];
   const Adapter = compile(`class Adapter { ${method('getLogs')} }; return Adapter;`, {
     alignLogScanStart, LEGACY_CONFIG: false, detectAspKind: () => null,
@@ -276,6 +277,7 @@ for (const pause of ['primary', 'build', 'discovery', 'export', 'none']) {
       && s.declarationList.declarations.some(d => d.name.getText(source) === name))!.getText(source)).join('\n');
     const committedSessionRef = { current: { address: 'wallet-a' } };
     const batchSessionParamsRef = { current: {} }, deriveEpochRef = { current: 1 };
+    let sweepFinished = false;
     let saved = { notes: ['old-note'] };
     let busy = false;
     let bumps = 0;
@@ -297,6 +299,7 @@ for (const pause of ['primary', 'build', 'discovery', 'export', 'none']) {
       saveStoredAccountExport: (data: typeof saved) => { saved = data; },
       liveIdentityRef: { current: { address: 'wallet-a' } }, wipedAccountKeys: new Set(),
       wipedAccountKey: () => '', withHoldingsKey: () => [], setSyncedHoldings() {},
+      setSweptManager() { sweepFinished = true; },
       setIsSyncingAll(value: boolean) { busy = value; }, refreshNotes() {}, describeRpcError: String,
       recordDiscoveredSpendTimes: async () => {}, bumpPaymentRequestRevision() { bumps++; },
       log(level: string, _scope: string, message: string) { logs.push(`${level}:${message}`); },
@@ -312,6 +315,7 @@ for (const pause of ['primary', 'build', 'discovery', 'export', 'none']) {
     await pending;
     expect(saved.notes).toEqual(['old-note', pause === 'none' ? 'discovered-note' : 'new-note']);
     expect(busy).toBe(pause !== 'none');
+    expect(sweepFinished).toBe(pause === 'none');
     if (pause === 'none') {
       // The sibling step ran to completion (no swallowed ReferenceError) and told
       // the Payment Requests card to reload, as the active-chain path does.

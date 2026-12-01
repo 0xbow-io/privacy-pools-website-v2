@@ -29,7 +29,6 @@ export type SnapshotStoreDeps<T> = {
   /** The held copy brought up to date. Falls back to a full download itself when it cannot. */
   fetchUpdate?: (poolKey: string, held: T) => Promise<T>;
   now?: () => number;
-  onDecision?: (line: string) => void;
 };
 
 type Pool<T> = {
@@ -38,7 +37,7 @@ type Pool<T> = {
   inFlight?: Promise<T>;
   attempted: boolean;
   lastError?: unknown;
-  waiters: Array<() => void>;
+  waiters: (() => void)[];
 };
 
 export function createSnapshotStore<T>(deps: SnapshotStoreDeps<T>) {
@@ -64,7 +63,6 @@ export function createSnapshotStore<T>(deps: SnapshotStoreDeps<T>) {
     // The copy is as new as the request, not the response: anything that
     // landed while it was in flight may be missing from it.
     const requestedAt = now();
-    deps.onDecision?.(`snapshot ${held !== undefined && deps.fetchUpdate ? 'UPDATE' : 'FETCH'} pool=${poolKey}`);
     const run = (async () => {
       try {
         const next = held !== undefined && deps.fetchUpdate
@@ -106,6 +104,11 @@ export function createSnapshotStore<T>(deps: SnapshotStoreDeps<T>) {
         if (pool.held !== undefined) return pool.held;
       }
       throw pool.lastError ?? new Error('event snapshot not loaded yet');
+    },
+
+    /** A synchronous cache lookup; cannot start or wait for a download. */
+    peek(poolKey: string): T | undefined {
+      return pools.get(poolKey)?.held;
     },
 
     /** When the refresh behind the held copy was requested, by this client's clock. */

@@ -22,7 +22,8 @@ import { usePoolSession } from '@/hooks/use-pool-session';
  * Must be used under `WalletConnectModalProvider` (all the modal providers are).
  */
 export function useRequireConnection(options?: { allowAccountKey?: boolean }): () => boolean {
-  const { isConnected } = useAccount();
+  const { isConnected: walletConnected } = useAccount();
+  const isConnected = walletConnected;
   const { identityMode } = usePoolSession();
   const { open: openWalletPicker } = useWalletConnectModal();
   const allowAccountKey = options?.allowAccountKey ?? false;

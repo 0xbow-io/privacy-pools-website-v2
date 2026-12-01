@@ -129,3 +129,17 @@ export function shareRateSnapshotKey(rate: ShareRate | undefined): string {
   return rate ? [rate.chainId, rate.share, rate.underlying, rate.shareSymbol, rate.underlyingSymbol,
     rate.shareDecimals, rate.underlyingDecimals, rate.assetsPerShare].join(':') : '';
 }
+
+/** Expand a display-only Number without Intl precision limits on Hermes. */
+export function balanceNumberDecimal(value: number): string {
+  const text = String(value);
+  if (!Number.isFinite(value) || value < 0) return text;
+  const [coefficient, exponent] = text.split('e');
+  if (exponent === undefined) return text;
+  const [integer, fraction = ''] = coefficient.split('.');
+  const digits = integer + fraction;
+  const point = integer.length + Number(exponent);
+  if (point <= 0) return `0.${'0'.repeat(-point)}${digits}`;
+  if (point >= digits.length) return digits + '0'.repeat(point - digits.length);
+  return `${digits.slice(0, point)}.${digits.slice(point)}`;
+}

@@ -1,17 +1,8 @@
+const fs = require('node:fs');
+const path = require('node:path');
+
 // Scan the styled trees and the shared landing copy containing inline links.
 const content = ['app/**/*.{ts,tsx}', 'components/**/*.{ts,tsx}', 'config/landing-content.tsx'];
-
-// Harness-only content: the NativeWind compatibility gallery is served from
-// its own router root (see app.config.js) when PPV2_NW_GALLERY=1. Its
-// utilities join the CSS ONLY on that harness server — production exports
-// never set the variable, so gallery-only selectors stay out of prod CSS
-// (asserted by scripts/visual/perf-baseline.ts).
-if (process.env.PPV2_NW_GALLERY === '1') {
-  content.push(
-    'scripts/visual/gallery-app/**/*.{ts,tsx}',
-    'scripts/visual/gallery-src/**/*.{ts,tsx}',
-  );
-}
 
 /** @type {import('tailwindcss').Config} */
 module.exports = {
@@ -68,5 +59,13 @@ module.exports = {
       screens: {},
     },
   },
-  plugins: [],
+  // Ship the four real faces in the first stylesheet. Early HTML, React, and
+  // offline/cold visits then draw the same glyphs without a late font request.
+  plugins: [({ addBase }) => {
+    for (const weight of ['400Regular', '500Medium', '600SemiBold', '700Bold']) {
+      const family = `Geist_${weight}`;
+      const bytes = fs.readFileSync(path.join(__dirname, 'assets/fonts', `${family}.woff2`));
+      addBase({ '@font-face': { fontFamily: family, src: `url(data:font/woff2;base64,${bytes.toString('base64')}) format("woff2")`, fontDisplay: 'block' } });
+    }
+  }],
 };

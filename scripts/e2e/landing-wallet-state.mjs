@@ -53,14 +53,16 @@ try {
     // Editing reduces the page to the form: the hero and the story leave
     // TOGETHER, and both come back on blur. Neither may leave without the other.
     const amount = page.getByTestId('hub-card').getByPlaceholder('0').first();
+    const originalStory = await story.elementHandle();
     await amount.focus();
-    await story.waitFor({ state: 'detached' });
+    await story.waitFor({ state: 'hidden' });
     await hero.waitFor({ state: 'hidden' });
     await amount.blur();
     await expectLanding();
+    assert.ok(await originalStory.evaluate(node => node.isConnected), 'Editing keeps the demos mounted');
     // Cancelling the CTA must restore the whole landing page.
     await openPicker();
-    await page.getByText('Back to shielding', { exact: true }).click();
+    await page.getByRole('button', { name: 'Close wallet picker', exact: true }).click();
     await cta.waitFor({ state: 'visible' });
     await expectLanding();
     // Browser Back cancels the inline picker too.
@@ -70,14 +72,14 @@ try {
     await expectLanding();
     // Browser Back must discard account-key text and its revealed state.
     await openPicker();
-    await page.getByTestId('hub-card').getByText('Or sign in with an account key (no wallet)', { exact: true }).click();
+    await page.getByTestId('hub-card').getByText('Use an account key', { exact: true }).click();
     await page.getByTestId('account-key-input').fill('dummy text, not an account key');
     await page.getByTestId('account-key-reveal').click();
     await page.goBack();
     await cta.waitFor({ state: 'visible' });
     await openPicker();
     assert.equal(await page.getByTestId('account-key-input').count(), 0);
-    await page.getByText('Back to shielding', { exact: true }).click();
+    await page.getByRole('button', { name: 'Close wallet picker', exact: true }).click();
     // Complete the actual shielding CTA flow, rather than the header modal.
     await openPicker();
     await picker.click();
@@ -92,18 +94,18 @@ try {
     await page.getByTestId('notification-bell').waitFor({ state: 'visible' });
     await story.waitFor({ state: 'detached' });
     await hero.waitFor({ state: 'hidden' });
-    // Account panels must close with the session; public exploration remains available.
-    if (width >= 1024) {
-      await page.getByTestId('home-door-mine').click();
-      await page.waitForURL('**panel=balances');
-    }
+    // Account cards stay in the page at every width, without toggle controls.
+    await page.getByTestId('home-personal-cards').waitFor({ state: 'visible' });
+    assert.equal(await page.getByTestId('home-door-mine').count(), 0);
+    assert.equal(await page.getByTestId('home-door-activity').count(), 0);
+    assert.equal(await page.getByTestId('split-panel-close').count(), 0);
     await page.evaluate(() => window.disconnectLandingWallet());
     await expectLanding();
     await expectSettledMotion();
     if (reducedMotion === 'no-preference') await page.screenshot({ path: `/tmp/wallet-disconnected-${width}.png` });
-    assert.equal(new URL(page.url()).searchParams.has('panel'), false);
+    assert.equal(await page.getByTestId('home-personal-cards').count(), 0);
     await openPicker();
-    await page.getByText('Back to shielding', { exact: true }).click();
+    await page.getByRole('button', { name: 'Close wallet picker', exact: true }).click();
     await cta.waitFor({ state: 'visible' });
     await expectLanding();
     // Connect from deep in the story: the new app must start at the top.
@@ -130,7 +132,7 @@ try {
     await page.getByRole('button', { name: 'Close', exact: true }).click();
     await page.getByTestId('header-account').click();
     await page.evaluate(() => { window.holdLandingConnect = false; window.releaseLandingConnect(); });
-    await page.getByRole('button', { name: 'Close', exact: true }).waitFor({ state: 'hidden' });
+    await page.getByRole('dialog', { name: 'Connect Wallet', exact: true }).waitFor({ state: 'hidden' });
     await story.waitFor({ state: 'detached' });
     await page.evaluate(() => window.disconnectLandingWallet());
     await expectLanding();

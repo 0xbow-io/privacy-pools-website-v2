@@ -363,7 +363,7 @@ export function useSuiSession() {
    * proof, submit through the entrypoint, and persist the note for recovery.
    */
   const deposit = useCallback(
-    async (params: { amount: bigint; coinType?: string; shouldContinue?: () => boolean }): Promise<SuiDepositResult> => {
+    async (params: { amount: bigint; coinType?: string; shouldContinue?: () => boolean; onProgress?: (message: string) => void }): Promise<SuiDepositResult> => {
       const address = account?.address;
       if (!address) throw new Error('Sui wallet not connected');
       assertSupportedNetwork();
@@ -371,7 +371,7 @@ export function useSuiSession() {
       if (!contracts) throw new Error('Sui contracts not configured for active chain');
 
       const coinType = params.coinType ?? DEFAULT_COIN_TYPE;
-      const keys = await ensureKeys();
+      await ensureKeys();
       await ensureKeystoreRegistered();
 
       const ownerAddress = addressToU256(address);
@@ -387,6 +387,7 @@ export function useSuiSession() {
       const tokenId = randomTokenId();
 
       // Build witness -> proof -> PTB args (native deposit circuit).
+      params.onProgress?.('Building the deposit proof…');
       const prep = await privacyPool.prepareDepositTx({
         value: params.amount,
         tokenId,
@@ -414,6 +415,7 @@ export function useSuiSession() {
       // Last pre-prompt gate (codex): key derivation/registration/proving above
       // can outlive the caller's modal — never pop the wallet for a superseded run.
       if (params.shouldContinue && !params.shouldContinue()) throw new Error('Superseded: the operation was cancelled before submission. Nothing was sent.');
+      params.onProgress?.('Confirm the deposit in your wallet…');
       const result = await privacyPool.deposit({
         amount: prep.amount,
         proofBytes: prep.proofBytes,
@@ -600,6 +602,7 @@ export function useSuiSession() {
       coinType?: string;
       approvedLabels?: bigint[];
       shouldContinue?: () => boolean;
+      onProgress?: (message: string) => void;
     }): Promise<{ txDigest: string; outputCommitments: bigint[]; nullifierHashes: bigint[] }> => {
       const address = account?.address;
       if (!address) throw new Error('Sui wallet not connected');
@@ -617,6 +620,7 @@ export function useSuiSession() {
         leafIndex: prep.stateMerkleProofs[i].index,
       }));
 
+      params.onProgress?.('Building the transaction proof…');
       const tx = await privacyPool.prepareTransactTx(
         {
           inputNotes: witnessInputNotes,
@@ -646,6 +650,7 @@ export function useSuiSession() {
 
       // Last pre-prompt gate (codex) — see deposit().
       if (params.shouldContinue && !params.shouldContinue()) throw new Error('Superseded: the operation was cancelled before submission. Nothing was sent.');
+      params.onProgress?.('Confirm the transaction in your wallet…');
       let txDigest: string | null;
       if (params.amountOut === 0n) {
         txDigest = await privacyPool.transact(tx);
@@ -731,6 +736,7 @@ export function useSuiSession() {
       approvedLabels?: bigint[];
       maxFeeAmount?: bigint;
       shouldContinue?: () => boolean;
+      onProgress?: (message: string) => void;
     }): Promise<{ txDigest: string; feeAmount: bigint; amountReceived: bigint }> => {
       const address = account?.address;
       if (!address) throw new Error('Sui wallet not connected');
@@ -739,6 +745,7 @@ export function useSuiSession() {
       const coinType = params.coinType ?? DEFAULT_COIN_TYPE;
 
       // 1. Relayer self-description: the signer (processor) + fee receiver.
+      params.onProgress?.('Checking the relayer…');
       const details = await privacyPool.getRelayDetails(params.relayerUrl);
       if (!details) throw new Error('relayer /v1/details unavailable');
       const relayerAddress = details.relayerAddress;
@@ -746,6 +753,7 @@ export function useSuiSession() {
       if (!relayerAddress) throw new Error('relayer did not report a relayerAddress');
 
       // 2. Quote + validate (fails CLOSED on a bad/stale quote, before proving).
+      params.onProgress?.('Getting the withdrawal quote…');
       const validated = await privacyPool.getRelayQuote({
         relayerUrl: params.relayerUrl,
         asset: coinType,
@@ -770,6 +778,7 @@ export function useSuiSession() {
       const processorBytes = addressToBytes32(relayerAddress);
       const processorData = encodePayoutRouting(params.recipient, feeRecipient, feeAmount);
 
+      params.onProgress?.('Building the transaction proof…');
       const tx = await privacyPool.prepareTransactTx(
         {
           inputNotes: witnessInputNotes,
@@ -801,6 +810,7 @@ export function useSuiSession() {
       // 4. Hand the context-bound proof to the relayer.
       // Last pre-submission gate (codex) — see deposit().
       if (params.shouldContinue && !params.shouldContinue()) throw new Error('Superseded: the operation was cancelled before submission. Nothing was sent.');
+      params.onProgress?.('Submitting the withdrawal via relayer…');
       const relayResult = await privacyPool.submitRelay({
         relayerUrl: params.relayerUrl,
         proofBytes: bytesToHex(tx.proofBytes),
@@ -833,6 +843,7 @@ export function useSuiSession() {
       // 5. Confirm the digest actually landed (and succeeded) BEFORE mutating
       //    the local note store — a lying/malformed relayer must not mark our
       //    inputs spent for a transaction that never executed.
+      params.onProgress?.('Waiting for withdrawal confirmation…');
       let confirmedTx;
       try {
         confirmedTx = await client.waitForTransaction({
@@ -892,6 +903,7 @@ export function useSuiSession() {
       note: StoredSuiNote;
       coinType?: string;
       shouldContinue?: () => boolean;
+      onProgress?: (message: string) => void;
     }): Promise<{ txDigest: string; nullifierHash: bigint }> => {
       const address = account?.address;
       if (!address) throw new Error('Sui wallet not connected');
@@ -913,6 +925,7 @@ export function useSuiSession() {
       );
 
       const note = toSpendNote(params.note);
+      params.onProgress?.('Building the exit proof…');
       const tx = await privacyPool.prepareRagequitTx(
         {
           note,
@@ -927,6 +940,7 @@ export function useSuiSession() {
 
       // Last pre-prompt gate (codex) — see deposit().
       if (params.shouldContinue && !params.shouldContinue()) throw new Error('Superseded: the operation was cancelled before submission. Nothing was sent.');
+      params.onProgress?.('Confirm the exit in your wallet…');
       const txDigest = await privacyPool.ragequit({ ...tx, coinType: params.coinType ?? DEFAULT_COIN_TYPE });
       if (!txDigest) throw new Error('Sui ragequit submission failed');
 

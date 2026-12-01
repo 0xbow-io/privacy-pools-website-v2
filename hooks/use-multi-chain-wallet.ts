@@ -24,8 +24,6 @@ import {
   getChainConfig,
   suiAccountSupportsApp,
 } from '@/config/chains';
-import { NATIVE_MOCK_ACTIVE } from '@/constants/native-mock';
-import { getNativeMockWallet } from '@/services/native-mock-data';
 
 export interface MultiChainWallet {
   /** Whether any wallet is connected */
@@ -50,14 +48,6 @@ export interface MultiChainWallet {
 }
 
 export function useMultiChainWallet(): MultiChainWallet {
-  const wallet = useRealMultiChainWallet();
-  // Native mock mode: the mock account reads as a connected EVM wallet.
-  // NATIVE_MOCK_ACTIVE is a build constant, so the hook order never changes.
-  // The mock is an EVM account, so a Sui session keeps its real wallet.
-  return NATIVE_MOCK_ACTIVE && !wallet.isSui ? (getNativeMockWallet() ?? wallet) : wallet;
-}
-
-function useRealMultiChainWallet(): MultiChainWallet {
   // EVM wallet state
   const evmAccount = useEvmAccount();
   const evmChainId = useEvmChainId();

@@ -27,7 +27,7 @@ function hub(was = true) {
       wasSignedInRef, signOutResetPendingRef, signedIn, tabsDisabled, isFocused, action,
       router: { setParams: (p: { action: string }) => calls.push(`action:${p.action}`) },
       setAmounts: () => calls.push('amounts'),
-      setUsdInput: () => calls.push('usd'),
+      setUsdDraft: () => calls.push('usd'),
       setShieldRecipientOpen: () => calls.push('recipientOpen'),
       setShieldRecipient: () => calls.push('recipient'),
       setSwapRecipientOpen: () => calls.push('swapRecipientOpen'),

@@ -3,8 +3,8 @@ import { Platform, useColorScheme as useSystemColorScheme } from 'react-native';
 import * as SecureStore from 'expo-secure-store';
 import { colorScheme as nativeWindColorScheme } from 'nativewind';
 
-import { ActiveDesignVariant } from '@/constants/theme';
 import { THEME_PREFERENCE_KEY, resolveColorScheme } from '@/services/theme-precedence';
+import { SkeletonTheme } from '@/components/ui/skullet-box';
 import { applyRootThemeClasses } from '@/services/theme-dom';
 
 type ThemeContextType = {
@@ -20,7 +20,7 @@ const ThemeContext = createContext<ThemeContextType>({
 // Precedence (`?color` → storage → system; URL overrides are web-only and
 // persist under the same key the toggle uses) lives in
 // services/theme-precedence.ts — shared with the +html.tsx pre-paint
-// bootstrap and fixture-tested against it.
+// bootstrap.
 function getItem(key: string): string | null {
   if (Platform.OS === 'web') return localStorage.getItem(key);
   return SecureStore.getItem(key);
@@ -50,8 +50,7 @@ function persistThemePreference(colorScheme: 'light' | 'dark') {
  *  2. NativeWind's runtime scheme on NATIVE via `colorScheme.set()` —
  *     including the initially stored value, so `dark:` utilities are correct
  *     from the first ported component onward, and
- *  3. the root classes on `document.documentElement` on WEB (exactly one
- *     `pp-v{N}` plus optional `dark`, stale classes removed —
+ *  3. the root classes on `document.documentElement` on WEB (optional `dark`, stale classes removed —
  *     services/theme-dom.ts). The classes sit on <html> because RN-Web
  *     Modals portal to document.body. The +html.tsx inline bootstrap applies
  *     the same classes BEFORE first paint; the provider's sync here is the
@@ -66,7 +65,7 @@ function persistThemePreference(colorScheme: 'light' | 'dark') {
 function syncSchemeSinks(scheme: 'light' | 'dark') {
   if (Platform.OS === 'web') {
     if (typeof document !== 'undefined') {
-      applyRootThemeClasses(document.documentElement, ActiveDesignVariant, scheme);
+      applyRootThemeClasses(document.documentElement, scheme);
     }
     return;
   }
@@ -116,7 +115,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
 
   return (
     <ThemeContext.Provider value={{ colorScheme, toggleColorScheme }}>
-      {children}
+      <SkeletonTheme mode={colorScheme}>{children}</SkeletonTheme>
     </ThemeContext.Provider>
   );
 }

@@ -1,3 +1,13 @@
+import { TEST_MODE } from '@/config/env';
+import { NoticeSurface } from '@/components/ui/notice-surface';
+import { ChoiceButton , FieldFeedback, RecipientField } from '@/components/ui/form-controls';
+import { PairOutput } from '@/components/ui/pair-arrow';
+import { OperationActions } from '@/components/ui/dialog-actions';
+import { Skeleton } from '@/components/ui/skeleton';
+import { ModalTitle, SummaryRow } from '@/components/ui/modal-parts';
+import { AmountMetadata, AmountPanel, AmountPanelLabel, AmountPanelHeader, ActionButton, AmountInput, AmountValue, RecipientToggle, SecondaryButton } from '@/components/ui/action-controls';
+import { AssetSelector } from '@/components/ui/asset-selector';
+import { AppIcon } from '@/components/ui/app-icon';
 import { lifiFeeText } from '@/services/lifi-fee-display';
 import { displayFractionDigits, costView } from '@/services/token-format';
 import { formatUnits } from 'viem';
@@ -10,21 +20,17 @@ import { ownRegistrationRefusal } from '@/services/keystore-identity-status';
 // only in the (i) hint, in fields labelled with the share symbol, or while the
 // rate is unknown. Never print a share count under the underlying symbol.
 import { useBalanceDisplay } from '@/hooks/use-balance-display';
-import { ShareCountHint } from '@/components/pools/share-count-hint';
 import { BalanceAmount } from '@/components/pools/balance-amount';
-import { FigureText } from '@/components/ui/share-figure';
+import { FigureText , ShareFigure } from '@/components/ui/share-figure';
 import { HoverHint } from '@/components/ui/hover-hint';
-import { compactPhoneLayout } from '@/services/header-nav';
-import React, { createContext, useContext, useState, useCallback, useEffect, useRef, useMemo, useSyncExternalStore } from 'react';
+import { useCompactPhoneLayout } from '@/hooks/use-window-layout';
+import React, { useLayoutEffect, createContext, useContext, useState, useCallback, useEffect, useRef, useMemo, useSyncExternalStore } from 'react';
 import { destinationCallsVersion, reshieldDestinationStillValid, subscribeDestinationCalls } from '@/config/destination-calls';
 import { ENS_UNSUPPORTED_MESSAGE, isPotentialEnsName } from '@/services/ens';
-import { ExplorerPrivacyHint } from '@/components/ui/explorer-privacy-hint';
-import { AlertCircleIcon, CaretDownIcon, CheckCircleIcon, CloseIcon } from '@/components/ui/modal-icons';
+import { ReceiptExplorerLink } from '@/components/ui/explorer-privacy-hint';
 import { WEB_NO_OUTLINE } from '@/components/ui/web-style-shims';
-import { View, Text, Pressable, Platform, useWindowDimensions, TextInput, Animated, ScrollView, Linking } from 'react-native';
-import { ShareFigure } from '@/components/ui/share-figure';
-import Ionicons from '@expo/vector-icons/Ionicons';
-import Svg, { Circle } from 'react-native-svg';
+import { View, Text, Pressable, Platform, TextInput, ScrollView, Linking } from 'react-native';
+
 import { useAccount } from 'wagmi';
 import { Colors } from '@/constants/theme';
 import { useTheme } from '@/components/theme-provider';
@@ -41,10 +47,7 @@ import { useActiveEvmChain } from '@/hooks/use-active-evm-chain';
 import { useSessionChainId } from '@/hooks/use-session-chain-id';
 import { useOpLock } from '@/hooks/use-op-lock';
 import { useQueryClient } from '@tanstack/react-query';
-import { ACTIVE_ENVIRONMENT } from '@/config/environments';
-import { assertDepositCap, DepositCapError } from '@/services/deposit-cap';
 import { lifiScanUrl } from '@/services/lifi-scan';
-import { getPrice } from '@/services/price-service';
 import { invalidateTransactionCaches } from '@/services/cache';
 import { getChainConfig, getExplorerName, getExplorerTxUrl } from '@/config/chains';
 import { useToast } from '@/components/toast-provider';
@@ -84,8 +87,7 @@ import { PendingRelayNotice } from '@/components/pending-relay-notice';
 import { isRefundSubstatus, recoveredWhere, swapOutcomeTitle, swapResultIndicator } from '@/services/swap-outcome-copy';
 import { reshieldConsentFloor } from '@/services/reshield-consent';
 import { checkRecipientRegistration } from '@/components/deposit-modal-provider';
-import { isCheckableRecipient, LEARN_MORE_UNREGISTERED_LABEL, UNREGISTERED_DEPOSIT_DOCS_URL } from '@/services/recipient-registration-hint';
-import { swapSendUnregisteredNotice } from '@/services/recipient-registration-hint';
+import { isCheckableRecipient, LEARN_MORE_UNREGISTERED_LABEL, UNREGISTERED_DEPOSIT_DOCS_URL , swapSendUnregisteredNotice } from '@/services/recipient-registration-hint';
 import { swapDepositRecipient } from '@/services/swap-deposit-recipient';
 import { webRandomFill, type BackupCryptoLike, type BackupNoteComputationLike } from '@/services/blind-deposit-backup';
 import { sealSwapSendClaim, type SwapSendClaim } from '@/services/swap-send-claim';
@@ -111,6 +113,8 @@ import { noteShortfall, noteShortfallMessage } from '@/services/swap-note-shortf
 import { SWAP_APPROVAL_CHECKING, SWAP_APPROVAL_UNAVAILABLE, swapApprovalBlock, swapApprovalFromGate } from '@/services/swap-note-approval';
 import { OpShell } from '@/components/op-shell';
 import { HubErrorBoundary } from '@/components/home/hub-error-boundary';
+import { SummaryDetails, OperationSummary, SwapReviewOutput } from '@/components/ui/operation-summary';
+import { onRelayCalled, onRelayedTxHash } from '@/services/relayed-receipt';
 import { FlowProgress } from '@/components/ui/flow-progress';
 import { useInlineOpsCapable } from '@/hooks/use-inline-ops-capable';
 import {
@@ -157,7 +161,6 @@ import {
   type PreparedSwapQuoteLike,
   type SwapQuoteDisplay,
 } from '@/services/intent-swaps';
-import { useNativeMockBlock } from '@/hooks/use-native-mock-block';
 import { useFeePricing } from '@/hooks/use-fee-pricing';
 import { FeeWarning } from '@/components/fee-warning';
 import { buildFeeBreakdown, gasCostUsd, quoteGas, splitRelayerFee, swapLossUsd, tokenUsd, type FeeGasReading } from '@/services/fee-warning';
@@ -167,7 +170,6 @@ import { useShareNameText, useShareRates } from '@/hooks/use-share-rates';
 import { useShareAmountField } from '@/hooks/use-share-amount-field';
 import { preparedAmountData } from '@/services/prepared-amount-data';
 import { useTorOperation } from '@/hooks/use-tor-operation';
-import type { ShareRate } from '@/services/share-rates';
 
 // Intent swap (withdraw-and-swap): a private note leaves the pool, swaps
 // through a LiFi route that is sealed inside the ZK proof, and the output
@@ -449,39 +451,13 @@ type ReshieldSnapshot = {
   recipientBlind?: boolean;
 };
 
-/**
- * Launch deposit cap on a reshield: the swap OUTPUT becomes a fresh pool note,
- * so it is a deposit the ASP will refuse above the cap. Surfaced as a preflight
- * error (nothing signed or spent), same channel as the too-small-note refusal.
- */
-async function assertReshieldCap(noteValueWei: bigint, token: { symbol: string; decimals: number }, rate?: ShareRate): Promise<void> {
-  try {
-    await assertDepositCap({
-      amountWei: noteValueWei,
-      decimals: token.decimals,
-      symbol: token.symbol,
-      capUsd: ACTIVE_ENVIRONMENT.maxDepositUsd,
-      fetchPrice: getPrice,
-      // The message's figure in the underlying it names. Display only.
-      underlyingPerShare: rate && rate.shareDecimals === token.decimals
-        ? Number(rate.assetsPerShare) / 10 ** rate.underlyingDecimals
-        : undefined,
-    });
-  } catch (err) {
-    if (err instanceof DepositCapError) throw new ReshieldPreflightError(err.message);
-    throw err;
-  }
-}
-
 export function SwapModalProvider({ children }: { children: React.ReactNode }) {
   const [isOpen, setIsOpen] = useState(false);
   useTorOperation(isOpen);
   const { colorScheme } = useTheme();
   const colors = Colors[colorScheme];
-  const { width } = useWindowDimensions();
   // Phone web: the privacy note folds into a hint so the CTA stays above the fold.
-  const tight = Platform.OS === 'web' && compactPhoneLayout(width);
-  const isMobile = width <= 540;
+  const isMobile = useCompactPhoneLayout();
   const isSheet = isMobile;
   const { log } = useDebug();
   const { data: poolsData, isLoading: poolsLoading } = usePools();
@@ -514,6 +490,7 @@ export function SwapModalProvider({ children }: { children: React.ReactNode }) {
     keystoreStatusForChain,
     keystoreManager,
   } = usePoolSession();
+  const balanceLoading = poolsLoading || (keysReady && !poolsData.holdingsReady);
   // The identity whose NOTES fund the swap: the SDK session owner (wallet or
   // imported account key), not the raw wagmi address — a same-chain account-key
   // A→B change flips sessionAddress while `address` stays untouched (codex).
@@ -525,13 +502,13 @@ export function SwapModalProvider({ children }: { children: React.ReactNode }) {
   // connection, exactly like relayed withdraw/transfer.
   const ensureConnected = useRequireConnection({ allowAccountKey: true });
   const keysReadyRef = useRef(keysReady);
-  keysReadyRef.current = keysReady;
+  useLayoutEffect(() => { keysReadyRef.current = keysReady; });
 
   const [step, setStep] = useState<Step>('input');
   // Mirror for effects that must read the CURRENT step without re-running on
   // every step change (the context-invalidation effect below).
   const stepRef = useRef<Step>('input');
-  stepRef.current = step;
+  useLayoutEffect(() => { stepRef.current = step; });
   // Operation epoch (codex P1-5): bumped whenever the modal context is torn
   // down (resetState covers open + context invalidation; close bumps too), so
   // an execution that outlived its session aborts pre-relay.
@@ -557,7 +534,6 @@ export function SwapModalProvider({ children }: { children: React.ReactNode }) {
   const [inlineSendPreferred, setInlineSendPreferred] = useState(false);
   const inlineSend = inlineBase && inlineSendPreferred;
   const [reshieldSnapshot, setReshieldSnapshot] = useState<ReshieldSnapshot | null>(null);
-  const [reshieldHintOpen, setReshieldHintOpen] = useState(false);
   // Set when the reshield confirmed on-chain but the new note could not be
   // stored locally. The funds are safe; the balance just needs a sync.
   const [reshieldSyncWarning, setReshieldSyncWarning] = useState(false);
@@ -571,7 +547,7 @@ export function SwapModalProvider({ children }: { children: React.ReactNode }) {
   // picker, and never down to nothing: if every candidate is an emptied legacy
   // pool the form still renders and the availability gate is what speaks.
   const inputTokens = useMemo(() => {
-    if (poolsLoading) return candidateInputTokens;
+    if (balanceLoading) return candidateInputTokens;
     const visible = visibleSwapSources(candidateInputTokens, (token) => {
       const address = token.address.toLowerCase();
       const pool = poolsData.myPools.find(
@@ -588,7 +564,7 @@ export function SwapModalProvider({ children }: { children: React.ReactNode }) {
       };
     });
     return visible.length > 0 ? visible : candidateInputTokens;
-  }, [candidateInputTokens, chainId, poolsData.myPools, poolsLoading]);
+  }, [candidateInputTokens, chainId, poolsData.myPools, balanceLoading]);
   const [fromTokenChoice, setFromToken] = useState<SwapTokenInfo>(() => inputTokensForChain(chainId)[0]);
   // A default the picker itself would hide is its own bug: the form opens on
   // the first candidate before balances are known, so the source in force is
@@ -735,7 +711,11 @@ export function SwapModalProvider({ children }: { children: React.ReactNode }) {
   // the encrypted backup in the deposit itself.
   const [claimUrl, setClaimUrl] = useState<string | null>(null);
   const [claimCopied, setClaimCopied] = useState(false);
-  useEffect(() => { setClaimCopied(false); }, [claimUrl]);
+  const [claimCopyScope, setClaimCopyScope] = useState(claimUrl);
+  if (claimCopyScope !== claimUrl) {
+    setClaimCopyScope(claimUrl);
+    setClaimCopied(false);
+  }
   const [claimLeavePending, setClaimLeavePending] = useState<{ leave: () => void } | null>(null);
   const copyClaimLink = useCallback(async (): Promise<boolean> => {
     if (!claimUrl) return false;
@@ -816,26 +796,22 @@ export function SwapModalProvider({ children }: { children: React.ReactNode }) {
   // Keep the output selection valid when the input token or destination
   // flips, and re-default after resetState() nulls it on open. Keyed by
   // (chainId, address) so a destination change never retains stale metadata.
-  useEffect(() => {
-    if (
-      outputToken
-      && outputToken.chainId === destinationChainId
-      && outputTokens.some((t) => t.address.toLowerCase() === outputToken.token.address.toLowerCase())
-    ) return;
+  const outputSelectionValid = outputToken
+    && outputToken.chainId === destinationChainId
+    && outputTokens.some((t) => t.address.toLowerCase() === outputToken.token.address.toLowerCase());
+  if (!outputSelectionValid && (outputToken !== null || outputTokens.length > 0)) {
     setOutputToken(outputTokens[0] ? { token: outputTokens[0], chainId: destinationChainId } : null);
-  }, [outputTokens, outputToken, destinationChainId]);
+  }
 
   // Exact-balance gate: the display string is rounded to 4 decimals, so
   // validation must use the raw base-unit value (balanceTokenExact).
-  const balanceWei = useMemo(() => {
+  const balanceWei = (() => {
     // Chain-matched: the over-balance gate must weigh the notes this swap can
     // actually spend, not a same-symbol holding on another chain.
     const pool = poolsData.myPools.find((p) => sameSymbol(p.name, fromToken.symbol) && p.chainId === chainId);
     if (!pool?.balanceTokenExact) return 0n;
     try { return parseTokenAmount(pool.balanceTokenExact, fromToken.decimals); } catch { return 0n; }
-    // chainId IS read above; without it in the deps one render after an app-
-    // chain switch kept the previous chain's balance under the new context.
-  }, [poolsData.myPools, fromToken, chainId]);
+  })();
   // The typed figure is the COIN it names ("10 USDC"), never a share count.
   // It converts to exact shares at the scheduled rate through the same boundary
   // as Withdraw, Send and the hub's Swap tab, and is never cut to the balance
@@ -847,7 +823,7 @@ export function SwapModalProvider({ children }: { children: React.ReactNode }) {
     symbol: fromToken.symbol,
     chainId,
     maxSharesExact: formatUnits(balanceWei, fromToken.decimals),
-    capKnown: !poolsLoading,
+    capKnown: !balanceLoading,
     onAmountResolved: setAmount,
     underlyingEntry: !isSui,
     clampToMax: false,
@@ -905,9 +881,9 @@ export function SwapModalProvider({ children }: { children: React.ReactNode }) {
     },
     [errorUnits],
   );
-  const amountWei = useMemo(() => {
+  const amountWei = (() => {
     try { return parseTokenAmount(amount, fromToken.decimals); } catch { return 0n; }
-  }, [amount, fromToken]);
+  })();
   // Pools still loading → dash, not a false zero.
 
   const overBalance = amountWei > balanceWei;
@@ -931,7 +907,7 @@ export function SwapModalProvider({ children }: { children: React.ReactNode }) {
   const crossChainReshield = isReshield
     && destinationChainId !== chainId
     && crossChainReshieldSupported(chainId, destinationChainId);
-  const reshieldAvailable = reshieldEnabledForChain(chainId) && !isSui;
+
   // A relayer answer can withdraw the destination already picked: drop back to
   // the source chain and its outputs, and refuse Review until that lands.
   const destinationWithdrawn = !reshieldDestinationStillValid(
@@ -939,11 +915,13 @@ export function SwapModalProvider({ children }: { children: React.ReactNode }) {
   );
   useEffect(() => {
     if (!destinationWithdrawn) return;
+    // Retire pending external quote requests before resetting their destination.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     invalidateQuoteRequests();
     setOutputToken(null);
     setDestinationChainId(chainId);
     // destinationCallsRev re-runs this when the relayer's answer lands.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+
   }, [destinationWithdrawn, chainId, destinationCallsRev, invalidateQuoteRequests]);
   const deliveryMode = resolveSwapDelivery({
     poolChainId: chainId,
@@ -1057,18 +1035,13 @@ export function SwapModalProvider({ children }: { children: React.ReactNode }) {
     && !isQuoting
     && spendabilityResolved;
 
-  // Entrance animation (same sheet/card treatment as the deposit modal).
-  const sheetAnim = useRef(new Animated.Value(0)).current;
-  useEffect(() => {
-    if (isOpen) {
-      sheetAnim.setValue(0);
-      Animated.timing(sheetAnim, { toValue: 1, duration: 220, useNativeDriver: Platform.OS !== 'web' }).start();
-    }
-  }, [isOpen, sheetAnim]);
 
   // Fee-commitment countdown while reviewing (from the snapshot's signed
   // expiration). On expiry the quote is dead — back to input with an honest
   // message instead of relaying a proof the relayer will reject.
+  // Synchronize the signed deadline with the clock immediately, then on each tick.
+  // Waiting for the first timer tick would briefly retain an expired review.
+  /* eslint-disable react-hooks/set-state-in-effect */
   useEffect(() => {
     if (step !== 'review' || !snapshot) return;
     const expiration = getPreparedQuoteExpiration(snapshot.prepared);
@@ -1086,6 +1059,7 @@ export function SwapModalProvider({ children }: { children: React.ReactNode }) {
     const id = setInterval(tick, 1000);
     return () => clearInterval(id);
   }, [step, snapshot]);
+  /* eslint-enable react-hooks/set-state-in-effect */
 
   // Cross-chain delivery tracking: the source receipt only proves the exit
   // + bridge dispatch. Poll LiFi (session.getSwapStatus) until DONE/FAILED
@@ -1344,8 +1318,7 @@ export function SwapModalProvider({ children }: { children: React.ReactNode }) {
       // that straddles it is still announced once.
       if (target !== null) lastContextToastRef.current = { chainId: target, at: now };
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [chainId, sessionChainId, address, noteIdentity, isOpen]);
+  }, [chainId, sessionChainId, address, noteIdentity, isOpen, resetState, toast]);
 
   /**
    * Returns whether the swap flow TOOK RESPONSIBILITY for the request:
@@ -1353,10 +1326,8 @@ export function SwapModalProvider({ children }: { children: React.ReactNode }) {
    * opens), `false` for refused. A handoff caller keys off this — it must not
    * tear its own surface down for a request that was refused.
    */
-  // Native mock mode: no real flow starts from the pretend account.
-  const blockMockFlow = useNativeMockBlock();
+  const openSwapModalRef = useRef<(options?: OpenSwapModalOptions) => boolean>(() => false);
   const openSwapModal = useCallback((options?: OpenSwapModalOptions): boolean => {
-    if (blockMockFlow()) return false;
     // Gate: flag AND configured RelaySwaps processor AND EVM. Every entry
     // point is gated too, but the modal itself refuses to open so a stray
     // caller can't surface a flow whose proofs can't bind to anything real.
@@ -1431,9 +1402,14 @@ export function SwapModalProvider({ children }: { children: React.ReactNode }) {
       handedOffRecipient: !!options?.recipient,
     });
     return true;
-  }, [blockMockFlow, chainId, isSui, ensureConnected, openSeedDerivationModal, resetState, log]);
-  const openSwapModalRef = useRef(openSwapModal);
-  openSwapModalRef.current = openSwapModal;
+  }, [chainId, isSui, ensureConnected, openSeedDerivationModal, resetState, log]);
+  useEffect(() => {
+    if (Platform.OS !== 'web' || !__DEV__ || !TEST_MODE) return;
+    (window as unknown as { __openSwap?: typeof openSwapModal }).__openSwap = openSwapModal;
+    return () => { delete (window as unknown as { __openSwap?: typeof openSwapModal }).__openSwap; };
+  }, [openSwapModal]);
+
+  useLayoutEffect(() => { openSwapModalRef.current = openSwapModal; });
 
   // Receive fully-specified swaps handed off from flows mounted OUTSIDE this
   // provider (the Send widget's "Receive as"), which therefore cannot use the
@@ -1784,6 +1760,7 @@ export function SwapModalProvider({ children }: { children: React.ReactNode }) {
 
   // --- Quote (input → review) ---
 
+  const getQuoteRef = useRef<() => Promise<void>>(async () => {});
   const getQuote = useCallback(async () => {
     if (!canReview || !outputToken) return;
     // The quote spends the SESSION's notes on the APP's chain — refuse to
@@ -1924,9 +1901,8 @@ export function SwapModalProvider({ children }: { children: React.ReactNode }) {
     } finally {
       if (isCurrent()) setIsQuoting(false);
     }
-  }, [canReview, outputToken, amountWei, trimmedRecipient, fromToken, destinationChainId, slippage, chainId, sessionChainId, address, noteIdentity, selectApprovedNotes, resolveSwapSession, log, swapErrorText]);
-  const getQuoteRef = useRef(getQuote);
-  getQuoteRef.current = getQuote;
+  }, [canReview, outputToken, amountWei, trimmedRecipient, fromToken, destinationChainId, slippage, chainId, sessionChainId, noteIdentity, selectApprovedNotes, resolveSwapSession, log, swapErrorText]);
+  useLayoutEffect(() => { getQuoteRef.current = getQuote; });
 
   // --- Reshield estimate (input → review), guide flow 3 ---
   //
@@ -1939,7 +1915,9 @@ export function SwapModalProvider({ children }: { children: React.ReactNode }) {
   // `noticeOnSuccess` exists for the consent gate: its refusal sends the user
   // back to Review, so the message has to arrive on top of numbers that were
   // re-estimated, not the ones the refusal was about.
+  const getReshieldEstimateRef = useRef<(noticeOnSuccess?: string) => Promise<void>>(async () => {});
   const getReshieldEstimate = useCallback(async (noticeOnSuccess?: string) => {
+
     if (!canReview || !outputToken) return;
     // Same session/app agreement rule as getQuote — reshield both spends and
     // re-deposits within one chain's session.
@@ -2111,9 +2089,6 @@ export function SwapModalProvider({ children }: { children: React.ReactNode }) {
         estimate = flow3.estimate;
         display = flow3.display;
       }
-      // Launch cap on the note this reshield would create (codex: the deposit
-      // modal's check never sees this path).
-      await assertReshieldCap(BigInt(estimate.noteValue), requestOutputToken, rateFor(outputToken.chainId, requestOutputToken.address));
 
       if (!isCurrent()) return;
       setReshieldSnapshot({
@@ -2198,9 +2173,8 @@ export function SwapModalProvider({ children }: { children: React.ReactNode }) {
     } finally {
       if (isCurrent()) setIsQuoting(false);
     }
-  }, [canReview, outputToken, rateFor, amountWei, fromToken, slippage, chainId, sessionChainId, address, trimmedRecipient, swapSend, noteIdentity, destinationChainId, createReshieldCrosschainSessions, selectApprovedNotes, resolveSwapSession, log, swapErrorText]);
-  const getReshieldEstimateRef = useRef(getReshieldEstimate);
-  getReshieldEstimateRef.current = getReshieldEstimate;
+  }, [canReview, outputToken, amountWei, fromToken, slippage, chainId, sessionChainId, address, trimmedRecipient, swapSend, noteIdentity, destinationChainId, createReshieldCrosschainSessions, selectApprovedNotes, resolveSwapSession, log, swapErrorText]);
+  useLayoutEffect(() => { getReshieldEstimateRef.current = getReshieldEstimate; });
 
   /**
    * One reset for BOTH Back buttons. The reshield Back used to clear only the
@@ -2211,7 +2185,6 @@ export function SwapModalProvider({ children }: { children: React.ReactNode }) {
     invalidateQuoteRequests();
     setSnapshot(null);
     setReshieldSnapshot(null);
-    setReshieldHintOpen(false);
     setSwapError(null);
     setSwapUnavailable(false);
     setCountdown(null);
@@ -2232,7 +2205,7 @@ export function SwapModalProvider({ children }: { children: React.ReactNode }) {
     if (isReshield) void getReshieldEstimateRef.current();
     else void getQuoteRef.current();
   }, [isReshield, ensureConnected, openSeedDerivationModal]);
-  requestReviewRef.current = requestReview;
+  useLayoutEffect(() => { requestReviewRef.current = requestReview; });
 
   // --- Confirm (review → executing → success) ---
 
@@ -2392,7 +2365,7 @@ export function SwapModalProvider({ children }: { children: React.ReactNode }) {
         ...(snap.fallbackAddress ? { fallbackAddress: snap.fallbackAddress } : {}),
       });
 
-      setExecutingLabel('Generating proof & relaying…');
+      setExecutingLabel('Building the swap proof…');
       log('info', 'Swap', 'Submitting withdraw-and-swap', {
         inputs: relayParams.inputCommitments.length,
         net: relayParams.amount,
@@ -2400,7 +2373,19 @@ export function SwapModalProvider({ children }: { children: React.ReactNode }) {
       });
       if (!live()) { log('warn', 'Swap', 'Stale run aborted before relay'); return; }
       submittedRef.current = true;
-      const receipt: TxReceiptLike = await session.relayWithdrawAndSwap(relayParams);
+      const stopSubmission = onRelayCalled((method) => {
+        if (live() && method === 'relayWithdrawAndSwap') setExecutingLabel('Submitting swap via relayer…');
+      });
+      const stopConfirmation = onRelayedTxHash((_hash, method) => {
+        if (live() && method === 'relayWithdrawAndSwap') setExecutingLabel('Waiting for source confirmation…');
+      });
+      let receipt: TxReceiptLike;
+      try {
+        receipt = await session.relayWithdrawAndSwap(relayParams);
+      } finally {
+        stopSubmission();
+        stopConfirmation();
+      }
       const hash = typeof receipt?.txHash === 'string' ? receipt.txHash : null;
       setTxHash(hash);
       setTxChainId(chainId);
@@ -2441,10 +2426,10 @@ export function SwapModalProvider({ children }: { children: React.ReactNode }) {
       setSwapError(swapErrorText(err, 'The swap failed.'));
       setStep('review');
     }
-  }, [snapshot, selectApprovedNotes, ensureInitialized, chainId, sessionChainId, noteIdentity, refreshNotes, log, refuseIfSelectionPendingRelay]);
+  }, [snapshot, selectApprovedNotes, ensureInitialized, chainId, sessionChainId, noteIdentity, refreshNotes, log, refuseIfSelectionPendingRelay, queryClient, swapErrorText]);
 
   // Same-tick double-press guard (shared lock) — see hooks/use-op-lock.ts.
-  const confirmSwap = useMemo(() => withOpLock(confirmSwapUnlocked), [withOpLock, confirmSwapUnlocked]);
+  const confirmSwap = useCallback(() => withOpLock(confirmSwapUnlocked)(), [withOpLock, confirmSwapUnlocked]);
 
   /**
    * Confirm a reshield (guide flow 3). Unlike the wallet path, ALL four SDK
@@ -2514,7 +2499,9 @@ export function SwapModalProvider({ children }: { children: React.ReactNode }) {
     };
   }, [keystoreManager]);
 
+  const confirmReshieldRef = useRef<() => Promise<void>>(async () => {});
   const confirmReshieldUnlocked = useCallback(async () => {
+
     const snap = reshieldSnapshot;
     if (!snap) return;
     // Same closing guard as confirmSwap: a reshield estimated on chain A must
@@ -2602,7 +2589,6 @@ export function SwapModalProvider({ children }: { children: React.ReactNode }) {
             // moves the output between the two clicks essentially always, and
             // an exact floor refused every attempt (QA, 2026-09-22).
             minNoteValueWei: reshieldConsentFloor(snap.display.newNoteValueWei, snap.slippage),
-        assertNoteValue: (wei) => assertReshieldCap(wei, snap.outputToken, rateFor(snap.destinationChainId, snap.outputToken.address)),
             outputUnits: { symbol: snap.outputToken.symbol, decimals: snap.outputToken.decimals },
             destinationName: getChainConfig(snap.destinationChainId)?.displayName ?? `chain ${snap.destinationChainId}`,
             // Swap-send: the note is FOR this account on the destination chain,
@@ -2710,7 +2696,6 @@ export function SwapModalProvider({ children }: { children: React.ReactNode }) {
         // Bind execution to the figure shown on Review — a route that got worse
         // in the meantime must ask again rather than execute silently.
         minNoteValueWei: reshieldConsentFloor(snap.display.newNoteValueWei, snap.slippage),
-        assertNoteValue: (wei) => assertReshieldCap(wei, snap.outputToken, rateFor(snap.destinationChainId, snap.outputToken.address)),
         // Swap-send: the new note is FOR this account. Read from the snapshot
         // Review showed, never from the live form.
         ...(snap.recipient ? { recipient: sameBlind ? sameBlind.recipient : { discoveryData: { evmAddress: snap.recipient } } } : {}),
@@ -2832,12 +2817,11 @@ export function SwapModalProvider({ children }: { children: React.ReactNode }) {
       }
       setStep('review');
     }
-  }, [reshieldSnapshot, selectApprovedNotes, rateFor, resolveSwapSession, chainId, sessionChainId, noteIdentity, refreshNotes, createReshieldCrosschainSessions, queryClient, log, refuseIfSelectionPendingRelay, prepareBlindSwapSend]);
+  }, [reshieldSnapshot, selectApprovedNotes, resolveSwapSession, chainId, sessionChainId, noteIdentity, refreshNotes, createReshieldCrosschainSessions, queryClient, log, refuseIfSelectionPendingRelay, prepareBlindSwapSend, swapErrorText]);
 
   // Same-tick double-press guard (shared lock) — see hooks/use-op-lock.ts.
-  const confirmReshield = useMemo(() => withOpLock(confirmReshieldUnlocked), [withOpLock, confirmReshieldUnlocked]);
-  const confirmReshieldRef = useRef(confirmReshield);
-  confirmReshieldRef.current = confirmReshield;
+  const confirmReshield = useCallback(() => withOpLock(confirmReshieldUnlocked)(), [withOpLock, confirmReshieldUnlocked]);
+  useLayoutEffect(() => { confirmReshieldRef.current = confirmReshield; });
 
   /** Confirm button — dispatches to whichever mode produced the snapshot. */
   const confirmActive = useCallback(() => {
@@ -2895,14 +2879,13 @@ export function SwapModalProvider({ children }: { children: React.ReactNode }) {
         onCancel={() => setClaimLeavePending(null)}
         testID="swap-claim-link-leave-confirm"
       />
-      {isOpen && (
-        <OpShell
+      <OpShell visible={isOpen}
           inline={inlineHubActive}
           isSheet={isSheet}
           isDark={colorScheme === 'dark'}
-          sheetAnim={sheetAnim}
           onClose={closeSwapModal}
           closeBlocked={step === 'executing'}
+          showClose={step !== 'executing'}
           // Conflicting box props (width/max-w/padding/radius) live in exactly ONE
           // branch so class order can't flip the RN style-array override result.
           cardClassName={`relative max-h-[92%] items-center gap-[16px] overflow-hidden border border-border bg-card-background ${
@@ -2913,22 +2896,14 @@ export function SwapModalProvider({ children }: { children: React.ReactNode }) {
                 : 'w-[504px] max-w-[95%] rounded-card px-[24px] py-[36px]'
           }`}
         >
-            {/* nw-keep(data-color): sheet grabber fill is a runtime theme token — kept identical to reference providers */}
-            {isSheet && !inlineHubActive && <View className="absolute top-[10px] z-[10] h-[4px] w-[44px] self-center rounded-control" style={{ backgroundColor: colors.border }} />}
-            {step !== 'executing' && !inlineHubActive && (
-              <Pressable className="absolute right-[11px] top-[11px] z-[10] h-[24px] w-[24px] items-center justify-center" onPress={closeSwapModal}>
-                {/* nw-keep(data-color): close glyph stroke color is the text theme token into the SVG icon prop */}
-                <CloseIcon color={colors.text} />
-              </Pressable>
-            )}
-
+          {isOpen && <>
             {step === 'input' && (
               <ScrollView className="w-full" contentContainerClassName="gap-[14px]" keyboardShouldPersistTaps="handled">
                 {/* Inline, the hub card is the title and the inputs: only
                     what the card does not show (mode, slippage, review CTA)
                     draws here. */}
                 {!inlineHubActive && (<>
-                <Text className="w-full text-center text-[24px] text-text font-pp-sans-bold">Swap</Text>
+                <ModalTitle>Swap</ModalTitle>
                 <Text className="w-full text-center text-[12px] text-text-muted font-pp-regular">
                   {isReshield
                     ? 'Swap one private balance into another. The funds never leave the pool.'
@@ -2941,92 +2916,68 @@ export function SwapModalProvider({ children }: { children: React.ReactNode }) {
                 {/* No mode toggle: this surface has one mode. See openSwapModal. */}
 
                 {swapUnavailable && (
-                  <View className="w-full rounded-legacy-8 border border-warning bg-warning-bg px-[12px] py-[10px]">
-                    <Text className="text-[12px] leading-[17px] text-warning font-pp-medium">
+                  <NoticeSurface tone="warning" className="w-full px-[12px] py-[10px]">
+                    <FieldFeedback tone="warning">
                       Swaps aren&apos;t available on this network. The relayer isn&apos;t serving swap quotes here. No funds were moved.
-                    </Text>
-                  </View>
+                    </FieldFeedback>
+                  </NoticeSurface>
                 )}
                 {swapError && !swapUnavailable && (
-                  <View className="w-full rounded-legacy-8 border border-danger bg-danger-bg px-[12px] py-[10px]">
-                    <Text className="text-[12px] leading-[17px] text-danger font-pp-medium" testID="swap-error">{shareText(swapError)}</Text>
-                  </View>
+                  <NoticeSurface tone="danger" className="w-full px-[12px] py-[10px]">
+                    <FieldFeedback testID="swap-error">{shareText(swapError)}</FieldFeedback>
+                  </NoticeSurface>
                 )}
 
                 {!inlineHubActive && (<>
-                {/* You swap */}
-                <View className={`w-full gap-[10px] rounded-control border p-[16px] ${overBalance ? 'border-danger' : 'border-border'}`}>
-                  <View className="flex-row flex-wrap items-center justify-between gap-[8px]">
-                    <Text className="text-[12px] leading-[17px] text-text-muted font-pp-regular">You swap</Text>
-                    <Text className="text-[12px] leading-[17px] text-text-muted font-pp-regular">
-                      Available: {poolsLoading ? '—' : <ShareFigure view={balanceDisplay(formatUnits(balanceWei, fromToken.decimals), fromToken.symbol, chainId)} />}
-                    </Text>
-                    {!poolsLoading ? <ShareCountHint hint={balanceDisplay(formatUnits(balanceWei, fromToken.decimals), fromToken.symbol, chainId).hint} /> : null}
-                  </View>
-                  <View className="flex-row flex-wrap items-center justify-between gap-[8px]">
-                    <TextInput
-                      className={`min-w-[80px] grow shrink p-0 text-[24px] font-pp-regular ${amount ? 'text-text' : 'text-text-muted'}`}
-                      // nw-keep(platform-css): web-only outlineStyle:'none' removes the focus ring — no className path; empty on native
-                      style={WEB_NO_OUTLINE}
-                      // The coin figure: shares read back at the rate, the draft while it waits.
-                      value={amountField.value}
-                      onChangeText={editAmount}
-                      testID="swap-amount-input"
-                      // The exact amount the swap prepares (shares for a share),
-                      // for the browser smoke to check against the rate. Web only.
-                      {...preparedAmountData(amount)}
-                      placeholder="0"
-                      // nw-keep(data-color): placeholder color is a TextInput sink (theme token, no className path)
-                      placeholderTextColor={colors.textMuted}
-                      keyboardType="numeric"
-                    />
-                    <View className="flex-row gap-[6px]">
-                      {inputTokens.map((t) => {
-                        const selected = t.symbol === fromToken.symbol;
-                        return (
-                          <Pressable
-                            key={t.symbol}
-                            className={`flex-row items-center gap-[6px] rounded-legacy-8 border px-[10px] py-[6px] ${selected ? 'border-tint bg-background-secondary' : 'border-border bg-transparent'}`}
-                            onPress={() => editFromToken(t)}
-                          >
-                            <TokenNetworkIcon symbol={t.symbol} chainId={chainId} size={16} />
-                            <Text className={`text-[13px] text-text ${selected ? 'font-pp-bold' : 'font-pp-regular'}`}>{displayTokenSymbol(t.symbol)}</Text>
-                          </Pressable>
-                        );
-                      })}
-                    </View>
-                  </View>
-                </View>
+                <View className="w-full">
+                  <AmountPanel compact={isMobile} className="w-full" focusWithin>
+                    <AmountPanelHeader>
+                      <AmountPanelLabel>You swap</AmountPanelLabel>
+                      <View className="flex-row items-center gap-[4px]"><AmountMetadata>Available:</AmountMetadata>{balanceLoading ? <Skeleton width={96} height={20} accessibilityLabel="Loading available balance" /> : <AmountMetadata><ShareFigure view={balanceDisplay(formatUnits(balanceWei, fromToken.decimals), fromToken.symbol, chainId)} /></AmountMetadata>}</View>
+                    </AmountPanelHeader>
+                    <View className="flex-row flex-wrap items-center justify-between gap-[8px]">
+                      <AmountInput
+                        compact={isMobile} className="min-w-[80px] grow shrink"
+                        // nw-keep(platform-css): web-only outlineStyle:'none' removes the focus ring — no className path; empty on native
 
-                {/* You receive — output token + destination network via the
-                    shared deposit selector. */}
-                <Text className="w-full text-[13px] text-text-muted font-pp-medium">
-                  {isReshield ? 'You receive privately' : 'You receive'}
-                </Text>
-                <Pressable
-                  className="h-[44px] w-full flex-row items-center gap-[12px] rounded-control border border-border bg-card-background px-[16px]"
-                  onPress={() => setSelectorOpen(true)}
-                >
-                  <View className="flex-1 flex-row items-center gap-[8px]">
-                    {outputToken ? (
-                      <>
-                        <TokenNetworkIcon symbol={outputToken.token.symbol} chainId={outputToken.chainId} size={24} />
-                        <Text className="text-[15px] text-text font-pp-regular">
-                          {/* A reshield is same-chain by construction, so the
-                              chain name would be the only thing on offer and
-                              reads as a choice the user doesn't have. */}
-                          {isReshield
-                            ? `${displayTokenSymbol(outputToken.token.symbol)}. Shielded`
-                            : `${displayTokenSymbol(outputToken.token.symbol)} on ${destinationName}`}
-                        </Text>
-                      </>
-                    ) : (
-                      <Text className="text-[15px] text-text-muted font-pp-regular">Select token</Text>
-                    )}
-                  </View>
-                  {/* nw-keep(data-color): caret fill is the text theme token into the SVG icon prop */}
-                  <CaretDownIcon color={colors.text} />
-                </Pressable>
+                        // The coin figure: shares read back at the rate, the draft while it waits.
+                        value={amountField.value}
+                        onChangeText={editAmount}
+                        testID="swap-amount-input"
+                        // The exact amount the swap prepares (shares for a share),
+                        // for the browser smoke to check against the rate. Web only.
+                        {...preparedAmountData(amount)}
+
+                        // nw-keep(data-color): placeholder color is a TextInput sink (theme token, no className path)
+
+
+                      />
+                      <View className="flex-row gap-[6px]">
+                        {inputTokens.map((t) => {
+                          const selected = t.symbol === fromToken.symbol;
+                          return (
+                            <ChoiceButton key={t.symbol} selected={selected} label={displayTokenSymbol(t.symbol)}
+                            leading={<TokenNetworkIcon symbol={t.symbol} chainId={chainId} size={16} />}
+                            onPress={() => editFromToken(t)} />
+                          );
+                        })}
+                      </View>
+                    </View>
+                  </AmountPanel>
+
+                  <PairOutput>
+                    <AmountPanel compact={isMobile} output className="w-full">
+                      <AmountPanelHeader><AmountPanelLabel>{isReshield ? 'You receive privately' : 'You receive publicly'}</AmountPanelLabel></AmountPanelHeader>
+                      <View className="flex-row items-center justify-between gap-[8px]">
+                        <AmountValue compact={isMobile} className="min-w-0 flex-1">{amountWei > 0n ? null : '0'}</AmountValue>
+                        {outputToken ? <AssetSelector recessed symbol={outputToken.token.symbol} chainId={outputToken.chainId} onPress={() => setSelectorOpen(true)} accessibilityLabel="Choose output asset" /> : (
+                          <Pressable onPress={() => setSelectorOpen(true)} className="interaction-feedback min-h-[44px] rounded-control border border-control-border bg-output-control-surface px-[12px] justify-center"><Text className="font-pp-sans-medium text-[15px] text-text">Select token</Text></Pressable>
+                        )}
+                      </View>
+                      <Text className="font-pp-sans text-[13px] leading-[18px] text-text-secondary">Output and fees are quoted at review.</Text>
+                    </AmountPanel>
+                  </PairOutput>
+                </View>
                 </>)}
 
                 {inlineSend && inlineHubActive && (
@@ -3040,39 +2991,10 @@ export function SwapModalProvider({ children }: { children: React.ReactNode }) {
                   </View>
                 )}
 
-                {/* Reshield has no recipient at all — the output is a new
-                    shielded note owned by the same account, so there is no
-                    address to show and nothing to get wrong. */}
-                {isReshield && (
-                  <View className="w-full flex-row items-start gap-[8px] rounded-legacy-8 border border-border bg-background-secondary px-[12px] py-[10px]">
-                    {/* nw-keep(data-color): shield glyph color is a runtime theme token (vector-icon sink) */}
-                    <Ionicons name="shield-checkmark-outline" size={14} color={colors.primary} />
-                    {(() => {
-                      const note = crossChainReshield && swapSend
-                        ? `Deposits privately for the recipient on ${destinationName}. Failed destination delivery can pay the public fallback wallet.`
-                        : crossChainReshield
-                        ? 'Deposits privately into your account. Failed destination delivery can pay the public fallback wallet.'
-                        : swapSend
-                          ? 'Stays private: the output is deposited as a new shielded note owned by the recipient. Nothing is paid to a wallet, and the recipient and amount are not published.'
-                          : 'Stays private: the output is re-deposited as a new shielded note in your account. No wallet address is involved.';
-                      return tight ? (
-                        <HoverHint hint={note} wrap testID="swap-stays-private-hint">
-                          <View className="min-w-0 shrink flex-row items-center gap-[4px]">
-                            {/* The fallback wallet stays on screen: it is where a failed cross-chain leg lands. */}
-                            <Text className="shrink text-[12px] leading-[17px] text-text-secondary font-pp-regular">
-                              {crossChainReshield
-                                ? 'Private deposit · public fallback'
-                                : 'Stays private'}
-                            </Text>
-                            {/* nw-keep(data-color): glyph colour is a runtime theme token (vector-icon sink) */}
-                            <Ionicons name="information-circle-outline" size={12} color={colors.textMuted} />
-                          </View>
-                        </HoverHint>
-                      ) : (
-                        <Text className="flex-1 text-[12px] leading-[17px] text-text-secondary font-pp-regular">{note}</Text>
-                      );
-                    })()}
-                  </View>
+                {isReshield && crossChainReshield && (
+                  <FieldFeedback tone="warning" className="w-full">
+                    If delivery on {destinationName} fails, the funds can be paid to the public fallback wallet.
+                  </FieldFeedback>
                 )}
 
                 {/* Recipient — collapsed by default (defaults to your wallet).
@@ -3096,7 +3018,7 @@ export function SwapModalProvider({ children }: { children: React.ReactNode }) {
                       : `Recipient${crossChain ? ` (on ${destinationName})` : ''}`}
                   </Text>
                   {!crossChain && !crossChainReshield && (
-                    <Pressable
+                    <RecipientToggle
                       onPress={() => {
                         setRecipientOpen((open) => {
                           // Collapsing returns the destination to your wallet,
@@ -3106,36 +3028,30 @@ export function SwapModalProvider({ children }: { children: React.ReactNode }) {
                           return !open;
                         });
                       }}
-                      accessibilityRole="button"
-                      accessibilityState={{ expanded: recipientOpen }}
                       accessibilityLabel={recipientOpen ? 'Send output to my wallet' : 'Send output to a different address'}
                       testID="swap-recipient-toggle"
-                      hitSlop={8}
-                      className={`h-[28px] w-[28px] items-center justify-center rounded-[8px] border ${recipientOpen ? 'border-tint bg-primary-soft' : 'border-border'}`}
+                      expanded={recipientOpen}
                     >
-                      {/* nw-keep(data-color): wallet glyph color is a runtime theme token (vector-icon sink) */}
-                      <Ionicons
-                        name="wallet-outline"
-                        size={15}
-                        color={recipientOpen ? colors.primary : colors.textMuted}
-                      />
-                    </Pressable>
+
+                        {recipientOpen ? 'Use my wallet' : 'Edit recipient'}
+
+                    </RecipientToggle>
                   )}
                 </View>
                 {recipientOpen || crossChain || crossChainReshield ? (
                   // Every destination this field can name is an EVM chain (ADDRESS_RE above).
                   <AddressAutocomplete value={recipient} onSelect={editRecipient} formats={['evm']} testID="swap-recipient">
                   {(bind) => (
-                  <TextInput
+                  <RecipientField
                     {...bind}
-                    className={`w-full rounded-control border px-[14px] py-[11px] text-[14px] text-text font-pp-regular ${recipient && !recipientValid ? 'border-danger' : 'border-border'}`}
+                    invalid={!!(recipient && !recipientValid)}
                     // nw-keep(platform-css): web-only outlineStyle:'none' removes the focus ring — no className path; empty on native
                     style={WEB_NO_OUTLINE}
                     value={recipient}
                     onChangeText={editRecipient}
-                    placeholder="0x…"
+                    placeholder="Recipient 0x address"
                     // nw-keep(data-color): placeholder color is a TextInput sink (theme token, no className path)
-                    placeholderTextColor={colors.textMuted}
+                    placeholderTextColor={colors.textSecondary}
                     autoCapitalize="none"
                     autoCorrect={false}
                     testID="swap-recipient-input"
@@ -3157,12 +3073,12 @@ export function SwapModalProvider({ children }: { children: React.ReactNode }) {
                   </Text>
                 )}
                 {(recipientTypedButInvalid || (trimmedRecipient !== '' && isPotentialEnsName(trimmedRecipient))) && (
-                  <Text className="text-[12px] leading-[17px] text-danger font-pp-regular" testID="swap-send-recipient-invalid">
+                  <FieldFeedback testID="swap-send-recipient-invalid">
                     {/* DEV-570: no ENS on any recipient field (never looked up). */}
                     {isPotentialEnsName(trimmedRecipient)
                       ? ENS_UNSUPPORTED_MESSAGE
                       : 'Enter a full wallet address, or clear it to keep the swap in your own account.'}
-                  </Text>
+                  </FieldFeedback>
                 )}
                 {swapSend && swapSendRegistration !== 'registered' && swapSendRegistration !== 'idle' && (
                   <Text className="text-[12px] leading-[17px] text-text-muted font-pp-regular" testID="swap-send-registration">
@@ -3195,7 +3111,7 @@ export function SwapModalProvider({ children }: { children: React.ReactNode }) {
                     Cross-chain delivery: the on-chain recipient is the zero-address sentinel. Your address is sealed in the proof-bound route and paid out on {destinationName}. If the destination swap fails, LiFi refunds bridged funds to your address there; certain bridge failures instead refund on the source chain to the RelaySwaps contract, where recovery needs relayer assistance.
                   </Text>
                 )}
-                {!spendabilityResolved && (
+                {!spendabilityResolved && (!inlineHubActive || swapApproval.status === 'unavailable') && (
                   <Text className="text-[12px] leading-[17px] text-text-muted font-pp-regular">
                     {swapApproval.status === 'unavailable' ? SWAP_APPROVAL_UNAVAILABLE : SWAP_APPROVAL_CHECKING}
                   </Text>
@@ -3204,14 +3120,14 @@ export function SwapModalProvider({ children }: { children: React.ReactNode }) {
                 {/* Inline, the amount box (and its red border) is the hub's;
                     say why the CTA is off instead of leaving it grey. */}
                 {inlineHubActive && overBalance && (
-                  <Text className="w-full text-[12px] leading-[17px] text-danger font-pp-medium">
+                  <FieldFeedback className="w-full">
                     That is more {displayTokenSymbol(fromToken.symbol)} than you have shielded here.
-                  </Text>
+                  </FieldFeedback>
                 )}
 
                 {/* Slippage */}
                 <View className="flex-row flex-wrap items-center justify-between gap-[8px]">
-                  {tight ? (
+                  {isMobile ? (
                     <Pressable
                       className="w-full flex-row items-center justify-between"
                       onPress={() => setSlippageOpen((o) => !o)}
@@ -3223,27 +3139,22 @@ export function SwapModalProvider({ children }: { children: React.ReactNode }) {
                       <View className="flex-row items-center gap-[4px]">
                         <Text className="text-[13px] text-text font-pp-medium">{slippageLabel(slippage)}</Text>
                         {/* nw-keep(data-color): glyph colour is a runtime theme token (vector-icon sink) */}
-                        <Ionicons name={slippageOpen || customSlippageError ? 'chevron-up' : 'chevron-down'} size={14} color={colors.textMuted} />
+                        <AppIcon name={slippageOpen || customSlippageError ? 'chevron-up' : 'chevron-down'} size={14} color={colors.textMuted} />
                       </View>
                     </Pressable>
                   ) : (
                     <Text className="w-full text-[13px] text-text-muted font-pp-medium">Max slippage</Text>
                   )}
-                  {(!tight || slippageOpen || !!customSlippageError) && <View className="flex-row gap-[6px]">
+                  {(!isMobile || slippageOpen || !!customSlippageError) && <View className="flex-row gap-[6px]">
                     {SLIPPAGE_OPTIONS.map((s) => {
                       const selected = s === slippage;
                       return (
-                        <Pressable
-                          key={s}
-                          className={`flex-row items-center gap-[6px] rounded-legacy-8 border px-[10px] py-[6px] ${selected ? 'border-tint bg-background-secondary' : 'border-border bg-transparent'}`}
+                        <ChoiceButton key={s} compact selected={selected} label={`${(s * 100).toFixed(1)}%`}
                           onPress={() => {
                             setCustomSlippageDraft('');
                             setCustomSlippageError(null);
                             editSlippage(s);
-                          }}
-                        >
-                          <Text className={`text-[13px] text-text ${selected ? 'font-pp-bold' : 'font-pp-regular'}`}>{(s * 100).toFixed(1)}%</Text>
-                        </Pressable>
+                          }} />
                       );
                     })}
                     {/* Custom is a field, not a chip that opens something. The
@@ -3252,10 +3163,10 @@ export function SwapModalProvider({ children }: { children: React.ReactNode }) {
                         as soon as what is typed is valid, so there is no Apply to
                         forget; an invalid or out-of-range value simply does not
                         apply and says why underneath. */}
-                    <View className={`h-[33px] flex-row items-center rounded-legacy-8 border px-[10px] ${customSlippageError ? 'border-[#E53935]' : customSelected ? 'border-tint bg-background-secondary' : 'border-border'}`}>
+                    <View className={`h-[32px] flex-row items-center rounded-control px-[10px] ${customSlippageError ? 'border border-danger' : customSelected ? 'bg-control-surface' : 'bg-background-secondary'}`}>
                       <TextInput
                         testID="swap-slippage-custom-input"
-                        className={`text-[13px] w-[46px] p-0 m-0 text-text ${customSelected ? 'font-pp-bold' : 'font-pp-regular'}`}
+                        className={`text-[13px] self-stretch w-[46px] p-0 m-0 text-text ${customSelected ? 'font-pp-bold' : 'font-pp-regular'}`}
                         // nw-keep(platform-css): web-only outlineStyle:none removes the focus ring; empty on native
                         style={WEB_NO_OUTLINE}
                         value={customSlippageDraft}
@@ -3270,7 +3181,7 @@ export function SwapModalProvider({ children }: { children: React.ReactNode }) {
                           editSlippage(parsed.fraction);
                         }}
                         placeholder="Custom"
-                        placeholderTextColor="#999999"
+                        placeholderTextColor={colors.textSecondary}
                         keyboardType="decimal-pad"
                         inputMode="decimal"
                         autoCapitalize="none"
@@ -3283,21 +3194,23 @@ export function SwapModalProvider({ children }: { children: React.ReactNode }) {
                     </View>
                   </View>}
                   {customSlippageError && (
-                    <Text className="text-[12px] text-[#E53935] font-pp-regular">{customSlippageError}</Text>
+                    <FieldFeedback>{customSlippageError}</FieldFeedback>
                   )}
                 </View>
 
-                <Pressable
-                  className={`min-w-[160px] items-center rounded-control bg-button-primary px-[20px] py-[12px] ${(!canReview || isQuoting) ? 'opacity-50' : ''}`}
+                <OperationActions inline={inlineHubActive}>
+                  <ActionButton
+                  className="w-full"
                   onPress={requestReview}
                   disabled={!canReview || isQuoting}
                 >
-                  <Text className="text-[14px] text-button-primary-text font-pp-medium">
+
                     {isQuoting
                       ? (isReshield ? 'Estimating…' : 'Fetching route…')
-                      : 'Review swap'}
-                  </Text>
-                </Pressable>
+                      : amountWei <= 0n ? 'Enter an amount' : 'Review swap'}
+
+                  </ActionButton>
+                </OperationActions>
               </ScrollView>
             )}
 
@@ -3308,15 +3221,17 @@ export function SwapModalProvider({ children }: { children: React.ReactNode }) {
 
             {step === 'review' && isReshield && reshieldSnapshot && (
               <ScrollView className="w-full" contentContainerClassName="gap-[14px]">
-                <Text className="w-full text-center text-[24px] text-text font-pp-sans-bold">Review swap</Text>
-                <View className="flex-row justify-center">
-                  <View className={`rounded-legacy-6 border px-[8px] py-[3px] ${reshieldSnapshot.destinationChainId !== chainId ? 'border-warning' : 'border-success'}`}>
-                    <Text className={`text-[10px] tracking-[0.4px] font-pp-semi-bold ${reshieldSnapshot.destinationChainId !== chainId ? 'text-warning' : 'text-success'}`}>
-                      {reshieldSnapshot.destinationChainId !== chainId
-                        ? 'PRIVATE DEPOSIT · PUBLIC FALLBACK'
-                        : 'STAYS PRIVATE · 1 TRANSACTION'}
-                    </Text>
-                  </View>
+                {!inlineHubActive && <ModalTitle>Review swap</ModalTitle>}
+                <View className="w-full">
+                  <OperationSummary input label="You swap" amount={balanceDisplay(formatUnits(reshieldSnapshot.grossWei, reshieldSnapshot.fromToken.decimals), reshieldSnapshot.fromToken.symbol, chainId).text} />
+                  <PairOutput>
+                    <SwapReviewOutput
+                      estimateHint="The note amount uses estimated swap and deposit costs. The signed quote is requested after you confirm, once the deposit proof is ready."
+                      label={reshieldSnapshot.recipient ? 'New shielded note for them (estimated)' : 'New shielded note (estimated)'}
+                      value={balanceDisplay(formatUnits(reshieldSnapshot.display.newNoteValueWei, reshieldSnapshot.outputToken.decimals), reshieldSnapshot.outputToken.symbol, reshieldSnapshot.destinationChainId)}
+                      chain={reshieldSnapshot.destinationChainId !== chainId ? getChainConfig(reshieldSnapshot.destinationChainId)?.displayName ?? `Chain ${reshieldSnapshot.destinationChainId}` : undefined}
+                    />
+                  </PairOutput>
                 </View>
 
                 {/* What a cross-chain reshield does that the same-chain one does
@@ -3325,48 +3240,42 @@ export function SwapModalProvider({ children }: { children: React.ReactNode }) {
                     address on that chain. Saying this at Review is the only
                     place it can still change the decision. */}
                 {reshieldSnapshot.destinationChainId !== chainId && (
-                  <View className="w-full gap-[6px] rounded-legacy-8 border border-warning bg-warning-bg px-[12px] py-[10px]">
-                    <Text className="text-[12px] font-pp-semi-bold text-warning">Public fallback</Text>
-                    <Text className="text-[12px] leading-[17px] text-text-secondary font-pp-regular">
+                  <NoticeSurface tone="warning" className="w-full gap-[6px] px-[12px] py-[10px]">
+                    <FieldFeedback tone="warning">Public fallback</FieldFeedback>
+                    <Text className="text-[14px] leading-[20px] text-text-secondary font-pp-regular">
                       The new note lands in the {getChainConfig(reshieldSnapshot.destinationChainId)?.displayName ?? `chain ${reshieldSnapshot.destinationChainId}`} pool. This chain&apos;s transaction confirms first; the deposit over there follows and can take a few minutes.
                     </Text>
                     {reshieldSnapshot.fallbackAddress && (
-                      <Text className="text-[12px] leading-[17px] text-text-secondary font-pp-regular">
+                      <Text className="text-[14px] leading-[20px] text-text-secondary font-pp-regular">
                         If the far side cannot deposit, the funds are paid to {reshieldSnapshot.fallbackAddress.slice(0, 6)}…{reshieldSnapshot.fallbackAddress.slice(-4)} on that chain as an ordinary transfer, which is public.
                       </Text>
                     )}
-                  </View>
+                  </NoticeSurface>
                 )}
 
                 {swapError && (
-                  <View className="w-full rounded-legacy-8 border border-danger bg-danger-bg px-[12px] py-[10px]">
-                    <Text className="text-[12px] leading-[17px] text-danger font-pp-medium" testID="swap-error">{shareText(swapError)}</Text>
-                  </View>
+                  <NoticeSurface tone="danger" className="w-full px-[12px] py-[10px]">
+                    <Text className="text-[14px] leading-[20px] text-danger font-pp-medium" testID="swap-error">{shareText(swapError)}</Text>
+                  </NoticeSurface>
                 )}
 
                 {/* Fees retain their own token units; the sized note is shown below. */}
-                <View className="w-full gap-[8px] rounded-control border border-border p-[16px]" testID="reshield-fee-breakdown">
-                  <View className="flex-row flex-wrap items-center justify-between gap-[8px]">
-                    <Text className="text-[13px] text-text-muted font-pp-medium">You swap</Text>
-                    <BalanceAmount showHint={false} view={balanceDisplay(formatUnits(reshieldSnapshot.grossWei, reshieldSnapshot.fromToken.decimals), reshieldSnapshot.fromToken.symbol, chainId)} className="text-[13px] text-text font-pp-regular" />
-                  </View>
-                  <View className="flex-row flex-wrap items-center justify-between gap-[8px]">
-                    <Text className="text-[13px] text-text-muted font-pp-medium">Relayer fee</Text>
-                    <BalanceAmount showHint={false} view={costView(balanceDisplay(formatUnits(BigInt(reshieldSnapshot.estimate.feeAmount), reshieldSnapshot.fromToken.decimals), reshieldSnapshot.fromToken.symbol, chainId), reshieldSnapshot.destinationChainId === chainId ? {
+                <SummaryDetails testID="reshield-fee-breakdown">
+
+                  <SummaryRow label={<>Relayer fee</>}>
+                    <BalanceAmount view={costView(balanceDisplay(formatUnits(BigInt(reshieldSnapshot.estimate.feeAmount), reshieldSnapshot.fromToken.decimals), reshieldSnapshot.fromToken.symbol, chainId), reshieldSnapshot.destinationChainId === chainId ? {
                       gross: balanceDisplay(formatUnits(reshieldSnapshot.grossWei, reshieldSnapshot.fromToken.decimals), reshieldSnapshot.fromToken.symbol, chainId),
                       net: balanceDisplay(formatUnits(BigInt(reshieldSnapshot.estimate.netSwapAmount), swapInputUnits(chainId, reshieldSnapshot.fromToken.address, reshieldSnapshot.fromToken).decimals), swapInputUnits(chainId, reshieldSnapshot.fromToken.address, reshieldSnapshot.fromToken).symbol, chainId),
-                    } : undefined)} className="text-[13px] text-text font-pp-regular" />
-                  </View>
-                  <View className="flex-row flex-wrap items-center justify-between gap-[8px]" testID="reshield-lifi-fee-row">
-                    <Text className="text-[13px] text-text-muted font-pp-medium">LI.FI fee (estimated)</Text>
-                    <Text className="text-[13px] text-text font-pp-regular">{lifiFeeText(reshieldSnapshot.estimate.feeCosts) ?? '—'}</Text>
-                  </View>
+                    } : undefined)} className="text-[14px] text-text font-pp-regular" />
+                  </SummaryRow>
+                  <SummaryRow label={<>LI.FI fee (estimated)</>} testID="reshield-lifi-fee-row">
+                    <Text className="text-[14px] text-text font-pp-regular">{lifiFeeText(reshieldSnapshot.estimate.feeCosts) ?? 'Unavailable'}</Text>
+                  </SummaryRow>
                   {/* Named for the leg that charges it. The Entrypoint takes
                       it on the DEPOSIT, so it is in the deposited token. */}
-                  <View className="flex-row flex-wrap items-center justify-between gap-[8px]">
-                    <Text className="text-[13px] text-text-muted font-pp-medium">Pool vetting fee</Text>
-                    <BalanceAmount view={balanceDisplay(formatUnits(BigInt(reshieldSnapshot.estimate.vettingFee), (reshieldSwapUnits ?? reshieldSnapshot.outputToken).decimals), (reshieldSwapUnits ?? reshieldSnapshot.outputToken).symbol, reshieldSnapshot.destinationChainId)} className="text-[13px] text-text font-pp-regular" />
-                  </View>
+                  <SummaryRow label={<>Pool vetting fee</>}>
+                    <BalanceAmount view={balanceDisplay(formatUnits(BigInt(reshieldSnapshot.estimate.vettingFee), (reshieldSwapUnits ?? reshieldSnapshot.outputToken).decimals), (reshieldSwapUnits ?? reshieldSnapshot.outputToken).symbol, reshieldSnapshot.destinationChainId)} className="text-[14px] text-text font-pp-regular" />
+                  </SummaryRow>
                   {/* Expected destination output left after deposit costs. */}
                   {(reshieldSnapshot.destinationChainId !== chainId || (reshieldHeldBackWei !== null && reshieldHeldBackWei > 0n)) && (
                     <View className="flex-row flex-wrap items-center justify-between gap-[8px]" testID="reshield-dust-row">
@@ -3378,161 +3287,104 @@ export function SwapModalProvider({ children }: { children: React.ReactNode }) {
                         testID="reshield-dust-hint"
                       >
                         <View className="flex-row items-center gap-[6px]">
-                          <Text className="text-[13px] text-text-muted font-pp-medium">{reshieldSnapshot.destinationChainId === chainId ? 'Dust to relayer' : 'Dust to fallback address'}</Text>
+                          <Text className="text-[14px] text-text-muted font-pp-medium">{reshieldSnapshot.destinationChainId === chainId ? 'Dust to relayer' : 'Dust to fallback address'}</Text>
                           {/* nw-keep(data-color): glyph color is a runtime theme token (vector-icon sink) */}
-                          <Ionicons name="information-circle-outline" size={14} color={colors.textMuted} />
+                          <AppIcon name="info-circle-filled" size={14} color={colors.textMuted} />
                         </View>
                       </HoverHint>
-                      {reshieldHeldBackWei === null ? <Text className="text-[13px] text-text font-pp-regular">—</Text> : <BalanceAmount view={balanceDisplay(formatUnits(reshieldHeldBackWei, (reshieldSwapUnits ?? reshieldSnapshot.outputToken).decimals), (reshieldSwapUnits ?? reshieldSnapshot.outputToken).symbol, reshieldSnapshot.destinationChainId)} className="text-[13px] text-text font-pp-regular" />}
+                      {reshieldHeldBackWei === null ? <Text className="text-[14px] text-text font-pp-regular">Unavailable</Text> : <BalanceAmount view={balanceDisplay(formatUnits(reshieldHeldBackWei, (reshieldSwapUnits ?? reshieldSnapshot.outputToken).decimals), (reshieldSwapUnits ?? reshieldSnapshot.outputToken).symbol, reshieldSnapshot.destinationChainId)} className="text-[14px] text-text font-pp-regular" />}
                     </View>
                   )}
-                  <View className="flex-row flex-wrap items-center justify-between gap-[8px]">
-                    <Text className="text-[13px] text-text-muted font-pp-medium">Max slippage</Text>
-                    <Text className="text-[13px] text-text font-pp-regular">{slippageLabel(reshieldSnapshot.slippage)}</Text>
-                  </View>
+                  <SummaryRow label={<>Max slippage</>}>
+                    <Text className="text-[14px] text-text font-pp-regular">{slippageLabel(reshieldSnapshot.slippage)}</Text>
+                  </SummaryRow>
                   <FeeWarning breakdown={reshieldFeeBreakdown} testID="reshield-fee-warning" />
-                </View>
+                </SummaryDetails>
 
-                <View className="w-full gap-[8px] rounded-control border border-border p-[16px]">
-                  <Text className="text-[10px] tracking-[0.4px] text-text-muted font-pp-semi-bold">
-                    YOU RECEIVE · {displayTokenSymbol(reshieldSnapshot.outputToken.symbol)}
-                    {reshieldSnapshot.destinationChainId !== chainId
-                      ? ` ON ${(getChainConfig(reshieldSnapshot.destinationChainId)?.displayName ?? `CHAIN ${reshieldSnapshot.destinationChainId}`).toUpperCase()}`
-                      : ''}
+                {reshieldSnapshot.recipient && <View className="w-full gap-[8px]">
+                  <SummaryRow label={<>To</>} testID="swap-send-review-recipient">
+                    <Text className="text-[14px] text-text font-pp-regular">{reshieldSnapshot.recipient.slice(0, 6)}…{reshieldSnapshot.recipient.slice(-4)}</Text>
+                  </SummaryRow>
+                  <Text className="text-[14px] leading-[20px] text-text-muted font-pp-regular" testID="swap-send-review-claim">
+                    {reshieldSnapshot.recipientBlind ? SWAP_SEND_CLAIM_WHY : SWAP_SEND_NO_CLAIM}
                   </Text>
-                  {/* The only line that says what the user ends up holding. It
-                      is BELOW the swap minimum by design (an extra 1% safety
-                      cut plus the vetting fee), so showing the swap minimum as
-                      the outcome would promise more than the deposit creates. */}
-                  <View testID="reshield-note-row" className="flex-row flex-wrap items-center justify-between gap-[8px]">
-                    <Text className="text-[13px] text-text-muted font-pp-medium">
-                      {reshieldSnapshot.recipient ? 'New shielded note for them (estimated)' : 'New shielded note (estimated)'}
-                    </Text>
-                    <BalanceAmount view={balanceDisplay(formatUnits(reshieldSnapshot.display.newNoteValueWei, reshieldSnapshot.outputToken.decimals), reshieldSnapshot.outputToken.symbol, reshieldSnapshot.destinationChainId)} className="text-[13px] text-text font-pp-bold" showUsd />
-                  </View>
-                  {reshieldSnapshot.recipient && (
-                    <View className="flex-row flex-wrap items-center justify-between gap-[8px]" testID="swap-send-review-recipient">
-                      <Text className="text-[13px] text-text-muted font-pp-medium">To</Text>
-                      <Text className="text-[13px] text-text font-pp-regular">{reshieldSnapshot.recipient.slice(0, 6)}…{reshieldSnapshot.recipient.slice(-4)}</Text>
-                    </View>
-                  )}
-                  {reshieldSnapshot.recipient && (
-                    <Text className="text-[12px] leading-[17px] text-text-muted font-pp-regular" testID="swap-send-review-claim">
-                      {reshieldSnapshot.recipientBlind ? SWAP_SEND_CLAIM_WHY : SWAP_SEND_NO_CLAIM}
-                    </Text>
-                  )}
-                </View>
+                </View>}
 
-                {/* One line instead of a paragraph. The why sits behind the
-                    (i), which toggles rather than hovers so it works on native
-                    and on touch web. */}
-                <View className="w-full flex-row items-center gap-[6px]">
-                  <Text className="text-[12px] leading-[17px] text-text-muted font-pp-regular">Estimates until you confirm.</Text>
-                  <Pressable
-                    onPress={() => setReshieldHintOpen((open) => !open)}
-                    accessibilityRole="button"
-                    accessibilityState={{ expanded: reshieldHintOpen }}
-                    accessibilityLabel="Why these are estimates"
-                    testID="reshield-estimate-hint"
-                    hitSlop={8}
-                  >
-                    {/* nw-keep(data-color): glyph color is a runtime theme token (vector-icon sink) */}
-                    <Ionicons name="information-circle-outline" size={14} color={colors.textMuted} />
-                  </Pressable>
-                </View>
-                {reshieldHintOpen && (
-                  <Text className="w-full text-[12px] leading-[17px] text-text-secondary font-pp-regular">
-                    {reshieldSnapshot.destinationChainId !== chainId
-                      ? 'Amounts are fixed at submission. The source transaction is atomic; destination delivery can fail and pay the public fallback wallet.'
-                      : 'Amounts are fixed at submission. The transaction is atomic: if it fails, nothing leaves the pool.'}
-                  </Text>
-                )}
-
-                <View className="w-full flex-row flex-wrap justify-center gap-[10px]">
-                  <Pressable
-                    className="min-w-[120px] items-center rounded-control border border-border px-[20px] py-[12px]"
+                <OperationActions inline={inlineHubActive} className="w-full flex-row gap-[10px]">
+                  <SecondaryButton
                     onPress={backToInput}
                   >
-                    <Text className="text-[14px] text-text font-pp-medium">Back</Text>
-                  </Pressable>
-                  <Pressable
-                    className="min-w-[160px] items-center rounded-control bg-button-primary px-[20px] py-[12px]"
+                    Back
+                  </SecondaryButton>
+                  <ActionButton
+                    className="flex-1"
                     onPress={confirmActive}
                   >
-                    <Text className="text-[14px] text-button-primary-text font-pp-medium">Confirm swap</Text>
-                  </Pressable>
-                </View>
+                    Confirm swap
+                  </ActionButton>
+                </OperationActions>
               </ScrollView>
             )}
 
             {step === 'review' && !isReshield && snapshot && (
               <ScrollView className="w-full" contentContainerClassName="gap-[14px]">
-                <Text className="w-full text-center text-[24px] text-text font-pp-sans-bold">Review swap</Text>
-                <View className="flex-row justify-center">
-                  <View className={`rounded-legacy-6 border px-[8px] py-[3px] ${snapshot.crossChain ? 'border-warning' : 'border-success'}`}>
-                    <Text className={`text-[10px] tracking-[0.4px] font-pp-semi-bold ${snapshot.crossChain ? 'text-warning' : 'text-success'}`}>
-                      {snapshot.crossChain ? `CROSS-CHAIN · TO ${snapshot.destinationName.toUpperCase()}` : 'SAME CHAIN · 1 TRANSACTION'}
-                    </Text>
-                  </View>
+                {!inlineHubActive && <ModalTitle>Review swap</ModalTitle>}
+                <View className="w-full">
+                  <OperationSummary input label="You swap" amount={balanceDisplay(snapshot.amountText, snapshot.fromToken.symbol, chainId).text} />
+                  <PairOutput>
+                    <SwapReviewOutput label="Recipient gets (estimated)" value={balanceDisplay(snapshot.display.estimatedOutput, snapshot.outputToken.symbol, snapshot.destinationChainId)} chain={snapshot.crossChain ? snapshot.destinationName : undefined} />
+                  </PairOutput>
                 </View>
 
                 {swapError && (
-                  <View className="w-full rounded-legacy-8 border border-danger bg-danger-bg px-[12px] py-[10px]">
-                    <Text className="text-[12px] leading-[17px] text-danger font-pp-medium" testID="swap-error">{shareText(swapError)}</Text>
-                  </View>
+                  <NoticeSurface tone="danger" className="w-full px-[12px] py-[10px]">
+                    <Text className="text-[14px] leading-[20px] text-danger font-pp-medium" testID="swap-error">{shareText(swapError)}</Text>
+                  </NoticeSurface>
                 )}
 
-                <View className="w-full gap-[8px] rounded-control border border-border p-[16px]">
+                <SummaryDetails>
                   {/* The asset you PAY. These three are SHARE counts, so
                       balanceDisplay shows them as the underlying at the live rate
                       (DEV-591): the share is named nowhere the user reads. A
                       plain symbol passes through. */}
-                  <View className="flex-row flex-wrap items-center justify-between gap-[8px]">
-                    <Text className="text-[13px] text-text-muted font-pp-medium">You swap</Text>
-                    <BalanceAmount showHint={false} view={balanceDisplay(snapshot.amountText, snapshot.fromToken.symbol, chainId)} className="text-[13px] text-text font-pp-regular" />
-                  </View>
-                  <View className="flex-row flex-wrap items-center justify-between gap-[8px]">
-                    <Text className="text-[13px] text-text-muted font-pp-medium">Relayer fee</Text>
-                    <BalanceAmount showHint={false} view={costView(balanceDisplay(snapshot.display.relayerFee, snapshot.fromToken.symbol, chainId), {
+
+                  <SummaryRow label={<>Relayer fee</>}>
+                    <BalanceAmount view={costView(balanceDisplay(snapshot.display.relayerFee, snapshot.fromToken.symbol, chainId), {
                       gross: balanceDisplay(snapshot.amountText, snapshot.fromToken.symbol, chainId),
                       net: balanceDisplay(snapshot.display.netSwapped, snapshot.fromToken.symbol, chainId),
-                    })} className="text-[13px] text-text font-pp-regular" />
-                  </View>
+                    })} className="text-[14px] text-text font-pp-regular" />
+                  </SummaryRow>
                   <FeeWarning breakdown={walletFeeBreakdown} testID="swap-fee-warning" />
-                  <View className="flex-row flex-wrap items-center justify-between gap-[8px]">
-                    <Text className="text-[13px] text-text-muted font-pp-medium">Swapped after fee</Text>
-                    <BalanceAmount view={balanceDisplay(snapshot.display.netSwapped, snapshot.fromToken.symbol, chainId)} className="text-[13px] text-text font-pp-regular" />
-                  </View>
-                  <View className="flex-row flex-wrap items-center justify-between gap-[8px]">
-                    <Text className="text-[13px] text-text-muted font-pp-medium">Estimated received</Text>
-                    <BalanceAmount view={balanceDisplay(snapshot.display.estimatedOutput, snapshot.outputToken.symbol, snapshot.destinationChainId)} className="text-[13px] text-text font-pp-regular" showUsd />
-                  </View>
-                  <View className="flex-row flex-wrap items-center justify-between gap-[8px]">
-                    <Text className="text-[13px] text-text-muted font-pp-medium">Min received</Text>
-                    <Text className="text-[13px] text-text font-pp-bold"><ShareFigure view={balanceDisplay(snapshot.display.minReceived, snapshot.outputToken.symbol, snapshot.destinationChainId)} /></Text>
-                  </View>
+                  <SummaryRow label={<>Swapped after fee</>}>
+
+                    <BalanceAmount view={balanceDisplay(snapshot.display.netSwapped, snapshot.fromToken.symbol, chainId)} className="text-[14px] text-text font-pp-regular" />
+                  </SummaryRow>
+                  <SummaryRow label={<>Min received</>}>
+
+                    <Text className="text-[14px] text-text font-pp-bold"><ShareFigure view={balanceDisplay(snapshot.display.minReceived, snapshot.outputToken.symbol, snapshot.destinationChainId)} /></Text>
+                  </SummaryRow>
                   {/* A rate between share COUNTS is not a rate between the coins,
                       so it shows only once both sides read as their coin. */}
                   {!!snapshot.display.rate
                     && (!isShareSymbol(snapshot.fromToken.symbol) || balanceDisplay('1', snapshot.fromToken.symbol, chainId).converted)
                     && (!isShareSymbol(snapshot.outputToken.symbol) || balanceDisplay('1', snapshot.outputToken.symbol, snapshot.destinationChainId).converted) && (
-                    <View className="flex-row flex-wrap items-center justify-between gap-[8px]">
-                      <Text className="text-[13px] text-text-muted font-pp-medium">Rate</Text>
-                      <Text className="text-[13px] text-text font-pp-regular"><FigureText text={swapRateText(Number(snapshot.display.rate), balanceDisplay('1', snapshot.fromToken.symbol, chainId), balanceDisplay('1', snapshot.outputToken.symbol, snapshot.destinationChainId))} /></Text>
-                    </View>
+                    <SummaryRow label={<>Rate</>}>
+
+                      <Text className="text-[14px] text-text font-pp-regular"><FigureText text={swapRateText(Number(snapshot.display.rate), balanceDisplay('1', snapshot.fromToken.symbol, chainId), balanceDisplay('1', snapshot.outputToken.symbol, snapshot.destinationChainId))} /></Text>
+                    </SummaryRow>
                   )}
-                  <View className="flex-row flex-wrap items-center justify-between gap-[8px]">
-                    <Text className="text-[13px] text-text-muted font-pp-medium">Max slippage</Text>
-                    <Text className="text-[13px] text-text font-pp-regular">{slippageLabel(snapshot.slippage)}</Text>
-                  </View>
-                  <View className="flex-row flex-wrap items-center justify-between gap-[8px]">
-                    <Text className="text-[13px] text-text-muted font-pp-medium">Recipient</Text>
-                    <Text className="text-[13px] text-text font-pp-regular">{snapshot.recipient.slice(0, 6)}…{snapshot.recipient.slice(-4)}</Text>
-                  </View>
-                </View>
+                  <SummaryRow label={<>Max slippage</>}>
+
+                    <Text className="text-[14px] text-text font-pp-regular">{slippageLabel(snapshot.slippage)}</Text>
+                  </SummaryRow>
+                  <SummaryRow label={<>Recipient</>}>
+
+                    <Text className="text-[14px] text-text font-pp-regular">{snapshot.recipient.slice(0, 6)}…{snapshot.recipient.slice(-4)}</Text>
+                  </SummaryRow>
+                </SummaryDetails>
 
                 {/* Route — proof-bound at quote time */}
-                <View className="w-full gap-[8px] rounded-control border border-border p-[16px]">
+                <SummaryDetails>
                   <Text className="text-[10px] tracking-[0.4px] text-text-muted font-pp-semi-bold">
                     ROUTE · LOCKED AT QUOTE, SEALED IN YOUR PROOF
                   </Text>
@@ -3543,38 +3395,37 @@ export function SwapModalProvider({ children }: { children: React.ReactNode }) {
                       snapshot.crossChain ? `bridge → ${snapshot.destinationName}` : `${displayTokenSymbol(snapshot.outputToken.symbol)} → recipient`,
                     ].map((hop, i, arr) => (
                       <React.Fragment key={hop}>
-                        <View className="rounded-legacy-6 border border-border px-[8px] py-[3px]">
+                        <View className="rounded-control border border-border px-[8px] py-[3px]">
                           <Text className="text-[11px] text-text font-pp-regular">{hop}</Text>
                         </View>
                         {i < arr.length - 1 && <Text className="text-[11px] text-text-muted">→</Text>}
                       </React.Fragment>
                     ))}
                   </View>
-                  <Text className="text-[12px] leading-[17px] text-text-muted font-pp-regular">
+                  <Text className="text-[14px] leading-[20px] text-text-muted font-pp-regular">
                     The relayer signed this exact routing (fee commitment). It cannot alter route, amounts, or recipient after your proof is generated.
                   </Text>
-                </View>
+                </SummaryDetails>
 
                 {countdown !== null && (
-                  <Text className={`text-center text-[12px] leading-[17px] font-pp-medium ${countdown <= 10 ? 'text-danger' : 'text-text-muted'}`}>
+                  <Text className={`text-center text-[14px] leading-[20px] font-pp-medium ${countdown <= 10 ? 'text-danger' : 'text-text-muted'}`}>
                     Quote expires in {countdown}s
                   </Text>
                 )}
 
-                <View className="w-full flex-row gap-[10px]">
-                  <Pressable
-                    className="items-center rounded-control border border-border bg-card-background px-[20px] py-[12px]"
+                <OperationActions inline={inlineHubActive} className="w-full flex-row gap-[10px]">
+                  <SecondaryButton
                     onPress={backToInput}
                   >
-                    <Text className="text-[14px] text-text font-pp-medium">Back</Text>
-                  </Pressable>
-                  <Pressable
-                    className="min-w-[160px] grow items-center rounded-control bg-button-primary px-[20px] py-[12px]"
+                    Back
+                  </SecondaryButton>
+                  <ActionButton
+                    className="flex-1"
                     onPress={confirmSwap}
                   >
-                    <Text className="text-[14px] text-button-primary-text font-pp-medium">Confirm swap</Text>
-                  </Pressable>
-                </View>
+                    Confirm swap
+                  </ActionButton>
+                </OperationActions>
               </ScrollView>
             )}
 
@@ -3583,28 +3434,20 @@ export function SwapModalProvider({ children }: { children: React.ReactNode }) {
                 route was locked earlier. It wasn't. */}
             {step === 'executing' && isReshield && reshieldSnapshot && (
               <View className="w-full items-center gap-[14px] py-[8px]">
-                <Text className="w-full text-center text-[24px] text-text font-pp-sans-bold">Swapping…</Text>
-                {/* Same stepped line Shield and Withdraw show while they run;
-                    the phase follows the step labels (Pat, 2026-08-30). */}
-                <FlowProgress message={executingLabel} showMessage={false} />
-                <Text className="text-center text-[13px] text-text font-pp-bold">{executingLabel}</Text>
-                <Text className="text-center text-[12px] leading-[17px] text-text-muted font-pp-regular">
-                  Proof runs on your device and can take a while. The transaction is atomic. If any step fails, your notes are not spent and nothing leaves the pool.
-                </Text>
+                <ModalTitle>Swap in progress</ModalTitle>
+                <OperationSummary label="You swap" amount={balanceDisplay(formatUnits(reshieldSnapshot.grossWei, reshieldSnapshot.fromToken.decimals), reshieldSnapshot.fromToken.symbol, chainId).text} />
+                <FlowProgress message={executingLabel} chainId={chainId} />
               </View>
             )}
 
             {step === 'success' && isReshield && reshieldSnapshot && (
-              <View className="w-full items-center gap-[14px] py-[8px]">
-                {/* nw-keep(data-color): result mark stroke color is a theme token (success, muted or warning) into the SVG icon prop */}
-                {swapResultIndicator(delivery, false).tone === 'warning'
-                  ? <AlertCircleIcon color={colors.warning} />
-                  : <CheckCircleIcon color={swapResultIndicator(delivery, false).tone === 'success' ? colors.success : colors.textMuted} />}
-                <Text className="w-full text-center text-[24px] text-text font-pp-sans-bold">
+              <View className="w-full gap-[16px]">
+                <ModalTitle>
                   {swapOutcomeTitle(delivery, sourceChainName, 'Swap submitted')}
-                </Text>
+                </ModalTitle>
+                <OperationSummary receipt amount={balanceDisplay(formatUnits(reshieldSnapshot.grossWei, reshieldSnapshot.fromToken.decimals), reshieldSnapshot.fromToken.symbol, chainId).text} />
                 {reshieldSnapshot.recipient && !reshieldSnapshot.recipientBlind && !(delivery?.status === 'recovered' || delivery?.status === 'failed') && (
-                  <Text className="w-full text-center text-[12px] text-text-muted font-pp-regular" testID="swap-send-success-no-claim">
+                  <Text className="w-full text-[14px] leading-[20px] text-text-secondary font-pp-sans" testID="swap-send-success-no-claim">
                     {SWAP_SEND_NO_CLAIM}
                   </Text>
                 )}
@@ -3612,24 +3455,25 @@ export function SwapModalProvider({ children }: { children: React.ReactNode }) {
                   delivery?.status === 'recovered' || delivery?.status === 'failed' ? (
                     /* DEV-425 class: the far side paid the fallback address
                        instead of depositing, so there is no note to claim. */
-                    <Text className="w-full text-center text-[12px] leading-[17px] text-danger font-pp-regular" testID="swap-claim-link-void">
+                    <FieldFeedback className="w-full" testID="swap-claim-link-void">
                       {delivery?.status === 'recovered'
                         ? 'No deposit was made for the recipient, so the claim link will not work. The funds went to your fallback address.'
                         : 'No deposit was made for the recipient, so the claim link will not work.'}
-                    </Text>
+                    </FieldFeedback>
                   ) : (
                     <View className="w-full gap-[10px] rounded-control border border-border bg-background-secondary p-[14px]">
-                      <Text className="text-center text-[13px] leading-[19px] text-text font-pp-medium">
+                      <Text className="text-[13px] leading-[19px] text-text font-pp-medium">
                         {CLAIM_LINK_INSTRUCTION}
                       </Text>
-                      <Text className="text-center text-[12px] text-text-muted font-pp-regular" testID="swap-claim-link-chain">
+                      <Text className="text-[14px] leading-[20px] text-text-secondary font-pp-sans" testID="swap-claim-link-chain">
                         Claimable on {getChainConfig(reshieldSnapshot.destinationChainId)?.displayName ?? `chain ${reshieldSnapshot.destinationChainId}`}.
                       </Text>
-                      <Text numberOfLines={1} className="text-center text-[12px] text-text-secondary font-pp-regular" testID="swap-claim-link-preview">
+                      <Text numberOfLines={1} className="text-[12px] text-text-secondary font-pp-regular" testID="swap-claim-link-preview">
                         {previewNoteReceiptUrl(claimUrl)}
                       </Text>
-                      <Pressable
-                        className="w-full items-center justify-center rounded-control bg-button-primary px-[16px] py-[14px]"
+                      <OperationActions inline={inlineHubActive}>
+                        <ActionButton
+                        className="w-full"
                         testID="swap-copy-claim-link"
                         onPress={() => {
                           void (async () => {
@@ -3638,10 +3482,11 @@ export function SwapModalProvider({ children }: { children: React.ReactNode }) {
                           })();
                         }}
                       >
-                        <Text className="text-[15px] text-button-primary-text font-pp-semi-bold">
+
                           {claimCopied ? 'Copied ✓' : 'Copy claim link'}
-                        </Text>
-                      </Pressable>
+
+                        </ActionButton>
+                      </OperationActions>
                     </View>
                   )
                 )}
@@ -3649,23 +3494,23 @@ export function SwapModalProvider({ children }: { children: React.ReactNode }) {
                     still produce one. Once the bridge says it paid the fallback
                     address instead, repeating it is the false success QA hit. */}
                 {!(delivery?.status === 'recovered' || delivery?.status === 'failed') && (
-                  <Text className="w-full text-center text-[12px] text-text-muted font-pp-regular">
+                  <Text className="w-full text-[14px] leading-[20px] text-text-secondary font-pp-sans">
                     <FigureText text={reshieldSnapshot.destinationChainId !== chainId && reshieldSnapshot.recipient && delivery?.status === 'done'
-                      ? `Approximately ${balanceDisplay(formatUnits(reshieldSnapshot.display.newNoteValueWei, reshieldSnapshot.outputToken.decimals), reshieldSnapshot.outputToken.symbol, reshieldSnapshot.destinationChainId).text} was deposited as a new shielded note for ${reshieldSnapshot.recipient.slice(0, 6)}…${reshieldSnapshot.recipient.slice(-4)} on ${getChainConfig(reshieldSnapshot.destinationChainId)?.displayName ?? `chain ${reshieldSnapshot.destinationChainId}`}. They will see it after their next sync.`
+                      ? `Approximately ${balanceDisplay(formatUnits(reshieldSnapshot.display.newNoteValueWei, reshieldSnapshot.outputToken.decimals), reshieldSnapshot.outputToken.symbol, reshieldSnapshot.destinationChainId).text} was deposited as a new shielded note for ${reshieldSnapshot.recipient.slice(0, 6)}…${reshieldSnapshot.recipient.slice(-4)} on ${getChainConfig(reshieldSnapshot.destinationChainId)?.displayName ?? `chain ${reshieldSnapshot.destinationChainId}`}.`
                       : reshieldSnapshot.destinationChainId !== chainId && reshieldSnapshot.recipient
                       ? `Approximately ${balanceDisplay(formatUnits(reshieldSnapshot.display.newNoteValueWei, reshieldSnapshot.outputToken.decimals), reshieldSnapshot.outputToken.symbol, reshieldSnapshot.destinationChainId).text} is being deposited as a new shielded note for ${reshieldSnapshot.recipient.slice(0, 6)}…${reshieldSnapshot.recipient.slice(-4)} on ${getChainConfig(reshieldSnapshot.destinationChainId)?.displayName ?? `chain ${reshieldSnapshot.destinationChainId}`}. The deposit follows this transaction and can take a few minutes.`
                       : reshieldSnapshot.destinationChainId !== chainId
                       ? `Approximately ${balanceDisplay(formatUnits(reshieldSnapshot.display.newNoteValueWei, reshieldSnapshot.outputToken.decimals), reshieldSnapshot.outputToken.symbol, reshieldSnapshot.destinationChainId).text} as a new shielded note on ${getChainConfig(reshieldSnapshot.destinationChainId)?.displayName ?? `chain ${reshieldSnapshot.destinationChainId}`}. The transaction above is this chain's leg; the deposit over there follows and can take a few minutes, and it becomes spendable once that pool's association set includes it.`
                       : reshieldSnapshot.recipient
-                        ? `Approximately ${balanceDisplay(formatUnits(reshieldSnapshot.display.newNoteValueWei, reshieldSnapshot.outputToken.decimals), reshieldSnapshot.outputToken.symbol, reshieldSnapshot.destinationChainId).text} was deposited as a new shielded note for ${reshieldSnapshot.recipient.slice(0, 6)}…${reshieldSnapshot.recipient.slice(-4)}. They will see it after their next sync, and it becomes spendable once the pool's association set includes it.`
-                        : `Approximately ${balanceDisplay(formatUnits(reshieldSnapshot.display.newNoteValueWei, reshieldSnapshot.outputToken.decimals), reshieldSnapshot.outputToken.symbol, reshieldSnapshot.destinationChainId).text} as a new shielded note. It becomes spendable once the pool's association set includes it.`} />
+                        ? `Approximately ${balanceDisplay(formatUnits(reshieldSnapshot.display.newNoteValueWei, reshieldSnapshot.outputToken.decimals), reshieldSnapshot.outputToken.symbol, reshieldSnapshot.destinationChainId).text} was deposited as a new shielded note for ${reshieldSnapshot.recipient.slice(0, 6)}…${reshieldSnapshot.recipient.slice(-4)}. The funds become spendable after pool approval.`
+                        : `Approximately ${balanceDisplay(formatUnits(reshieldSnapshot.display.newNoteValueWei, reshieldSnapshot.outputToken.decimals), reshieldSnapshot.outputToken.symbol, reshieldSnapshot.destinationChainId).text} was shielded. You can spend it after pool approval.`} />
                   </Text>
                 )}
                 {/* Live status of the far leg, same tracker flow 1 uses. Without
                     it a cross-chain reshield ended on "can take a few minutes"
                     and never said whether the deposit actually landed. */}
                 {reshieldSnapshot.destinationChainId !== chainId && delivery && (
-                  <Text className={`w-full text-center text-[12px] font-pp-regular ${delivery.status === 'failed' || delivery.status === 'recovered' ? 'text-danger' : 'text-text-muted'}`}>
+                  <Text className={`w-full text-[12px] font-pp-regular ${delivery.status === 'failed' || delivery.status === 'recovered' ? 'text-danger' : 'text-text-muted'}`}>
                     {delivery.status === 'done'
                       ? `Deposited on ${getChainConfig(reshieldSnapshot.destinationChainId)?.displayName ?? `chain ${reshieldSnapshot.destinationChainId}`}.${reshieldSnapshot.recipient ? '' : ' Shows there after the next sync.'}`
                       : delivery.status === 'recovered'
@@ -3676,78 +3521,53 @@ export function SwapModalProvider({ children }: { children: React.ReactNode }) {
                   </Text>
                 )}
                 {swapResultIndicator(delivery, reshieldSyncWarning).showNoteSyncWarning && (
-                  <View className="w-full rounded-legacy-8 border border-warning bg-warning-bg px-[12px] py-[10px]">
-                    <Text className="text-[12px] leading-[17px] text-warning font-pp-medium">
+                  <NoticeSurface tone="warning" className="w-full px-[12px] py-[10px]">
+                    <FieldFeedback tone="warning">
                       The transaction succeeded, but this device couldn&apos;t record the new note. Your funds are safe. Reload or re-sync to pick the balance up.
-                    </Text>
-                  </View>
+                    </FieldFeedback>
+                  </NoticeSurface>
                 )}
                 {explorerUrl && (
-                  <View className="flex-row items-center gap-[6px]">
-<Pressable onPress={() => { void Linking.openURL(explorerUrl); }}>
-                    <Text className="text-[13px] underline text-tint font-pp-medium">View transaction</Text>
-                  </Pressable>
-                    <ExplorerPrivacyHint explorerName={getExplorerName(txChainId ?? chainId)} />
-                  </View>
+                  <ReceiptExplorerLink url={explorerUrl} label="View transaction"
+                    explorerName={getExplorerName(txChainId ?? chainId)} />
                 )}
                 {lifiScanLink && (
-                  <View className="flex-row items-center gap-[6px]">
-<Pressable onPress={() => { void Linking.openURL(lifiScanLink); }} testID="bridge-lifi-scan-link">
-                    <Text className="text-[13px] underline text-tint font-pp-medium">Track on LI.FI Scan</Text>
-                  </Pressable>
-                    <ExplorerPrivacyHint explorerName={'LI.FI Scan'} />
-                  </View>
+                  <ReceiptExplorerLink url={lifiScanLink} label="Track on LI.FI Scan"
+                    explorerName={'LI.FI Scan'} testID="bridge-lifi-scan-link" />
                 )}
                 {destinationExplorerUrl && (
-                  <View className="flex-row items-center gap-[6px]">
-<Pressable onPress={() => { void Linking.openURL(destinationExplorerUrl); }}>
-                    <Text className="text-[13px] underline text-tint font-pp-medium">View on {destinationExplorerName}</Text>
-                  </Pressable>
-                    <ExplorerPrivacyHint explorerName={getExplorerName(pendingDeliveryChainId ?? chainId)} />
-                  </View>
+                  <ReceiptExplorerLink url={destinationExplorerUrl} label={`View on ${destinationExplorerName}`}
+                    explorerName={getExplorerName(pendingDeliveryChainId ?? chainId)} />
                 )}
-                <Pressable className="min-w-[160px] items-center rounded-control bg-button-primary px-[20px] py-[12px]" onPress={() => guardClaimLeave(() => setIsOpen(false))} testID="swap-success-done">
-                  <Text className="text-[14px] text-button-primary-text font-pp-medium">Done</Text>
-                </Pressable>
+                <OperationActions inline={inlineHubActive}>
+                  <ActionButton className="w-full" onPress={() => guardClaimLeave(() => setIsOpen(false))} testID="swap-success-done">
+                  Done
+                  </ActionButton>
+                </OperationActions>
               </View>
             )}
 
             {step === 'executing' && !isReshield && snapshot && (
               <View className="w-full items-center gap-[14px] py-[8px]">
-                <Text className="w-full text-center text-[24px] text-text font-pp-sans-bold">Swapping…</Text>
-                {/* Same stepped line Shield and Withdraw show while they run;
-                    the phase follows the step labels (Pat, 2026-08-30). */}
-                <FlowProgress message={executingLabel} showMessage={false} />
-                <Text className="text-center text-[13px] text-text font-pp-bold">{executingLabel}</Text>
-                {snapshot.crossChain ? (
-                  <Text className="text-center text-[12px] leading-[17px] text-text-muted font-pp-regular">
-                    Then delivery on {snapshot.destinationName}, tracked once this transaction confirms.
-                  </Text>
-                ) : null}
-                <Text className="text-center text-[12px] leading-[17px] text-text-muted font-pp-regular">
-                  {snapshot.crossChain
-                    ? 'Proof runs on your device. The source transaction is atomic. If it fails, funds never leave the pool. Bridge delivery is tracked separately after it confirms.'
-                    : 'Proof runs on your device. If any on-chain step fails, the whole transaction reverts. Funds never leave the pool.'}
-                </Text>
+                <ModalTitle>Swap in progress</ModalTitle>
+                <OperationSummary label="You swap" amount={balanceDisplay(snapshot.amountText, snapshot.fromToken.symbol, chainId).text} />
+                <FlowProgress message={executingLabel} chainId={chainId} />
               </View>
             )}
 
             {step === 'success' && !isReshield && snapshot && (
-              <View className="w-full items-center gap-[14px] py-[8px]">
-                {/* nw-keep(data-color): result mark stroke color is a theme token (success, muted or warning) into the SVG icon prop */}
-                {swapResultIndicator(delivery, false).tone === 'warning'
-                  ? <AlertCircleIcon color={colors.warning} />
-                  : <CheckCircleIcon color={swapResultIndicator(delivery, false).tone === 'success' ? colors.success : colors.textMuted} />}
-                <Text className="w-full text-center text-[24px] text-text font-pp-sans-bold">
+              <View className="w-full gap-[16px]">
+                <ModalTitle>
                   {swapOutcomeTitle(delivery, sourceChainName, snapshot.crossChain ? 'Source transaction confirmed' : 'Swap submitted')}
-                </Text>
+                </ModalTitle>
+                <OperationSummary receipt amount={balanceDisplay(snapshot.amountText, snapshot.fromToken.symbol, chainId).text} />
                 {!snapshot.crossChain && (
-                  <Text className="w-full text-center text-[12px] text-text-muted font-pp-regular">
+                  <Text className="w-full text-[14px] leading-[20px] text-text-secondary font-pp-sans">
                     Min <ShareFigure view={balanceDisplay(snapshot.display.minReceived, snapshot.outputToken.symbol, snapshot.destinationChainId)} /> to your recipient.
                   </Text>
                 )}
                 {snapshot.crossChain && (
-                  <Text className={`w-full text-center text-[12px] font-pp-regular ${delivery?.status === 'failed' || delivery?.status === 'recovered' ? 'text-danger' : 'text-text-muted'}`}>
+                  <Text className={`w-full text-[12px] font-pp-regular ${delivery?.status === 'failed' || delivery?.status === 'recovered' ? 'text-danger' : 'text-text-muted'}`}>
                     <FigureText text={delivery?.status === 'recovered' && delivery.refunded
                       ? `The swap on ${snapshot.destinationName} did not run, so ${recoveredWhere(true, sourceChainName, snapshot.destinationName)}.`
                       : delivery?.status === 'done'
@@ -3760,36 +3580,26 @@ export function SwapModalProvider({ children }: { children: React.ReactNode }) {
                   </Text>
                 )}
                 {explorerUrl && (
-                  <View className="flex-row items-center gap-[6px]">
-<Pressable onPress={() => { void Linking.openURL(explorerUrl); }}>
-                    <Text className="text-[13px] underline text-tint font-pp-medium">View transaction</Text>
-                  </Pressable>
-                    <ExplorerPrivacyHint explorerName={getExplorerName(txChainId ?? chainId)} />
-                  </View>
+                  <ReceiptExplorerLink url={explorerUrl} label="View transaction"
+                    explorerName={getExplorerName(txChainId ?? chainId)} />
                 )}
                 {lifiScanLink && (
-                  <View className="flex-row items-center gap-[6px]">
-<Pressable onPress={() => { void Linking.openURL(lifiScanLink); }} testID="bridge-lifi-scan-link">
-                    <Text className="text-[13px] underline text-tint font-pp-medium">Track on LI.FI Scan</Text>
-                  </Pressable>
-                    <ExplorerPrivacyHint explorerName={'LI.FI Scan'} />
-                  </View>
+                  <ReceiptExplorerLink url={lifiScanLink} label="Track on LI.FI Scan"
+                    explorerName={'LI.FI Scan'} testID="bridge-lifi-scan-link" />
                 )}
                 {destinationExplorerUrl && (
-                  <View className="flex-row items-center gap-[6px]">
-<Pressable onPress={() => { void Linking.openURL(destinationExplorerUrl); }}>
-                    <Text className="text-[13px] underline text-tint font-pp-medium">View on {destinationExplorerName}</Text>
-                  </Pressable>
-                    <ExplorerPrivacyHint explorerName={getExplorerName(pendingDeliveryChainId ?? chainId)} />
-                  </View>
+                  <ReceiptExplorerLink url={destinationExplorerUrl} label={`View on ${destinationExplorerName}`}
+                    explorerName={getExplorerName(pendingDeliveryChainId ?? chainId)} />
                 )}
-                <Pressable className="min-w-[160px] items-center rounded-control bg-button-primary px-[20px] py-[12px]" onPress={() => setIsOpen(false)}>
-                  <Text className="text-[14px] text-button-primary-text font-pp-medium">Done</Text>
-                </Pressable>
+                <OperationActions inline={inlineHubActive}>
+                  <ActionButton className="w-full" onPress={() => setIsOpen(false)}>
+                  Done
+                  </ActionButton>
+                </OperationActions>
               </View>
             )}
+          </>}
         </OpShell>
-      )}
 
       {/* Output token + destination network — the SAME two-pane selector the
           deposit modal uses. The network pane IS the destination-chain

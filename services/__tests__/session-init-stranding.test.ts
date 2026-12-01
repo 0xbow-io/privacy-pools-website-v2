@@ -227,6 +227,6 @@ describe('the Send amount is inert while the transfer is in flight', () => {
 
   test('every busy zone still gates the input and the fiat toggle', () => {
     expect(hub).toContain("editable={!zoneBusy && !requestFrozen && !requestOverlayOwns}");
-    expect(hub).toContain("pointerEvents={zoneBusy ? 'none' : 'auto'}");
+    expect(hub).toMatch(/!zoneBusy && [^\n]+<AmountPanel/);
   });
 });

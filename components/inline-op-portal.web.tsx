@@ -1,39 +1,39 @@
+import { InlineConnectionRequired } from './ui/dialog-actions';
+import { useLayoutEffect, useRef, useSyncExternalStore, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { useLayoutEffect, useState, type ReactNode } from 'react';
+import { View } from 'react-native';
 
-export const INLINE_OP_HOST_ID = 'pp-inline-op-host';
+type Host = { node: Element; needsConnection: boolean };
+let host: Host | null = null;
+const listeners = new Set<() => void>();
 
-/**
- * Web-only re-parenting: renders the children into the action hub's inline
- * host <View nativeID={INLINE_OP_HOST_ID}> (a plain div under RN-Web). Lets
- * the operation providers keep ALL their state, inputs and step logic while
- * the desktop widget — not a modal overlay — is the surface they draw in.
- *
- * The host is tracked CONTINUOUSLY, not found once: the hub (and its host
- * div) unmounts when the user navigates to another route while the flow
- * stays open, and remounts a NEW div on back-navigation. A one-shot lookup
- * kept portaling into the detached old div — the form silently vanished,
- * leaving the hub's reserved area blank (the "half form" after browser
- * back). Per-frame getElementById is cheap and only runs while a flow is
- * open inline.
- */
-export function InlineOpPortal({ children }: { children: ReactNode }) {
-  const [host, setHost] = useState<Element | null>(null);
-  // LAYOUT effect, not a passive one: the hub has already swapped its CTA for
-  // the (empty) host in the same commit, so a passive first lookup leaves one
-  // painted frame with neither the button nor the form. Running before paint
-  // closes that gap; the rAF loop below still tracks a host that is replaced
-  // by a later navigation (codex, 2026-09-04).
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+  return () => { listeners.delete(listener); };
+}
+
+function publish(node: Host | null) {
+  if (host === node) return;
+  host = node;
+  listeners.forEach(listener => listener());
+}
+
+const currentHost = () => host;
+const serverHost = () => null;
+
+/** Only the focused route's active pager page owns the inline operation. */
+export function InlineOpHost({ active, needsConnection = false }: { active: boolean; needsConnection?: boolean }) {
+  const ref = useRef<View>(null);
   useLayoutEffect(() => {
-    let raf = 0;
-    const track = () => {
-      const el = document.getElementById(INLINE_OP_HOST_ID);
-      setHost((prev) => (prev === el ? prev : el));
-      raf = requestAnimationFrame(track);
-    };
-    track();
-    return () => cancelAnimationFrame(raf);
-  }, []);
-  if (!host) return null;
-  return createPortal(children, host);
+    if (!active) return;
+    const node = ref.current as unknown as Element;
+    publish({ node, needsConnection });
+    return () => { if (host?.node === node) publish(null); };
+  }, [active, needsConnection]);
+  return <View ref={ref} nativeID={active ? 'pp-inline-op-host' : undefined} className="w-full grow justify-start" />;
+}
+
+export function InlineOpPortal({ children }: { children: ReactNode }) {
+  const target = useSyncExternalStore(subscribe, currentHost, serverHost);
+  return target ? createPortal(<InlineConnectionRequired.Provider value={target.needsConnection}>{children}</InlineConnectionRequired.Provider>, target.node) : null;
 }

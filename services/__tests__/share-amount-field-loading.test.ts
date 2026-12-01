@@ -26,6 +26,14 @@ function fieldHarness(initialAmount = '', fieldRate: ShareRate | null = rate, pr
   const source = read('hooks/use-share-amount-field.ts').replace(/^import .*;$/gm, '').replace('export function', 'function');
   const body = new (globalThis as unknown as BunGlobal).Bun.Transpiler({ loader: 'ts' }).transformSync(source);
   const dependencies = {
+    useCallback: (callback: unknown, deps: unknown[]) => {
+      const i = cursor++;
+      const previous = states[i] as { callback: unknown; deps: unknown[] } | undefined;
+      if (!previous || deps.some((value, index) => !Object.is(value, previous.deps[index]))) {
+        states[i] = { callback, deps };
+      }
+      return (states[i] as { callback: unknown }).callback;
+    },
     useState: (initial: unknown) => { const i = cursor++; if (!(i in states)) states[i] = initial;
       return [states[i], (value: unknown) => { states[i] = value; }]; },
     useEffect: (effect: () => void) => { effects.push(effect); },
@@ -36,10 +44,10 @@ function fieldHarness(initialAmount = '', fieldRate: ShareRate | null = rate, pr
     formatUnits, shareAmountFromUnderlying, shareFieldFigure, shareRateSnapshotKey, shareUsdDisplayExact,
     parseTokenAmount, sanitizeAmountInput, displayTokenSymbol, isShareSymbol, underlyingFeedPrice,
   };
-  const useField = new Function(...Object.keys(dependencies), `${body}; return useShareAmountField;`)(...Object.values(dependencies));
+  const runField = new Function(...Object.keys(dependencies), `${body}; return useShareAmountField;`)(...Object.values(dependencies));
   const render = () => {
     cursor = 0; effects = [];
-    const field = useField({ amount, symbol: 'ppETH', chainId: 1, maxSharesExact, capKnown,
+    const field = runField({ amount, symbol: 'ppETH', chainId: 1, maxSharesExact, capKnown,
       onAmountResolved: (shares: string) => { amount = shares; } });
     for (const effect of effects) effect();
     return field;
@@ -117,6 +125,19 @@ test('Send MAX: the field shows the underlying, the amount keeps every share wei
   expect(field.display(cap)).toBe(`${field.value} ETH`); // what messages print is what the field shows
   h.type(field.value);
   expect(h.amount()).toBe(cap); // typing the shown MAX back keeps the exact cap
+});
+
+test('zero and cleared drafts immediately replace a previous amount while the rate or cap is pending', () => {
+  for (const pendingRate of [null, rate]) {
+    for (const input of ['0.00', '']) {
+      const h = fieldHarness('2', pendingRate);
+      const field = h.type(input);
+      expect(field.value).toBe(input);
+      expect(h.amount()).toBe(input ? '0' : '');
+      h.cap('5');
+      expect(h.amount()).toBe(input ? '0' : '');
+    }
+  }
 });
 
 test('an editable cap never rounds above the exact value', () => {

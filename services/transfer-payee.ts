@@ -1,6 +1,7 @@
-import { findSentTransfer } from '@/services/sent-transfers-store';
-import { findPaidRequest } from '@/services/paid-requests-store';
-import { findSentAudit } from '@/services/audit-store';
+import { createPayeeLookup } from '@/services/transfer-payee-core';
+import { findSentTransfer, readAllSentTransfers } from '@/services/sent-transfers-store';
+import { findPaidRequest, readAllPaidRequests } from '@/services/paid-requests-store';
+import { findSentAudit, readSentAuditPayees } from '@/services/audit-store';
 
 /**
  * Who a transfer this device sent paid, from whichever local record names
@@ -16,4 +17,9 @@ export function recordedTransferPayee(txHash: string | null | undefined): string
     ?? findPaidRequest(txHash)?.recipient
     ?? findSentAudit(txHash)?.ownerAddress
     ?? null;
+}
+
+/** Fresh local snapshot per filter pass; fallback stores are read only if needed. */
+export function createRecordedTransferPayeeLookup() {
+  return createPayeeLookup(readAllSentTransfers, readAllPaidRequests, readSentAuditPayees);
 }

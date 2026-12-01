@@ -1,3 +1,4 @@
+import { MENU_SURFACE_CLASS, menuOptionClass } from '@/components/ui/menu-controls';
 import { useState } from 'react';
 import {
   useFloating,
@@ -28,23 +29,27 @@ export type TransactionRowMenuItem = {
 };
 
 export type TransactionRowMenuProps = {
-  items: TransactionRowMenuItem[];
+  getItems: () => TransactionRowMenuItem[];
 };
 
 // Web version uses Floating UI so the menu stays anchored to its trigger on
 // scroll / resize, flips when close to the viewport edge, and portals to
 // <body> to escape any overflow/stacking context from parent cards.
-export function TransactionRowMenu({ items }: TransactionRowMenuProps) {
+export function TransactionRowMenu({ getItems }: TransactionRowMenuProps) {
   const { colorScheme } = useTheme();
   const colors = Colors[colorScheme];
   const [open, setOpen] = useState(false);
 
-  const { refs, floatingStyles, context } = useFloating({
+  const [pointerOpened, setPointerOpened] = useState(false);
+  const { refs: { setReference, setFloating, floating }, floatingStyles, context } = useFloating({
     open,
-    onOpenChange: setOpen,
+    onOpenChange(next, event) {
+      if (next) setPointerOpened(event instanceof MouseEvent && event.detail > 0);
+      setOpen(next);
+    },
     placement: 'bottom-end',
     whileElementsMounted: autoUpdate,
-    middleware: [offset(4), flip({ padding: 12 }), shift({ padding: 12 })],
+    middleware: [offset(8), flip({ padding: 12 }), shift({ padding: 12 })],
   });
 
   const click = useClick(context);
@@ -55,11 +60,11 @@ export function TransactionRowMenu({ items }: TransactionRowMenuProps) {
   return (
     <>
       <button
-        ref={refs.setReference}
+        ref={setReference}
         {...getReferenceProps()}
         type="button"
         aria-label="Transaction actions"
-        className="inline-flex items-center justify-center rounded-card bg-background-secondary p-[4px]"
+        className="interaction-surface inline-flex items-center justify-center rounded-card bg-background-secondary p-[4px]"
         // nw-keep(platform-css): web-only reset of the UA button chrome — no border, pointer cursor
         style={{ border: 'none', cursor: 'pointer' }}
       >
@@ -72,10 +77,11 @@ export function TransactionRowMenu({ items }: TransactionRowMenuProps) {
       </button>
       {open && (
         <FloatingPortal>
-          <FloatingFocusManager context={context} modal={false}>
+          <FloatingFocusManager context={context} modal={false} initialFocus={pointerOpened ? floating : 0}>
             <div
-              ref={refs.setFloating}
-              className="z-[1000] min-w-[200px] rounded-card border border-solid border-border-light bg-menu-background p-[6px]"
+              ref={setFloating}
+              tabIndex={-1}
+              className={`${MENU_SURFACE_CLASS} z-[1000] min-w-[200px] border-solid p-[6px]`}
               style={{
                 // nw-keep(floating-ui): Floating UI computed anchor position (inset/transform) — runtime, no className path
                 ...floatingStyles,
@@ -85,26 +91,33 @@ export function TransactionRowMenu({ items }: TransactionRowMenuProps) {
               }}
               {...getFloatingProps()}
             >
-              {items.map((item, idx) => (
-                <button
-                  key={item.key}
-                  type="button"
-                  {...getItemProps({
-                    onClick: () => {
-                      setOpen(false);
-                      item.onPress();
-                    },
-                  })}
-                  role="menuitem"
-                  tabIndex={idx === 0 ? 0 : -1}
-                  className="flex w-full items-center gap-[10px] rounded-pill bg-transparent px-[12px] py-[10px] text-left font-pp-regular text-[14px] hover:bg-background-secondary"
-                  // nw-keep(platform-css): web-only UA button reset (no border, pointer cursor)
-                  // nw-keep(data-color): per-item override color (or theme token fallback) — runtime value, not a class token
-                  style={{ border: 'none', cursor: 'pointer', color: item.color ?? colors.text }}
-                >
-                  {item.warning ? <WarningTriangleHint text={item.warning} size={16} /> : item.icon}
-                  <span>{item.label}</span>
-                </button>
+              {getItems().map((item, idx) => (
+                <div key={item.key} className="relative rounded-control">
+                  <button
+                    type="button"
+                    {...getItemProps({
+                      onClick: () => {
+                        setOpen(false);
+                        item.onPress();
+                      },
+                    })}
+                    role="menuitem"
+                    aria-description={item.warning}
+                    tabIndex={idx === 0 ? 0 : -1}
+                    className={`flex w-full items-center gap-[10px] bg-transparent text-left font-pp-regular text-[14px] ${menuOptionClass()}`}
+                    // nw-keep(platform-css): web-only UA button reset (no border, pointer cursor)
+                    // nw-keep(data-color): per-item override color (or theme token fallback) — runtime value, not a class token
+                    style={{ border: 'none', cursor: 'pointer', color: item.color ?? colors.text }}
+                  >
+                    {item.warning ? <span aria-hidden className="h-[16px] w-[16px] shrink-0" /> : item.icon}
+                    <span>{item.label}</span>
+                  </button>
+                  {item.warning && (
+                    <div className="absolute left-[12px] top-0 bottom-0 flex items-center">
+                      <WarningTriangleHint text={item.warning} size={16} />
+                    </div>
+                  )}
+                </div>
               ))}
             </div>
           </FloatingFocusManager>

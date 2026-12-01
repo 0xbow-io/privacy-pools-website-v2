@@ -9,6 +9,15 @@ import {
   ownerRecordKeysFromPhysical,
 } from '@/services/payment-request-signout-purge';
 
+// Map-aware JSON round-trip lives in services/json-maps.ts (pure, no
+// react-native import) so bun tests can exercise the exact serializers the
+// backup paths use; re-exported here for the existing import sites.
+import { parseWithMaps, stringifyWithMaps } from '@/services/json-maps';
+
+// v2.0 migration: the pure legacy-shape upgrade lives in its own
+// react-native-free module; re-exported here for existing importers.
+import { upgradeLegacyPaymentRequestState } from '@/services/payment-request-state-migration';
+
 // IStorageService implementation for the SDK's PaymentRequestService.
 // The SDK persists payment-request records (including the per-request
 // ephemeral X25519 paymentPrivKey, which is load-bearing — without it
@@ -49,11 +58,6 @@ export function isActiveEnvironmentPhysicalKey(physical: string, env = ACTIVE_AP
   const isProdKey = physical.endsWith(PROD_KEY_SUFFIX);
   return env === 'prod' ? isProdKey : !isProdKey;
 }
-
-// Map-aware JSON round-trip lives in services/json-maps.ts (pure, no
-// react-native import) so bun tests can exercise the exact serializers the
-// backup paths use; re-exported here for the existing import sites.
-import { parseWithMaps, stringifyWithMaps } from '@/services/json-maps';
 
 export { parseWithMaps, stringifyWithMaps };
 
@@ -223,10 +227,6 @@ export async function migratePaymentRequestStateToOwner(
     return false;
   }
 }
-
-// v2.0 migration: the pure legacy-shape upgrade lives in its own
-// react-native-free module; re-exported here for existing importers.
-import { upgradeLegacyPaymentRequestState } from '@/services/payment-request-state-migration';
 export { upgradeLegacyPaymentRequestState };
 
 /**

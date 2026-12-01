@@ -39,3 +39,5 @@ The baseline was regenerated from public main at the revision above, not from th
 - `git diff --check` passed.
 
 Funded Sepolia transaction tests and native-device tests were not run locally.
+
+The baseline described above was retired after the remaining diagnostics were resolved. `lint` and `lint:strict` now enforce zero warnings and errors across app, components, hooks, services, and configuration.

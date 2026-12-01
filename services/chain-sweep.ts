@@ -26,7 +26,7 @@ export const DEFAULT_CHAIN_SWEEP_CONCURRENCY = 4;
 /** Shared by grid passes and foreground sweeps, including queued old sessions. */
 export function createChainLimiter() {
   let running = 0;
-  const waiting: Array<() => void> = [];
+  const waiting: (() => void)[] = [];
   return async (step: () => Promise<ChainStepResult>): Promise<ChainStepResult> => {
     if (running >= DEFAULT_CHAIN_SWEEP_CONCURRENCY) await new Promise<void>((resolve) => waiting.push(resolve));
     else running++;
@@ -65,16 +65,6 @@ export async function sweepChains(
   const width = Math.max(1, Math.min(limit, chainIds.length));
   await Promise.all(Array.from({ length: width }, worker));
   return stale ? 'stale' : 'done';
-}
-
-/**
- * The balance's sync marker text. Counts down as each chain of the sweep
- * finishes (a failed chain counts as done); at 0 the plain word stays only for
- * whatever non-sweep phase is still running, and the marker goes with it.
- */
-export function syncingLabel(chainsLeft: number): string {
-  if (chainsLeft <= 0) return 'Syncing';
-  return `Syncing (${chainsLeft} ${chainsLeft === 1 ? 'chain' : 'chains'} left)`;
 }
 
 /** The part of the feed grid this module needs (services/public-feed-scheduler.ts). */

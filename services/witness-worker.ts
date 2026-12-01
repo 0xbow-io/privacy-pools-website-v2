@@ -75,14 +75,14 @@ self.addEventListener("message", async (event: MessageEvent<BuildMsg>) => {
         result = await service.buildRagequitWitness(msg.inputs as BuildRagequitWitnessInputs);
         break;
       default:
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+
         (self as any).postMessage({ id: (msg as any).id, ok: false, error: `Unknown type: ${(msg as any).type}` });
         return;
     }
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+
     (self as any).postMessage({ id: msg.id, ok: true, result });
   } catch (err) {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+
     (self as any).postMessage({
       id: msg.id,
       ok: false,

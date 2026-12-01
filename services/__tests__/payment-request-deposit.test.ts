@@ -1,11 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import {
-  buildPaymentRequestDepositNoteData,
-  PaymentRequestDepositError,
-  DEPOSIT_SLOT_INDEX,
-  type NoteComputationLike,
-  type SdkNativeRequestLike,
-} from '../payment-request-deposit';
+import { buildPaymentRequestDepositNoteData, DEPOSIT_SLOT_INDEX, type NoteComputationLike, type SdkNativeRequestLike } from '../payment-request-deposit';
 
 const TAG = '0x1111111111111111111111111111111111111111111111111111111111111111';
 const PUBKEY = '0x2222222222222222222222222222222222222222222222222222222222222222';
@@ -118,7 +112,7 @@ describe('buildPaymentRequestDepositNoteData', () => {
 
   test('refuses a request with no slots, no tag, or no payment key', () => {
     const { svc } = noteComputation();
-    const cases: Array<Partial<SdkNativeRequestLike>> = [
+    const cases: Partial<SdkNativeRequestLike>[] = [
       { noteSecretsMap: [] },
       { tag: '' },
       { paymentPubKey: '' },

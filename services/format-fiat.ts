@@ -14,6 +14,9 @@
  *                         matters more than compactness.
  */
 
+const centsFormat = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const compactFormat = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 });
+
 /**
  * USD with a `$9,999.99`/`$10k` cutover. Under the cutover a figure always
  * has exactly two decimals and thousands separators, rounded DOWN like the
@@ -25,13 +28,13 @@
  */
 export function formatUsd(value: number): string {
   if (value >= 1_000_000_000) {
-    return `$${(value / 1_000_000_000).toLocaleString('en-US', { maximumFractionDigits: 2 })}B`;
+    return `$${compactFormat.format(value / 1_000_000_000)}B`;
   }
   if (value >= 1_000_000) {
-    return `$${(value / 1_000_000).toLocaleString('en-US', { maximumFractionDigits: 2 })}M`;
+    return `$${compactFormat.format(value / 1_000_000)}M`;
   }
   if (value >= 10_000) {
-    return `$${(value / 1_000).toLocaleString('en-US', { maximumFractionDigits: 2 })}k`;
+    return `$${compactFormat.format(value / 1_000)}k`;
   }
   return formatUsdBalance(value);
 }
@@ -45,7 +48,7 @@ export function formatUsdBalance(value: number): string {
   if (!Number.isFinite(value)) return '$0.00';
   if (value > 0 && value < 0.01) return '<$0.01';
   const cents = Math.floor(Math.abs(value) * 100 * (1 + 1e-12)) / 100;
-  return `${value < 0 && cents > 0 ? '-' : ''}$${cents.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  return `${value < 0 && cents > 0 ? '-' : ''}$${centsFormat.format(cents)}`;
 }
 
 /**
@@ -54,5 +57,5 @@ export function formatUsdBalance(value: number): string {
  * replaces except that figures of $1,000+ gain their thousands separator.
  */
 export function formatUsdPrecise(value: number): string {
-  return `$${value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  return `$${centsFormat.format(value)}`;
 }

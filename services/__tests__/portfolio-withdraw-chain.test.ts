@@ -8,15 +8,19 @@ import { fileURLToPath } from 'node:url';
 describe('portfolio Withdraw opens on the row\'s chain', () => {
   const src = readFileSync(fileURLToPath(new URL('../../components/portfolio/all-positions.tsx', import.meta.url)), 'utf8');
 
-  test('a row on another chain goes through its pool page with ?action=withdraw', () => {
-    expect(src).toContain('position.chainId !== activeChainId');
-    expect(src).toContain('${getPoolPath(tokenSymbol, position.chainId)}?action=withdraw');
+  const page = readFileSync(fileURLToPath(new URL('../../components/pools/pool-page-content.tsx', import.meta.url)), 'utf8');
+
+  test('the position opens its own pool and switches to that chain', () => {
+    expect(src).toContain('getPoolPath(symbol, position.chainId)');
+    expect(src).toContain('onPress={openPool}');
+    expect(page).toContain('if (poolChainId !== activeChainId) void selectChain(poolChainId)');
   });
 
-  test('both Withdraw buttons use the chain-aware handler', () => {
-    expect(src.match(/handleWithdraw\(position\)/g)?.length).toBe(2);
-    expect(src).not.toMatch(/onPress=\{\(\) => openWithdrawModal\(/);
-    expect(src).not.toMatch(/closeMenu\(\); openWithdrawModal\(/);
+  test('a withdrawal intent waits for the correct chain before opening on the pool token', () => {
+    const intent = page.slice(page.indexOf("if (routeAction !== 'deposit'"), page.indexOf('}, [', page.indexOf('actionHandledRef.current = true')));
+    expect(intent).toContain('if (!poolRouteKnown) return;');
+    expect(intent).toContain('if (activeChainId !== poolChainId) return;');
+    expect(intent).toContain('openWithdrawModal(undefined, { tokenSymbol: currentPoolToken })');
   });
 });
 
@@ -52,6 +56,7 @@ describe('My transactions card lets its filter dropdowns out', () => {
   const panel = readFileSync(fileURLToPath(new URL('../../components/home/explore-panel.tsx', import.meta.url)), 'utf8');
   test('no overflow-hidden on the card, overflow visible by style', () => {
     expect(panel).not.toContain('<Card noPadding className="overflow-hidden">');
-    expect(panel).toContain("style={{ overflow: 'visible' }}");
+    const card = panel.slice(panel.indexOf('testID="my-transactions-card"'), panel.indexOf('<Transactions layoutWidth'));
+    expect(card).toContain("{ overflow: 'visible' }");
   });
 });

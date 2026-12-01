@@ -1,20 +1,24 @@
 /**
  * The public activity feed, read in full per chain.
  *
- * `/global/public/events` serves at most 100 rows a page and reports the
- * chain's `total`. Reading only the first page (the old 50-row window per
- * chain) made the protocol-wide "All" list stop after ~50 rows a chain and its
- * "(N)" count report that window, not the protocol's activity: prod Ethereum
- * had 259 events and BNB Chain 176 while the list showed 77 rows.
+ * `/global/public/events` serves up to 1,000 rows a page, 100 on an older
+ * ASP, and reports the chain's `total`. Reading only the first page (the old
+ * 50-row window per chain) made the protocol-wide "All" list stop after ~50
+ * rows a chain and its "(N)" count report that window, not the protocol's
+ * activity: prod Ethereum had 259 events and BNB Chain 176 while the list
+ * showed 77 rows.
  *
  * Every page is read on the feed's fixed cadence, never on a scroll or a tap,
  * so no request is timed by what the user is doing, and none names a note.
  */
 import type { GlobalEvent, GlobalEventsResponse } from '@/services/api-types';
 
-/** The ASP's per-page ceiling: a larger perPage is silently clamped to it. */
-export const GLOBAL_EVENTS_PAGE_SIZE = 100;
-/** Bounds one chain's read (5,000 rows) so a runaway total cannot loop. */
+/**
+ * An older ASP clamps this to 100, and the loop follows the size it reports.
+ * At 100, prod Ethereum's 2,408 events took 25 paced requests and about 40 s.
+ */
+export const GLOBAL_EVENTS_PAGE_SIZE = 1000;
+/** Bounds one chain's read so a runaway total cannot loop. */
 export const GLOBAL_EVENTS_MAX_PAGES = 50;
 
 /** `complete`: every page up to the total (or the cap) was read, none failed. */
@@ -26,17 +30,6 @@ export type ChainEventsRead = { events: GlobalEvent[]; total: number; complete: 
  * same chain can share an eventId: the id names a row only with its type.
  */
 const rowKey = (e: GlobalEvent) => `${e.type}:${e.eventId}`;
-
-const uniqueIds = (events: readonly GlobalEvent[]) => new Set(events.map(rowKey)).size;
-
-/** Newest first, one row per type + eventId (an offset window can repeat a row). */
-function dedupe(events: readonly GlobalEvent[]): GlobalEvent[] {
-  const seen = new Set<string>();
-  return events.filter((e) => {
-    const key = rowKey(e);
-    return seen.has(key) ? false : (seen.add(key), true);
-  });
-}
 
 /**
  * Reads the chain's events. Page 1 (the query's page is 1-based, newest first)
@@ -63,17 +56,28 @@ export async function readAllGlobalEventPages(
   let total = reported(first);
   const pageSize = Number.isFinite(first?.perPage) && first.perPage > 0 ? Math.min(first.perPage, perPage) : perPage;
 
+  const events: GlobalEvent[] = [];
+  const seen = new Set<string>();
+  function append(rows: readonly GlobalEvent[]) {
+    for (const row of rows) {
+      const key = rowKey(row);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      events.push(row);
+    }
+  }
+  append(firstRows);
+
   // Only a complete earlier read can stand in for the deeper pages; a partial
   // one (a page failed) is read in full again, whatever its row count.
   if (previous?.complete && previous.events.length > 0) {
     const held = new Set(previous.events.map(rowKey));
     if (firstRows.some((e) => held.has(rowKey(e))) || firstRows.length === 0) {
-      const events = dedupe([...firstRows, ...previous.events]);
-      return { events, total: Math.max(total, uniqueIds(events)), complete: true };
+      append(previous.events);
+      return { events, total: Math.max(total, events.length), complete: true };
     }
   }
 
-  let events = dedupe(firstRows);
   if (firstRows.length < pageSize || events.length >= total) return { events, total: Math.max(total, events.length), complete: true };
   let complete = true;
   for (let page = 2; page <= maxPages; page += 1) {
@@ -83,12 +87,12 @@ export async function readAllGlobalEventPages(
     } catch {
       // Keep the pages already read (and anything held); the next tick sees
       // the read as partial and reads the deeper pages again.
-      events = dedupe([...events, ...(previous?.events ?? [])]);
+      append(previous?.events ?? []);
       complete = false;
       break;
     }
     const rows = res?.events ?? [];
-    events = dedupe([...events, ...rows]);
+    append(rows);
     total = Math.max(total, reported(res));
     if (rows.length < pageSize || events.length >= total) break;
   }
@@ -108,10 +112,8 @@ export function totalForChains(
  * The "(N)" beside the Transactions heading. On the protocol-wide All tab,
  * unscoped by pool, it is the ASP's event total for the chains in view (the
  * Chain filter's, else every loaded chain's): the list holds grouped rows (a
- * swap's legs are one row), so its length is not the activity count. Anywhere
- * else, or before any total has loaded, it stays the rows in scope. So does
- * a Type, Status, Date or Amount filter (the ASP total cannot follow those),
- * a chain still loading its history, or a filtered chain with no total.
+ * swap's legs are one row), so its length is not the activity count. Row-based counts wait for their inputs to settle.
+ * Protocol totals are published independently of local row classification.
  */
 export function activityHeaderCount(input: {
   scopeTab: 'all' | 'mine';
@@ -123,9 +125,9 @@ export function activityHeaderCount(input: {
   otherFilters?: boolean;
   /** Some chain in view has not loaded its history yet. */
   incomplete?: boolean;
-}): number {
+}): number | null {
   const { scopeTab, scoped, rowCount, totals, chainFilter, otherFilters, incomplete } = input;
-  if (scopeTab !== 'all' || scoped || otherFilters || incomplete || !totals || Object.keys(totals).length === 0) return rowCount;
-  if ([...chainFilter].some((cid) => totals[cid] === undefined)) return rowCount;
+  if (scopeTab === 'mine' || scoped || otherFilters) return incomplete ? null : rowCount;
+  if (!totals || !Object.keys(totals).length || [...chainFilter].some(cid => totals[cid] === undefined)) return null;
   return totalForChains(totals, chainFilter.size > 0 ? chainFilter : undefined);
 }

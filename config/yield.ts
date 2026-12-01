@@ -59,7 +59,7 @@ import { yieldDepositsPausedOnChain } from '@/config/yield-deposits-paused';
 
 export { YIELD_DEPOSITS_PAUSED, yieldDepositsPaused, yieldDepositsPausedOnChain, VAULT_DEPOSITS_PAUSED_MESSAGE, DEPOSITS_PAUSED_SUBTITLE } from '@/config/yield-deposits-paused';
 
-function getEnv(...values: Array<string | undefined>): string | undefined {
+function getEnv(...values: (string | undefined)[]): string | undefined {
   return values.find((value) => value && value.trim().length > 0)?.trim();
 }
 

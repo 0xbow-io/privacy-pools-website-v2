@@ -1,20 +1,32 @@
+import { PayrollAmount, payrollAmount } from './payroll-amount';
+import { BlockchainFilter } from '@/components/pools/blockchain-filter';
+import { SHEET_MAX_WIDTH } from '@/components/ui/dialog-actions';
+import { useAllChainsPriceMap } from '@/hooks/use-all-chains-price-map';
+import { usePayrollDisplayCurrency } from './use-display-currency';
+import { getSupportedChains } from '@/config/chains';
+import { EMPTY_STATE_COPY } from '@/constants/empty-state-copy';
+import { SearchField } from '@/components/ui/form-controls';
 import React, { useMemo, useState } from 'react';
-import { View, Text, TextInput, Alert } from 'react-native';
-import Ionicons from '@expo/vector-icons/Ionicons';
+import { View, Text, Alert, useWindowDimensions } from 'react-native';
 
 import { usePayroll } from '@/hooks/use-payroll';
 import {
-  deleteEmployee, exportEmployees, importData, supportedNetworks, type Employee,
+  deleteEmployee, exportEmployees, importData, networkChainId, supportedNetworks, type Employee,
 } from '@/services/payroll-store';
-import { PCard, PBadge, PButton, PChip, PIconButton, CardEmptyState, useC, shortAddr, fmtToken } from '@/components/payroll/ui';
+import { PCard, PBadge, PButton, PChip, PIconButton, CardEmptyState, shortAddr, fmtToken } from '@/components/payroll/ui';
 import { EmployeeFormModal } from '@/components/payroll/employee-form-modal';
 import { downloadText, pickTextFile } from '@/components/payroll/io';
 
 export function PayrollEmployees() {
-  const c = useC();
   const { employees } = usePayroll();
+  const prices = useAllChainsPriceMap();
+  const { formatFull } = usePayrollDisplayCurrency();
   const [q, setQ] = useState('');
   const [network, setNetwork] = useState<string>('All');
+  const phone = useWindowDimensions().width <= SHEET_MAX_WIDTH;
+  const [filterOpen, setFilterOpen] = useState(false);
+  const chains = getSupportedChains().filter(chain => chain.chainType === 'evm');
+  const selectedChain = chains.find(chain => chain.displayName === network);
   const [editing, setEditing] = useState<Employee | null>(null);
   const [formOpen, setFormOpen] = useState(false);
 
@@ -50,64 +62,62 @@ export function PayrollEmployees() {
   return (
     <View className="gap-[16px]">
       <View className="flex-row flex-wrap items-center justify-between gap-[10px]">
-        <View className="min-w-[200px] grow flex-row items-center gap-[8px] rounded-control border border-border-light px-[12px] py-[9px]">
-          {/* nw-keep(data-color): muted search glyph color (theme token) into the vector-icon sink */}
-          <Ionicons name="search" size={15} color={c.textMuted} />
-          <TextInput
-            value={q}
-            onChangeText={setQ}
-            placeholder="Search name, role or address"
-            // nw-keep(data-color): placeholder color is a TextInput sink (theme token, no className path)
-            placeholderTextColor={c.textMuted}
-            autoCapitalize="none"
-            className="flex-1 font-pp-regular text-[13px] text-text"
-          />
-        </View>
-        <View className="flex-row flex-wrap gap-[8px]">
-          <PButton label="Add" icon="person-add-outline" onPress={openAdd} />
-          <PButton label="Export" icon="download-outline" variant="outline"
+        <SearchField value={q} onChangeText={setQ} placeholder="Search name, role or address" accessibilityLabel="Search team" className="min-w-[200px] grow" />
+        <View className="max-w-full flex-row flex-wrap gap-[8px]">
+          <PButton label="Add" icon="user-plus" onPress={openAdd} />
+          <PButton label="Export" icon="download" variant="outline"
             onPress={() => downloadText(`payroll-employees-${new Date().toISOString().slice(0, 10)}.json`, exportEmployees())} />
-          <PButton label="Import" icon="cloud-upload-outline" variant="outline" onPress={onImport} />
+          <PButton label="Import" icon="cloud-upload" variant="outline" onPress={onImport} />
         </View>
       </View>
 
-      <View className="flex-row flex-wrap gap-[8px]">
+      {phone ? <View className="z-[10] items-start">
+        <BlockchainFilter open={filterOpen} onToggle={() => setFilterOpen(!filterOpen)} onClose={() => setFilterOpen(false)} closeOnSelect
+          options={chains.map(chain => ({ id: chain.id, label: chain.displayName, chainType: chain.chainType }))}
+          selected={new Set(selectedChain ? [selectedChain.id] : [])}
+          onChange={next => setNetwork(chains.find(chain => next.has(chain.id) && chain.id !== selectedChain?.id)?.displayName ?? 'All')} />
+      </View> : <View className="flex-row flex-wrap gap-[8px]">
         {['All', ...supportedNetworks()].map((n) => (
           <PChip key={n} label={n} selected={n === network} onPress={() => setNetwork(n)} />
         ))}
-      </View>
+      </View>}
 
       {filtered.length === 0 ? (
         <PCard>
           <CardEmptyState
-            icon="people-outline"
-            description={employees.length === 0 ? 'No team members yet. Add your first one.' : 'No matches for these filters.'}
+            description={employees.length === 0 ? 'No team members yet. Add your first one.' : EMPTY_STATE_COPY.filteredTeamMembers}
           >
-            {employees.length === 0 ? <PButton label="Add team member" icon="person-add-outline" onPress={openAdd} /> : null}
+            {employees.length === 0 ? <PButton label="Add team member" icon="user-plus" onPress={openAdd} /> : null}
           </CardEmptyState>
         </PCard>
       ) : (
         <View className="gap-[10px]">
-          {filtered.map((e) => (
-            <PCard key={e.id} className="flex-row flex-wrap items-center gap-[12px]">
-              <View className="min-w-[160px] flex-1 gap-[3px]">
-                <Text className="font-pp-sans-semi-bold text-[14px] text-text">{e.name}</Text>
-                <Text className="font-pp-sans text-[12px] text-text-secondary" numberOfLines={1}>{e.role || '—'}</Text>
-                <Text className="font-pp-sans text-[12px] text-text-secondary">{shortAddr(e.walletAddress)}</Text>
-              </View>
-              <View className="items-start gap-[6px]">
-                <PBadge label={e.network} />
-                <Text className="font-pp-sans-medium text-[13px] text-text">{fmtToken(e.salary, e.currency)}/mo</Text>
-              </View>
-              <View className="items-end gap-[8px]">
-                <PBadge label={e.status} variant={e.status === 'active' ? 'success' : e.status === 'onboarding' ? 'warning' : 'default'} />
-                <View className="flex-row gap-[10px]">
-                  <PIconButton name="create-outline" tone="foreground" accessibilityLabel="Edit team member" onPress={() => openEdit(e)} />
-                  <PIconButton name="trash-outline" tone="danger" accessibilityLabel="Remove team member" onPress={() => remove(e)} />
+          {filtered.map((e) => {
+            const chainId = networkChainId(e.network);
+            const amount = payrollAmount(e.salary, e.currency, chainId, prices);
+            return (
+              <PCard key={e.id} className="flex-row items-start gap-[12px] min-[720px]:items-center">
+                <View className="min-w-0 flex-1 gap-[3px]">
+                  <View className="flex-row flex-wrap items-center gap-x-[8px] gap-y-[4px]">
+                    <Text className="max-w-full font-pp-sans-semi-bold text-[14px] text-text">{e.name}</Text>
+                    <PBadge label={e.status} variant={e.status === 'active' ? 'success' : e.status === 'onboarding' ? 'warning' : 'default'} className="self-center" />
+                  </View>
+                  <Text className="font-pp-sans text-[12px] text-text-secondary" numberOfLines={1}>{e.role}</Text>
+                  <Text className="font-pp-sans text-[12px] text-text-secondary">{shortAddr(e.walletAddress)}</Text>
                 </View>
-              </View>
-            </PCard>
-          ))}
+                <View className={phone ? 'max-w-[62%] items-end gap-[8px]' : 'max-w-[50%] flex-row items-center gap-[20px]'}>
+                  <View className="min-w-0 shrink" accessible accessibilityLabel={`${fmtToken(e.salary, e.currency)} per month on ${e.network}, ${amount.usd === null ? 'Fiat value unavailable' : formatFull(amount.usd)}`}>
+                    <PayrollAmount amount={amount} formatFull={formatFull} monthly />
+                    {chainId === undefined && <Text className="font-pp-sans text-[12px] text-text-secondary">{e.network}</Text>}
+                  </View>
+                  <View className="flex-row gap-[10px]">
+                    <PIconButton name="edit" tone="foreground" accessibilityLabel="Edit team member" onPress={() => openEdit(e)} />
+                    <PIconButton name="trash" tone="danger" accessibilityLabel="Remove team member" onPress={() => remove(e)} />
+                  </View>
+                </View>
+              </PCard>
+            );
+          })}
         </View>
       )}
 

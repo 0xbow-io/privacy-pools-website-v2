@@ -46,7 +46,7 @@ describe('yield earned reads, it does not fetch', () => {
     const feeds = code('services/public-feeds.ts');
     expect(feeds).toMatch(/key: feedYieldDeposits\(chainId\)/);
     expect(feeds).toMatch(/key: feedYieldRateHistory\(chainId, share\)/);
-    expect(feeds).toMatch(/getConfiguredYieldDeployments\(chainId\)/);
+    expect(feeds).toMatch(/getPinnedYieldDeployments\(chainId\)/);
     // The deposits feed takes no filter: not an asset, not a commitment.
     const grid = code('services/yield-feed-grid.ts');
     expect(grid).toMatch(/apiClient\.getYieldDeposits\(chainId, cursor\)/);

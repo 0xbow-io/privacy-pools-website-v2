@@ -1,152 +1,25 @@
-# Dropdown Z-Index Pattern
+# Dropdown stacking and interaction
 
-Dropdowns in this app use a specific stacking context pattern to ensure they render above sibling content. All three layers are required.
+Use the shared filter components in `components/pools/my-pools-card-layout.tsx` for My Pools column menus. Their spacing, colours, corner radii and selection behavior are defined in [the design system](design-system.md). Other menus should follow the same surface and interaction rules.
 
-## The Pattern
+## Stacking ownership
 
-### 1. Parent container of the dropdown trigger
-Must establish a high stacking context so the dropdown escapes sibling elements below it.
+The open menu's host must paint above competing sibling content. Elevate the containing card only while a menu is open; a permanently elevated card can hide an upward-opening menu from the following card. Preserve overflow visibility along the menu's ancestor path. An ancestor with clipping cannot be repaired by increasing the child's z-index.
 
-```tsx
-parentContainer: {
-  position: 'relative',
-  zIndex: 99999,
-  overflow: 'visible',
-},
-```
+Inspect the actual stacking contexts before adding z-index. Not every ancestor needs an elevated value, and ordinary borders and dividers do not inherently require negative z-index. Existing negative-layer decorative borders solve specific local paint ordering; do not generalize them to every surface.
 
-### 2. All ancestor Views between the dropdown and the Card
-Any `View` that sits between the dropdown and the outermost `Card` also needs `zIndex` and `overflow: 'visible'`. Without this, the dropdown gets clipped or layered behind sibling sections.
+The shared column filter currently uses a menu/trigger layer of `99999` and a click-away layer of `9998`. The trigger stays above its own backdrop so clicking it again closes the menu. Menus and their hosting column get the active layer; sibling cards return to their normal layer when closed. Keep native elevation and web stacking aligned with the existing shared implementation.
 
-```tsx
-header: {
-  // ... layout styles
-  zIndex: 99999,
-  overflow: 'visible',
-},
-```
+## Surface and placement
 
-The Card itself also needs:
-```tsx
-<Card noPadding style={{ overflow: 'visible', zIndex: 100 }}>
-```
+Use `MenuSurface` from `components/ui/menu-controls.tsx`; it owns the 12px radius, control border, theme surface and shared shadow. Portaled raw DOM menus use `MENU_SURFACE_CLASS` with `border-solid` and `DROPDOWN_SHADOW_WEB` so they retain their Floating UI refs and focus behavior. The opaque shell supplies the background; rows need fills only for hover, press or selection. Use `rounded-control` on rows and search inputs. Avoid local shadow values, colour literals and duplicated menu shells.
 
-### 3. Overlay (click-away backdrop)
-A fixed full-screen pressable that closes the dropdown when clicking outside.
+Measure available space using the shared placement logic. Check upward and downward openings, scrolling, narrow screens and neighboring cards. Do not add paint containment or overflow clipping to a menu host as a performance shortcut.
 
-```tsx
-overlay: {
-  position: 'fixed' as any,
-  top: 0,
-  left: 0,
-  right: 0,
-  bottom: 0,
-  zIndex: 9998,
-},
-```
+## Keyboard and dismissal
 
-### 4. The dropdown itself
-Absolutely positioned relative to the trigger, with high z-index.
+`useFilterPopoverFocus` handles the nonmodal column-filter focus lifecycle. Label the trigger, expose `aria-expanded` and connect it to the panel with `aria-controls`. Give single-choice groups radio semantics and explicit checked state; arrow keys and Home/End move and select within the group. Multi-choice groups use checkboxes.
 
-```tsx
-dropdown: {
-  position: 'absolute',
-  top: 28,          // just below the trigger button
-  right: 0,
-  minWidth: 160,
-  borderRadius: 0,
-  borderWidth: 1,
-  zIndex: 99999,
-  elevation: 99999,
-  shadowColor: '#000',
-  shadowOffset: { width: 0, height: 4 },
-  shadowOpacity: 0.1,
-  shadowRadius: 8,
-},
-```
+Focus the selected option or search field on open. Escape and selection return focus to the trigger. Tab leaves a nonmodal menu and closes it without trapping focus. Backdrops are not focusable or announced as buttons. Keep visible keyboard focus in both themes.
 
-### 5. Dropdown items
-Each item gets an explicit background color to prevent transparency.
-
-```tsx
-<Pressable style={[styles.dropdownItem, { backgroundColor: colors.cardBackground }]}>
-```
-
-## Full JSX Example
-
-```tsx
-<View style={styles.parentContainer}>
-  <Pressable onPress={() => setOpen(!open)}>
-    {/* trigger content */}
-  </Pressable>
-  {open && (
-    <>
-      <Pressable style={styles.overlay} onPress={() => setOpen(false)} />
-      <View style={[styles.dropdown, { backgroundColor: colors.cardBackground, borderColor: colors.border }]}>
-        <Pressable style={[styles.dropdownItem, { backgroundColor: colors.cardBackground }]} onPress={() => setOpen(false)}>
-          <Text style={[styles.dropdownText, { color: colors.text, fontFamily: Fonts.regular }]}>
-            Option
-          </Text>
-        </Pressable>
-      </View>
-    </>
-  )}
-</View>
-```
-
-### 6. Decorative lines (borders, dividers) must use `zIndex: -1`
-In React Native Web, CSS `borderWidth` on a sibling View or a row divider can paint **above** the dropdown if it comes later in the DOM. **Never use `borderTopWidth` / `borderBottomWidth` on siblings of the dropdown container.** Instead, render borders as separate absolutely-positioned Views with `zIndex: -1`.
-
-**Footer border — wrong:**
-```tsx
-footer: {
-  borderTopWidth: 1,
-  padding: 12,
-},
-```
-
-**Footer border — correct:**
-```tsx
-<View style={styles.footer}>
-  <View style={[styles.footerBorder, { backgroundColor: colors.borderLight }]} />
-  <Text>Show more</Text>
-</View>
-
-footer: {
-  position: 'relative',
-  padding: 12,
-},
-footerBorder: {
-  position: 'absolute',
-  top: 0,
-  left: 0,
-  right: 0,
-  height: 1,
-  zIndex: -1,
-},
-```
-
-**Row dividers** between table rows also need negative z-index:
-```tsx
-rowDivider: {
-  height: 1,
-  alignSelf: 'stretch',
-  position: 'relative',
-  zIndex: -1,
-},
-```
-
-This matches how `components/ui/header.tsx` renders its `bottomBorder` with `zIndex: -1`.
-
-## Common Mistakes
-
-- **Dropdown hidden behind sibling sections**: Missing `zIndex` + `overflow: 'visible'` on ancestor Views between the dropdown and the Card.
-- **Dropdown hidden behind borders/dividers**: Using `borderTopWidth` or `borderBottomWidth` on sibling Views. These paint above the dropdown in DOM order. Use absolutely-positioned Views with `zIndex: -1` instead.
-- **Dropdown clipped**: The Card or a parent View has `overflow: 'hidden'` (default). Add `overflow: 'visible'` to the Card via style prop.
-- **Transparent dropdown background**: Forgetting `backgroundColor` on the dropdown container or individual items.
-
-## Reference Implementations
-
-- Top bar actions dropdown: `components/ui/header.tsx`
-- Row menu dropdowns: `components/pools/my-privacy-pools.tsx`, `components/portfolio/all-positions.tsx`
-- Chain selector dropdown: `components/pools/my-privacy-pools.tsx` (header section)
+Reference implementations: `MyPoolsColumnFilter` in `components/pools/my-pools-card-layout.tsx`, row-action menus in `components/pools/my-privacy-pools.tsx`, and `components/portfolio/all-positions.tsx`.

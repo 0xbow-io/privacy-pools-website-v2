@@ -1,3 +1,7 @@
+import { FigureText } from '@/components/ui/share-figure';
+import { DialogText } from '@/components/ui/dialog-typography';
+import { UtilityDialog } from '@/components/ui/utility-dialog';
+import { AppIcon } from '@/components/ui/app-icon';
 import { formatUnits } from 'viem';
 // RULE (Pat 2026-10-21): underlying is DISPLAY ONLY. All maths, MAX,
 // amounts, validation, quotes, relayer and on-chain values stay in shares
@@ -9,22 +13,13 @@ import { formatUnits } from 'viem';
 import { useBalanceDisplay } from '@/hooks/use-balance-display';
 
 import React, { createContext, useCallback, useContext, useMemo, useState } from 'react';
-import { Pressable, ScrollView, useWindowDimensions, Text, View } from 'react-native';
-import { Modal } from '@/components/ui/modal';
-import Ionicons from '@expo/vector-icons/Ionicons';
-import QRCode from 'react-native-qrcode-svg';
+import { View } from 'react-native';
+import { ReceiptQr, ReceiptCopy } from '@/components/ui/receipt-share';
 
 import { useTheme } from '@/components/theme-provider';
 import { Colors } from '@/constants/theme';
-import { getTokenMetadata} from '@/config/tokens';
-import {
-  encodePartialViewingKey,
-  encodePartialViewingKeyBatch,
-  buildVerifyUrl,
-  type PartialViewingKeyV1,
-} from '@/services/audit-receipt';
-
-
+import { getTokenMetadata } from '@/config/tokens';
+import { encodePartialViewingKey, encodePartialViewingKeyBatch, buildVerifyUrl, type PartialViewingKeyV1 } from '@/services/audit-receipt';
 
 type AuditExportModalContextType = {
   /** One key per note — a multi-lineage transfer discloses several bundles
@@ -51,8 +46,6 @@ function shortHex(value: string, lead = 6, tail = 4): string {
 export function AuditExportModalProvider({ children }: { children: React.ReactNode }) {
   const { colorScheme } = useTheme();
   const colors = Colors[colorScheme];
-  const { width: windowWidth } = useWindowDimensions();
-  const isMobileSheet = windowWidth <= 540;
 
   const [bundles, setBundles] = useState<PartialViewingKeyV1[] | null>(null);
   const [copied, setCopied] = useState<'key' | 'link' | null>(null);
@@ -99,126 +92,42 @@ export function AuditExportModalProvider({ children }: { children: React.ReactNo
   return (
     <AuditExportModalContext.Provider value={ctx}>
       {children}
-      <Modal visible={!!bundles} transparent animationType={isMobileSheet ? 'slide' : 'fade'} onRequestClose={closeAuditExport}>
-        <Pressable className="absolute inset-0 bg-[rgba(0,0,0,0.6)]" onPress={closeAuditExport} />
-        <View className={`flex-1 items-center ${isMobileSheet ? 'justify-end p-0' : 'justify-center p-[20px]'}`} pointerEvents="box-none">
-          <View className={`w-full overflow-hidden border border-border bg-card-background ${isMobileSheet ? 'max-w-full max-h-[94%] rounded-t-card rounded-b-none border-b-0 pt-[26px]' : 'max-w-[440px] max-h-[88%] rounded-card'}`}>
-            {/* nw-keep(data-color): sheet grabber fill is a runtime theme token (no class value) */}
-            {isMobileSheet && <View className="absolute top-[10px] z-[10] h-[4px] w-[44px] self-center rounded-[2px]" style={{ backgroundColor: colors.border }} />}
-            <ScrollView contentContainerClassName="gap-[14px] p-[20px]" showsVerticalScrollIndicator={false}>
-              <View className="flex-row items-center justify-between">
-                <Text className="font-pp-bold text-[18px] text-text">
-                  Partial viewing key
-                </Text>
-                <Pressable onPress={closeAuditExport} hitSlop={8}>
-                  {/* nw-keep(data-color): close glyph color is the text-secondary theme token into the vector-icon sink */}
-                  <Ionicons name="close" size={22} color={colors.textSecondary} />
-                </Pressable>
-              </View>
-
-              <Text className="font-pp-regular text-[13px] leading-[18px] text-text-muted">
+      <UtilityDialog visible={!!bundles} onClose={closeAuditExport} dismissOnBackdrop title="Partial viewing key">
+              <DialogText tone="muted">
                 {bundle?.kind === 'sent'
                   ? 'Proof of a payment you sent. Share it with an auditor. They can verify the amount, token and recipient on-chain without seeing any of your other transactions.'
                   : 'Proof of a note you hold. Share it with an auditor. They can verify the amount and token on-chain without seeing any of your other transactions.'}
-              </Text>
+              </DialogText>
 
               {/* Summary */}
-              <View className="gap-[8px] rounded-[8px] border border-border-light p-[12px]">
-                <Row label="Amount" value={amountLabel} mono />
+              <View className="gap-[8px] rounded-control border border-border-light p-[12px]">
+                <Row label="Amount" value={amountLabel} />
                 <Row
                   label={bundle?.kind === 'sent' ? 'To' : 'Owner'}
                   value={shortHex(bundle?.ownerAddress ?? '')}
-                  mono
                 />
-                <Row label="Tx" value={shortHex(bundle?.txHash ?? '', 10, 8)} mono />
+                <Row label="Tx" value={shortHex(bundle?.txHash ?? '', 10, 8)} />
               </View>
 
-              {/* QR of the verify link */}
-              {verifyUrl ? (
-                <View className="items-center py-[4px]">
-                  <View className="rounded-[8px] bg-[#FFFFFF] p-[10px]">
-                    {/* nw-keep(svg-or-canvas): fixed QR module/background colors (theme-independent for scannability; QRCode color props) */}
-                    <QRCode value={verifyUrl} size={150} backgroundColor="#FFFFFF" color="#000000" />
-                  </View>
-                </View>
-              ) : null}
+              <ReceiptQr value={verifyUrl} />
+              <ReceiptCopy label="Verification link" value={verifyUrl} copied={copied === 'link'} onCopy={() => { void copy(verifyUrl, 'link'); }} />
+              <ReceiptCopy label="Partial viewing key" value={encoded} copied={copied === 'key'} onCopy={() => { void copy(encoded, 'key'); }} />
 
-              {/* Verify link */}
-              <Text className="font-pp-medium text-[11px] uppercase tracking-[0.5px] text-text-secondary">
-                Verification link
-              </Text>
-              <Pressable
-                className="flex-row items-center justify-between gap-[8px] rounded-[8px] border border-border-light px-[12px] py-[10px]"
-                onPress={() => copy(verifyUrl, 'link')}
-              >
-                <Text
-                  numberOfLines={1}
-                  className="flex-1 font-pp-regular text-[12px] text-text"
-                >
-                  {verifyUrl}
-                </Text>
-                {/* nw-keep(data-color): copy/check glyph color swaps success/text-secondary tokens into the vector-icon sink */}
-                <Ionicons
-                  name={copied === 'link' ? 'checkmark' : 'copy-outline'}
-                  size={16}
-                  color={copied === 'link' ? colors.success : colors.textSecondary}
-                />
-              </Pressable>
-
-              {/* Raw key */}
-              <Text className="font-pp-medium text-[11px] uppercase tracking-[0.5px] text-text-secondary">
-                Partial viewing key
-              </Text>
-              <Pressable
-                className="gap-[8px] rounded-[8px] border border-border-light p-[12px]"
-                onPress={() => copy(encoded, 'key')}
-              >
-                <Text className="font-pp-regular text-[11px] leading-[16px] text-text-muted">
-                  {encoded}
-                </Text>
-                <View className="flex-row items-center gap-[4px] self-end">
-                  {/* nw-keep(data-color): copy/check glyph color swaps success/text-secondary tokens into the vector-icon sink */}
-                  <Ionicons
-                    name={copied === 'key' ? 'checkmark' : 'copy-outline'}
-                    size={14}
-                    color={copied === 'key' ? colors.success : colors.textSecondary}
-                  />
-                  <Text className={`font-pp-regular text-[11px] ${copied === 'key' ? 'text-success' : 'text-text-secondary'}`}>
-                    {copied === 'key' ? 'Copied' : 'Tap to copy'}
-                  </Text>
-                </View>
-              </Pressable>
-
-              <View className="flex-row items-start gap-[8px] rounded-[8px] bg-background-secondary p-[10px]">
+              <View className="flex-row items-start gap-[8px] rounded-control bg-background-secondary p-[10px]">
                 {/* nw-keep(data-color): lock glyph color is the text-muted theme token into the vector-icon sink */}
-                <Ionicons name="lock-closed-outline" size={14} color={colors.textMuted} />
-                <Text className="flex-1 font-pp-regular text-[12px] leading-[17px] text-text-muted">
+                <AppIcon name="lock" size={14} color={colors.textMuted} />
+                <DialogText tone="muted" className="flex-1">
                   This key reveals only this one transaction, nothing else in your account.
-                </Text>
+                </DialogText>
               </View>
-            </ScrollView>
-          </View>
-        </View>
-      </Modal>
+      </UtilityDialog>
     </AuditExportModalContext.Provider>
   );
 }
 
-function Row({
-  label,
-  value,
-  mono,
-}: {
-  label: string;
-  value: string;
-  mono?: boolean;
-}) {
-  return (
-    <View className="flex-row items-center justify-between gap-[12px]">
-      <Text className="font-pp-regular text-[12px] text-text-muted">{label}</Text>
-      <Text className={`text-[13px] text-text ${mono ? 'font-pp-regular' : 'font-pp-medium'}`}>
-        {value}
-      </Text>
-    </View>
-  );
+function Row({ label, value }: { label: string; value: string }) {
+  return <View className="flex-row items-start justify-between gap-[12px]">
+    <DialogText>{label}</DialogText>
+    <DialogText tone="default" weight="medium" className="min-w-0 shrink text-right"><FigureText text={value} /></DialogText>
+  </View>;
 }

@@ -1,9 +1,8 @@
+import { MenuSurface } from '@/components/ui/menu-controls';
+import { AppIcon } from '@/components/ui/app-icon';
 import { View, Text, Pressable, Platform } from 'react-native';
-import { DROPDOWN_SHADOW } from '@/components/ui/web-style-shims';
-import { useBackHandler } from '@/hooks/use-back-handler';
 
-const WEB_OVERLAY_POSITION = Platform.select({ web: { position: 'fixed' }, default: { position: 'absolute' } }) as Record<string, string>;
-import Ionicons from '@expo/vector-icons/Ionicons';
+import { useBackHandler } from '@/hooks/use-back-handler';
 // One resolver for every chain mark (network selector, token badge, this).
 // The hand-drawn per-chain SVGs that used to live here were unreachable: the
 // options list hardcoded EthIcon for all of them.
@@ -11,6 +10,8 @@ import { ChainLogo, chainLogoChainFor } from '@/components/ui/chain-logo';
 import { Colors } from '@/constants/theme';
 import { useTheme } from '@/components/theme-provider';
 import { getChainConfig, supportedEvmChainIds } from '@/config/chains';
+
+const WEB_OVERLAY_POSITION = Platform.select({ web: { position: 'fixed' }, default: { position: 'absolute' } }) as Record<string, string>;
 
 type ChainOption = {
   id: string;
@@ -75,7 +76,7 @@ export function ChainSelector({ open, onToggle, onClose, selectedChain, onSelect
   return (
     <View className="relative z-[99999] overflow-visible">
       <Pressable
-        className="h-[28px] w-[28px] items-center justify-center rounded-[4px] border border-[#DCDEDF] bg-[#FFFFFF]"
+        className="interaction-feedback h-[28px] w-[28px] items-center justify-center rounded-control border border-[#DCDEDF] bg-[#FFFFFF]"
         onPress={onToggle}
         accessibilityRole="button"
         accessibilityLabel={`Select chain, current ${activeChain.name}`}
@@ -93,15 +94,15 @@ export function ChainSelector({ open, onToggle, onClose, selectedChain, onSelect
             style={WEB_OVERLAY_POSITION}
             onPress={onClose}
           />
-          <View
-            className="absolute right-0 top-[28px] z-[99999] min-w-[165px] rounded-card border border-border-light bg-menu-background p-[6px]"
+          <MenuSurface
+            className="absolute right-0 top-[28px] z-[99999] min-w-[165px]  p-[6px]"
             // nw-keep(platform-css): the shared dropdown shadow (web box-shadow, native elevation)
-            style={DROPDOWN_SHADOW}
+
           >
             {visibleChains.map((chain) => (
               <Pressable
                 key={chain.id}
-                className="flex-row items-center gap-[10px] rounded-pill px-[12px] py-[10px] hover:bg-background-secondary"
+                className="flex-row items-center gap-[10px] rounded-control px-[12px] py-[10px] interaction-surface"
                 onPress={() => {
                   onSelectChain(chain.id);
                   onClose();
@@ -114,11 +115,11 @@ export function ChainSelector({ open, onToggle, onClose, selectedChain, onSelect
                 {chain.id === selectedChain && (
                   // nw-keep(data-color): checkmark glyph color (theme token) into the vector-icon sink
                   // nw-keep(third-party-style-api): margin-left auto positioning on the vector-icon (no className path)
-                  <Ionicons name="checkmark" size={14} color={colors.text} style={{ marginLeft: 'auto' }} />
+                  <AppIcon name="check" size={14} color={colors.text} style={{ marginLeft: 'auto' }} />
                 )}
               </Pressable>
             ))}
-          </View>
+          </MenuSurface>
         </>
       )}
     </View>

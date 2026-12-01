@@ -1,5 +1,9 @@
 # Agent instructions
 
+## Keep UI changes in the shared design system
+
+Start with the existing components in `components/ui/` and the semantic tokens in `constants/theme-data.ts`. The [design system](docs/design-system.md#shared-owners) maps common tasks to their implementations. Reuse the component across callers when changing a shared treatment. Keep transaction calculations and handlers in the flow. Verify the affected screens in the live-data preview.
+
 ## Run the dependency audit before you commit
 
 CI has a `Dependency audit` workflow that fails the pull request on a high or critical advisory in the

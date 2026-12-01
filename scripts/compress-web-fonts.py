@@ -9,10 +9,9 @@ root = Path(__file__).resolve().parent.parent
 output = root / "assets/fonts"
 output.mkdir(parents=True, exist_ok=True)
 geist = root / "node_modules/@expo-google-fonts/geist"
-icons = root / "node_modules/@expo/vector-icons/build/vendor/react-native-vector-icons/Fonts"
 sources = [geist / weight / f"Geist_{weight}.ttf" for weight in (
     "400Regular", "500Medium", "600SemiBold", "700Bold",
-)] + [icons / name for name in ("Ionicons.ttf", "MaterialIcons.ttf")]
+)]
 
 manifest = []
 for source in sources:

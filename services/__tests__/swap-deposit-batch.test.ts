@@ -186,7 +186,7 @@ describe('submitAtomicBatch', () => {
 
 describe('submitAtomicBatch follows the bundle until it has a hash', () => {
   const calls = [{ to: USDC, data: '0x01' }];
-  const base = (statuses: Array<{ status: string; receipts?: { transactionHash?: string; status?: string }[] } | Error>): WalletBatchDeps & { reads: number } => {
+  const base = (statuses: ({ status: string; receipts?: { transactionHash?: string; status?: string }[] } | Error)[]): WalletBatchDeps & { reads: number } => {
     const state = { reads: 0 };
     return Object.assign(state, {
       getCapabilities: async () => ({ atomic: { status: 'supported' } }),

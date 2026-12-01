@@ -61,7 +61,7 @@ describe('the event snapshot is refreshed by the feed grid and nothing else', ()
     // One call in the feed list, and it is the snapshot feed's scheduled fetch.
     const feeds = read('services/public-feeds.ts');
     expect(calls(feeds)).toBe(1);
-    expect(feeds).toMatch(/key:\s*feedEventSnapshot\(chainId\),\s*intervalMs:\s*EVENT_SNAPSHOT_INTERVAL_MS,\s*fetch:\s*async\s*\(\)\s*=>\s*\(await refreshPoolEventSnapshot\(chainId\)\)/);
+    expect(feeds).toMatch(/key:\s*feedEventSnapshot\(chainId\),\s*intervalMs:\s*EVENT_SNAPSHOT_INTERVAL_MS,\s*retryMs:\s*30_000,\s*fetch:\s*async\s*\(\)\s*=>\s*\(await refreshPoolEventSnapshot\(chainId\)\)/);
   });
 
   test('the grid registers the snapshot for every supported EVM chain, whatever the user opens', () => {
@@ -263,7 +263,7 @@ describe('opening Withdraw and typing an amount puts nothing on the wire', () =>
     const effect = provider.slice(start, provider.indexOf('}, [poolSession', start) + 160);
     // Its dependencies are the session and the chain: no modal, tab, amount or
     // selection can re-run it.
-    expect(effect).toMatch(/\}, \[poolSession, noteManager, effectiveAddress, chainId, syncFromSnapshot, discoverSiblingChain, refreshNotes\]\);/);
+    expect(effect).toMatch(/\}, \[poolSession, noteManager, effectiveAddress, chainId, syncFromSnapshot, discoverSiblingChain, refreshNotes, siblingWorld, siblingWorldUnchanged\]\);/);
   });
 
   test("the e2e's discovery keep-out uses the snapshot feed's real period", async () => {

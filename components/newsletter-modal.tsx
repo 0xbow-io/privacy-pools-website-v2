@@ -1,9 +1,11 @@
+import { ProgressIndicator } from '@/components/ui/progress-indicator';
+import { DialogText } from '@/components/ui/dialog-typography';
 import { useState, useCallback, useEffect, useRef } from 'react';
-import { WEB_NO_OUTLINE } from '@/components/ui/web-style-shims';
-import { View, Text, Pressable, Platform, TextInput, Animated, Easing } from 'react-native';
-import { Modal } from '@/components/ui/modal';
-import { Colors } from '@/constants/theme';
 import { routedFetch } from '@/services/tor-fetch';
+import { UtilityDialog } from '@/components/ui/utility-dialog';
+import { DialogButton } from '@/components/ui/dialog-button';
+import { TextField } from '@/components/ui/form-controls';
+import { View, Text, Platform } from 'react-native';
 import { useTheme } from '@/components/theme-provider';
 import { useBackHandler } from '@/hooks/use-back-handler';
 import { TURNSTILE_INTEGRITY, TURNSTILE_SCRIPT_SRC, TURNSTILE_SCRIPT_URL } from '@/config/turnstile';
@@ -22,7 +24,6 @@ type TurnstileApi = {
 
 export function NewsletterModal({ visible, onClose }: { visible: boolean; onClose: () => void }) {
   const { colorScheme } = useTheme();
-  const colors = Colors[colorScheme];
   const isDark = colorScheme === 'dark';
 
   const [email, setEmail] = useState('');
@@ -41,24 +42,6 @@ export function NewsletterModal({ visible, onClose }: { visible: boolean; onClos
     };
   }, [visible]);
 
-  // Spinner
-  const [spinAnim] = useState(() => new Animated.Value(0));
-  useEffect(() => {
-    if (step !== 'loading') {
-      spinAnim.setValue(0);
-      return;
-    }
-    const loop = Animated.loop(
-      Animated.timing(spinAnim, {
-        toValue: 1,
-        duration: 1000,
-        easing: Easing.linear,
-        useNativeDriver: Platform.OS !== 'web',
-      }),
-    );
-    loop.start();
-    return () => loop.stop();
-  }, [step, spinAnim]);
 
   // Initialize only once the portal container and Cloudflare script are ready.
   useEffect(() => {
@@ -204,71 +187,32 @@ export function NewsletterModal({ visible, onClose }: { visible: boolean; onClos
   }, [email, turnstileToken]);
 
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={handleClose}>
-      {/* Backdrop */}
-      <Pressable className="absolute inset-0 bg-[rgba(0,0,0,0.5)]" onPress={handleClose}>
-        <View />
-      </Pressable>
-
-      {/* Modal card */}
-      <View className="absolute inset-0 items-center justify-center" pointerEvents="box-none">
-        <View className="w-[420px] max-w-[90%] items-center gap-[12px] overflow-hidden rounded-card border border-border bg-card-background px-[32px] pb-[28px] pt-[36px]">
-          {/* Close */}
-          <Pressable
-            className="absolute right-[11px] top-[11px] z-[1] h-[28px] w-[28px] items-center justify-center"
-            onPress={handleClose}
-          >
-            <Text className="font-pp-regular text-[18px] text-text-muted">✕</Text>
-          </Pressable>
-
+    <UtilityDialog footer={step === 'success' ? <DialogButton variant="primary" onPress={handleClose}>Done</DialogButton>
+      : step === 'loading' ? undefined : <DialogButton variant="primary" onPress={handleSubmit}>Subscribe</DialogButton>} dismissOnBackdrop visible={visible} onClose={handleClose} title={step === 'success' ? "You're subscribed!" : 'Stay updated'}>
+      <View className="items-center gap-[16px]">
           {step === 'success' ? (
             <>
               <View className="h-[48px] w-[48px] items-center justify-center rounded-full border-2 border-success">
                 <Text className="text-[24px] text-success">✓</Text>
               </View>
-              <Text className="text-center font-pp-bold text-[20px] text-success">
-                You&apos;re subscribed!
-              </Text>
-              <Text className="px-[8px] text-center font-pp-regular text-[13px] leading-[18px] text-text-secondary">
+              <DialogText className="px-[8px] text-center">
                 Thank you for subscribing. You&apos;ll receive the latest Privacy Pools updates
                 directly in your inbox.
-              </Text>
-              <Pressable
-                className="h-[40px] w-full items-center justify-center rounded-control bg-text"
-                onPress={handleClose}
-              >
-                <Text className="font-pp-medium text-[14px] text-[#fff] dark:text-[#000]">
-                  Done
-                </Text>
-              </Pressable>
+              </DialogText>
             </>
           ) : step === 'loading' ? (
             <>
-              {/* nw-keep(animated): spinner rotation driven by Animated.Value interpolation (no className path) */}
-              <Animated.View
-                style={{
-                  transform: [
-                    {
-                      rotate: spinAnim.interpolate({
-                        inputRange: [0, 1],
-                        outputRange: ['0deg', '360deg'],
-                      }),
-                    },
-                  ],
-                }}
-              >
-                <Text className="text-[32px] text-text">⟳</Text>
-              </Animated.View>
-              <Text className="font-pp-regular text-[14px] text-text-muted">Subscribing...</Text>
+              <ProgressIndicator />
+              <DialogText tone="muted">Subscribing...</DialogText>
             </>
           ) : (
             <>
-              <Text className="text-center font-pp-bold text-[20px] text-text">Stay Updated</Text>
-              <Text className="px-[8px] text-center font-pp-regular text-[13px] leading-[18px] text-text-secondary">
-                Subscribe for the latest privacy pool updates, features, and security announcements.
-              </Text>
 
-              <TextInput
+              <DialogText className="px-[8px] text-center">
+                Subscribe for the latest privacy pool updates, features, and security announcements.
+              </DialogText>
+
+              <TextField comfortable
                 autoCapitalize="none"
                 autoCorrect={false}
                 keyboardType="email-address"
@@ -278,17 +222,14 @@ export function NewsletterModal({ visible, onClose }: { visible: boolean; onClos
                   setError(null);
                 }}
                 placeholder="Enter your email address"
-                // nw-keep(data-color): placeholder color is a TextInput sink (theme token, no className path)
-                placeholderTextColor={colors.textMuted}
-                className={`h-[42px] w-full rounded-control border px-[14px] font-pp-regular text-[14px] text-text bg-[#FAFAFA] dark:bg-[#121314] ${error ? 'border-[#C24131]' : 'border-border-light'}`}
-                // nw-keep(platform-css): web-only outline reset on the focused input (RN Web TextInput, no className path)
-                style={WEB_NO_OUTLINE}
+                accessibilityLabel="Email address"
+                invalid={!!error}
               />
 
               {error && (
-                <Text className="self-start font-pp-regular text-[12px] text-[#C24131]">
+                <DialogText tone="danger" className="self-start">
                   {error}
-                </Text>
+                </DialogText>
               )}
 
               {/* Turnstile captcha — View ref is a DOM element on RN Web */}
@@ -299,23 +240,14 @@ export function NewsletterModal({ visible, onClose }: { visible: boolean; onClos
                 />
               ) : null}
 
-              <Pressable
-                className="h-[40px] w-full items-center justify-center rounded-control bg-text"
-                onPress={handleSubmit}
-              >
-                <Text className="font-pp-medium text-[14px] text-[#fff] dark:text-[#000]">
-                  Subscribe
-                </Text>
-              </Pressable>
 
-              <Text className="text-center font-pp-regular text-[11px] text-text-muted">
+              <DialogText tone="muted" className="text-center">
                 We respect your privacy. Unsubscribe at any time.
-              </Text>
+              </DialogText>
             </>
           )}
-        </View>
       </View>
-    </Modal>
+    </UtilityDialog>
   );
 }
 

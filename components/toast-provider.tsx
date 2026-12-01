@@ -1,10 +1,12 @@
+import { useReducedMotion } from '@/hooks/use-reduced-motion';
+import { AppIcon } from '@/components/ui/app-icon';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Animated, Easing, Platform, Pressable, Text, View, type ViewStyle } from 'react-native';
-import Ionicons from '@expo/vector-icons/Ionicons';
 
 import { Colors } from '@/constants/theme';
 import { useTheme } from '@/components/theme-provider';
 import { useNativeBottomInset } from '@/hooks/use-native-bottom-inset';
+import { useTabBarClearance } from '@/hooks/use-tab-bar-clearance';
 import { DROPDOWN_SHADOW } from '@/components/ui/web-style-shims';
 import { useShareNameText } from '@/hooks/use-share-rates';
 
@@ -45,16 +47,13 @@ const WEB_FIXED: ViewStyle = Platform.OS === 'web'
   ? ({ position: 'fixed' } as unknown as ViewStyle)
   : { position: 'absolute' };
 
-const prefersReducedMotion = (): boolean => Platform.OS === 'web'
-  && typeof window !== 'undefined'
-  && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-
 export function ToastProvider({ children }: { children: ReactNode }) {
   const { colorScheme } = useTheme();
   const colors = Colors[colorScheme];
   const [toasts, setToasts] = useState<ToastEntry[]>([]);
   const nextKey = useRef(1);
   const bottomInset = useNativeBottomInset();
+  const tabBarClearance = useTabBarClearance();
 
   // Fade out first, then leave the stack.
   const dismiss = useCallback((key: number) => {
@@ -82,8 +81,8 @@ export function ToastProvider({ children }: { children: ReactNode }) {
         <View
           pointerEvents="box-none"
           className="bottom-[16px] right-[16px] z-[1000000] w-[90%] max-w-[356px] gap-[8px] self-end"
-          // nw-keep(platform-css): position fixed on web / absolute on native (RN has no 'fixed'); native also clears the system nav bar
-          style={[WEB_FIXED, bottomInset ? { bottom: bottomInset + 16 } : null]}
+          // nw-keep(platform-css): position fixed on web / absolute on native (RN has no 'fixed'); reserve the mobile navigation hit targets and system inset
+          style={[WEB_FIXED, { bottom: Math.max(bottomInset + 16, tabBarClearance) }]}
         >
           {toasts.map((t) => (
             <ToastItem key={t.key} entry={t} colors={colors} onDismiss={() => dismiss(t.key)} />
@@ -102,14 +101,18 @@ function ToastItem({ entry: t, colors, onDismiss }: { entry: ToastEntry; colors:
   // Rises into place and fades in; leaves by fading and settling down.
   // Reduced motion keeps the fade only.
   const [progress] = useState(() => new Animated.Value(0));
-  const [still] = useState(prefersReducedMotion);
+  const { colorScheme } = useTheme();
+  const still = useReducedMotion();
   useEffect(() => {
-    Animated.timing(progress, {
+    if (Platform.OS === 'web') return;
+    const animation = Animated.timing(progress, {
       toValue: t.leaving ? 0 : 1,
       duration: t.leaving ? LEAVE_MS : ENTER_MS,
       easing: t.leaving ? Easing.in(Easing.cubic) : Easing.out(Easing.cubic),
-      useNativeDriver: Platform.OS !== 'web',
-    }).start();
+      useNativeDriver: true,
+    });
+    animation.start();
+    return () => animation.stop();
   }, [progress, t.leaving]);
   const translateY = still ? 0 : progress.interpolate({ inputRange: [0, 1], outputRange: [t.leaving ? 8 : 16, 0] });
   return (
@@ -118,33 +121,37 @@ function ToastItem({ entry: t, colors, onDismiss }: { entry: ToastEntry; colors:
     // the notification is dismissible.
     <Animated.View
       accessibilityRole="alert"
-      className="flex-row items-center gap-[10px] rounded-control border border-border-light bg-menu-background px-[16px] py-[14px]"
+      className={Platform.OS === 'web' ? `toast-motion ${t.leaving ? 'toast-leaving' : ''}` : undefined}
       // nw-keep(platform-css): drop shadow and the enter/leave motion, not class-expressible
-      style={[DROPDOWN_SHADOW, { opacity: progress, transform: [{ translateY }] }]}
+      style={Platform.OS === 'web' ? undefined : { opacity: progress, transform: [{ translateY }] }}
     >
-      <Ionicons
-        name={destructive ? 'alert-circle' : warning ? 'alert-circle-outline' : 'checkmark-circle'}
-        size={16}
-        // nw-keep(data-color): status accent (danger/warning/success token) into the icon color prop (non-class sink)
-        color={accent}
-      />
-      <View className="flex-1 gap-[2px]">
-        <Text className="font-pp-sans-medium text-[13px] leading-[18px] text-text">{shareText(t.title)}</Text>
-        {t.description ? (
-          <Text className="font-pp-sans text-[13px] leading-[18px] text-text-secondary">
-            {shareText(t.description)}
-          </Text>
-        ) : null}
+      <View className="flex-row items-center gap-[10px] rounded-control border border-border-light bg-menu-background px-[16px] py-[14px]"
+        // nw-keep(platform-css): shared shadow for the themed toast surface.
+        style={DROPDOWN_SHADOW[colorScheme]}>
+        <AppIcon
+          name={destructive ? "alert-circle-filled" : warning ? "alert-circle" : "circle-check-filled"}
+          size={16}
+          // nw-keep(data-color): status accent (danger/warning/success token) into the icon color prop (non-class sink)
+          color={accent}
+        />
+        <View className="flex-1 gap-[2px]">
+          <Text className="font-pp-sans-medium text-[13px] leading-[18px] text-text">{shareText(t.title)}</Text>
+          {t.description ? (
+            <Text className="font-pp-sans text-[13px] leading-[18px] text-text-secondary">
+              {shareText(t.description)}
+            </Text>
+          ) : null}
+        </View>
+        <Pressable
+          onPress={onDismiss}
+          accessibilityRole="button"
+          accessibilityLabel="Dismiss notification"
+          hitSlop={8}
+        >
+          {/* nw-keep(data-color): muted glyph color (theme token) into the icon color prop */}
+          <AppIcon name="x" size={14} color={colors.textMuted} />
+        </Pressable>
       </View>
-      <Pressable
-        onPress={onDismiss}
-        accessibilityRole="button"
-        accessibilityLabel="Dismiss notification"
-        hitSlop={8}
-      >
-        {/* nw-keep(data-color): muted glyph color (theme token) into the icon color prop */}
-        <Ionicons name="close" size={14} color={colors.textMuted} />
-      </Pressable>
     </Animated.View>
   );
 }

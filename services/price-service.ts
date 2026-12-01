@@ -1,4 +1,4 @@
-import { getConfiguredYieldDeployments } from '@/config/yield';
+import { getPinnedYieldDeployments } from '@/config/yield';
 import { sharePriceKeys, applySharePriceFallback } from '@/services/share-price-rule';
 import apiClient from '@/services/api-client';
 import { ACTIVE_ENVIRONMENT } from '@/config/environments';
@@ -163,7 +163,7 @@ export async function getAllPrices(chainId?: string): Promise<Record<string, num
   // Exact portfolio valuation separately uses the vault exchange rate.
   for (const [id, tokens] of Object.entries(ACTIVE_ENVIRONMENT.tokensByChain)) {
     if (chainId && Number(id) !== Number(chainId)) continue;
-    applySharePriceFallback(result, sharePriceKeys(Object.values(tokens), getConfiguredYieldDeployments(Number(id))));
+    applySharePriceFallback(result, sharePriceKeys(Object.values(tokens), getPinnedYieldDeployments(Number(id))));
   }
   return result;
 }

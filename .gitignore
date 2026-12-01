@@ -90,12 +90,6 @@ main-*.png
 !redesign-mobile.png
 !redesign-tx.png
 
-# visual-harness scratch (baselines/ and fixtures/ ARE committed)
-scripts/visual/.record-run/
-scripts/visual/.record-run.log
-scripts/visual/.baseline-run.log
-scripts/visual/.calib*
-scripts/visual/.fc-*
 .perf-export-web/
 .perf-export-ios/
 .perf-export-android/

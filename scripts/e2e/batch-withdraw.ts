@@ -106,7 +106,7 @@ try {
       // A fresh quote is the user-visible recovery from a changed fee ceiling.
       if (/Batch changed between review and confirm/.test(logs)) break;
       const text = await page.locator('body').innerText();
-      if (/Withdrawal Successful|Withdrawal complete/i.test(text)) { succeeded = true; break; }
+      if (/Withdrawal confirmed|Withdrawal complete/i.test(text)) { succeeded = true; break; }
       if (/Withdrawal failed|transaction reverted|FeeCommitmentExpired/i.test(text + logs)) throw new Error('batch withdrawal failed');
       await sleep(3000);
     }

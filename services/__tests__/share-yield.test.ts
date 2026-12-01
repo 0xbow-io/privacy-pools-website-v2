@@ -53,7 +53,7 @@ describe('fetchShareYield', () => {
   const USDC = '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48' as const;
   const POOL = '0x87870Bca3F3fD6335C3F4ce8392D69350B4fA4E2' as const;
 
-  function fakeReader(calls: Array<{ address: string; functionName: string; args?: unknown }>): ShareYieldReader {
+  function fakeReader(calls: { address: string; functionName: string; args?: unknown }[]): ShareYieldReader {
     return {
       readContract: (async (req: { address: string; abi: unknown; functionName: string; args?: unknown }) => {
         calls.push({ address: req.address, functionName: req.functionName, args: req.args });
@@ -68,7 +68,7 @@ describe('fetchShareYield', () => {
   }
 
   test('follows share -> aToken -> (underlying, pool) -> reserve, and only ever names public asset addresses', async () => {
-    const calls: Array<{ address: string; functionName: string; args?: unknown }> = [];
+    const calls: { address: string; functionName: string; args?: unknown }[] = [];
     const result = await fetchShareYield(fakeReader(calls), SHARE);
     expect(result).not.toBeNull();
     expect(result!.share).toBe(SHARE);

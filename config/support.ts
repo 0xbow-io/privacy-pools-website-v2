@@ -6,4 +6,4 @@
  */
 export const SUPPORT_TELEGRAM_URL = 'https://t.me/privacypoolspublic';
 export const DEPOSIT_FAQ_URL = 'https://privacy-pools-v2-docs.vercel.app/capabilities/deposit-eth.html';
-export const DOCS_URL = 'https://privacy-pools-v2-docs.vercel.app/introduction/what-is-pp-v2.html';
+export const DOCS_URL = 'https://docs.privacypools.com';

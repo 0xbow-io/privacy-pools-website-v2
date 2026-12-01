@@ -32,7 +32,8 @@ const PASS_THROUGH_FILE = 'hooks/use-swap-preview.ts';
 /** Sites allowed to send something other than the processor address, by file and expression. */
 const REMAINING: Record<string, { expressions: string[]; blockedOn: string }> = {
   'components/home/action-hub.tsx': {
-    expressions: ['connectedAddress'],
+    expressions: ['walletAddress'],
+    // Keep the complete resolved expression pinned so an unreviewed sender change fails.
     blockedOn: 'The shield conversion preview prices a swap the wallet itself will send, so the '
       + 'estimate is requested as that wallet. Switching the preview to the processor address needs '
       + 'a check that li.quest returns the same route for a different sender, since the deposit is '
@@ -92,7 +93,7 @@ describe('LiFi price requests send the processor address, not the wallet', () =>
   test('a site that is not listed as debt derives fromAddress from getSwapProcessorAddress', () => {
     const offenders = sites.filter((site) => {
       const expr = site.fromAddress ?? '';
-      if (expr.includes('getSwapProcessorAddress(')) return false;
+      if (/^getSwapProcessorAddress\(chainId\)(?: \?\? null)?$/.test(expr)) return false;
       if (site.file === PASS_THROUGH_FILE && expr === 'fromAddress') return false;
       const listed = REMAINING[site.file]?.expressions ?? [];
       return !listed.includes(expr);

@@ -171,7 +171,7 @@ export function resolveStage(explicit: string | undefined, phase: unknown): Erro
 type ErrorLike = { name?: unknown; code?: unknown; status?: unknown; cause?: unknown; errorReportReason?: unknown };
 
 /** By `name`. viem and the SDK both set `name` explicitly, so it survives minification. */
-const REASON_BY_NAME: ReadonlyArray<readonly [ErrorReportReason, RegExp]> = [
+const REASON_BY_NAME: readonly (readonly [ErrorReportReason, RegExp])[] = [
   ['user-rejected', /^(UserRejectedRequestError|PasskeyCancelledError|NotAllowedError)$/],
   ['insufficient-funds', /^(InsufficientFundsError|InsufficientTransactValue|InsufficientChangeValueForFee)$/],
   ['insufficient-gas', /^(IntrinsicGasTooLowError|IntrinsicGasTooHighError|FeeCapTooLowError|FeeCapTooHighError|TipAboveFeeCapError|EstimateGasExecutionError)$/],

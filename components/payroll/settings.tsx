@@ -1,3 +1,4 @@
+import { SupportingText } from '@/components/ui/typography';
 import React from 'react';
 import { View, Text, Alert } from 'react-native';
 
@@ -41,9 +42,9 @@ export function PayrollSettings() {
         <View className="flex-row items-center gap-[12px]">
           <View className="flex-1">
             <Text className="font-pp-sans-medium text-[14px] text-text">Display currency</Text>
-            <Text className="font-pp-sans text-[12px] leading-[18px] text-text-secondary">Currency for the fiat values shown across payroll. Rates from the ECB, updated daily.</Text>
+            <SupportingText size="small">Currency for the fiat values shown across payroll. Rates from the ECB, updated daily.</SupportingText>
           </View>
-          <PSegmented
+          <PSegmented accessibilityLabel="Display currency"
             value={settings.displayCurrency}
             onChange={(v) => saveSettings({ displayCurrency: v })}
             options={CURRENCY_OPTIONS}
@@ -51,26 +52,26 @@ export function PayrollSettings() {
         </View>
       </PCard>
 
-      <PCard className="gap-[12px]">
+      <PCard className="gap-[16px]">
         <CardTitle>Backup & import</CardTitle>
-        <Text className="font-pp-sans text-[12px] leading-[18px] text-text-secondary">
-          All payroll data lives only in this browser. Export to back it up or move devices. Currently {employees.length} employee(s), {runs.length} run(s).
-        </Text>
+        <SupportingText size="small">
+          All payroll data lives only on this device. Export to back it up or move devices. Currently {employees.length} employee(s), {runs.length} run(s).
+        </SupportingText>
         <View className="flex-row flex-wrap gap-[10px]">
-          <PButton label="Export all" icon="download-outline"
+          <PButton label="Export all" icon="download"
             onPress={() => downloadText(`payroll-all-${new Date().toISOString().slice(0, 10)}.json`, exportAll())} />
-          <PButton label="Export team" icon="people-outline" variant="outline"
+          <PButton label="Export team" icon="users" variant="outline"
             onPress={() => downloadText(`payroll-employees-${new Date().toISOString().slice(0, 10)}.json`, exportEmployees())} />
-          <PButton label="Export history" icon="time-outline" variant="outline"
+          <PButton label="Export history" icon="clock" variant="outline"
             onPress={() => downloadText(`payroll-history-${new Date().toISOString().slice(0, 10)}.json`, exportRuns())} />
-          <PButton label="Import" icon="cloud-upload-outline" variant="outline" onPress={onImport} />
+          <PButton label="Import" icon="cloud-upload" variant="outline" onPress={onImport} />
         </View>
       </PCard>
 
-      <PCard className="gap-[12px]">
+      <PCard className="gap-[16px]">
         <CardTitle>Danger zone</CardTitle>
-        <Text className="font-pp-sans text-[12px] leading-[18px] text-text-secondary">Permanently delete all employees, history and settings from this device.</Text>
-        <PButton label="Clear all payroll data" icon="trash-outline" variant="danger" onPress={clearAll} className="self-start" />
+        <SupportingText size="small">Permanently delete all employees, history and settings from this device.</SupportingText>
+        <PButton label="Clear all payroll data" icon="trash" variant="danger" onPress={clearAll} className="self-start" />
       </PCard>
     </View>
   );

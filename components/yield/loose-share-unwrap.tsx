@@ -1,3 +1,4 @@
+import { buttonSurface, buttonInk, COMPACT_BUTTON_FACE } from '@/components/ui/action-card-styles';
 import { useEffect, useRef, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { useAccount, useConfig, usePublicClient, useSendTransaction } from 'wagmi';
@@ -105,9 +106,9 @@ function UnwrapRow({ share: { deployment, shares }, chainId, owner, allowance }:
           You have <ShareFigure view={heldView} /> in your wallet
         </Text>
         <Pressable accessibilityRole="button" accessibilityState={{ disabled }} disabled={disabled}
-          className={`rounded-control bg-button-primary px-[16px] py-[8px] ${disabled ? 'opacity-50' : ''}`}
+          className={`items-center justify-center rounded-control ${COMPACT_BUTTON_FACE} ${buttonSurface('ink', disabled)}`}
           onPress={() => void unwrap()}>
-          <Text className="font-pp-medium text-[13px] text-button-primary-text">{busy ? 'Unwrapping...' : `Unwrap to ${target}`}</Text>
+          <Text className={`font-pp-medium text-[13px] ${buttonInk('ink', disabled)}`}>{busy ? 'Unwrapping...' : `Unwrap to ${target}`}</Text>
         </Pressable>
       </View>
       {status !== '' && <Text accessibilityLiveRegion="polite" className="font-pp-regular text-[13px] text-text-secondary">{status}</Text>}

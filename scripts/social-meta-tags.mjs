@@ -28,6 +28,7 @@ export function socialMetaTags(meta = META) {
   const twitterLarge = byRole('twitter-large') ?? byRole('og');
   const lines = [
     START,
+    '<meta name="color-scheme" content="light dark" />',
     `<title>${esc(meta.title)}</title>`,
     `<meta name="description" content="${esc(meta.description)}" />`,
     `<link rel="canonical" href="${esc(base)}/" />`,

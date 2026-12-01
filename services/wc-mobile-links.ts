@@ -89,7 +89,10 @@ export function isWalletTileDisabled(p: { pendingId: string | null; prepareUid: 
  * can carry app state (claim links keep secrets in the fragment). */
 export function shareablePageUrl(loc: { origin: string; pathname: string } | undefined): string {
   if (!loc) return '';
-  return `${loc.origin}${loc.pathname}`;
+  // Older share links put the private payload in the path. A wallet's
+  // universal-link server must only see the entry route in the return URL.
+  const pathname = loc.pathname.replace(/^(\/(?:pay|import-note|receive|verify|audit))\/.*$/, '$1');
+  return `${loc.origin}${pathname}`;
 }
 
 /** How long after a tap a still-visible page means the wallet did not open. */

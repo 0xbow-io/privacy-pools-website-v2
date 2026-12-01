@@ -1,12 +1,42 @@
 // Local browser regression; no RPC, wallet key, application server or spending.
 import { expect } from 'bun:test';
 import { confirmConsolidation } from '../consolidation-confirm';
+import { relayerRateLimitedMessage } from '../../../services/transfer-outcome';
 import { launchChrome } from '../../lib/chrome.mjs';
 import { installUnlockGateHandler, unlockIfPrompted, waitForUnlockedLink } from '../unlock-gate';
-import { clickWhenReady, registerSepoliaFixture, fillRecipient, registerKeystoreIfPrompted, waitForShieldedBalance } from '../lib';
+import { clickWhenReady, registerSepoliaFixture, fillRecipient, registerKeystoreIfPrompted, waitForSettledTransfer, waitForShieldedBalance } from '../lib';
 
 const browser = await launchChrome({ headless: true });
 try {
+  for (const confirmed of [false, true]) {
+    const receipt = await browser.newPage();
+    await receipt.setContent('<p data-testid="transfer-settled" hidden>Sent</p><p id="state">Transfer pending</p>');
+    await receipt.evaluate((ok) => setTimeout(() => {
+      if (ok) document.querySelector('p')!.hidden = false;
+      else document.querySelector('#state')!.textContent = 'Transfer outcome unknown';
+    }, 100), confirmed);
+    expect(await waitForSettledTransfer(receipt)).toBe(confirmed);
+    await receipt.close();
+  }
+  for (const refusals of [1, 3]) {
+    const review = await browser.newPage();
+    await review.setContent(`<p data-testid="transfer-settled" hidden>Sent</p><button id="confirm">Confirm Transfer</button><div id="toasts"></div>`);
+    await review.evaluate(({ message, refusals }) => {
+      let presses = 0;
+      const refuse = () => setTimeout(() => { document.querySelector('#toasts')!.innerHTML = `<div role="alert">${message}</div>`; }, 50);
+      document.querySelector('#confirm')!.addEventListener('click', () => {
+        presses += 1;
+        document.querySelector('#toasts')!.innerHTML = '';
+        (document.body as HTMLElement).dataset.presses = String(presses);
+        if (presses < refusals) refuse();
+        else setTimeout(() => { (document.querySelector('[data-testid="transfer-settled"]') as HTMLElement).hidden = false; }, 50);
+      });
+      refuse();
+    }, { message: relayerRateLimitedMessage('transfer'), refusals });
+    expect(await waitForSettledTransfer(review, { retryAfterMs: 50 })).toBe(refusals <= 2);
+    expect(await review.evaluate(() => Number((document.body as HTMLElement).dataset.presses ?? 0))).toBe(Math.min(refusals, 2));
+    await review.close();
+  }
   for (const passkey of [false, true]) {
     const page = await browser.newPage();
     await page.setContent(`<button id="header" onclick="this.dataset.clicked='yes'">Sign in</button><button id="pill" onclick="this.textContent='Token picker opened'">Choose token</button>`);
@@ -83,9 +113,10 @@ try {
   console.log('PASS delayed request CTA is clicked exactly once after enabling');
   await cta.close();
   const registration = await browser.newPage();
-  await registration.setContent('<h2>Register before you exit</h2><button onclick="document.body.innerHTML=\'Exit Successful\'">Register and continue</button>');
+  await registration.setContent('<button onclick="document.body.dataset.cardClicked=1">Register</button><h2>Register before you exit</h2><button data-testid="keystore-register-primary" onclick="document.body.innerHTML=\'Exit Successful\'">Register</button>');
   expect(await registerKeystoreIfPrompted(registration, 5000)).toBe(true);
   expect(await registration.locator('body').innerText()).toBe('Exit Successful');
+  expect(await registration.locator('body').getAttribute('data-card-clicked')).toBeNull();
   console.log('PASS fresh-wallet exit accepts registration and resumes');
   await registration.close();
   for (const action of ['register', 'finish', 'registered', 'open-modal', 'expanded', 'late-modal']) {

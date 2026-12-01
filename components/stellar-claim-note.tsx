@@ -1,3 +1,7 @@
+import { DialogDetail } from '@/components/ui/dialog-typography';
+import { SupportingText } from '@/components/ui/typography';
+import { ShareLinkDialog } from '@/components/ui/share-link-dialog';
+import { DialogButton } from '@/components/ui/dialog-button';
 /**
  * /import-note page for a Stellar one-time claim link (services/stellar/stellar-claim.ts).
  *
@@ -9,10 +13,10 @@
  * is relayed; Varial only signs the account's registration first, if needed
  * (relayed registration is not available on Stellar).
  */
-import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ExplorerPrivacyHint } from '@/components/ui/explorer-privacy-hint';
 import { useRouter } from 'expo-router';
-import { Linking, Pressable, ScrollView, Text, View } from 'react-native';
+import { Linking, Pressable, Text, View } from 'react-native';
 import { formatUnits } from 'viem';
 
 import { useStellarConnectAction } from '@/hooks/use-stellar-connect-action';
@@ -45,7 +49,12 @@ export function StellarClaimNoteScreen({ encoded }: { encoded: string }) {
     return () => { scope.active = false; };
   }, [encoded, wallet.address, wallet.networkPassphrase, activeChainId]);
   // A result belongs to one link and one account.
-  useEffect(() => { setKeptTx(null); setError(null); }, [encoded, wallet.address]);
+  const [resultScope, setResultScope] = useState({ encoded, address: wallet.address });
+  if (resultScope.encoded !== encoded || resultScope.address !== wallet.address) {
+    setResultScope({ encoded, address: wallet.address });
+    setKeptTx(null);
+    setError(null);
+  }
 
   const decoded = useMemo(() => {
     try {
@@ -122,83 +131,69 @@ export function StellarClaimNoteScreen({ encoded }: { encoded: string }) {
     }
   };
 
+  let footer;
   let body: React.ReactNode;
   if (!claim || !amountLabel || !owner) {
     body = (
       <View className="gap-[6px]">
-        <Text className="font-pp-bold text-[16px] text-text">Invalid claim link</Text>
-        <Text className="font-pp-regular text-[13px] text-text-secondary">{decoded.error}</Text>
+        <Text className="font-pp-sans-semi-bold text-[16px] text-text">Invalid claim link</Text>
+        <Text className="font-pp-sans text-[13px] text-text-secondary">{decoded.error}</Text>
       </View>
     );
   } else {
+    if (!keptTx && !used && (!wallet.isConnected || isOwner)) {
+      footer = allHeld ? (
+        <DialogButton variant="primary" disabled={!spendable || !!busy} onPress={() => { void onKeep(); }} testID="stellar-claim-keep">
+          {busy ?? 'Save to my account'}
+        </DialogButton>
+      ) : (
+        <DialogButton variant="primary" disabled={!!busy} onPress={() => { void onClaim(); }} testID="stellar-claim">
+          {busy ?? 'Claim'}
+        </DialogButton>
+      );
+    }
     body = (
       <>
         <View className="items-center gap-[4px]">
-          <Text className="font-pp-regular text-[24px] text-text">{amountLabel}</Text>
-          <Text className="font-pp-regular text-[13px] text-text-secondary">sent privately to {short(owner)}</Text>
+          <Text className="font-pp-sans text-[24px] text-text">{amountLabel}</Text>
+          <Text className="font-pp-sans text-[13px] text-text-secondary">sent privately to {short(owner)}</Text>
         </View>
+        <DialogDetail label="Chain" value="Stellar testnet" />
         {keptTx ? (
           <View className="items-center gap-[8px]">
-            <Text className="font-pp-bold text-[15px] text-success">Saved to your account ✓</Text>
+            <Text className="font-pp-sans-semi-bold text-[15px] text-success">Saved to your account ✓</Text>
             <View className="flex-row items-center gap-[6px]">
 <Pressable onPress={() => Linking.openURL(getExplorerTxUrl(STELLAR_TESTNET_ID, keptTx))} accessibilityRole="link" hitSlop={8}>
-              <Text className="font-pp-medium text-[12px] text-primary underline">View on explorer</Text>
+              <Text className="font-pp-sans-medium text-[12px] text-primary underline">View on explorer</Text>
             </Pressable>
               <ExplorerPrivacyHint explorerName={'StellarExpert'} />
             </View>
           </View>
         ) : used ? (
-          <Text className="text-center font-pp-regular text-[13px] text-text-secondary">This payment was already used from your account.</Text>
+          <Text className="text-center font-pp-sans text-[13px] text-text-secondary">This payment was already used from your account.</Text>
         ) : wallet.isConnected && !isOwner ? (
-          <Text className="text-center font-pp-regular text-[13px] text-warning">
+          <Text className="text-center font-pp-sans text-[13px] text-warning">
             This link is for {short(owner)}. Switch to that account in your wallet.
           </Text>
         ) : allHeld ? (
           <View className="gap-[10px]">
-            <Text className="text-center font-pp-regular text-[13px] leading-[19px] text-text-secondary">
+            <SupportingText className="text-center">
               {spendable
                 ? 'Claimed. Save it to your account so it shows on any device. Until then keep this link.'
                 : 'Claimed. It turns spendable after the next sync. Keep this link until you save it.'}
               {relayFee === null ? ' Relayer fee: Estimate unavailable.' : ` Relayer fee: ~${formatUnits(relayFee, STELLAR_XLM.decimals)} XLM.`}
-            </Text>
-            <Pressable
-              disabled={!spendable || !!busy}
-              onPress={() => { void onKeep(); }}
-              accessibilityRole="button"
-              testID="stellar-claim-keep"
-              className={`items-center justify-center bg-button-primary py-[14px] ${!spendable || busy ? 'opacity-50' : ''}`}
-            >
-              <Text className="font-pp-semi-bold text-[15px] text-button-primary-text">{busy ?? 'Save to my account'}</Text>
-            </Pressable>
+            </SupportingText>
           </View>
-        ) : (
-          <Pressable
-            disabled={!!busy}
-            onPress={() => { void onClaim(); }}
-            accessibilityRole="button"
-            testID="stellar-claim"
-            className={`items-center justify-center bg-button-primary py-[14px] ${busy ? 'opacity-50' : ''}`}
-          >
-            <Text className="font-pp-semi-bold text-[15px] text-button-primary-text">{busy ?? 'Claim'}</Text>
-          </Pressable>
-        )}
-        {error ? <Text className="font-pp-regular text-[12px] text-[#E11D48]">{error}</Text> : null}
+        ) : null}
+        {error ? <Text className="font-pp-sans text-[12px] text-danger">{error}</Text> : null}
       </>
     );
   }
 
   return (
-    <ScrollView className="flex-1 bg-background" contentContainerClassName="items-center gap-[16px] px-[24px] py-[32px]">
-      <Text className="font-pp-medium text-[11px] tracking-[2px] text-text-muted">PRIVACY POOLS V2</Text>
-      <Text className="font-pp-bold text-[20px] text-center text-text">Claim Payment</Text>
-      <Text className="font-pp-regular text-[12px] text-center text-text-secondary">Private payment on Stellar testnet</Text>
-      <View className="w-full max-w-[560px] gap-[18px] border border-border-light bg-card-background px-[24px] py-[24px]">
-        {body}
-      </View>
-      {/* No app chrome on this page at desktop widths: the way back. */}
-      <Pressable onPress={() => router.replace('/?panel=balances' as never)} accessibilityRole="link" hitSlop={8} testID="stellar-claim-back">
-        <Text className="font-pp-medium text-[13px] text-primary underline">Back to Privacy Pools</Text>
-      </Pressable>
-    </ScrollView>
+    <ShareLinkDialog title="Claim payment" footer={footer} closeTestID="stellar-claim-back"
+      closeDisabled={!!busy} onClose={() => router.replace('/?panel=balances')}>
+      {body}
+    </ShareLinkDialog>
   );
 }

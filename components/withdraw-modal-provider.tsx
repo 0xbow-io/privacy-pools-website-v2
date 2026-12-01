@@ -1,3 +1,15 @@
+import { estimatedUsdLabel } from '@/services/estimated-usd';
+import { NoticeSurface } from '@/components/ui/notice-surface';
+import { OutputAmount } from '@/components/ui/output-usd';
+import { MenuOption, optionLabelColor , MenuSurface } from '@/components/ui/menu-controls';
+import { PairOutput } from '@/components/ui/pair-arrow';
+import { OperationActions } from '@/components/ui/dialog-actions';
+import { Skeleton } from '@/components/ui/skeleton';
+import { SupportingText } from '@/components/ui/typography';
+import { FieldFeedback, FieldSurface, RecipientField } from '@/components/ui/form-controls';
+import { ModalTitle, SummaryRow } from '@/components/ui/modal-parts';
+import { AmountMetadata, AmountPanel, AmountPanelHeader, AmountPanelLabel, ActionButton, AmountInput, AmountPreset, SecondaryButton } from '@/components/ui/action-controls';
+import { AppIcon } from '@/components/ui/app-icon';
 import { sameQuoteCounts, withdrawQuoteCounts } from '@/services/quote-note-counts';
 import { selectGreedyTransferInputs } from '@/services/transfer-note-selection';
 import { selectStellarInputs, maxStellarAmount, stellarFeeReserve, type StellarFeeFor } from '@/services/stellar-fee-selection';
@@ -14,14 +26,13 @@ import { formatUsdBalance } from '@/services/format-fiat';
 // only in the (i) hint, in fields labelled with the share symbol, or while the
 // rate is unknown. Never print a share count under the underlying symbol.
 import { useBalanceDisplay } from '@/hooks/use-balance-display';
-import { ShareCountHint } from '@/components/pools/share-count-hint';
 import { BalanceAmount } from '@/components/pools/balance-amount';
 import { getCachedNullifyingKeyHash } from '@/services/nullifying-key-hash-cache';
 import { FigureText } from '@/components/ui/share-figure';
-import { compactPhoneLayout } from '@/services/header-nav';
+import { useCompactPhoneLayout } from '@/hooks/use-window-layout';
 import { HoverHint } from '@/components/ui/hover-hint';
 import { crossFlowsEnabled } from '@/config/intent-lockdown';
-import { ExplorerPrivacyHint } from '@/components/ui/explorer-privacy-hint';
+import { ReceiptExplorerLink } from '@/components/ui/explorer-privacy-hint';
 import { usesNativeWithdrawPresets } from '@/services/withdraw-preset-rule';
 import { usePools } from '@/components/pools-provider';
 import { hubTokenCatalog, heldSymbolsFor, preferredHubToken, emptySpendToken } from '@/services/hub-token-catalog';
@@ -30,6 +41,9 @@ import React, { createContext, useContext, useState, useCallback, useEffect, use
 import { KeySourceChangedError } from '@/components/sdk-provider';
 import { PasskeyTapRequiredError } from '@/services/passkey-unlock-plan';
 import { normalizeHex, truncateAddress } from '@/services/hex-format';
+import { SummaryDetails, OperationSummary } from '@/components/ui/operation-summary';
+import { DialogNotice } from '@/components/ui/dialog-notice';
+import { DialogText } from '@/components/ui/dialog-typography';
 import { FlowProgress } from '@/components/ui/flow-progress';
 import { staleBundleMessage } from '@/services/stale-bundle';
 import { reportErrorReport } from '@/services/error-reports';
@@ -41,19 +55,18 @@ import {
   WITHDRAW_MAX_INPUTS,
   selectWithdrawInputs,
 } from '@/services/withdraw-note-selection';
-import { CaretDownIcon, CaretUpIcon, CheckCircleIcon, CloseIcon, ModalInfoIcon, SpinnerIcon } from '@/components/ui/modal-icons';
-import { DROPDOWN_SHADOW, WEB_FIXED_POSITION, WEB_BLUR_BACKDROP, WEB_NO_OUTLINE } from '@/components/ui/web-style-shims';
+import { CaretDownIcon, CaretUpIcon, ModalInfoIcon } from '@/components/ui/modal-icons';
+
 import { useActiveEvmChain } from '@/hooks/use-active-evm-chain';
 import { useOpLock } from '@/hooks/use-op-lock';
-import { View, Text, Pressable, Platform, useWindowDimensions, TextInput, Animated, Easing, Linking } from 'react-native';
-import type { ViewStyle, TextStyle } from 'react-native';
+import { View, Text, Pressable, Platform } from 'react-native';
+
 import Svg, { Path, Rect } from 'react-native-svg';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAccount, usePublicClient, useSignTypedData } from 'wagmi';
 import { isAddress, formatUnits } from 'viem';
 import { NoteStatus, type Address, type Hex, type Note, type PendingNote, type PoolSession, type TxReceiptLike } from '@/services/sdk-types';
-import { Colors, TokenHues } from '@/constants/theme';
-import Ionicons from '@expo/vector-icons/Ionicons';
+import { Colors } from '@/constants/theme';
 import { useTheme } from '@/components/theme-provider';
 import { useToast } from '@/components/toast-provider';
 import { useDebug } from '@/components/debug-provider';
@@ -70,9 +83,8 @@ import { useSuiSession } from '@/hooks/use-sui-session';
 import { useLeafGate } from '@/hooks/use-leaf-gate';
 import { selectSuiNotes, maxSuiLineageTotal, SUI_SINGLE_NOTE_ERROR, type SuiNoteSelection } from '@/services/sui-witness/note-selection';
 import type { StoredSuiNote } from '@/services/sui-witness/note-store';
-import { ChainLogo, chainLogoChainFor } from '@/components/ui/chain-logo';
 import { relaySupportsBatchWithdrawals } from '@/config/relayer-eras';
-import { BATCH_WITHDRAWALS_ENABLED, LEGACY_CONFIG, TEST_MODE } from '@/config/env';
+import { BATCH_WITHDRAWALS_ENABLED, LEGACY_CONFIG, TEST_MODE, TEST_MODE_CONFIGURED } from '@/config/env';
 import {
   batchProgressFraction,
   batchProgressMessage,
@@ -93,7 +105,7 @@ import {
 import { subscribeProofProgress } from '@/services/proof-progress';
 import { isFeeCommitmentExpired } from '@/services/fee-commitment';
 import { isReprovableRelayRefusal } from '@/services/relayed-transfer';
-import { amountInputDisplay, formatTokenBalanceDown, groupThousands, stripAmountSeparators } from '@/services/token-format';
+import { amountInputDisplay, compactAmountLabel, formatTokenBalanceDown, groupThousands, stripAmountSeparators } from '@/services/token-format';
 import { getActionableTokens, getKnownTokenMetadata, getTokenMetadataBySymbol, getTokenMetadata, isStablecoin, formatTokenBalance as sharedFormatTokenBalance } from '@/config/tokens';
 
 import { assertRelayerSwapProcessor } from '@/services/relayer-details';
@@ -116,9 +128,11 @@ import { useSeedDerivationModal } from '@/components/seed-derivation-modal-provi
 import { useRequireConnection } from '@/hooks/use-require-connection';
 import { useRelayerQuote, type WithdrawalQuote } from '@/hooks/use-relayer';
 import type { Transaction } from '@/components/pools-provider';
-import { resolveConfiguredEntrypoint } from '@/services/pool-entrypoint';
+
 import { invalidateTransactionCaches } from '@/services/cache';
 import { recordWithdrawFee } from '@/services/withdraw-fees-store';
+import { STELLAR_TESTNET_CONTRACTS } from '@/config/stellar-deployment';
+import { receiveAsPayout } from '@/services/receive-as-payout';
 import { recordReceiveAs } from '@/services/swap-bookkeeping';
 import { recordOwnWithdrawal } from '@/services/withdraw-bookkeeping';
 import { recordWithdrawRecipient } from '@/services/withdraw-recipients-store';
@@ -127,9 +141,9 @@ import type { WithdrawRecipient } from '@/services/withdraw-recipients-core';
 import { explicitRecipient, RECIPIENT_REQUIRED_MESSAGE } from '@/services/explicit-recipient';
 
 import { recordSwap } from '@/services/swap-records-store';
-import { fitAmountFontSize, parseTokenAmount, sanitizeAmountInput } from '@/services/token-amount';
+import { parseTokenAmount, sanitizeAmountInput } from '@/services/token-amount';
 import { ENS_UNSUPPORTED_MESSAGE, isPotentialEnsName, normalizeEnsName } from '@/services/ens';
-import { FULL_WITHDRAWAL_GUARD_ENABLED } from '@/config/yield';
+import { FULL_WITHDRAWAL_GUARD_ENABLED , getYieldDeploymentForAsset } from '@/config/yield';
 import {
   FULL_WITHDRAWAL_ESCAPE_TAB,
   guardBlocksCta,
@@ -191,8 +205,7 @@ import {
 import { shouldAutoPickWithdrawToken } from '@/services/withdraw-token-selection';
 import { fetchLifiExactInQuote } from '@/services/lifi-quote';
 import { swapExitEstimateInputWei, formatSwapExitEstimate } from '@/services/swap-exit-estimate';
-import { TokenNetworkIcon } from '@/components/ui/token-network-icon';
-import { PairArrow } from '@/components/ui/pair-arrow';
+import { AssetSelector } from '@/components/ui/asset-selector';
 import { TokenSelectSheet } from '@/components/ui/token-select-sheet';
 import { CopyIconButton } from '@/components/ui/copy-address';
 import { OpShell } from '@/components/op-shell';
@@ -206,7 +219,6 @@ import { onRelayCalled, onRelayedTxHash } from '@/services/relayed-receipt';
 import { isPendingRelayBlocked, landedTxHash } from '@/services/pending-relays-core';
 import { createPendingRelaySettleWatch } from '@/services/pending-relays-store';
 import { PendingRelayNotice } from '@/components/pending-relay-notice';
-import { getYieldDeploymentForAsset } from '@/config/yield';
 import { recordOwnAction } from '@/services/own-actions-store';
 import { planYieldRedemption, type YieldRedemptionPlan } from '@/services/yield-redemption';
 import { feeWithinReviewed, relayerFeeJitterAllowance } from '@/services/relayer-fee-jitter';
@@ -215,7 +227,7 @@ import { decodeGasTopUpWei, formatGasTopUp } from '@/services/gas-top-up';
 import { setReceiveSetup } from '@/services/receive-setup';
 import { tokenAmountLabel, displayTokenSymbol, isShareSymbol, netSharesWei, presetChipLabel, previewReceiveFigure, shareReviewHeadline, swapRateText } from '@/services/share-display';
 import { sdkErrorText, type ErrorUnits } from '@/services/sdk-error-amounts';
-import { RelayFeeIncreasedError, relayWithdrawalWithFreshQuote } from '@/services/relayed-withdrawal';
+import { isThrottledWithdrawalSubmission, RelayFeeIncreasedError, relayWithdrawalWithFreshQuote } from '@/services/relayed-withdrawal';
 import { associationSetRootWatch } from '@/services/public-asp-cache';
 import {
   associationSetMovedPast,
@@ -227,10 +239,9 @@ import {
 } from '@/services/stale-asp-root';
 import { PREVIEW_REDEEM_ABI } from '@/services/deposit-limits';
 import { useBackHandler } from '@/hooks/use-back-handler';
-import { useNativeMockBlock } from '@/hooks/use-native-mock-block';
 import { useFeePricing } from '@/hooks/use-fee-pricing';
 import { FeeWarning } from '@/components/fee-warning';
-import { buildFeeBreakdown, gasCostUsd, quoteGas, splitRelayerFee, swapLossUsd, type FeeGasReading } from '@/services/fee-warning';
+import { buildFeeBreakdown, gasCostUsd, tokenUsd, quoteGas, splitRelayerFee, swapLossUsd, type FeeGasReading } from '@/services/fee-warning';
 import { AddressAutocomplete } from '@/components/contacts/address-autocomplete';
 import { confirmedRegistration } from '@/services/keystore-registry-events';
 import { useShareNameText, useShareRates } from '@/hooks/use-share-rates';
@@ -350,6 +361,12 @@ function missingProvider(): never {
   throw new Error('useWithdrawModal must be used within a WithdrawModalProvider');
 }
 
+const OpenWithdrawContext = createContext<WithdrawModalContextType['openWithdrawModal']>(missingProvider);
+
+export function useOpenWithdrawModal() {
+  return useContext(OpenWithdrawContext);
+}
+
 const WithdrawModalContext = createContext<WithdrawModalContextType>({
   openWithdrawModal: missingProvider,
   closeWithdrawModal: missingProvider,
@@ -388,16 +405,19 @@ const TOKEN_DECIMALS: Record<string, number> = {
 // Native (ETH) vs stablecoins (USDC/USDT). Display is K-abbreviated.
 const QUICK_AMOUNTS_NATIVE = ['0.1', '1', '5', '10', '100'];
 const QUICK_AMOUNTS_STABLE = ['100', '1000', '5000', '10000', '100000'];
-const formatQuickAmount = (v: string) => {
-  const n = Number(v);
-  return n >= 1000 ? `${n / 1000}K` : v;
-};
 
 
 // DEV-233: relayer options for the withdrawal. Only one relayer exists today;
 // the disabled placeholder signals more are coming. Hardcoded for now —
 // swap for an ASP endpoint when it returns the relayer set.
 type WithdrawRelayer = { id: string; name: string; available: boolean };
+function RelayerOptions({ selectedId, onSelect }: { selectedId: string; onSelect: (id: string) => void }) {
+  return WITHDRAW_RELAYERS.map(r => <MenuOption key={r.id} selected={r.id === selectedId} showCheck disabled={!r.available} onPress={() => onSelect(r.id)}>
+    <Text className={`flex-1 font-pp-regular text-[14px] ${optionLabelColor(!r.available)}`}>{r.name}</Text>
+    {!r.available && <Text className="font-pp-regular text-[13px] text-text-secondary">soon</Text>}
+  </MenuOption>);
+}
+
 const WITHDRAW_RELAYERS: WithdrawRelayer[] = [
   { id: '0xbow', name: 'Fast Relay', available: true },
   { id: 'coming-soon', name: 'More relayers coming soon', available: false },
@@ -579,10 +599,8 @@ export function WithdrawModalProvider({ children }: { children: React.ReactNode 
   const { colorScheme } = useTheme();
   const colors = Colors[colorScheme];
   const isDark = colorScheme === 'dark';
-  const { width } = useWindowDimensions();
   // Phone web: compact receive card so the CTA stays above the fold.
-  const tight = Platform.OS === 'web' && compactPhoneLayout(width);
-  const isMobile = width <= 540;
+  const isMobile = useCompactPhoneLayout();
   // On a phone the modal presents as a bottom sheet.
   const isSheet = isMobile;
   // Modal-less presentation: when the hub opened this flow (opts.inline) on a
@@ -675,7 +693,7 @@ export function WithdrawModalProvider({ children }: { children: React.ReactNode 
   // Recipient history is filed under the session identity (null: the device bucket).
   useEffect(() => { setActiveRecipientOwner(sessionAddress ?? null); }, [sessionAddress]);
   const keysReadyRef = useRef(keysReady);
-  keysReadyRef.current = keysReady;
+  useLayoutEffect(() => { keysReadyRef.current = keysReady; });
   const { openSeedDerivationModal } = useSeedDerivationModal();
   const publicClient = usePublicClient({ chainId });
   const { openKeystoreRegistrationModal, markRegistered } = useKeystoreRegistrationModal();
@@ -696,7 +714,7 @@ export function WithdrawModalProvider({ children }: { children: React.ReactNode 
     setRelayerQuote(null);
     setIsQuoteLoading(false);
   }, [resetRelayerQuoteMutation]);
-  const isRelaying = false;
+
 
   const [step, setStep] = useState<'withdraw' | 'review' | 'loading' | 'success' | 'error'>('withdraw');
   // The relayer broadcast this withdrawal and it has not been seen on-chain
@@ -717,7 +735,6 @@ export function WithdrawModalProvider({ children }: { children: React.ReactNode 
 
   const [txHash, setTxHash] = useState<string | null>(null);
   const [amount, setAmount] = useState('');
-  const [amountFieldWidth, setAmountFieldWidth] = useState(0);
   // Grouped figures (4,526.5) only while nobody types in the field.
   const [amountInputFocused, setAmountInputFocused] = useState(false);
   // DEV-229: "Recipient receives the exact amount" (default on). The SDK
@@ -737,7 +754,6 @@ export function WithdrawModalProvider({ children }: { children: React.ReactNode 
   // from a typed amount's closeness to the balance). Drives the batch route.
   const [maxSelected, setMaxSelected] = useState(false);
   const [gasTokenChecked, setGasTokenChecked] = useState(false);
-  const [feeExpanded, setFeeExpanded] = useState(false);
   // FullWithdrawalGuard (privacy spec A3). Production consumes the tested
   // guardNext reducer (codex finding 10) so its trip/ack/escape semantics are
   // pinned. Every selection change dispatches 'selection', which clears the
@@ -746,7 +762,7 @@ export function WithdrawModalProvider({ children }: { children: React.ReactNode 
   // selection changed while it was awaiting registration/quote work.
   const [guardState, dispatchGuard] = useReducer(guardNext, INITIAL_GUARD_STATE);
   const guardStateRef = useRef(guardState);
-  guardStateRef.current = guardState;
+  useLayoutEffect(() => { guardStateRef.current = guardState; });
   const selectionGenRef = useRef(0);
   // Bumped on every user selection action (typed amount, tab, quick chip, token
   // change, modal open). Drives the guard's per-selection ack reset and lets the
@@ -782,7 +798,7 @@ export function WithdrawModalProvider({ children }: { children: React.ReactNode 
     // addresses and relayer responses. The values below ride in a separate bag
     // that only a staging build sends - services/error-reports.ts decides.
     if (msg) {
-      reportErrorReport('withdraw-failed', { testMode: TEST_MODE === true, ...classifyFailure(msg, cause) }, {
+      reportErrorReport('withdraw-failed', { testMode: TEST_MODE_CONFIGURED === true, ...classifyFailure(msg, cause) }, {
         ...(stage ? { stage } : {}),
         detail: cause instanceof Error ? `${cause.name}: ${cause.message}` : msg,
         ...(connectedAddress ? { address: connectedAddress } : {}),
@@ -799,6 +815,9 @@ export function WithdrawModalProvider({ children }: { children: React.ReactNode 
       });
     }
   }, [errorToast, connectedAddress, amount, chainId]);
+  // Notifications use current display context without restarting session work.
+  const reportWithdrawErrorRef = useRef(reportWithdrawError);
+  useLayoutEffect(() => { reportWithdrawErrorRef.current = reportWithdrawError; }, [reportWithdrawError]);
   const { data: sourcePools } = usePools();
   const sourceHoldings = useMemo(() => ({ symbols: heldSymbolsFor(sourcePools.myPools, chainId), ready: sourcePools.holdingsReady }), [sourcePools.myPools, sourcePools.holdingsReady, chainId]);
   const sourceTokens = useMemo(() => hubTokenCatalog('withdraw', chainId, sourceHoldings), [chainId, sourceHoldings]);
@@ -823,7 +842,6 @@ export function WithdrawModalProvider({ children }: { children: React.ReactNode 
   const [targetAddress, setTargetAddress] = useState('');
   const [resolvedTargetName, setResolvedTargetName] = useState<string | null>(null);
   const [targetEnsResolving, setTargetEnsResolving] = useState(false);
-  const [targetEnsError, setTargetEnsError] = useState<string | null>(null);
   const [loadingMessage, setLoadingMessage] = useState('Preparing withdrawal...');
   const [activeFeeCommitment, setActiveFeeCommitment] = useState<WithdrawalQuote['feeCommitment'] | null>(null);
   // Set during Review when this wallet is unregistered AND cannot afford
@@ -881,25 +899,10 @@ export function WithdrawModalProvider({ children }: { children: React.ReactNode 
   // Review renders its recipient from this; Confirm verifies it still
   // matches the live context before executing anything.
   const [reviewContext, setReviewContext] = useState<WithdrawReviewContext | null>(null);
-  const [noteDropdownOpen, setNoteDropdownOpen] = useState(false);
   const [tokenDropdownOpen, setTokenDropdownOpen] = useState(false);
   const [selectedPA, setSelectedPA] = useState<string | null>(null);
   const [preferredTransaction, setPreferredTransaction] = useState<Transaction | null>(null);
-  const spinAnim = useRef(new Animated.Value(0)).current;
 
-  // Entrance animation: bottom drawer slide-up on mobile, settle-in on desktop.
-  const sheetAnim = useRef(new Animated.Value(0)).current;
-  useEffect(() => {
-    if (isOpen) {
-      sheetAnim.setValue(0);
-      Animated.timing(sheetAnim, {
-        toValue: 1,
-        duration: 300,
-        easing: Easing.out(Easing.cubic),
-        useNativeDriver: Platform.OS !== 'web',
-      }).start();
-    }
-  }, [isOpen, sheetAnim]);
 
   // Resolve the token address for the selected token symbol — CHAIN-AWARE
   // (kimi round-1 CRITICAL): this was a hardcoded Sepolia map, so on
@@ -1028,7 +1031,6 @@ export function WithdrawModalProvider({ children }: { children: React.ReactNode 
     invalidateQuoteRequests();
     if (nextEnsName && nextEnsName === targetEnsName) return;
     setResolvedTargetName(null);
-    setTargetEnsError(null);
     setTargetEnsResolving(false);
     setTargetAddress(nextAddress);
   }, [targetEnsName, isSui, altRecipientPattern, invalidateQuoteRequests]);
@@ -1040,7 +1042,6 @@ export function WithdrawModalProvider({ children }: { children: React.ReactNode 
     setTargetAddress('');
     setResolvedTargetName(null);
     setTargetEnsResolving(false);
-    setTargetEnsError(ENS_UNSUPPORTED_MESSAGE);
   }, [targetEnsName]);
 
   const targetError = useMemo(() => {
@@ -1053,7 +1054,7 @@ export function WithdrawModalProvider({ children }: { children: React.ReactNode 
     if (!trimmed || isAddress(trimmed)) return null;
     if (isPotentialEnsName(trimmed)) return ENS_UNSUPPORTED_MESSAGE;
     return 'Invalid Ethereum address';
-  }, [targetInput, targetEnsError, isSui, isStellar, altRecipientPattern]);
+  }, [targetInput, isSui, isStellar, altRecipientPattern]);
 
   const targetHelperText = useMemo(() => {
     if (targetEnsResolving) return 'Resolving ENS name...';
@@ -1217,7 +1218,7 @@ export function WithdrawModalProvider({ children }: { children: React.ReactNode 
       }
       log('error', 'Withdraw', `Session init on open failed: ${message}`, err);
       if (identityMode === 'key') {
-        reportWithdrawError(`Couldn't initialize the account-key session: ${message}`);
+        reportWithdrawErrorRef.current(`Couldn't initialize the account-key session: ${message}`);
         submittedRef.current = false;
         setStep('error');
       }
@@ -1226,6 +1227,7 @@ export function WithdrawModalProvider({ children }: { children: React.ReactNode 
 
   // Compute user balances from notes grouped by token
   const tokenBalances = useMemo(() => {
+
     const byToken = new Map<string, { active: bigint; pending: bigint; total: bigint; count: number }>();
     for (const note of notes) {
       const tokenAddr = String(note.tokenId || '');
@@ -1312,7 +1314,7 @@ export function WithdrawModalProvider({ children }: { children: React.ReactNode 
         isActive: n.status === NoteStatus.ACTIVE || String(n.status) === 'active' || String(n.status) === 'ACTIVE',
       })),
     });
-  }, [isOpen, tokenAccounts.length, selectedToken, notes, spendableCommitments, isSyncing, log]);
+  }, [isOpen, tokenAccounts.length, selectedToken, notes, spendableCommitments, isSyncing, log, chainId]);
 
   // Auto-select pool account when there is only one option
   useEffect(() => {
@@ -1471,10 +1473,10 @@ export function WithdrawModalProvider({ children }: { children: React.ReactNode 
   // loading state: max/percent selection waits, and the amount errors don't
   // judge the entry against a balance of 0 (Pat, 2026-08-28). A fetch failure is
   // a separate retryable state; it is neither loading nor a verified empty set.
-  const spendabilityLoading = isSui
+  const spendabilityLoading = (isSui
     ? suiSpendability.approvalPending
-    : (isLoadingNotes || leafGate.status === 'loading');
-  const spendabilityBlocked = spendabilityLoading || spendabilityError !== null;
+    : (isLoadingNotes || leafGate.status === 'loading'));
+  const spendabilityBlocked = (spendabilityLoading || spendabilityError !== null);
   const getSpendableBalanceWei = useCallback((tokenSymbol: string): bigint | null => {
     if (spendabilityBlocked) return null;
     if (isSui) return tokenSymbol === altSymbol ? suiSpendability.totalWei : 0n;
@@ -1580,9 +1582,7 @@ export function WithdrawModalProvider({ children }: { children: React.ReactNode 
     },
   }), [relayerQuote, selectedToken, tokenDecimalsForDisplay, chainId]);
   const relayerFee = relayerQuote ? resolvedFee.amount : 0;
-  const feeBPS = relayerQuote && enteredAmount > 0
-    ? Math.round((relayerFee / enteredAmount) * 10000)
-    : 0;
+
   const receivedAmount = Math.max(0, enteredAmount - relayerFee);
   const enteredAmountWei = useMemo(() => {
     try {
@@ -1601,7 +1601,7 @@ export function WithdrawModalProvider({ children }: { children: React.ReactNode 
     { status: 'idle' | 'loading' | 'ok' | 'none'; toAmount?: bigint }
   >({ status: 'idle' });
   const swapExitEstimateSeqRef = useRef(0);
-  const swapExitEstimateFromAddress = getSwapProcessorAddress(chainId) ?? connectedAddress ?? null;
+  const swapExitEstimateFromAddress = getSwapProcessorAddress(chainId) ?? null;
   useEffect(() => {
     const seq = ++swapExitEstimateSeqRef.current;
     if (!isOpen || step !== 'withdraw' || !isSwapExit || !receiveAsset || !swapExitEstimateFromAddress) {
@@ -1637,9 +1637,9 @@ export function WithdrawModalProvider({ children }: { children: React.ReactNode 
       });
     }, 450);
     return () => { clearTimeout(timer); controller.abort(); };
-  }, [isOpen, step, isSwapExit, receiveAsset, receiveChainId, chainId, selectedTokenAddress, enteredAmountWei, relayerQuote, swapExitEstimateFromAddress]);
+  }, [isOpen, step, isSwapExit, receiveAsset, receiveChainId, chainId, selectedToken, tokenDecimalsForDisplay, selectedTokenAddress, enteredAmountWei, relayerQuote, swapExitEstimateFromAddress]);
   const swapExitEstimateText = swapExitEstimate.status === 'ok' && swapExitEstimate.toAmount !== undefined && receiveAsset
-    ? `~${formatSwapExitEstimate(swapExitEstimate.toAmount, receiveAsset.decimals, receiveAsset.symbol)}`
+    ? formatSwapExitEstimate(swapExitEstimate.toAmount, receiveAsset.decimals, receiveAsset.symbol)
     : null;
   // Full-balance intent (explicit Max/100% or a to-the-wei match): the
   // relayer fee comes OUT of the final amount — "receive exact" cannot add a
@@ -1933,10 +1933,9 @@ export function WithdrawModalProvider({ children }: { children: React.ReactNode 
     : reviewNetUnderlyingNum != null
       ? reviewNetUnderlyingNum * (priceMap[shareUnderlyingSymbol] || (isStablecoin(shareUnderlyingSymbol) ? 1 : 0))
       : null;
-  // Success headline: the router quote captured at submit, which is what was
-  // actually paid out (the disclosure under it names the guaranteed minimum).
+  // Success headline: the router quote captured at submit, an estimate of the underlying paid out.
   const successNetLabel = yieldRedemption
-    ? `~${sharedFormatTokenBalance(Number(formatUnits(yieldRedemption.quotedOut, yieldRedemption.underlyingDecimals)), displayTokenSymbol(yieldRedemption.underlyingSymbol))} ${displayTokenSymbol(yieldRedemption.underlyingSymbol).toUpperCase()}`
+    ? `${sharedFormatTokenBalance(Number(formatUnits(yieldRedemption.quotedOut, yieldRedemption.underlyingDecimals)), displayTokenSymbol(yieldRedemption.underlyingSymbol))} ${displayTokenSymbol(yieldRedemption.underlyingSymbol).toUpperCase()}`
     : reviewNetLabel;
   // Swap-exit Review/Success figures come SOLELY from the immutable quote
   // snapshot (codex P1) — never live selectedToken/amount, which the user
@@ -2030,7 +2029,7 @@ export function WithdrawModalProvider({ children }: { children: React.ReactNode 
     if (targetAddress && (isSui || isAddress(targetAddress))) return targetAddress;
     return null;
   })();
-  const reviewRecipientDisplay = reviewRecipientFull ? truncateAddress(reviewRecipientFull) : '–';
+  const reviewRecipientDisplay = reviewRecipientFull ? truncateAddress(reviewRecipientFull) : 'No recipient';
   /**
    * Destination named at Review, read from the SNAPSHOT rather than live state:
    * Review must display the commitment Confirm will relay. Null for every
@@ -2050,33 +2049,6 @@ export function WithdrawModalProvider({ children }: { children: React.ReactNode 
   // diverge (e.g. a rejected wallet switch). A proof bound to another chain's
   // relay dies with PoolVault_ProofContextMismatch after full proving.
   const withdrawalProcessorAddress = getWithdrawalProcessorAddress(chainId);
-
-  // Spinner animation — runs during the proof-generation 'loading' step
-  // AND while notes are still being discovered, so the inline placeholder
-  // in the pool-account selector actually rotates.
-  useEffect(() => {
-    const isSpinning =
-      step === 'loading' || isLoadingNotes || !sdkReady || isSyncing;
-    if (isSpinning) {
-      const loop = Animated.loop(
-        Animated.timing(spinAnim, {
-          toValue: 1,
-          duration: 1000,
-          easing: Easing.linear,
-          useNativeDriver: Platform.OS !== 'web',
-        })
-      );
-      loop.start();
-      return () => loop.stop();
-    } else {
-      spinAnim.setValue(0);
-    }
-  }, [step, isLoadingNotes, sdkReady, isSyncing, spinAnim]);
-
-  const spinInterpolate = spinAnim.interpolate({
-    inputRange: [0, 1],
-    outputRange: ['0deg', '360deg'],
-  });
 
   // Countdown timer for review step (based on quote expiry)
   useEffect(() => {
@@ -2100,9 +2072,9 @@ export function WithdrawModalProvider({ children }: { children: React.ReactNode 
   // Step read-through for callbacks/effects that must observe the CURRENT
   // step without re-subscribing on every step change.
   const stepRef = useRef(step);
-  stepRef.current = step;
+  useLayoutEffect(() => { stepRef.current = step; });
   const isOpenRef = useRef(isOpen);
-  isOpenRef.current = isOpen;
+  useLayoutEffect(() => { isOpenRef.current = isOpen; });
 
   // A note/session topology change invalidates any quote just as surely as an
   // amount edit. It also makes a committed Review stale: Confirm re-selects
@@ -2168,7 +2140,7 @@ export function WithdrawModalProvider({ children }: { children: React.ReactNode 
     if (stepRef.current === 'review' || stepRef.current === 'loading') {
       // 'loading' too (codex): open/close both refuse that step, so a wedge
       // here had no exit.
-      reportWithdrawError('The network or account changed. Please review again.');
+      reportWithdrawErrorRef.current('The network or account changed. Please review again.');
       setStep('withdraw');
       resetQuote();
     }
@@ -2220,7 +2192,8 @@ export function WithdrawModalProvider({ children }: { children: React.ReactNode 
     return decision.path === 'relayed-claim' ? decision : null;
   }, [chainId, withdrawalProcessorAddress, publicClient, log]);
 
-  const handleReviewWithdrawal = useCallback(async () => {
+  const handleReviewWithdrawal = useCallback(async function handleReviewWithdrawal() {
+
     withdrawPhaseRef.current = 'validate';
     // Quote selection needs decrypted notes, so Stellar must unlock before
     // review too. Leave the populated form in place for the next press.
@@ -2937,6 +2910,7 @@ export function WithdrawModalProvider({ children }: { children: React.ReactNode 
   }, [altAccount, altChainId, altRecipientPattern, balanceDisplay, currentBalance.active, enteredAmountWei, fullWithdrawGroupCount, isStellar, stellarSession, altDecimals, maxSelected, reportWithdrawError, resetQuote, shownError, isSui, suiAmountError, connectedAddress, walletAddress, targetAddress, amount, selectedToken, selectedTokenAddress, chainId, gasTokenChecked, getQuote, identityMode, log, sdkReady, poolSession, ensureInitialized, openKeystoreRegistrationModal, openSeedDerivationModal, resolveColdStartClaim, batchEnabled, fullBalanceRequested, availableWei, effectiveReceiveExact, spendabilityLoading, spendabilityError, spendabilityKey, spendableCommitments, noteManager, isSwapExit, receiveAsset, crossChainReceive, receiveChainId, receiveChainName, activeNotesForSelectedToken]);
 
   const handleConfirmUnlocked = useCallback(async () => {
+
     log('info', 'Withdraw', 'step 3/6 confirm pressed', {
       amount,
       token: selectedToken,
@@ -3000,7 +2974,7 @@ export function WithdrawModalProvider({ children }: { children: React.ReactNode 
     setTxChainId(null);
     submittedRef.current = false;
     withdrawPhaseRef.current = 'proof';
-    setLoadingMessage('Preparing withdrawal proof...');
+    setLoadingMessage('Preparing withdrawal…');
 
     // === Stellar path ===
     // Relayed withdrawal through the shared Stellar account: the same
@@ -3034,7 +3008,25 @@ export function WithdrawModalProvider({ children }: { children: React.ReactNode 
         });
         setTxHash(result.txHash);
         setTxChainId(STELLAR_TESTNET_ID);
-        recordRecipientUseForActiveOwner(recipient, STELLAR_TESTNET_ID);
+        // Keyed by the tx, as an EVM withdrawal records it: the chain names no
+        // payee, and the history row and accounting export read it from here.
+        recordWithdrawRecipientEverywhere({ txHash: result.txHash, chainId: STELLAR_TESTNET_ID, recipient, timestamp: Date.now() });
+        // The relayer fee inside what left the pool, as an EVM withdrawal
+        // records it: the accounting export splits it out of the gross.
+        if (result.fee > 0n) {
+          try {
+            recordWithdrawFee({
+              txHash: result.txHash,
+              feeAmount: `0x${result.fee.toString(16)}`,
+              tokenAddress: STELLAR_TESTNET_CONTRACTS.nativeAssetContractId,
+              chainId: STELLAR_TESTNET_ID,
+              timestamp: Date.now(),
+              kind: 'withdrawal',
+            });
+          } catch (e) {
+            log('warn', 'Withdraw', 'Failed to stamp withdrawal fee record', { err: e instanceof Error ? e.message : String(e) });
+          }
+        }
         log('info', 'Withdraw', `Stellar withdraw submitted: ${result.txHash}`);
         if (isSameOperation()) setStep('success');
       } catch (err) {
@@ -3055,7 +3047,7 @@ export function WithdrawModalProvider({ children }: { children: React.ReactNode 
     // RELAYED (gas-abstracted, when a relayer URL is configured) or DIRECT.
     if (reviewContext?.mode === 'sui') {
       withdrawPhaseRef.current = 'proof';
-      setLoadingMessage('Reconstructing Merkle proofs + proving...');
+      setLoadingMessage('Preparing private notes…');
       try {
         // Select active Sui notes covering the gross withdrawal amount from
         // ONE lineage (value conservation is per-label; mixing is invalid).
@@ -3103,6 +3095,7 @@ export function WithdrawModalProvider({ children }: { children: React.ReactNode 
           withdrawPhaseRef.current = 'submit';
           const relayed = await suiSession.relayedWithdraw({
             shouldContinue: isSameOperation,
+            onProgress: (message) => { if (isSameOperation()) setLoadingMessage(message); },
             inputNotes: chosen,
             outputNotes,
             amountOut,
@@ -3123,6 +3116,7 @@ export function WithdrawModalProvider({ children }: { children: React.ReactNode 
         submittedRef.current = true;
         const result = await suiSession.transferOrWithdraw({
           shouldContinue: isSameOperation,
+          onProgress: (message) => { if (isSameOperation()) setLoadingMessage(message); },
           inputNotes: chosen,
           outputNotes,
           amountOut,
@@ -3306,7 +3300,11 @@ export function WithdrawModalProvider({ children }: { children: React.ReactNode 
         if (!isSameOperation()) { log('warn', 'Withdraw', 'Stale run aborted before swap-exit relay'); return; }
         submittedRef.current = true;
         const stopHearingSwapExitRelay = onRelayedTxHash((relayedHash, method) => {
-          if (method === 'relayWithdrawAndSwap') { heardSwapExitRelay.hash = relayedHash; withdrawPhaseRef.current = 'confirm'; }
+          if (method === 'relayWithdrawAndSwap') {
+            heardSwapExitRelay.hash = relayedHash;
+            withdrawPhaseRef.current = 'confirm';
+            if (isSameOperation()) setLoadingMessage('Waiting for withdrawal confirmation…');
+          }
         });
         let receipt: TxReceiptLike;
         try {
@@ -3345,6 +3343,11 @@ export function WithdrawModalProvider({ children }: { children: React.ReactNode 
             outputToken: String(snap.outputToken.address),
             feeAmount: activePrepared.feeAmount,
             quotedOutput: activePrepared.estimatedOutput,
+            receivedOutput: receiveAsPayout(receipt.logs, {
+              sourceChainId: snap.poolChainId, destinationChainId: snap.destinationChainId,
+              swapTarget: activePrepared.swapTarget, swapCalldata: activePrepared.swapCalldata,
+              recipient: snap.recipient, outputToken: snap.outputToken.address,
+            }),
             recipient: snap.recipient,
             now: Date.now(),
           }, { recordOwnAction, recordWithdrawFee, recordSwap, recordWithdrawRecipient: recordWithdrawRecipientEverywhere });
@@ -3481,7 +3484,11 @@ export function WithdrawModalProvider({ children }: { children: React.ReactNode 
     // is not missed.
     const settleWatch = createPendingRelaySettleWatch();
     const stopHearingWithdrawRelay = onRelayedTxHash((hash, method) => {
-      if (method && WITHDRAW_RELAY_METHOD.test(method) && isSameOperation()) { withdrawPhaseRef.current = 'confirm'; settleWatch.hear(hash); }
+      if (method && WITHDRAW_RELAY_METHOD.test(method) && isSameOperation()) {
+        withdrawPhaseRef.current = 'confirm';
+        settleWatch.hear(hash);
+        setLoadingMessage('Waiting for withdrawal confirmation…');
+      }
     });
     try {
       const session = sdkReady && poolSession
@@ -3642,12 +3649,10 @@ export function WithdrawModalProvider({ children }: { children: React.ReactNode 
       const {
         createHashService,
         createKeystoreInteractor,
-        createMerkleService,
         createPoolVaultInteractor,
         createRPCInteractor,
       } = await import('@/services/sdk-runtime');
       const hashService = await createHashService();
-      const merkleService = createMerkleService(hashService);
       const rpcInteractor = createRPCInteractor(chainId);
       const poolVaultInteractor = createPoolVaultInteractor(
         rpcInteractor,
@@ -3790,7 +3795,7 @@ export function WithdrawModalProvider({ children }: { children: React.ReactNode 
 
       // Pretty-print the per-note state-leaf result for easy copy/paste
       // (the structured log object below is harder to read in DevTools).
-      // eslint-disable-next-line no-console
+
       console.log(
         '[Withdraw] state-leaf check:\n' +
           verifiedActiveNotes
@@ -4857,7 +4862,8 @@ export function WithdrawModalProvider({ children }: { children: React.ReactNode 
       // (DEV-400): the raw "HTTP 400 {...statusCode:400}" blob told the user
       // nothing about whose problem it was or whether funds moved.
       reportWithdrawError(
-        isRelayerOutOfGas(message) ? relayerOutOfGasMessage('withdrawal')
+        isThrottledWithdrawalSubmission(err, withdrawPhaseRef.current) ? relayerRateLimitedMessage('withdrawal')
+          : isRelayerOutOfGas(message) ? relayerOutOfGasMessage('withdrawal')
           : isRelayerFeeShort(message) ? relayerFeeShortMessage('withdrawal', message)
           : isUnknownKeystoreRoot(message) ? keystoreRootRefreshingMessage('withdrawal')
           : isPendingRelayBlocked(message) ? message
@@ -4880,7 +4886,7 @@ export function WithdrawModalProvider({ children }: { children: React.ReactNode 
   }, [altAccount, altChainId, altDecimals, balanceDisplay, isSwapExit, relayerFee, reportWithdrawError, shownError, stellarSession, stellarReviewInputs, stellarQuoteExpiresAt, isStellar, isSui, stellarFeeWei, suiSession, sdkReady, poolSession, noteManager, keystoreManager, notes, amount, effectiveReceiveExact, selectedToken, selectedTokenAddress, targetAddress, connectedAddress, activeFeeCommitment, batchPlan, swapSnapshot, reviewContext, getBatchWithdrawSession, withdrawalProcessorAddress, chainId, log, resetQuote, selectedPA, refetchNotes, exportAccount, preferredTransaction, preferredWithdrawNote, ensureInitialized, spendabilityKey, spendableCommitments, queryClient, beginTx, endTx, coldStartClaim, getQuote, gasTokenChecked, signTypedDataAsync, markRegistered, crossChainReceive, receiveChainId]);
 
   // Same-tick double-press guard — see hooks/use-op-lock.ts.
-  const handleConfirm = useMemo(() => withOpLock(handleConfirmUnlocked), [withOpLock, handleConfirmUnlocked]);
+  const handleConfirm = useCallback(() => withOpLock(handleConfirmUnlocked)(), [withOpLock, handleConfirmUnlocked]);
 
   // Back from Review to the amount step (QA 09-02: the review had no way back
   // short of the quote expiring). Same teardown as the expiry path above,
@@ -4896,7 +4902,7 @@ export function WithdrawModalProvider({ children }: { children: React.ReactNode 
     setSwapSnapshot(null);
     setReviewContext(null);
     resetQuote();
-  }, [invalidateQuoteRequests, resetQuote]);
+  }, [invalidateQuoteRequests, resetQuote, setActiveFeeCommitment, setBatchPlan, setSwapSnapshot, setReviewContext]);
 
   // Inline mode: the hub's amount input IS the withdraw amount — mirror the
   // in-card TextInput handler exactly so quotes/consent stay coherent.
@@ -4930,12 +4936,9 @@ export function WithdrawModalProvider({ children }: { children: React.ReactNode 
     setMaxSelected(false);
     setAmount((a) => sanitizeAmountInput(a, withdrawTokenDecimals(meta.symbol, chainId, false)));
     bumpSelection();
-  }, [isSui, chainId, selectWithdrawToken, invalidateQuoteRequests, bumpSelection]);
+  }, [isSui, chainId, selectWithdrawToken, invalidateQuoteRequests, bumpSelection, setReceiveAsset, setReceiveChainId, setSwapSnapshot, setActiveFeeCommitment, setBatchPlan, setReviewContext]);
 
-  // Native mock mode: no real flow starts from the pretend account.
-  const blockMockFlow = useNativeMockBlock();
-  const openWithdrawModal = useCallback((transaction?: Transaction, opts?: { tokenSymbol?: string; amount?: string; inline?: boolean; receiveTokenAddress?: string; receiveChainId?: number; targetAddress?: string }) => {
-    if (blockMockFlow()) return;
+  const openWithdrawModal = useCallback(function openWithdrawModal(transaction?: Transaction, opts?: { tokenSymbol?: string; amount?: string; inline?: boolean; receiveTokenAddress?: string; receiveChainId?: number; targetAddress?: string }) {
     // A withdrawal is executing — never reset the flow state under it
     // (codex P1: close/reopen during 'loading' let an old operation
     // overwrite a fresh flow).
@@ -4971,9 +4974,8 @@ export function WithdrawModalProvider({ children }: { children: React.ReactNode 
     setGasTokenChecked(false);
     setReceiveExact(true); // DEV-229: reset to "recipient receives exact amount" per open
     setRelayerSelectorOpen(false); // DEV-233
-    setFeeExpanded(false);
     setCountdown(0);
-    reportWithdrawError(null);
+    setWithdrawError(null);
     setWithdrawPending(false);
     // A launcher may hand over the wallet to pay (the Send tab's swap-send is
     // a public payout, so it continues here). Only a well-formed EVM address
@@ -4983,7 +4985,6 @@ export function WithdrawModalProvider({ children }: { children: React.ReactNode 
     setTargetAddress(handedTarget);
     setResolvedTargetName(null);
     setTargetEnsResolving(false);
-    setTargetEnsError(null);
     setLoadingMessage('Preparing withdrawal...');
     setActiveFeeCommitment(null);
     setColdStartClaim(null);
@@ -5041,7 +5042,6 @@ export function WithdrawModalProvider({ children }: { children: React.ReactNode 
       // an 'ETH' default there matched no notes (symbol filter) forever.
       selectWithdrawToken((preferredHubToken(hubTokenCatalog('withdraw', chainId, sourceHoldings), sourceHoldings) ?? emptySpendToken(chainId))?.symbol ?? 'ETH');
     }
-    setNoteDropdownOpen(false);
     setTokenDropdownOpen(false);
     resetQuote();
     setInlinePreferred(!!opts?.inline);
@@ -5058,7 +5058,7 @@ export function WithdrawModalProvider({ children }: { children: React.ReactNode 
         status: transaction.status,
       } : null,
     });
-  }, [blockMockFlow, resetQuote, ensureConnected, identityMode, openSeedDerivationModal, isSui, chainId, sourceHoldings, bumpSelection, invalidateQuoteRequests, selectWithdrawToken]);
+  }, [resetQuote, ensureConnected, identityMode, openSeedDerivationModal, isSui, chainId, sourceHoldings, bumpSelection, invalidateQuoteRequests, selectWithdrawToken, altDecimals, altSymbol, log]);
 
   const closeWithdrawModal = useCallback(() => {
     // Block close while the withdrawal is executing (codex P1): a proof/relay
@@ -5076,14 +5076,14 @@ export function WithdrawModalProvider({ children }: { children: React.ReactNode 
     explicitTokenPinRef.current = false;
     setInlinePreferred(false);
     setIsOpen(false);
-  }, [invalidateQuoteRequests]);
+  }, [invalidateQuoteRequests, setReviewContext]);
 
   // Test affordance: expose openWithdrawModal on window so the Sui withdraw
   // playwright harness can open the modal directly (the normal trigger is a
   // completed-tx row menu, which only appears once the ASP approves the note).
   // Guarded to web + when EXPO_PUBLIC_TEST_MODE is on. No-op in production.
   useEffect(() => {
-    if (Platform.OS !== 'web' || process.env.EXPO_PUBLIC_TEST_MODE !== 'true') return;
+    if (Platform.OS !== 'web' || !__DEV__ || !TEST_MODE) return;
     (window as unknown as { __openWithdraw?: typeof openWithdrawModal }).__openWithdraw = openWithdrawModal;
   }, [openWithdrawModal]);
 
@@ -5210,15 +5210,46 @@ export function WithdrawModalProvider({ children }: { children: React.ReactNode 
     handleTabPress(FULL_WITHDRAWAL_ESCAPE_TAB);
   };
 
+  const contextValue = useMemo(() => ({
+    openWithdrawModal,
+    closeWithdrawModal,
+    isOpen,
+    inlineActive: isOpen && inlineHubActive,
+    inlineStep: step,
+    syncInlineAmount,
+    inlineAmount: amount,
+    inlineToken: selectedToken,
+    syncInlineToken,
+    spendabilityLoading,
+    spendabilityError,
+    retrySpendability: retryAssociationSetLeaves,
+    getSpendableBalanceWei,
+    getWithdrawMaxWei,
+  }), [
+    openWithdrawModal,
+    closeWithdrawModal,
+    isOpen,
+    inlineHubActive,
+    step,
+    syncInlineAmount,
+    amount,
+    selectedToken,
+    syncInlineToken,
+    spendabilityLoading,
+    spendabilityError,
+    retryAssociationSetLeaves,
+    getSpendableBalanceWei,
+    getWithdrawMaxWei,
+  ]);
+
   return (
-    <WithdrawModalContext.Provider value={{ openWithdrawModal, closeWithdrawModal, isOpen, inlineActive: isOpen && inlineHubActive, inlineStep: step, syncInlineAmount, inlineAmount: amount, inlineToken: selectedToken, syncInlineToken, spendabilityLoading, spendabilityError, retrySpendability: retryAssociationSetLeaves, getSpendableBalanceWei, getWithdrawMaxWei }}>
+    <OpenWithdrawContext.Provider value={openWithdrawModal}>
+    <WithdrawModalContext.Provider value={contextValue}>
       {children}
-      {isOpen && (
-        <OpShell
+      <OpShell visible={isOpen}
           inline={inlineHubActive}
           isSheet={isSheet}
           isDark={isDark}
-          sheetAnim={sheetAnim}
           onClose={closeWithdrawModal}
           closeBlocked={step === 'loading'}
           cardClassName={`relative items-center overflow-hidden border border-border bg-card-background ${step === 'withdraw' ? 'gap-[20px]' : 'gap-[16px]'} ${(step === 'loading' || step === 'success') ? 'justify-center' : ''} ${
@@ -5229,16 +5260,7 @@ export function WithdrawModalProvider({ children }: { children: React.ReactNode 
                 : 'w-[504px] max-w-[95%] rounded-card px-[24px] py-[36px]'
           }`}
         >
-            {isSheet && !inlineHubActive && <View className="absolute top-[10px] self-center w-[44px] h-[4px] rounded-[2px] z-[10] bg-border" />}
-            {/* Close Button — hidden inline: the hub's tabs are the exit. */}
-            {!inlineHubActive && (
-              <>
-                <Pressable className="absolute top-[11px] right-[11px] w-[24px] h-[24px] items-center justify-center z-[10]" onPress={closeWithdrawModal}>
-                  <CloseIcon color={colors.text} />
-                </Pressable>
-              </>
-            )}
-
+          {isOpen && <>
             {step === 'withdraw' && (
               <>
                 {!isSui && <PendingRelayNotice chainId={chainId} owner={connectedAddress} />}
@@ -5247,42 +5269,73 @@ export function WithdrawModalProvider({ children }: { children: React.ReactNode 
                     only the EXTRA withdraw info renders below it. */}
                 {!inlineHubActive && (<>
                 {/* Title */}
-                <Text className="text-[24px] text-center w-full text-text font-pp-sans-bold">
-                  Make a withdrawal
-                </Text>
+                <ModalTitle>
+                  Withdraw
+                </ModalTitle>
 
                 {/* Token Selector Dropdown */}
-                <View className="relative w-full z-[20]">
-                  <Pressable
-                    className="w-full h-[40px] flex-row items-center rounded-control border border-border px-[16px] py-[12px] gap-[12px] bg-card-background"
-                    onPress={() => setTokenDropdownOpen(!tokenDropdownOpen)}
-                  >
-                    <Text className="text-[16px] leading-[16px] flex-1 text-text font-pp-regular">
-                      {amountField.unitLabel}
-                    </Text>
-                    <Pressable
-                      className="flex-row items-center gap-[4px] px-[8px] py-[4px] border border-border-light rounded-control"
-                      onPress={(e) => { e.stopPropagation(); }}
-                    >
-                      <Text className="text-[12px] leading-[12px] text-[#4D4D4D] font-pp-regular">
-                        {currentChainName}
-                      </Text>
-                      <ChainLogo chain={chainLogoChainFor(isSui ? altChainId : chainId)} size={20} />
-                    </Pressable>
-                    {tokenDropdownOpen ? <CaretUpIcon color={colors.text} /> : <CaretDownIcon color={colors.text} />}
-                  </Pressable>
+
+                </>)}
+
+                {/* Amount Input Field with Info — the box itself is the hub's
+                    input when inline; validation/presets below always render. */}
+                <View className="w-full gap-[8px]">
+                  {!inlineHubActive && (
+                  <AmountPanel compact={isMobile} className="w-full" focusWithin>
+                    <AmountPanelHeader><AmountPanelLabel>You withdraw</AmountPanelLabel></AmountPanelHeader>
+                    {/* Amount and available balance */}
+                    <View className="flex-row flex-wrap justify-between items-center gap-[12px]">
+                      <View className="flex-1 gap-[4px]">
+                        <AmountInput
+                          compact={isMobile} className="min-w-0" fitToWidth
+                          // nw-keep(platform-css): web-only outline reset + text cursor have no className path (empty on native)
+                          // nw-keep(measured-or-inset): font size shrinks to the measured field width for long figures
+
+
+                          value={amountInputDisplay(amountField.value, amountInputFocused)}
+                          onFocus={() => setAmountInputFocused(true)}
+                          onBlur={() => setAmountInputFocused(false)}
+                          onChangeText={(typed) => {
+                            // A pasted "4,526.50" is "4526.50": separators are display only.
+                            const val = sanitizeAmountInput(amountField.toShares(stripAmountSeparators(typed)), tokenDecimalsForDisplay);
+                            setAmount(val);
+                            setSelectedTab(null);
+                            // Amount is part of the swap-quote key.
+                            invalidateQuoteRequests();
+                            // Typing clears explicit Max intent — a typed amount
+                            // only counts as full when it equals the balance to
+                            // the wei (checked in fullBalanceRequested).
+                            setMaxSelected(false);
+                            setDollarValue(amountDollarLabel(val));
+                            // New selection → fresh consent (codex finding 7).
+                            bumpSelection();
+                          }}
+                          testID="withdraw-amount-input"
+                          // The exact amount the withdrawal prepares (shares for a
+                          // share), for the browser smoke to check against the rate.
+                          {...preparedAmountData(amount)}
+                        />
+                        <AmountMetadata>
+                          {isShareSymbol(selectedToken) ? amountDollarLabel(amount) : dollarValue}
+                        </AmountMetadata>
+                      </View>
+                      {isShareSymbol(selectedToken) ? <BalanceAmount view={balanceDisplay(amount || '0', selectedToken, chainId)} className="text-[12px] text-text-secondary" /> : null}
+                      {amountField.error ? <FieldFeedback>{shareText(amountField.error)}</FieldFeedback> : null}
+                <View className="relative z-[20]">
+                  <AssetSelector symbol={selectedToken} chainId={isSui ? altChainId : chainId}
+                    onPress={() => setTokenDropdownOpen(!tokenDropdownOpen)} accessibilityLabel="Choose withdrawal asset" />
                   {tokenDropdownOpen && (
-                    <View
-                      className="absolute top-[42px] left-0 right-0 z-[100] overflow-hidden rounded-control border border-border bg-menu-background"
+                    <MenuSurface
+                      className="absolute top-[48px] right-0 min-w-[220px] z-[100] overflow-hidden "
                       // nw-keep(platform-css): the shared dropdown shadow (web box-shadow, native elevation)
-                      style={DROPDOWN_SHADOW}
+
                     >
-                      {(isSui ? [altSymbol] : sourceTokens.map((t) => t.symbol)).map((token, idx, arr) => {
+                      {(isSui ? [altSymbol] : sourceTokens.map((t) => t.symbol)).map((token) => {
                         const bal = tokenBalances.get(token);
                         return (
                           <Pressable
                             key={token}
-                            className={`flex-row items-center justify-between px-[16px] py-[10px] ${idx < arr.length - 1 ? 'border-b' : ''} border-b-border-light ${selectedToken === token ? 'bg-primary-soft' : 'bg-transparent'}`}
+                            className={`flex-row items-center justify-between px-[16px] py-[10px] ${selectedToken === token ? 'bg-primary-soft' : 'bg-transparent'}`}
                             onPress={() => {
                               selectWithdrawToken(token, true);
                               setTokenDropdownOpen(false);
@@ -5312,98 +5365,41 @@ export function WithdrawModalProvider({ children }: { children: React.ReactNode 
                             <Text className={`text-text text-[14px] ${selectedToken === token ? 'font-pp-medium' : 'font-pp-regular'}`}>
                               {poolDisplayLabel(token, chainId)}
                             </Text>
-                            <Text className="text-text-secondary font-pp-regular text-[12px]">
-                              {balanceDisplay(bal ? formatUnits(bal.active, withdrawTokenDecimals(token, chainId, isSui)) : '0', token, chainId).text}
-                            </Text>
+                            {spendabilityLoading ? <Skeleton width={72} height={16} accessibilityLabel="Loading shielded balance" /> : <Text className="text-text-secondary font-pp-regular text-[12px]">
+                              <FigureText text={spendabilityError ? '—' : balanceDisplay(bal ? formatUnits(bal.active, withdrawTokenDecimals(token, chainId, isSui)) : '0', token, chainId).text} />
+                            </Text>}
                           </Pressable>
                         );
                       })}
-                    </View>
+                    </MenuSurface>
                   )}
                 </View>
-                </>)}
-
-                {/* Amount Input Field with Info — the box itself is the hub's
-                    input when inline; validation/presets below always render. */}
-                <View className="w-full gap-[8px]">
-                  {!inlineHubActive && (
-                  <View className="w-full border border-border-light rounded-control p-[16px] gap-[10px] bg-card-background">
-                    {/* Top row: amount + info */}
-                    <View className="flex-row justify-between items-end gap-[12px]">
-                      <View className="flex-1 gap-[4px]">
-                        <TextInput
-                          className={`text-[24px] leading-[30px] p-0 m-0 font-pp-regular ${amount ? 'text-text' : 'text-[#999999]'}`}
-                          // nw-keep(platform-css): web-only outline reset + text cursor have no className path (empty on native)
-                          // nw-keep(measured-or-inset): font size shrinks to the measured field width for long figures
-                          style={[WEB_NO_OUTLINE, Platform.OS === 'web' ? { cursor: 'text' } as unknown as TextStyle : {}, { fontSize: fitAmountFontSize(amountInputDisplay(amountField.value, amountInputFocused), amountFieldWidth, 24) }]}
-                          onLayout={(e) => setAmountFieldWidth(Math.round(e.nativeEvent.layout.width))}
-                          value={amountInputDisplay(amountField.value, amountInputFocused)}
-                          onFocus={() => setAmountInputFocused(true)}
-                          onBlur={() => setAmountInputFocused(false)}
-                          placeholder="0"
-                          placeholderTextColor="#999999"
-                          onChangeText={(typed) => {
-                            // A pasted "4,526.50" is "4526.50": separators are display only.
-                            const val = sanitizeAmountInput(amountField.toShares(stripAmountSeparators(typed)), tokenDecimalsForDisplay);
-                            setAmount(val);
-                            setSelectedTab(null);
-                            // Amount is part of the swap-quote key.
-                            invalidateQuoteRequests();
-                            // Typing clears explicit Max intent — a typed amount
-                            // only counts as full when it equals the balance to
-                            // the wei (checked in fullBalanceRequested).
-                            setMaxSelected(false);
-                            setDollarValue(amountDollarLabel(val));
-                            // New selection → fresh consent (codex finding 7).
-                            bumpSelection();
-                          }}
-                          keyboardType="numeric"
-                          testID="withdraw-amount-input"
-                          // The exact amount the withdrawal prepares (shares for a
-                          // share), for the browser smoke to check against the rate.
-                          {...preparedAmountData(amount)}
-                        />
-                        <Text className="text-[14px] text-[#999999] font-pp-regular">
-                          {isShareSymbol(selectedToken) ? amountDollarLabel(amount) : dollarValue}
-                        </Text>
-                      </View>
-                      {isShareSymbol(selectedToken) ? <BalanceAmount view={balanceDisplay(amount || '0', selectedToken, chainId)} className="text-[12px] text-text-secondary" /> : null}
-                      {amountField.error ? <Text className="text-[12px] text-danger">{shareText(amountField.error)}</Text> : null}
-                      <View className="shrink gap-[6px] items-end">
+                    </View>
+                      <View className="w-full gap-[8px] items-end">
                         <View className="flex-row items-center gap-[4px] flex-wrap justify-end">
-                          <Text className="text-[14px] text-[#999999] text-right font-pp-regular">
-                            {spendabilityLoading
-                              ? 'Loading shielded balance…'
-                              : spendabilityError
+                          {spendabilityLoading ? <Skeleton width={120} height={20} accessibilityLabel="Loading shielded balance" /> : <Text className="text-[14px] text-text-secondary text-right font-pp-regular">
+                            {spendabilityError
                                 ? 'Shielded balance unavailable'
                                 : `Available: ${groupThousands(spendableLabel(isSui ? String(displayAvailableNum) : formatUnits(resolveDisplayAvailableWei({ isSwapExit, batchEnabled, spendableWei: currentBalance.active, singleProofCapWei: availableWei }), selectedTokenDecimals), selectedToken, chainId))}`}
-                          </Text>
-                          <ShareCountHint hint={balanceDisplay(isSui ? String(displayAvailableNum) : formatUnits(resolveDisplayAvailableWei({ isSwapExit, batchEnabled, spendableWei: currentBalance.active, singleProofCapWei: availableWei }), selectedTokenDecimals), selectedToken, chainId).hint} />
-                          <ModalInfoIcon color="#999999" />
+                          </Text>}
+                          <ModalInfoIcon color={colors.textSecondary} />
                         </View>
                         <View className="flex-row gap-[2px] flex-wrap justify-end max-w-[188px]">
                           {['25%', '50%', '75%', '100%'].map((tab) => (
-                            <Pressable
+                            <AmountPreset
                               key={tab}
                               // Guard tripped → the 100% tab turns red.
-                              className={`border rounded-control min-w-[40px] px-[6px] py-[4px] items-center justify-center bg-card-background ${
-                                fullWithdrawalTripped && tab === '100%'
-                                  ? 'border-danger'
-                                  : selectedTab === tab
-                                    ? 'border-text'
-                                    : 'border-border-light'
-                              }`}
+                              invalid={fullWithdrawalTripped && tab === '100%'} subdued
                               onPress={() => handleTabPress(tab)}
                               disabled={spendabilityBlocked}
                             >
-                              <Text className={`text-[12px] font-pp-medium ${fullWithdrawalTripped && tab === '100%' ? 'text-danger' : spendabilityBlocked ? 'text-[#B8BBBF]' : 'text-[#4D4D4D]'}`}>
+
                                 {tab}
-                              </Text>
-                            </Pressable>
+
+                            </AmountPreset>
                           ))}
                         </View>
                       </View>
-                    </View>
                     {/* Progress Bar */}
                     <View className="w-full h-[4px] rounded-card flex-row overflow-hidden">
                       {/* nw-keep(measured-or-inset): progress segment flex is a computed spendable/total ratio */}
@@ -5416,25 +5412,25 @@ export function WithdrawModalProvider({ children }: { children: React.ReactNode 
                         notes, matching the home screen); Available above = the
                         current route's per-transaction cap (#214). */}
                     <View className="flex-row justify-between">
-                      <Text className="text-[12px] text-[#4D4D4D] font-pp-regular">
-                        Balance: {spendabilityBlocked ? '—' : groupThousands(spendableLabel(formatUnits(currentBalance.active, selectedTokenDecimals), selectedToken, chainId))}
+                      <Text className="text-[12px] text-text-secondary font-pp-regular">
+                        Balance: <FigureText text={spendabilityLoading ? '…' : spendabilityBlocked ? '—' : groupThousands(spendableLabel(formatUnits(currentBalance.active, selectedTokenDecimals), selectedToken, chainId))} />
                       </Text>
-                      <Text className="text-[12px] text-[#999999] font-pp-regular">
-                        Pending: {spendabilityBlocked ? '—' : groupThousands(balanceDisplay(formatUnits(currentBalance.pending, selectedTokenDecimals), selectedToken, chainId).text)}
+                      <Text className="text-[12px] text-text-secondary font-pp-regular">
+                        Pending: <FigureText text={spendabilityLoading ? '…' : spendabilityBlocked ? '—' : groupThousands(balanceDisplay(formatUnits(currentBalance.pending, selectedTokenDecimals), selectedToken, chainId).text)} />
                       </Text>
                     </View>
                     {spendabilityError ? (
                       <View className="flex-row items-center justify-between gap-[8px]">
-                        <Text className="flex-1 text-[12px] text-danger font-pp-regular">
+                        <FieldFeedback className="flex-1">
                           Couldn&apos;t verify which notes are withdrawable.
-                        </Text>
+                        </FieldFeedback>
                         <Pressable onPress={retryAssociationSetLeaves}>
                           <Text className="text-[12px] underline text-text font-pp-medium">Retry</Text>
                         </Pressable>
                       </View>
                     ) : null}
                     {spendableNum - displayAvailableNum > 1e-9 ? (
-                      <Text className="text-[12px] text-[#999999] font-pp-regular">
+                      <Text className="text-[12px] text-text-secondary font-pp-regular">
                         {isSui
                           ? 'One deposit per withdrawal. Withdraw again for the rest.'
                           : isSwapExit
@@ -5442,84 +5438,56 @@ export function WithdrawModalProvider({ children }: { children: React.ReactNode 
                             : `Up to ${WITHDRAW_MAX_INPUTS} notes per withdrawal proof. Withdraw again for the rest.`}
                       </Text>
                     ) : null}
-                  </View>
+                    <View className="flex-row flex-wrap gap-[8px] items-center">
+                      {(usesNativeWithdrawPresets(selectedToken) ? QUICK_AMOUNTS_NATIVE : QUICK_AMOUNTS_STABLE).map((preset) => {
+                        const outOfReach = !spendabilityBlocked && (amountField.presetExceedsMax(preset)
+                          ?? presetExceedsWithdrawMax(preset, getWithdrawMaxWei(selectedToken, false), selectedTokenDecimals));
+                        return (
+                          <AmountPreset
+                            key={preset}
+                            // nw-keep(data-color): active chip fill is a runtime tint token at 22 (~13%) alpha — no static class value;
+                            // minWidth is runtime so 1- and 3-digit chips render the same box
+
+                            muted={outOfReach}
+                            onPress={() => applyPresetAmount(preset)}
+                            disabled={spendabilityBlocked}
+                          >
+
+                              {isShareSymbol(selectedToken) ? presetChipLabel(compactAmountLabel(preset), amountField.unitLabel) : compactAmountLabel(preset)}
+
+                          </AmountPreset>
+                        );
+                      })}
+                    </View>
+                  </AmountPanel>
                   )}
-                  {/* Quick-amount presets — INLINE mode's presets moved into
-                      the hub card header (2026-08-18 layout), so this row is
-                      full-modal only. */}
-                  {!inlineHubActive && (
-                  <View className="flex-row flex-wrap gap-[8px] mt-[10px] items-center">
-                    {(usesNativeWithdrawPresets(selectedToken) ? QUICK_AMOUNTS_NATIVE : QUICK_AMOUNTS_STABLE).map((preset) => {
-                      const active = isShareSymbol(selectedToken) ? amountField.value === preset : amount === preset;
-                      const outOfReach = !spendabilityBlocked && (amountField.presetExceedsMax(preset)
-                        ?? presetExceedsWithdrawMax(preset, getWithdrawMaxWei(selectedToken, false), selectedTokenDecimals));
-                      return (
-                        <Pressable
-                          key={preset}
-                          // nw-keep(data-color): active chip fill is a runtime tint token at 22 (~13%) alpha — no static class value;
-                          // minWidth is runtime so 1- and 3-digit chips render the same box
-                          style={[{ minWidth: 50 }, active ? { backgroundColor: `${colors.tint}22` } : null]}
-                          className={`items-center px-[12px] py-[6px] rounded-[8px] border ${active ? 'border-tint' : 'border-border-light'} ${active ? '' : 'bg-transparent'} ${outOfReach ? 'opacity-40' : ''}`}
-                          accessibilityState={{ disabled: outOfReach || spendabilityBlocked }}
-                          onPress={() => applyPresetAmount(preset)}
-                          disabled={spendabilityBlocked}
-                        >
-                          <Text className={`text-[13px] font-pp-regular ${active ? 'text-tint' : 'text-text'}`}>
-                            {isShareSymbol(selectedToken) ? presetChipLabel(formatQuickAmount(preset), amountField.unitLabel) : formatQuickAmount(preset)}
-                          </Text>
-                        </Pressable>
-                      );
-                    })}
-                  </View>
-                  )}
-                  {/* Receive side as the OUT card (Uniswap pair, same design
-                      as the Shield tab): the hub's amount card above is what
-                      leaves the pool, this card is what lands in the wallet,
-                      and the arrow chip straddles the seam between the two.
-                      Disabled with the reason when the route isn't live,
-                      rather than disappearing. */}
-                  {inlineHubActive && receiveAsVisible ? (() => {
-                    // The coin, never the share (DEV-428); the hue follows the coin too.
+                  {receiveAsVisible ? (() => {
                     const recvSymbol = displayTokenSymbol(isSwapExit && receiveAsset ? receiveAsset.symbol : shareUnderlyingSymbol);
-                    const recvHue = TokenHues[colorScheme][recvSymbol] ?? TokenHues[colorScheme].ETH;
+                    const usd = (() => {
+                      if (enteredAmount === 0) return 0;
+                      if (isSwapExit && receiveAsset) return swapExitEstimate.status === 'ok'
+                      ? tokenUsd(swapExitEstimate.toAmount, receiveAsset.decimals, feePricing.tokenUsdOf(receiveChainId, receiveAsset.address, receiveAsset.symbol))
+                      : null;
+                      const net = previewNet ?? previewNetEstimate;
+                      const price = selectedIsShare ? priceMap[shareUnderlyingSymbol] || (isStablecoin(shareUnderlyingSymbol) ? 1 : 0) : currentPrice;
+                      return net === 0 ? 0 : net != null && price > 0 ? net * price : null;
+                    })();
                     return (
-                      <>
-                        {/* Bridges the hub gap (12) above and the inline gap
-                            (16) below to the same ~6px seam as the Shield pair. */}
-                        {/* nw-keep(data-color): arrow glyph color is a runtime theme token (vector-icon sink) */}
-                        <PairArrow color={colors.text} icon="globe-outline" marginBottom={-24} />
-                        <View className={`w-full rounded-inner bg-background-secondary ${tight ? 'gap-[6px] px-[16px] py-[12px]' : 'gap-[10px] p-[16px]'}`}>
-                          <View className="flex-row flex-wrap items-center justify-end gap-[8px]">
-                            <Text className="font-pp-sans-medium text-[12px] text-text-muted">Receive publicly on {receiveChainName} as</Text>
-                          </View>
-                          <View className="flex-row items-center justify-between gap-[8px]">
-                            {/* What lands in the wallet: net of fees for a
-                                plain exit; a swap exit shows a live LiFi
-                                estimate ("~", not binding), a dash only while
-                                it loads or when no route answers. */}
-                            <Text className={`min-w-0 flex-1 py-[2px] font-pp-sans-bold ${tight ? 'text-[26px] leading-[32px]' : 'text-[44px] leading-[52px]'} tracking-[-1px] text-text-muted`} numberOfLines={1} testID="withdraw-receive-figure">
-                              {enteredAmount > 0
+                      <PairOutput precedingGap={8}>
+                        <AmountPanel compact={isMobile} output className="w-full">
+                          <AmountPanelHeader>
+                            <AmountPanelLabel>{isSwapExit ? 'Estimated public payout' : 'You receive publicly'}</AmountPanelLabel>
+                          </AmountPanelHeader>
+                          <OutputAmount compact={isMobile} symbol={recvSymbol} figureID="withdraw-receive-figure" equivalentID="withdraw-output-usd"
+                            figure={enteredAmount > 0
                                 ? (isSwapExit
-                                  ? (swapExitEstimateText ?? '—')
-                                  : (previewNet != null ? groupThousands(formatTokenBalanceDown(previewNet, recvSymbol)) : previewNetEstimate != null ? `~${groupThousands(formatTokenBalanceDown(previewNetEstimate, recvSymbol))}` : '—'))
-                                : '0'}
-                            </Text>
-                            <Pressable
+                                  ? (swapExitEstimate.status === 'loading' ? '…' : swapExitEstimate.status === 'none' ? 'Unavailable' : swapExitEstimateText)
+                                  : (previewNet != null ? groupThousands(formatTokenBalanceDown(previewNet, recvSymbol)) : previewNetEstimate != null ? `${groupThousands(formatTokenBalanceDown(previewNetEstimate, recvSymbol))}` : null))
+                                : '0'} loading={enteredAmount > 0 && isSwapExit && swapExitEstimate.status === 'loading'}
+                            usd={usd === 0 ? '$0.00' : usd == null ? null : estimatedUsdLabel(usd)} selector={<AssetSelector expanded={receiveSelectorOpen} borderless={inlineHubActive} recessed symbol={recvSymbol} chainId={receiveChainId}
                               onPress={() => { if (receiveAsAvailable) setReceiveSelectorOpen(true); }}
-                              disabled={!receiveAsAvailable}
-                              accessibilityRole="button"
-                              accessibilityState={{ disabled: !receiveAsAvailable }}
-                              testID="withdraw-receive-as-chip"
-                              className={`flex-row items-center gap-[6px] rounded-pill border px-[10px] py-[5px] ${receiveAsAvailable ? '' : 'opacity-60'}`}
-                              // nw-keep(data-color): pill border/bg follow the receive asset's runtime hue (same as the shield pool pill)
-                              style={{ backgroundColor: recvHue.bg, borderColor: recvHue.fg }}
-                            >
-                              <TokenNetworkIcon symbol={recvSymbol} size={28} badgeSize={16} badgeTestnetLabel={false} chainId={receiveChainId} />
-                              {/* nw-keep(data-color): label colour is the receive asset's runtime hue, same token as the pill border/bg above */}
-                              <Text className="font-pp-sans-semi-bold text-[15px]" style={{ color: recvHue.fg }}>{recvSymbol}</Text>
-                              <CaretDownIcon color={colors.text} />
-                            </Pressable>
-                          </View>
+                              disabled={!receiveAsAvailable} accessibilityLabel={`Receive publicly: ${recvSymbol}`}
+                              testID="withdraw-receive-as-chip" />} />
                           {isSwapExit && receiveAsset && crossChainReceive ? (
                             <Text className="font-pp-sans text-[12px] leading-[17px] text-text-secondary">
                               Exit to {receiveChainName}: {displayTokenSymbol(selectedToken)} → {displayTokenSymbol(receiveAsset.symbol)} bridged via LI.FI. The source transaction is atomic. Delivery on {receiveChainName} follows and can take a few minutes. If the far side cannot complete, LI.FI pays the same recipient address on {receiveChainName}.
@@ -5533,8 +5501,8 @@ export function WithdrawModalProvider({ children }: { children: React.ReactNode 
                               Receiving a different token needs the swap route, which isn&apos;t live on this network yet.
                             </Text>
                           ) : null}
-                        </View>
-                      </>
+                        </AmountPanel>
+                      </PairOutput>
                     );
                   })() : null}
                   {/* Over the per-transaction cap is NOT the same as over your
@@ -5549,7 +5517,7 @@ export function WithdrawModalProvider({ children }: { children: React.ReactNode 
                   {!isSui && !spendabilityBlocked && enteredAmount > 0 && grossLeavingWei > availableWei && !fullBalanceRequested ? (
                     grossLeavingWei <= currentBalance.active ? (
                       <View className="gap-[4px]">
-                        <Text className="text-[12px] text-[#E53935] font-pp-regular">
+                        <FieldFeedback>
                           {isSwapExit
                             ? `One withdraw + swap can spend ${spendableLabel(formatUnits(availableWei, selectedTokenDecimals), selectedToken, chainId)} (up to ${WITHDRAW_MAX_INPUTS} notes per proof). The rest of your ${spendableLabel(formatUnits(currentBalance.active, selectedTokenDecimals), selectedToken, chainId)} balance needs another transaction`
                             : `One withdrawal can spend ${spendableLabel(formatUnits(availableWei, selectedTokenDecimals), selectedToken, chainId)} (up to ${WITHDRAW_MAX_INPUTS} notes per proof). The rest of your ${spendableLabel(formatUnits(currentBalance.active, selectedTokenDecimals), selectedToken, chainId)} balance needs another transaction`}
@@ -5558,7 +5526,7 @@ export function WithdrawModalProvider({ children }: { children: React.ReactNode 
                             : singleProofMaxInputWei > 0n
                               ? `, so enter ${spendableLabel(formatUnits(singleProofMaxInputWei, tokenDecimalsForDisplay), selectedToken, chainId)} now and repeat for the rest.`
                               : '. The relayer fee currently consumes that one-proof cap.'}
-                        </Text>
+                        </FieldFeedback>
                         {singleProofMaxInputWei > 0n ? (
                           <Pressable onPress={() => applyShareAmount(formatUnits(singleProofMaxInputWei, tokenDecimalsForDisplay))}>
                             <Text className="text-[12px] underline text-text font-pp-medium">
@@ -5568,15 +5536,15 @@ export function WithdrawModalProvider({ children }: { children: React.ReactNode 
                         ) : null}
                       </View>
                     ) : (
-                      <Text className="text-[12px] text-[#E53935] font-pp-regular">
+                      <FieldFeedback>
                         {`Amount exceeds your shielded balance (${spendableLabel(formatUnits(currentBalance.active, selectedTokenDecimals), selectedToken, chainId)})`}
-                      </Text>
+                      </FieldFeedback>
                     )
                   ) : null}
                   {isSui && !spendabilityLoading && suiAmountError ? (
-                    <Text className="text-[12px] text-[#E53935] font-pp-regular">
+                    <FieldFeedback>
                       {suiAmountError}
-                    </Text>
+                    </FieldFeedback>
                   ) : null}
                   {/* FullWithdrawalGuard: hard warning + ack at 100% selection. */}
                   {fullWithdrawalTripped && (
@@ -5588,56 +5556,6 @@ export function WithdrawModalProvider({ children }: { children: React.ReactNode 
                   )}
                 </View>
 
-                {/* Receive as (spec C5): pool asset = plain withdrawal
-                    (default); a different token composes a swap into the
-                    exit via the real LiFi route, quoted at Review. Renders
-                    ONLY when intent swaps are live for this chain. */}
-                {receiveAsVisible && !inlineHubActive && (() => {
-                  // The coin, never the share (DEV-428); the hue follows the coin too.
-                  const recvSymbol = displayTokenSymbol(isSwapExit && receiveAsset ? receiveAsset.symbol : shareUnderlyingSymbol);
-                  const recvHue = TokenHues[colorScheme][recvSymbol] ?? TokenHues[colorScheme].ETH;
-                  return (
-                    <View className="w-full gap-[6px]">
-                      <View className="w-full flex-row flex-wrap items-center justify-between gap-[8px]">
-                        <Text className="font-pp-sans text-[12px] text-text-secondary">Receive publicly on {receiveChainName} as</Text>
-                        <Pressable
-                          onPress={() => { if (receiveAsAvailable) setReceiveSelectorOpen(true); }}
-                          disabled={!receiveAsAvailable}
-                          accessibilityRole="button"
-                          accessibilityState={{ disabled: !receiveAsAvailable }}
-                          testID="withdraw-receive-as"
-                          className={`flex-row items-center gap-[6px] rounded-pill border px-[10px] py-[5px] ${receiveAsAvailable ? '' : 'opacity-60'}`}
-                          // nw-keep(data-color): pill border/bg follow the receive asset's runtime hue
-                          style={{ backgroundColor: recvHue.bg, borderColor: recvHue.fg }}
-                        >
-                          <TokenNetworkIcon symbol={recvSymbol} size={16} chainId={receiveChainId} />
-                          {/* nw-keep(data-color): label colour is the receive asset's runtime hue */}
-                          <Text className="font-pp-sans-semi-bold text-[12px]" style={{ color: recvHue.fg }}>{recvSymbol}</Text>
-                          <CaretDownIcon color={colors.text} />
-                        </Pressable>
-                      </View>
-                      {isSwapExit && receiveAsset && enteredAmount > 0 && swapExitEstimateText ? (
-                        <Text className="font-pp-mono text-[12px] text-text-secondary" testID="withdraw-receive-estimate">
-                          {swapExitEstimateText} {displayTokenSymbol(receiveAsset.symbol)} est.
-                        </Text>
-                      ) : null}
-                      {isSwapExit && receiveAsset && crossChainReceive ? (
-                        <Text className="font-pp-sans text-[12px] leading-[17px] text-text-secondary">
-                          Exit to {receiveChainName}: {displayTokenSymbol(selectedToken)} → {displayTokenSymbol(receiveAsset.symbol)} bridged via LI.FI. The source transaction is atomic. Delivery on {receiveChainName} follows and can take a few minutes. If the far side cannot complete, LI.FI pays the same recipient address on {receiveChainName}.
-                        </Text>
-                      ) : isSwapExit && receiveAsset ? (
-                        <Text className="font-pp-sans text-[12px] leading-[17px] text-text-secondary">
-                          Swap on exit: {displayTokenSymbol(selectedToken)} → {displayTokenSymbol(receiveAsset.symbol)}, one atomic transaction via LI.FI. Rate locked at Review.
-                        </Text>
-                      ) : !receiveAsAvailable ? (
-                        <Text className="font-pp-sans text-[12px] leading-[17px] text-text-secondary">
-                          Receiving a different token needs the swap route, which isn&apos;t live on this network yet.
-                        </Text>
-                      ) : null}
-                    </View>
-                  );
-                })()}
-
                 {/* Target Address Input */}
                 <View className="w-full gap-[4px]">
                   {/* Previous recipients + saved names, from this device only (components/contacts). */}
@@ -5648,30 +5566,27 @@ export function WithdrawModalProvider({ children }: { children: React.ReactNode 
                     testID="withdraw-recipient"
                   >
                     {(bind) => (
-                  <View className={`w-full h-[40px] flex-row items-center rounded-control border px-[16px] py-[12px] gap-[12px] bg-card-background ${targetError ? 'border-[#E53935]' : 'border-border'}`}>
-                    <TextInput
+                  <FieldSurface action invalid={!!(targetError)} className="w-full flex-row items-center px-[16px] gap-[12px]">
+                    <RecipientField
                       {...bind}
-                      className={`text-[14px] flex-1 p-0 m-0 font-pp-regular ${targetInput ? 'text-text' : 'text-[#999999]'}`}
+                      embedded invalid={!!targetError}
                       // nw-keep(platform-css): web-only outline reset + text cursor have no className path (empty on native)
-                      style={[WEB_NO_OUTLINE, Platform.OS === 'web' ? { cursor: 'text' } as unknown as TextStyle : {}]}
+
                       value={targetInput}
-                      placeholder={isStellar ? "Enter recipient Stellar address (G…)" : "Enter recipient 0x address"}
-                      placeholderTextColor="#999999"
+                      placeholder={isStellar ? "Recipient Stellar address (G…)" : "Recipient 0x address"}
                       onChangeText={handleTargetInputChange}
-                      autoCapitalize="none"
-                      autoCorrect={false}
                       testID="withdraw-recipient-input"
                     />
-                  </View>
+                  </FieldSurface>
                     )}
                   </AddressAutocomplete>
                   {targetError ? (
-                    <Text className="text-[12px] text-[#E53935] font-pp-regular">
+                    <FieldFeedback>
                       {targetError}
-                    </Text>
+                    </FieldFeedback>
                   ) : null}
                   {!targetError && targetHelperText ? (
-                    <Text className="text-[12px] text-[#737373] font-pp-regular">
+                    <Text className="text-[12px] text-text-secondary font-pp-regular">
                       {targetHelperText}
                     </Text>
                   ) : null}
@@ -5706,7 +5621,7 @@ export function WithdrawModalProvider({ children }: { children: React.ReactNode 
                     <Text className="text-[14px] text-text font-pp-medium">
                       Receive some Gas Token
                     </Text>
-                    <ModalInfoIcon color="#4D4D4D" />
+                    <ModalInfoIcon color={colors.textSecondary} />
                   </Pressable>
                 )}
 
@@ -5721,32 +5636,32 @@ export function WithdrawModalProvider({ children }: { children: React.ReactNode 
                     of showing a checkbox whose state would lie. */}
                 {!isSui && !isSwapExit && !batchPlan ? (
                   maxGrossIntent ? (
-                    <Text className="text-[11px] text-[#737373] font-pp-regular">
+                    <Text className="text-[11px] text-text-secondary font-pp-regular">
                       {fullBalanceIntent ? 'Full balance' : 'One-transaction maximum'}: the relayer fee comes out of the withdrawn amount.
                     </Text>
                   ) : (
                     <View className="w-full gap-[3px]">
                       <View className="w-full flex-row items-center gap-[6px]">
                       <Pressable
-                        className={`${tight ? 'shrink' : 'flex-1'} flex-row items-center gap-[6px]`}
+                        className={`${isMobile ? 'shrink' : 'flex-1'} flex-row items-center gap-[6px]`}
                         onPress={handleReceiveExactToggle}
                         testID="withdraw-receive-exact"
                       >
                         <CheckboxIcon checked={receiveExact} color={colors.textMuted} />
-                        <Text className={`${tight ? '' : 'flex-1 '}text-[14px] text-text font-pp-medium`}>
+                        <Text className={`${isMobile ? '' : 'flex-1 '}text-[14px] text-text font-pp-medium`}>
                           Recipient receives the exact amount
                         </Text>
                       </Pressable>
                         {/* Phone web: the fee line folds into a hint so the CTA stays above the fold.
                             A sibling of the checkbox, so a tap on it never toggles the setting. */}
-                        {tight && (
+                        {isMobile && (
                           <HoverHint hint={receiveExactExplanation} wrap testID="withdraw-receive-exact-hint">
                             {/* nw-keep(data-color): glyph colour is a runtime theme token (vector-icon sink) */}
-                            <Ionicons name="information-circle-outline" size={14} color={colors.textMuted} accessibilityLabel="About the relayer fee" />
+                            <AppIcon name="info-circle-filled" size={16} color={colors.textSecondary} accessibilityLabel="About the relayer fee" />
                           </HoverHint>
                         )}
                       </View>
-                      {!tight && <Text className="text-[11px] leading-[15px] text-text-secondary font-pp-regular">
+                      {!isMobile && <Text className="text-[11px] leading-[15px] text-text-secondary font-pp-regular">
                         {/* Name the ONE fee a withdrawal pays. The vetting fee
                             is charged by the Entrypoint on the way IN
                             (Entrypoint.sol applies vettingFeeBPS on deposit
@@ -5765,20 +5680,18 @@ export function WithdrawModalProvider({ children }: { children: React.ReactNode 
                 {/* Withdraw Button — inline: pinned to the zone bottom so
                     every tab's CTA sits at the same Y. */}
                 {/* nw-keep(measured-or-inset): auto top margin is what pins every tab's CTA to the same Y in the hub zone */}
-                <View className="w-full items-center" style={inlineHubActive ? { marginTop: 'auto', marginBottom: 3 } : undefined}>
-                  <Pressable
-                    className={inlineHubActive
-                      ? `w-full items-center rounded-inner py-[16px] bg-button-primary ${withdrawCtaDisabled ? 'opacity-50' : 'active:bg-button-primary-pressed'}`
-                      : `border rounded-control px-[20px] py-[10px] items-center justify-center border-[#B8BBBF] bg-card-background ${withdrawCtaDisabled ? 'opacity-50' : 'opacity-100'}`}
+                <OperationActions inline={inlineHubActive} className="w-full items-center" style={inlineHubActive ? { marginTop: 'auto', marginBottom: 3 } : undefined}>
+                  <ActionButton
+                    className="w-full"
                     onPress={handleReviewWithdrawal}
                     accessibilityRole="button"
                     disabled={withdrawCtaDisabled}
                   >
-                    <Text className={inlineHubActive ? 'font-pp-sans-semi-bold text-[16px] tracking-[0.1px] text-button-primary-text' : 'text-[14px] text-text font-pp-medium'}>
-                      {(isQuoteLoading || isSwapQuoting) ? 'Fetching Quote...' : 'Withdraw'}
-                    </Text>
-                  </Pressable>
-                </View>
+
+                      {(isQuoteLoading || isSwapQuoting) ? 'Fetching Quote...' : !(enteredAmount > 0) ? 'Enter an amount' : 'Withdraw'}
+
+                  </ActionButton>
+                </OperationActions>
 
                 {/* DEV-367: the "Your anonymity set: 3381" line used to sit
                     here. Removed on Mike's call. It stated a privacy claim as a
@@ -5790,148 +5703,105 @@ export function WithdrawModalProvider({ children }: { children: React.ReactNode 
               </>
             )}
 
-            {step === 'review' && inlineHubActive && (() => {
-              /* Compact inline review — the activity-row idiom (icon well,
-                 two lines, right-aligned figures) instead of the modal's tall
-                 column, so the review fits the hub zone without growing it. */
-              const hue = TokenHues[colorScheme][(swapSnapshot ? swapReviewInputSymbol : selectedToken).toUpperCase()] ?? TokenHues[colorScheme].ETH;
-              const outSym = swapSnapshot ? swapSnapshot.outputToken.symbol : shareUnderlyingSymbol;
-              const outHue = TokenHues[colorScheme][outSym.toUpperCase()] ?? TokenHues[colorScheme].ETH;
-              const grossNum = swapSnapshot ? swapReviewGrossNum : reviewGross;
-              const grossUsd = grossNum === null ? null : balanceDisplay(swapSnapshot ? formatUnits(swapSnapshot.grossWei, swapSnapshot.inputToken.decimals) : String(reviewGross), swapSnapshot ? swapReviewInputSymbol : selectedToken, swapSnapshot?.poolChainId ?? chainId).usd;
-              const netLabel = swapSnapshot
-                ? `~${balanceDisplay(swapSnapshot.display.estimatedOutput, outSym, swapSnapshot.destinationChainId).text}`
-                : reviewNetLabel;
-              const netUsd = swapSnapshot
-                ? (parseFloat(swapSnapshot.display.estimatedOutput) || 0) * (priceMap[outSym] || 0)
-                : reviewNetUsd;
+            {step === 'review' && !inlineHubActive && <ModalTitle>Review the Withdrawal</ModalTitle>}
+            {step === 'review' && (() => {
+              const gross = swapSnapshot
+                ? balanceDisplay(formatUnits(swapSnapshot.grossWei, swapSnapshot.inputToken.decimals), swapReviewInputSymbol, swapSnapshot.poolChainId)
+                : reviewGross === null ? null : balanceDisplay(reviewGross, selectedToken, chainId);
+              const output = swapSnapshot
+                ? balanceDisplay(swapSnapshot.display.estimatedOutput, swapSnapshot.outputToken.symbol, swapSnapshot.destinationChainId)
+                : null;
+              const netUsd = output ? (output.loading ? null : output.usd) : reviewNetUsd;
+              const grossLabel = !inlineHubActive && !isStellar && !swapSnapshot ? 'You withdraw (estimated)' : 'You withdraw';
+              const poolDetails = (
+                <Text className="font-pp-sans text-[14px] leading-[20px] text-text-secondary">
+                  {gross && !gross.loading ? `${formatUsdBalance(gross.usd)} · ` : ''}{poolName}
+                </Text>
+              );
+              const received = (
+                <OperationSummary label={output ? 'Recipient gets (estimated)' : 'You receive'} amount={groupThousands(output ? output.text : reviewNetLabel)}>
+                  {netUsd != null && <AmountMetadata>{formatUsdBalance(netUsd)}</AmountMetadata>}
+                  {!output && !inlineHubActive && <>
+                    <AmountMetadata>{grossLabel}: {gross ? groupThousands(gross.text) : 'Estimate unavailable'}</AmountMetadata>
+                    {poolDetails}
+                  </>}
+                  {inlineHubActive && reviewDestinationName && <Text className="font-pp-sans text-[14px] leading-[20px] text-text-secondary">
+                    Bridged via LI.FI. If the far side cannot complete, it pays this address on {reviewDestinationName}.
+                  </Text>}
+                </OperationSummary>
+              );
+              if (!output) return received;
               return (
+                <View className="w-full">
+                  <OperationSummary input label={grossLabel} amount={gross ? groupThousands(gross.text) : 'Estimate unavailable'}>
+                    {poolDetails}
+                  </OperationSummary>
+                  <PairOutput>{received}</PairOutput>
+                </View>
+              );
+            })()}
+            {step === 'review' && inlineHubActive && (
               <>
-                <View className="w-full rounded-inner bg-background-secondary px-[14px]">
-                  {/* What leaves the pool */}
-                  <View className="flex-row items-center gap-[10px] py-[11px]">
-                    {/* nw-keep(data-color): icon-well bg + glyph are the runtime per-asset hue */}
-                    <View className="h-[32px] w-[32px] items-center justify-center rounded-full" style={{ backgroundColor: hue.bg }}>
-                      <Ionicons name="arrow-up-circle" size={16} color={hue.fg} />
+                <SummaryDetails>
+                  <SummaryRow label="Recipient">
+                    <View className="min-w-0 shrink flex-row items-center gap-[6px]">
+                      <Text className="shrink font-pp-sans-medium text-[14px] text-text">{reviewRecipientDisplay}{reviewDestinationName ? ` on ${reviewDestinationName}` : ''}</Text>
+                      {reviewRecipientFull ? <CopyIconButton value={reviewRecipientFull} /> : null}
                     </View>
-                    <View className="flex-1 gap-[1px]">
-                      <Text className="font-pp-sans-medium text-[13px] text-text" numberOfLines={1}>Unshielding</Text>
-                      <Text className="font-pp-sans text-[11.5px] text-text-muted" numberOfLines={1}>
-                        {poolName} · {remainingAmount === null ? 'Estimate unavailable' : `${groupThousands(balanceDisplay(batchPlan ? 0 : remainingAmount, selectedToken, chainId).text)} left after`}
-                      </Text>
-                    </View>
-                    <View className="items-end gap-[1px]">
-                      <Text className="font-pp-mono text-[13px] text-text">{grossNum === null ? 'Estimate unavailable' : groupThousands(balanceDisplay(swapSnapshot ? formatUnits(swapSnapshot.grossWei, swapSnapshot.inputToken.decimals) : String(grossNum), swapSnapshot ? swapReviewInputSymbol : selectedToken, swapSnapshot?.poolChainId ?? chainId).text)}</Text>
-                      {grossUsd !== null && <Text className="font-pp-sans text-[11.5px] text-text-muted">{formatUsdBalance(grossUsd)}</Text>}
-                    </View>
-                  </View>
-                  <View className="h-[1px] self-stretch bg-border-light" />
-                  {/* What the recipient gets */}
-                  <View className="flex-row items-center gap-[10px] py-[11px]">
-                    {/* nw-keep(data-color): icon-well bg + glyph are the runtime per-asset hue */}
-                    <View className="h-[32px] w-[32px] items-center justify-center rounded-full" style={{ backgroundColor: outHue.bg }}>
-                      <Ionicons name="arrow-down-circle" size={16} color={outHue.fg} />
-                    </View>
-                    <View className="flex-1 gap-[1px]">
-                      <Text className="font-pp-sans-medium text-[13px] text-text" numberOfLines={1}>
-                        {swapSnapshot ? 'Recipient gets (est.)' : 'You receive'}
-                      </Text>
-                      <Text className="font-pp-sans text-[11.5px] text-text-muted" numberOfLines={1}>
-                        to {reviewRecipientDisplay}{reviewDestinationName ? ` on ${reviewDestinationName}` : ''}{reviewRecipientFull ? <CopyIconButton value={reviewRecipientFull} /> : null}
-                      </Text>
-                      {reviewDestinationName && (
-                        <Text className="font-pp-sans text-[11.5px] text-text-muted">
-                          Bridged via LI.FI. If the far side cannot complete, it pays this address on {reviewDestinationName}.
-                        </Text>
-                      )}
-                    </View>
-                    <View className="items-end gap-[1px]">
-                      <Text className="font-pp-mono text-[13px] text-text">{groupThousands(netLabel)}</Text>
-                      {netUsd != null ? <Text className="font-pp-sans text-[11.5px] text-text-muted">{formatUsdBalance(netUsd)}</Text> : null}
-                    </View>
-                  </View>
-                  <View className="h-[1px] self-stretch bg-border-light" />
-                  {/* Fee, relayer and quote countdown. */}
-                  {isStellar ? (
-                    <View className="flex-row flex-wrap items-center justify-between gap-[6px] py-[9px]">
-                      <Text className="font-pp-sans text-[11.5px] text-text-muted">
-                        Relayer fee: {stellarFeeWei === null ? 'Estimate unavailable' : `${formatUnits(stellarFeeWei, altDecimals)} XLM`}
-                      </Text>
-                      <Text className="font-pp-sans-medium text-[11.5px] text-warning">Quote expires in {countdown}s</Text>
-                    </View>
-                  ) : (
-                  <View className="flex-row flex-wrap items-center justify-between gap-[6px] py-[9px]">
-                    <Text className="font-pp-sans text-[11.5px] text-text-muted">
-                      Relayer fee {reviewFee === null ? 'Estimate unavailable' : <>{groupThousands(swapSnapshot ? `${balanceDisplay(swapSnapshot.display.relayerFee, swapReviewInputSymbol, swapSnapshot.poolChainId).text}` : (batchPlan || isStellar) ? `${balanceDisplay(reviewFee, selectedToken, chainId).text}` : balanceDisplay(resolvedFee.text.split(' ')[0], resolvedFee.symbol, chainId).text)} (~${groupThousands(balanceDisplay(swapSnapshot ? swapSnapshot.display.relayerFee : String(reviewFee), swapSnapshot ? swapReviewInputSymbol : (batchPlan || isStellar) ? selectedToken : resolvedFee.symbol, swapSnapshot?.poolChainId ?? chainId).usd.toFixed(2))})</>}
+                  </SummaryRow>
+                  <SummaryRow label="Relayer fee">
+                    <Text className="font-pp-sans text-[14px] text-text">
+                      {isStellar ? (stellarFeeWei === null ? 'Estimate unavailable' : `${formatUnits(stellarFeeWei, altDecimals)} XLM`) : reviewFee === null ? 'Estimate unavailable' : <>{groupThousands(swapSnapshot ? `${balanceDisplay(swapSnapshot.display.relayerFee, swapReviewInputSymbol, swapSnapshot.poolChainId).text}` : (batchPlan || isStellar) ? `${balanceDisplay(reviewFee, selectedToken, chainId).text}` : balanceDisplay(resolvedFee.text.split(' ')[0], resolvedFee.symbol, chainId).text)} (${groupThousands(balanceDisplay(swapSnapshot ? swapSnapshot.display.relayerFee : String(reviewFee), swapSnapshot ? swapReviewInputSymbol : (batchPlan || isStellar) ? selectedToken : resolvedFee.symbol, swapSnapshot?.poolChainId ?? chainId).usd.toFixed(2))})</>}
                     </Text>
-                    <View className="flex-row items-center gap-[10px]">
-                      <Pressable className="flex-row items-center gap-[3px]" onPress={() => setRelayerSelectorOpen((v) => !v)}>
-                        <Text className="font-pp-sans text-[11.5px] text-text-secondary">{selectedRelayer.name}</Text>
-                        {/* nw-keep(data-color): caret color is a theme token into the vector-icon sink */}
-                        <Ionicons name={relayerSelectorOpen ? 'chevron-up' : 'chevron-down'} size={11} color={colors.textSecondary} />
-                      </Pressable>
-                      {!isSui && (
-                        <Text className="font-pp-sans-medium text-[11.5px] text-warning">Quote expires in {countdown}s</Text>
-                      )}
-                    </View>
-                  </View>
-                  )}
+                  </SummaryRow>
+                  {!isStellar && <SummaryRow label="Relayer">
+                    <Pressable accessibilityRole="button" accessibilityState={{ expanded: relayerSelectorOpen }}
+                      className="flex-row items-center gap-[4px]" onPress={() => setRelayerSelectorOpen(v => !v)}>
+                      <Text className="font-pp-sans-medium text-[14px] text-text">{selectedRelayer.name}</Text>
+                      {/* nw-keep(data-color): vector icon uses the current theme token */}
+                      <AppIcon name={relayerSelectorOpen ? 'chevron-up' : 'chevron-down'} size={14} color={colors.textSecondary} />
+                    </Pressable>
+                  </SummaryRow>}
+                  {!isSui && <SummaryRow label="Quote expires">
+                    <Text className="font-pp-sans-medium text-[14px] text-text">in {countdown}s</Text>
+                  </SummaryRow>}
                   {withdrawFeeBreakdown && withdrawFeeBreakdown.level !== 'none' && (
                     <View className="pb-[9px]">
                       <FeeWarning breakdown={withdrawFeeBreakdown} testID="withdraw-fee-warning" />
                     </View>
                   )}
                   {gasTopUp && (
-                    <Text className="pb-[9px] font-pp-sans text-[11.5px] text-text-muted" testID="withdraw-gas-top-up">
-                      Includes {gasTopUp.amountText}{gasTopUp.usdText ? ` (~${gasTopUp.usdText})` : ''} sent to your wallet for gas
+                    <Text className="pb-[9px] font-pp-sans text-[14px] text-text-muted" testID="withdraw-gas-top-up">
+                      Includes {gasTopUp.amountText}{gasTopUp.usdText ? ` (${gasTopUp.usdText})` : ''} sent to your wallet for gas
                     </Text>
                   )}
                   {coldStartClaim && (
-                    <View className="flex-row items-start gap-[8px] rounded-[8px] border border-border-light bg-background-secondary px-[10px] py-[8px]">
+                    <View className="flex-row items-start gap-[8px] rounded-control border border-border-light bg-background-secondary px-[10px] py-[8px]">
                       {/* nw-keep(data-color): bolt glyph tint token (vector-icon color prop) */}
-                      <Ionicons name="flash-outline" size={13} color={colors.tint} />
-                      <Text className="flex-1 font-pp-sans text-[11px] leading-[16px] text-text-secondary">
+                      <AppIcon name="bolt" size={13} color={colors.tint} />
+                      <Text className="flex-1 font-pp-sans text-[13px] leading-[16px] text-text-secondary">
                         {reviewFee === null ? 'Estimate unavailable' : describeRelayedClaim((batchPlan || isStellar) ? `${balanceDisplay(reviewFee, selectedToken, chainId).text}` : balanceDisplay(resolvedFee.text.split(' ')[0], resolvedFee.symbol, chainId).text)}
                       </Text>
                     </View>
                   )}
                   {relayerSelectorOpen && (
-                    <View className="mb-[10px] overflow-hidden rounded-[8px] border border-border-light bg-card-background">
-                      {WITHDRAW_RELAYERS.map((r) => {
-                        const isSel = r.id === selectedRelayerId;
-                        return (
-                          <Pressable
-                            key={r.id}
-                            disabled={!r.available}
-                            onPress={() => {
-                              if (!r.available) return;
-                              setSelectedRelayerId(r.id);
-                              setRelayerSelectorOpen(false);
-                            }}
-                            className={`flex-row items-center gap-[8px] px-[12px] py-[9px] ${r.available ? 'opacity-100' : 'opacity-50'} ${isSel ? 'bg-primary-soft' : 'bg-transparent'}`}
-                          >
-                            <Text className="flex-1 text-text font-pp-regular text-[12.5px]">{r.name}</Text>
-                            {/* nw-keep(data-color): tint token into the vector-icon sink */}
-                            {isSel && r.available ? <Ionicons name="checkmark" size={14} color={colors.tint} /> : null}
-                            {!r.available ? <Text className="text-[#808080] font-pp-regular text-[11px]">soon</Text> : null}
-                          </Pressable>
-                        );
-                      })}
+                    <View className="mb-[10px] overflow-hidden rounded-control border border-border-light bg-card-background">
+                      <RelayerOptions selectedId={selectedRelayerId} onSelect={id => { setSelectedRelayerId(id); setRelayerSelectorOpen(false); }} />
                     </View>
                   )}
-                </View>
+                </SummaryDetails>
 
                 {/* Special-case withdrawal disclosures. */}
                 {batchPlan ? (
-                  <Text className="text-[11px] text-[#737373] font-pp-regular">
+                  <Text className="text-[13px] text-text-secondary font-pp-regular">
                     Full withdrawal: {batchPlan.groupCount} proofs, 1 transaction.
                   </Text>
                 ) : swapSnapshot ? (
-                  <Text className="text-[11px] text-[#737373] font-pp-regular">
+                  <Text className="text-[13px] text-text-secondary font-pp-regular">
                     Withdraw + swap. The relayer fee comes out of the entered amount before the swap.
                   </Text>
                 ) : !isStellar && maxGrossIntent ? (
-                  <Text className="text-[11px] text-[#737373] font-pp-regular">
+                  <Text className="text-[13px] text-text-secondary font-pp-regular">
                     {fullBalanceIntent ? 'Full balance' : 'One-transaction maximum'}: the relayer fee comes out of the withdrawn amount.
                   </Text>
                 ) : null}
@@ -5944,124 +5814,62 @@ export function WithdrawModalProvider({ children }: { children: React.ReactNode 
                     Confirm used to stay live beside an impossible quote (codex on 8a2b5e6). */}
                 {!swapSnapshot && feeRefusal ? (
                   <View className="gap-[4px] rounded-inner border border-danger bg-warning-bg px-[12px] py-[10px]">
-                    <Text className="text-[12px] leading-[17px] text-danger font-pp-regular">
+                    <FieldFeedback>
                       {feeRefusal}
-                    </Text>
+                    </FieldFeedback>
                   </View>
                 ) : null}
                 {/* nw-keep(measured-or-inset): same CTA pinning as the inline variant above */}
-                <View className="w-full flex-row gap-[12px]" style={{ marginTop: 'auto', marginBottom: 3 }}>
-                  <Pressable
-                    className="flex-1 h-[44px] border rounded-control items-center justify-center border-[#B8BBBF] bg-card-background"
+                <OperationActions inline={inlineHubActive} className="w-full flex-row gap-[12px]" style={{ marginTop: 'auto', marginBottom: 3 }}>
+                  <SecondaryButton
                     onPress={handleBackToInput}
                     accessibilityRole="button"
                     testID="withdraw-review-back"
                   >
-                    <Text className="text-[14px] text-text font-pp-medium">
+
                       Back
-                    </Text>
-                  </Pressable>
-                  <Pressable
-                    className={`flex-1 h-[44px] rounded-control items-center justify-center bg-button-primary active:bg-button-primary-pressed ${!swapSnapshot && feeRefusal ? 'opacity-50' : ''}`}
+
+                  </SecondaryButton>
+                  <ActionButton
+                    className="flex-1 !px-[8px]"
                     onPress={handleConfirm}
                     disabled={!swapSnapshot && !!feeRefusal}
                     accessibilityRole="button"
                   >
-                    <Text className="text-[14px] text-button-primary-text font-pp-medium">
+
                       Confirm Withdrawal
-                    </Text>
-                  </Pressable>
-                </View>
+
+                  </ActionButton>
+                </OperationActions>
               </>
-              );
-            })()}
+            )}
 
             {step === 'review' && !inlineHubActive && (
               <>
-                {/* Title */}
-                <Text className="text-[24px] text-center w-full text-text font-pp-sans-bold">
-                  Review the Withdrawal
-                </Text>
-
-                {/* Two-Column Summary */}
-                <View className="w-full flex-row items-center justify-center border-b border-b-border-light pb-[16px] gap-[20px]">
-                  {/* Left: Total Withdrawn */}
-                  <View className="flex-1 items-center gap-[4px]">
-                    <Text className="text-[14px] text-center text-text font-pp-regular">
-                      Total Withdrawn
-                    </Text>
-                    <Text className="text-text">
-                      <Text className="text-[20px] font-pp-regular">{reviewGross === null || isStellar ? '' : '~'}</Text>
-                      <Text className="text-[20px] font-pp-bold">
-                        {swapSnapshot
-                          ? `${balanceDisplay(formatUnits(swapSnapshot.grossWei, swapSnapshot.inputToken.decimals), swapReviewInputSymbol, swapSnapshot.poolChainId).text}`
-                          : reviewGross === null ? 'Estimate unavailable' : balanceDisplay(reviewGross, selectedToken, chainId).text}
-                      </Text>
-                    </Text>
-                    {reviewGross !== null && <Text className="text-[14px] text-text font-pp-regular">
-                      {formatUsdBalance(balanceDisplay(swapSnapshot ? formatUnits(swapSnapshot.grossWei, swapSnapshot.inputToken.decimals) : String(reviewGross), swapSnapshot ? swapReviewInputSymbol : selectedToken, swapSnapshot?.poolChainId ?? chainId).usd)}
-                    </Text>}
-                  </View>
-                  {/* Vertical Divider */}
-                  <View className="w-[1px] self-stretch bg-border-light" />
-                  {/* Right: Total Received (net to recipient). Swap exit:
-                      the recipient gets the OUTPUT token. Show LiFi's
-                      estimate with an honest "(est.)" label. */}
-                  <View className="flex-1 items-center gap-[4px]">
-                    <Text className="text-[14px] text-center text-text font-pp-regular">
-                      {swapSnapshot ? 'Recipient Gets (est.)' : 'Total Received'}
-                    </Text>
-                    {swapSnapshot ? (
-                      <Text className="text-text">
-                        <Text className="text-[20px] font-pp-regular">~</Text>
-                        <Text className="text-[20px] font-pp-bold">
-                          {balanceDisplay(swapSnapshot.display.estimatedOutput, swapSnapshot.outputToken.symbol, swapSnapshot.destinationChainId).text}
-                        </Text>
-                      </Text>
-                    ) : (
-                      <Text className="text-[20px] text-text font-pp-bold">
-                        {reviewNetLabel}
-                      </Text>
-                    )}
-                    {(() => {
-                      const usd = swapSnapshot
-                        ? (parseFloat(swapSnapshot.display.estimatedOutput) || 0) * (priceMap[swapSnapshot.outputToken.symbol] || 0)
-                        : reviewNetUsd;
-                      return usd != null ? (
-                        <Text className="text-[14px] text-text font-pp-regular">
-                          {formatUsdBalance(usd)}
-                        </Text>
-                      ) : null;
-                    })()}
-                  </View>
-                </View>
-
                 {/* Special-case withdrawal disclosures. */}
                 {batchPlan ? (
-                  <Text className="text-[11px] text-[#737373] font-pp-regular">
+                  <Text className="text-[11px] text-text-secondary font-pp-regular">
                     Full withdrawal: {batchPlan.groupCount} proofs, 1 transaction.
                   </Text>
                 ) : swapSnapshot ? (
-                  <Text className="text-[11px] text-[#737373] font-pp-regular">
+                  <Text className="text-[11px] text-text-secondary font-pp-regular">
                     Withdraw + swap. The relayer fee comes out of the entered amount before the swap.
                   </Text>
                 ) : !isStellar && maxGrossIntent ? (
-                  <Text className="text-[11px] text-[#737373] font-pp-regular">
+                  <Text className="text-[11px] text-text-secondary font-pp-regular">
                     {fullBalanceIntent ? 'Full balance' : 'One-transaction maximum'}: the relayer fee comes out of the withdrawn amount.
                   </Text>
                 ) : null}
 
-                {/* Transaction Details */}
-                <View className="w-full">
-                  <Text className="text-[16px] leading-[24px]">
-                    <Text className="text-[16px] text-[#737373] font-pp-bold">To: </Text>
-                    <Text className="text-[14px] text-[#808080] font-pp-regular">
-                      {reviewRecipientDisplay}{reviewDestinationName ? ` on ${reviewDestinationName}` : ''}
-                    </Text>
-                    {reviewRecipientFull ? <CopyIconButton value={reviewRecipientFull} /> : null}
-                  </Text>
+                <View className="w-full gap-[6px]">
+                  <SummaryRow label="To">
+                    <View className="flex-row items-center gap-[6px]">
+                      <DialogText weight="medium">{reviewRecipientDisplay}{reviewDestinationName ? ` on ${reviewDestinationName}` : ''}</DialogText>
+                      {reviewRecipientFull ? <CopyIconButton value={reviewRecipientFull} /> : null}
+                    </View>
+                  </SummaryRow>
                   {reviewDestinationName && (
-                    <Text className="text-[12px] leading-[17px] text-[#808080] font-pp-regular">
+                    <Text className="text-[12px] leading-[17px] text-text-secondary font-pp-regular">
                       Delivered on {reviewDestinationName} via LI.FI, after this chain&apos;s transaction confirms. If the far side cannot complete, it pays this address on {reviewDestinationName}.
                     </Text>
                   )}
@@ -6069,115 +5877,85 @@ export function WithdrawModalProvider({ children }: { children: React.ReactNode 
 
                 {/* DEV-233: relayer selector (replaces the old static Fees Collector line) */}
                 <View className="w-full z-[30]">
-                  <View className="flex-row items-center flex-wrap">
-                    <Text className="text-[16px] text-[#737373] font-pp-bold">Relayer: </Text>
+                  <SummaryRow label="Relayer">
                     <Pressable
                       className="flex-row items-center gap-[6px]"
                       onPress={() => setRelayerSelectorOpen((v) => !v)}
                     >
-                      <Text className="text-[14px] text-[#808080] font-pp-regular">
+                      <Text className="text-[14px] text-text-secondary font-pp-regular">
                         {selectedRelayer.name}
                       </Text>
                       {relayerSelectorOpen ? <CaretUpIcon color={colors.text} /> : <CaretDownIcon color={colors.text} />}
                     </Pressable>
-                  </View>
+                  </SummaryRow>
                   {relayerSelectorOpen && (
-                    <View className="mt-[6px] border border-border-light rounded-[8px] overflow-hidden bg-card-background">
-                      {WITHDRAW_RELAYERS.map((r) => {
-                        const isSel = r.id === selectedRelayerId;
-                        return (
-                          <Pressable
-                            key={r.id}
-                            disabled={!r.available}
-                            onPress={() => {
-                              if (!r.available) return;
-                              setSelectedRelayerId(r.id);
-                              setRelayerSelectorOpen(false);
-                            }}
-                            className={`flex-row items-center gap-[8px] px-[12px] py-[10px] ${r.available ? 'opacity-100' : 'opacity-50'} ${isSel ? 'bg-primary-soft' : 'bg-transparent'}`}
-                          >
-                            <Text className="flex-1 text-text font-pp-regular text-[13px]">
-                              {r.name}
-                            </Text>
-                            {/* nw-keep(data-color): tint token into the vector-icon sink */}
-                            {isSel && r.available ? <Ionicons name="checkmark" size={14} color={colors.tint} /> : null}
-                            {!r.available ? (
-                              <Text className="text-[#808080] font-pp-regular text-[11px]">soon</Text>
-                            ) : null}
-                          </Pressable>
-                        );
-                      })}
+                    <View className="mt-[6px] border border-border-light rounded-control overflow-hidden bg-card-background">
+                      <RelayerOptions selectedId={selectedRelayerId} onSelect={id => { setSelectedRelayerId(id); setRelayerSelectorOpen(false); }} />
                     </View>
                   )}
                 </View>
 
-                {/* Fees & Expiry */}
-                {/* Fees & Expiry (EVM relayer quote only — Sui has no fee commitment) */}
                 {!isSui && (
-                  <View className="w-full">
-                    <Text className="text-[16px] leading-[24px]">
-                      <Text className="text-[16px] text-[#737373] font-pp-bold">Quote expires </Text>
-                      <Text className="text-[16px] text-[#F4B740] font-pp-bold">in {countdown}s</Text>
-                    </Text>
-                  </View>
+                  <SummaryRow label="Quote expires">
+                    <DialogText weight="medium">in {countdown}s</DialogText>
+                  </SummaryRow>
                 )}
 
-                {/* Cost Breakdown Box */}
-                <View className="w-full border border-border-light p-[16px] gap-[8px] bg-card-background">
+                <View className="w-full gap-[8px]">
                   {/* Relayer-fee header row. Swap exit: every figure comes from
                       the validated quote snapshot (services/intent-swaps
                       shaping), never live form state. */}
-                  <View className="flex-row items-center justify-between">
-                    <Text className="text-[16px] leading-[19.2px] flex-1 text-text font-pp-bold">
+                  <SummaryRow label="Relayer fee">
+                    <DialogText weight="medium">
                       {/* The fee's OWN asset and decimals (services/relayer-fee.ts),
                           not the withdrawn token's. When they differ the symbol
                           says so instead of relabelling one asset as another. */}
-                      Relayer fee: {reviewFee === null ? 'Estimate unavailable' : <>{groupThousands(swapSnapshot ? `${balanceDisplay(swapSnapshot.display.relayerFee, swapReviewInputSymbol, swapSnapshot.poolChainId).text}` : (batchPlan || isStellar) ? `${balanceDisplay(reviewFee, selectedToken, chainId).text}` : balanceDisplay(resolvedFee.text.split(' ')[0], resolvedFee.symbol, chainId).text)} (~${groupThousands(balanceDisplay(swapSnapshot ? swapSnapshot.display.relayerFee : String(reviewFee), swapSnapshot ? swapReviewInputSymbol : (batchPlan || isStellar) ? selectedToken : resolvedFee.symbol, swapSnapshot?.poolChainId ?? chainId).usd.toFixed(2))})</>}
-                    </Text>
-                  </View>
+                      {reviewFee === null ? 'Estimate unavailable' : <>{groupThousands(swapSnapshot ? `${balanceDisplay(swapSnapshot.display.relayerFee, swapReviewInputSymbol, swapSnapshot.poolChainId).text}` : (batchPlan || isStellar) ? `${balanceDisplay(reviewFee, selectedToken, chainId).text}` : balanceDisplay(resolvedFee.text.split(' ')[0], resolvedFee.symbol, chainId).text)} (${groupThousands(balanceDisplay(swapSnapshot ? swapSnapshot.display.relayerFee : String(reviewFee), swapSnapshot ? swapReviewInputSymbol : (batchPlan || isStellar) ? selectedToken : resolvedFee.symbol, swapSnapshot?.poolChainId ?? chainId).usd.toFixed(2))})</>}
+                    </DialogText>
+                  </SummaryRow>
                   <FeeWarning breakdown={withdrawFeeBreakdown} testID="withdraw-fee-warning" />
                   {coldStartClaim && (
-                    <Text className="text-[13px] leading-[19px] text-[#737373] font-pp-regular">
+                    <SupportingText >
                       {reviewFee === null ? 'Estimate unavailable' : describeRelayedClaim((batchPlan || isStellar) ? `${balanceDisplay(reviewFee, selectedToken, chainId).text}` : balanceDisplay(resolvedFee.text.split(' ')[0], resolvedFee.symbol, chainId).text)}
-                    </Text>
+                    </SupportingText>
                   )}
                   {gasTopUp && (
                     <View className="flex-row items-center justify-between gap-[4px]">
-                      <Text className="text-[13px] leading-[24px] text-[#737373] font-pp-regular">Gas sent to your wallet</Text>
+                      <Text className="text-[13px] leading-[24px] text-text-secondary font-pp-regular">Gas sent to your wallet</Text>
                       <Text className="text-[13px] leading-[24px] text-right text-text font-pp-regular">
-                        {gasTopUp.amountText}{gasTopUp.usdText ? ` (~${gasTopUp.usdText})` : ''}
+                        {gasTopUp.amountText}{gasTopUp.usdText ? ` (${gasTopUp.usdText})` : ''}
                       </Text>
                     </View>
                   )}
                   {swapSnapshot && (
                     <>
                       <View className="flex-row items-center justify-between gap-[4px]">
-                        <Text className="text-[13px] leading-[24px] text-[#737373] font-pp-regular">Swapped after fee</Text>
+                        <Text className="text-[13px] leading-[24px] text-text-secondary font-pp-regular">Swapped after fee</Text>
                         <Text className="text-[13px] leading-[24px] text-right text-text font-pp-regular">
                           {balanceDisplay(swapSnapshot.display.netSwapped, swapReviewInputSymbol, swapSnapshot.poolChainId).text}
                         </Text>
                       </View>
                       {!!swapSnapshot.display.rate && (
                         <View className="flex-row items-center justify-between gap-[4px]">
-                          <Text className="text-[13px] leading-[24px] text-[#737373] font-pp-regular">Rate</Text>
+                          <Text className="text-[13px] leading-[24px] text-text-secondary font-pp-regular">Rate</Text>
                           <Text className="text-[13px] leading-[24px] text-right text-text font-pp-regular">
                             <FigureText text={swapRateText(Number(swapSnapshot.display.rate), balanceDisplay('1', swapReviewInputSymbol, swapSnapshot.poolChainId), balanceDisplay('1', swapSnapshot.outputToken.symbol, swapSnapshot.destinationChainId))} />
                           </Text>
                         </View>
                       )}
                       <View className="flex-row items-center justify-between gap-[4px]">
-                        <Text className="text-[13px] leading-[24px] text-[#737373] font-pp-regular">Min received</Text>
+                        <Text className="text-[13px] leading-[24px] text-text-secondary font-pp-regular">Min received</Text>
                         <Text className="text-[13px] leading-[24px] text-right text-text font-pp-bold">
                           {balanceDisplay(swapSnapshot.display.minReceived, swapSnapshot.outputToken.symbol, swapSnapshot.destinationChainId).text}
                         </Text>
                       </View>
                       <View className="flex-row items-center justify-between gap-[4px]">
-                        <Text className="text-[13px] leading-[24px] text-[#737373] font-pp-regular">Max slippage</Text>
+                        <Text className="text-[13px] leading-[24px] text-text-secondary font-pp-regular">Max slippage</Text>
                         <Text className="text-[13px] leading-[24px] text-right text-text font-pp-regular">
                           {(swapSnapshot.slippage * 100).toFixed(1)}%
                         </Text>
                       </View>
-                      <Text className="text-[11px] leading-[16px] text-[#737373] font-pp-regular">
+                      <Text className="text-[11px] leading-[16px] text-text-secondary font-pp-regular">
                         Route locked at quote and sealed in your proof. The relayer cannot alter route, amounts, or recipient (LI.FI {swapSnapshot.prepared.swapTarget.slice(0, 6)}…{swapSnapshot.prepared.swapTarget.slice(-4)}).
                       </Text>
                     </>
@@ -6188,16 +5966,9 @@ export function WithdrawModalProvider({ children }: { children: React.ReactNode 
                       than fabricated (codex findings 1, 3). */}
                 </View>
 
-                {/* Remaining in Pool Account */}
-                <View className="items-center gap-[4px]">
-                  <Text className="text-[14px] text-center text-text">
-                    <Text className="font-pp-regular">Remaining in Pool Account: </Text>
-                    <Text className="font-pp-bold">{poolName}</Text>
-                  </Text>
-                  <Text className="text-[20px] text-text font-pp-regular">
-                    {remainingAmount === null ? 'Estimate unavailable' : balanceDisplay(batchPlan ? 0 : remainingAmount, selectedToken, chainId).text}
-                  </Text>
-                </View>
+                <SummaryRow label={`Remaining in ${poolName}`}>
+                  <DialogText weight="medium">{remainingAmount === null ? 'Estimate unavailable' : balanceDisplay(batchPlan ? 0 : remainingAmount, selectedToken, chainId).text}</DialogText>
+                </SummaryRow>
 
                 {/* A fee that eats the whole withdrawal is refused HERE, by
                     name, rather than drawn next to a working Confirm — which
@@ -6206,60 +5977,47 @@ export function WithdrawModalProvider({ children }: { children: React.ReactNode 
                     own quoted fee and are judged by the swap snapshot. */}
                 {!swapSnapshot && feeRefusal ? (
                   <View className="gap-[4px] rounded-inner border border-danger bg-warning-bg px-[12px] py-[10px]">
-                    <Text className="text-[12px] leading-[17px] text-danger font-pp-regular">
+                    <FieldFeedback>
                       {feeRefusal}
-                    </Text>
+                    </FieldFeedback>
                   </View>
                 ) : null}
 
                 {/* Back + Confirm, the Send review's row verbatim */}
-                <View className="flex-row gap-[12px] w-full">
-                  <Pressable
-                    className="flex-1 h-[44px] border rounded-control items-center justify-center border-[#B8BBBF] bg-card-background"
+                <OperationActions inline={inlineHubActive} className="flex-row gap-[12px] w-full">
+                  <SecondaryButton
                     onPress={handleBackToInput}
                     accessibilityRole="button"
                     testID="withdraw-review-back"
                   >
-                    <Text className="text-[14px] text-text font-pp-medium">
+
                       Back
-                    </Text>
-                  </Pressable>
-                  <Pressable
-                    className={`flex-1 h-[44px] border rounded-control items-center justify-center border-[#B8BBBF] bg-card-background ${!swapSnapshot && feeRefusal ? 'opacity-50' : ''}`}
+
+                  </SecondaryButton>
+                  <ActionButton
+                    className="flex-1"
                     onPress={handleConfirm}
                     disabled={!swapSnapshot && !!feeRefusal}
                     accessibilityRole="button"
                   >
-                    <Text className="text-[14px] text-text font-pp-medium">
+
                       Confirm
-                    </Text>
-                  </Pressable>
-                </View>
+
+                  </ActionButton>
+                </OperationActions>
               </>
             )}
 
             {step === 'loading' && (
               <>
-                <Text className="text-[24px] text-center w-full text-text font-pp-sans-bold">
+                <ModalTitle>
                   Processing Withdrawal
-                </Text>
+                </ModalTitle>
 
-                {/* w-full: the stage rail below is width:100%, so the column
-                    must not shrink-to-fit its own content. */}
-                <View className="w-full items-center gap-[16px] py-[20px]">
-                  {/* nw-keep(animated): spinner rotation rides an Animated interpolate (spinInterpolate) */}
-                  <Animated.View style={{ transform: [{ rotate: spinInterpolate }] }}>
-                    <SpinnerIcon color={colors.text} />
-                  </Animated.View>
-                  {/* The same horizontal rail the shield flow uses, so a
-                      withdrawal reads like the rest of the app instead of as a
-                      vertical checklist of its own (QA). The live message still
-                      shows verbatim underneath, which is where the flow's own
-                      wording ("Generating ZK proof", "Submitting via relayer")
-                      lands. */}
-                  {/* FlowProgress prints the live message under the rail
-                      itself, so this must not repeat it (QA saw "Preparing
-                      withdrawal proof..." twice). */}
+                <OperationSummary label="You receive" amount={swapSnapshot
+                      ? `≥ ${balanceDisplay(swapSnapshot.display.minReceived, swapSnapshot.outputToken.symbol, swapSnapshot.destinationChainId).text}`
+                      : reviewNetLabel} />
+                <View className="w-full gap-[8px]">
                   <FlowProgress message={loadingMessage} chainId={chainId} />
                   {/* Batch progress bar: N proofs take minutes — show how far
                       along the batch is so the app never looks stuck. */}
@@ -6274,40 +6032,26 @@ export function WithdrawModalProvider({ children }: { children: React.ReactNode 
                   ) : null}
                 </View>
 
-                <View className="items-center gap-[5px]">
-                  <Text className="text-[24px] text-text font-pp-regular">
-                    {swapSnapshot
-                      ? `≥ ${balanceDisplay(swapSnapshot.display.minReceived, swapSnapshot.outputToken.symbol, swapSnapshot.destinationChainId).text}`
-                      : reviewNetLabel}
-                  </Text>
-                </View>
-
                 {txHash && (
-                  <View className="flex-row items-center gap-[6px]">
-<Pressable onPress={() => Linking.openURL(explorerTxLink(txHash))}>
-                    <Text className="text-[14px] text-[#3B82F6] underline font-pp-medium">
-                      {viewOnExplorerLabel(explorerChainId, getChainConfig(explorerChainId)?.explorerUrl)}
-                    </Text>
-                  </Pressable>
-                    <ExplorerPrivacyHint explorerName={getExplorerName(explorerChainId)} />
-                  </View>
+                  <ReceiptExplorerLink url={explorerTxLink(txHash)} label={viewOnExplorerLabel(explorerChainId, getChainConfig(explorerChainId)?.explorerUrl)}
+                    explorerName={getExplorerName(explorerChainId)} />
                 )}
               </>
             )}
 
             {step === 'error' && withdrawPending && (
               <>
-                <Text className="text-[24px] text-center w-full text-text font-pp-sans-bold">
+                <ModalTitle>
                   Withdrawal pending
-                </Text>
-                <View className="w-full border rounded-control p-[12px] border-warning bg-warning-bg">
-                  <Text className="text-[13px] leading-[19px] font-pp-medium text-warning">
+                </ModalTitle>
+                <NoticeSurface tone="warning" className="w-full p-[12px]">
+                  <FieldFeedback tone="warning">
                     {shareText(withdrawError)}
-                  </Text>
-                </View>
+                  </FieldFeedback>
+                </NoticeSurface>
                 <PendingRelayNotice chainId={chainId} owner={connectedAddress} />
-                <Pressable
-                  className="border rounded-control px-[20px] py-[10px] items-center justify-center border-[#B8BBBF] bg-card-background"
+                <OperationActions inline={inlineHubActive}>
+                  <SecondaryButton
                   onPress={() => {
                     reportWithdrawError(null);
                     setWithdrawPending(false);
@@ -6323,31 +6067,26 @@ export function WithdrawModalProvider({ children }: { children: React.ReactNode 
                     setStep('withdraw');
                   }}
                 >
-                  <Text className="text-[14px] text-text font-pp-medium">
+
                     Back
-                  </Text>
-                </Pressable>
+
+                  </SecondaryButton>
+                </OperationActions>
               </>
             )}
 
             {step === 'error' && !withdrawPending && (
               <>
-                <Text className="text-[24px] text-center w-full text-text font-pp-sans-bold">
+                <ModalTitle>
                   Withdrawal Failed
-                </Text>
+                </ModalTitle>
 
-                <View className="w-full border border-danger rounded-control px-[16px] py-[16px] gap-[6px] items-center bg-danger-bg">
-                  <Text className="text-[16px] text-center font-pp-bold text-danger">
-                    Something went wrong
-                  </Text>
-                  <Text className="text-[13px] leading-[20px] text-center font-pp-regular text-danger">
-                    {shareText(withdrawError) || 'An unexpected error occurred. Please try again.'}
-                  </Text>
-                </View>
+                <DialogNotice tone="danger">
+                  <DialogText>{shareText(withdrawError) || 'Please try again.'}</DialogText>
+                </DialogNotice>
 
-                <Pressable
-                  className="border rounded-control px-[20px] py-[10px] items-center justify-center border-[#B8BBBF] bg-card-background"
-                  onPress={() => {
+                <OperationActions inline={inlineHubActive}>
+                  <ActionButton onPress={() => {
                     reportWithdrawError(null);
                     setSwapSnapshot(null);
                     setBatchPlan(null);
@@ -6356,42 +6095,24 @@ export function WithdrawModalProvider({ children }: { children: React.ReactNode 
                     resetQuote();
                     submittedRef.current = false;
                     setStep('withdraw');
-                  }}
-                >
-                  <Text className="text-[14px] text-text font-pp-medium">
-                    Try Again
-                  </Text>
-                </Pressable>
+                  }}>Try Again</ActionButton>
+                </OperationActions>
               </>
             )}
 
             {step === 'success' && (
               <>
-                <Text className="text-[24px] text-center w-full text-text font-pp-sans-bold">
-                  Withdrawal Successful
-                </Text>
-
-                <View className="items-center gap-[16px] py-[20px]">
-                  <CheckCircleIcon color={colors.success} />
-                  <Text className="text-[16px] text-center text-success font-pp-medium">
-                    {swapSnapshot && swapSnapshot.destinationChainId !== swapSnapshot.poolChainId
-                      ? 'Source transaction confirmed'
-                      : 'Transaction confirmed'}
-                  </Text>
-                </View>
-
-                <View className="items-center gap-[5px]">
-                  <Text className="text-[24px] text-text font-pp-regular">
-                    {groupThousands(swapSnapshot
+                <ModalTitle>{swapSnapshot && swapSnapshot.destinationChainId !== swapSnapshot.poolChainId
+                  ? 'Source transaction confirmed' : 'Withdrawal confirmed'}</ModalTitle>
+                <OperationSummary receipt label={yieldRedemption && !swapSnapshot ? 'Estimated payout' : 'You receive'} amount={groupThousands(swapSnapshot
                       ? `≥ ${balanceDisplay(swapSnapshot.display.minReceived, swapSnapshot.outputToken.symbol, swapSnapshot.destinationChainId).text}`
-                      : successNetLabel)}
-                  </Text>
-                  <Text className="text-[14px] text-[#737373] font-pp-regular">
+                      : successNetLabel)}>
+                  <Text className="text-[14px] text-text-secondary font-pp-regular">
                     {swapSnapshot
                       ? (swapSnapshot.destinationChainId !== swapSnapshot.poolChainId
-                        ? `withdrawn from ${displayTokenSymbol(swapReviewInputSymbol)} Pool, bridging to ${displayTokenSymbol(swapSnapshot.outputToken.symbol)} on ${reviewDestinationName ?? receiveChainName}`
-                        : `withdrawn from ${displayTokenSymbol(swapReviewInputSymbol)} Pool, swapped to ${displayTokenSymbol(swapSnapshot.outputToken.symbol)} on exit`)
-                      : `withdrawn from ${poolName}`}
+                        ? `Withdrawn from ${displayTokenSymbol(swapReviewInputSymbol)} Pool, bridging to ${displayTokenSymbol(swapSnapshot.outputToken.symbol)} on ${reviewDestinationName ?? receiveChainName}`
+                        : `Withdrawn from ${displayTokenSymbol(swapReviewInputSymbol)} Pool, swapped to ${displayTokenSymbol(swapSnapshot.outputToken.symbol)} on exit`)
+                      : `Withdrawn from ${poolName}`}
                   </Text>
                   {gasTopUp && (
                     <Text className="text-[13px] text-text-secondary font-pp-sans" testID="withdraw-success-gas-top-up">
@@ -6402,36 +6123,32 @@ export function WithdrawModalProvider({ children }: { children: React.ReactNode 
                       nothing here would read as delivered when it is still in
                       flight, and the explorer link only ever shows the source. */}
                   {swapSnapshot && swapSnapshot.destinationChainId !== swapSnapshot.poolChainId && (
-                    <Text className="max-w-[320px] text-center text-[12px] leading-[17px] text-text-secondary font-pp-sans">
+                    <Text className="text-[12px] leading-[17px] text-text-secondary font-pp-sans">
                       Delivery on {reviewDestinationName ?? receiveChainName} follows this transaction and can take a few minutes. Nothing else is needed from you.
                     </Text>
                   )}
-                </View>
+                </OperationSummary>
 
                 {txHash && (
-                  <View className="flex-row items-center gap-[6px]">
-<Pressable onPress={() => Linking.openURL(explorerTxLink(txHash))}>
-                    <Text className="text-[14px] text-[#3B82F6] underline font-pp-medium">
-                      {viewOnExplorerLabel(explorerChainId, getChainConfig(explorerChainId)?.explorerUrl)}
-                    </Text>
-                  </Pressable>
-                    <ExplorerPrivacyHint explorerName={getExplorerName(explorerChainId)} />
-                  </View>
+                  <ReceiptExplorerLink url={explorerTxLink(txHash)} label={viewOnExplorerLabel(explorerChainId, getChainConfig(explorerChainId)?.explorerUrl)}
+                    explorerName={getExplorerName(explorerChainId)} />
                 )}
 
-                <Pressable
-                  className="border rounded-control px-[20px] py-[10px] items-center justify-center border-[#B8BBBF] bg-card-background"
+                <OperationActions inline={inlineHubActive}>
+                  <ActionButton
+                  className="w-full"
                   onPress={closeWithdrawModal}
                 >
-                  <Text className="text-[14px] text-text font-pp-medium">
+
                     Done
-                  </Text>
-                </Pressable>
+
+                  </ActionButton>
+                </OperationActions>
               </>
             )}
 
+          </>}
         </OpShell>
-      )}
 
       {/* "Receive as" picker — the SAME sheet the Shield tab uses to pick an
           asset (search, wallet balances, USD), so the two pickers in one flow
@@ -6556,5 +6273,6 @@ export function WithdrawModalProvider({ children }: { children: React.ReactNode 
         </HubErrorBoundary>
       )}
     </WithdrawModalContext.Provider>
+    </OpenWithdrawContext.Provider>
   );
 }

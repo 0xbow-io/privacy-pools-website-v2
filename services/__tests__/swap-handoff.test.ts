@@ -6,7 +6,7 @@ import {
   requestSwapTab,
 } from '../swap-handoff';
 
-const unsubscribes: Array<() => void> = [];
+const unsubscribes: (() => void)[] = [];
 /** Module-level slots persist across tests: clear ours before each one. */
 function fresh() {
   while (unsubscribes.length) unsubscribes.pop()!();

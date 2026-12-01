@@ -30,7 +30,7 @@ import type { ErrorReportFlags } from '@/services/error-reports-event';
  * because a single failure legitimately answers to more than one of these
  * ("user rejected" often also mentions the relayer that was about to be used).
  */
-const CLASSIFIERS: ReadonlyArray<readonly [keyof ErrorReportFlags, RegExp]> = [
+const CLASSIFIERS: readonly (readonly [keyof ErrorReportFlags, RegExp])[] = [
   // A dismissed wallet prompt. By far the most common "failure" that is not
   // one, and the first thing worth ruling out.
   ['isUserRejected', /\buser (?:rejected|denied|cancell?ed)\b|transaction was rejected/i],

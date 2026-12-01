@@ -1,6 +1,6 @@
+import { AppIcon } from '@/components/ui/app-icon';
 import { useMemo } from 'react';
 import { Platform, Pressable, ScrollView, View, useWindowDimensions } from 'react-native';
-import Ionicons from '@expo/vector-icons/Ionicons';
 import { Redirect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Colors } from '@/constants/theme';
@@ -110,10 +110,10 @@ export default function ExploreSectionRoute() {
             accessibilityRole="button"
             accessibilityLabel="Back"
             testID="explore-page-back"
-            className="h-[34px] w-[34px] items-center justify-center rounded-pill border border-border-light active:opacity-60"
+            className="interaction-control h-[34px] w-[34px] items-center justify-center rounded-control border border-border-light"
           >
             {/* nw-keep(data-color): vector-icon sink */}
-            <Ionicons name="arrow-back" size={18} color={colors.text} />
+            <AppIcon name="arrow-left" size={18} color={colors.text} />
           </Pressable>
           <PanelHeading section={section} />
         </View>

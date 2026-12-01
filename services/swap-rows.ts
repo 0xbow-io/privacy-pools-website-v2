@@ -39,6 +39,8 @@ export type SwapLeg = {
 
 /** The output leg of a Swap row. */
 export type SwapOutLeg = SwapLeg & {
+  /** Routing service evidenced by the submitting app, independent of the underlying exchange. */
+  routingProvider?: 'LI.FI';
   /** The tx that created the output note(s); the swap tx itself on one chain. */
   txHash: string;
   /** Output identity, normalized: what folds the output's Deposit rows in. */
@@ -70,9 +72,10 @@ export function isSwapRow(tx: Pick<Transaction, 'type' | 'swapOut'>): tx is Tran
 }
 
 /** Is `row` a Deposit row of this swap's output? */
-export function isSwapOutputRow(row: Pick<Transaction, 'type' | 'chainId' | 'label'>, out: SwapOutLeg): boolean {
-  if (row.type !== 'Deposit' || row.chainId !== out.chainId || !row.label) return false;
-  return out.labels.includes(hexKey(row.label));
+export function isSwapOutputRow(row: Pick<Transaction, 'type' | 'chainId' | 'label' | 'ownCommitment'>, out: Pick<SwapOutLeg, 'chainId' | 'labels' | 'commitments'>): boolean {
+  if (row.type !== 'Deposit' || row.chainId !== out.chainId) return false;
+  if (row.ownCommitment && out.commitments.length) return out.commitments.includes(hexKey(row.ownCommitment));
+  return !!row.label && out.labels.includes(hexKey(row.label));
 }
 
 /** The Deposit rows (feed or synthesized) that these Swap rows explain. */
@@ -258,7 +261,7 @@ export function rowLegs(tx: Transaction): RowLegs | null {
     return { from: ownLeg(tx), to: tx.swapOut, fromCaption: own ? 'You swapped' : 'Swapped', toCaption, fromApprox: false, toApprox: false };
   }
   if (tx.type === 'Withdrawal' && tx.receivedAs) {
-    return { from: ownLeg(tx), to: tx.receivedAs, fromCaption: 'You withdrew', toCaption: 'Received as', fromApprox: false, toApprox: true };
+    return { from: ownLeg(tx), to: tx.receivedAs, fromCaption: 'You withdrew', toCaption: tx.receivedAs.settled ? 'You received' : 'Received as', fromApprox: false, toApprox: !tx.receivedAs.settled };
   }
   if (tx.type === 'Deposit' && tx.swappedFrom) {
     // LI.FI's quoted fromAmount, not an observed wallet balance change.

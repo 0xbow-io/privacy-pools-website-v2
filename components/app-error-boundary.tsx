@@ -111,7 +111,7 @@ export class AppErrorBoundary extends React.Component<Props, State> {
             onPress={reloadDocument}
             accessibilityRole="button"
             testID="app-error-boundary-reload"
-            className="mt-[4px] rounded-control bg-text px-[20px] py-[11px]"
+            className="interaction-feedback mt-[4px] rounded-control bg-text px-[20px] py-[11px]"
           >
             <Text className="font-pp-medium text-[14px] text-background">Reload</Text>
           </Pressable>

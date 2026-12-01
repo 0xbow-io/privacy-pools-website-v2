@@ -38,8 +38,8 @@ describe('the fallback copy and its field are gated together', () => {
   test('the summary never points at a field that may be absent', () => {
     // The compact summary does not refer to spatial layout; the exact public
     // fallback address is shown at Review, before confirming the route.
-    const start = source.indexOf('const note = crossChainReshield');
-    const end = source.indexOf('return tight ?', start);
+    const start = source.indexOf('{isReshield && crossChainReshield && (');
+    const end = source.indexOf('</FieldFeedback>', start);
     expect(start).toBeGreaterThan(0);
     expect(end).toBeGreaterThan(start);
     const summary = source.slice(start, end);

@@ -1,4 +1,4 @@
-import 'react-native-reanimated';
+import '../components/animation-runtime';
 import { Platform } from 'react-native';
 import '../shims';
 // Tailwind/NativeWind stylesheet — imported ONCE, here (never from
@@ -12,12 +12,8 @@ import { DarkTheme, DefaultTheme, ThemeProvider as NavigationThemeProvider } fro
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import * as SplashScreen from 'expo-splash-screen';
-import { useFonts } from 'expo-font';
-import { Geist_400Regular, Geist_500Medium, Geist_600SemiBold, Geist_700Bold } from '@expo-google-fonts/geist';
-import Ionicons from '@expo/vector-icons/Ionicons';
-import MaterialIcons from '@expo/vector-icons/MaterialIcons';
+import { useAppFontsReady } from '@/hooks/use-app-fonts-ready';
 import { useEffect } from 'react';
-// reanimated must be imported at the top-level before other imports
 import { WagmiProvider } from 'wagmi';
 import { focusManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { activitySignal, ALWAYS_ACTIVE } from '@/services/activity-signal';
@@ -77,7 +73,6 @@ import { StellarWalletProvider } from '@/components/stellar-wallet-provider';
 import { useStellarAccountBinding } from '@/hooks/use-stellar-session';
 import { ChainProvider } from '@/components/chain-provider';
 import { TorAccounts } from '@/components/tor-accounts';
-import { installNetworkTrace } from '@/services/perf-trace';
 
 // `networkMode: 'always'` for MUTATIONS, deliberately.
 //
@@ -172,10 +167,18 @@ function RootLayoutNav() {
           contentStyle: { paddingTop: topInset },
         }}
       >
-        {/* import-note/[encoded] used to keep the native header for its back
-            arrow. It was the only unstyled bar left in the app (Pat,
-            2026-08-31); the page now renders its own themed "Back to Privacy
-            Pools" row in EVERY state, so the arrow has nothing left to do. */}
+        {['pay/index', 'pay/[encoded]', 'import-note/index', 'import-note/[encoded]', 'receive/index', 'receive/[encoded]', 'verify/index', 'verify/[encoded]', 'audit/index', 'audit/[encoded]', 'wallet-receive'].map(name => (
+          <Stack.Screen key={name} name={name} options={{
+            presentation: 'transparentModal', animation: 'none', gestureEnabled: false,
+            // nw-keep(navigation-options): the anchored app stays visible behind the dialog scrim.
+            contentStyle: { backgroundColor: 'transparent', paddingTop: 0 },
+          }} />
+        ))}
+        {/* These are peer destinations on the Android dock. A stack push
+            composites the outgoing page under the incoming one for a tab switch. */}
+        {Platform.OS === 'android' && ['portfolio', 'explore/index'].map(name => (
+          <Stack.Screen key={name} name={name} options={{ animation: 'none' }} />
+        ))}
         {/* Pushed from the mobile bottom bar. Set statically here rather than
             from inside the route, where setOptions only lands after mount —
             i.e. after the transition it configures has already begun. */}
@@ -191,6 +194,7 @@ function RootLayoutNav() {
         <Stack.Screen
           name="(tabs)"
           options={{
+            animation: Platform.OS === 'android' ? 'none' : undefined,
             // nw-keep(navigation-options): the tabs layout's SafeAreaView owns the top edge
             contentStyle: { paddingTop: 0 },
           }}
@@ -202,20 +206,6 @@ function RootLayoutNav() {
             contentStyle: { paddingTop: 0 },
           }}
         />
-        {['wallet-receive', 'wallet-settings'].map((name) => (
-          <Stack.Screen
-            key={name}
-            name={name}
-            options={{
-              // nw-keep(navigation-options): these screens wrap themselves in SafeAreaView, which owns the top edge
-              contentStyle: { paddingTop: 0 },
-            }}
-          />
-        ))}
-        {/* Expo template leftover, unreachable from the app; its own "Go to
-            home screen" link dismisses it, so it needs no header and no
-            placeholder title. */}
-        <Stack.Screen name="modal" options={{ presentation: 'modal' }} />
       </Stack>
       </YieldPauseBannerFrame>
       {/* nw-keep(third-party-style-api): expo-status-bar `style` selects the native status-bar
@@ -225,26 +215,11 @@ function RootLayoutNav() {
   );
 }
 
-// Count and time every request from the first one: the balance-load
-// latency we are chasing is dominated by request VOLUME, and a hook that
-// installs after mount misses the opening burst. No-ops off web.
-if (Platform.OS === 'web') installNetworkTrace();
-
 export default function RootLayout() {
-  const [fontsLoaded] = useFonts({
-    Geist_400Regular,
-    Geist_500Medium,
-    Geist_600SemiBold,
-    Geist_700Bold,
-    // Icon fallback metrics also move the card's first layout on web.
-    ...(Platform.OS === 'web' ? { ...Ionicons.font, ...MaterialIcons.font } : {}),
-  });
-
+  const ready = useAppFontsReady();
   useEffect(() => {
-    if (fontsLoaded) {
-      SplashScreen.hideAsync();
-    }
-  }, [fontsLoaded]);
+    if (ready) SplashScreen.hideAsync();
+  }, [ready]);
 
   // Public feeds run on a fixed wall-clock grid from the moment the app
   // loads, independently of which screen is mounted and of whether a
@@ -270,7 +245,7 @@ export default function RootLayout() {
     ])],
   }), []);
 
-  if (!fontsLoaded) {
+  if (!ready) {
     return null;
   }
 
@@ -355,20 +330,21 @@ export default function RootLayout() {
                                               <PaymentRequestsModalProvider>
                                                 <StatusNotifier />
                                                 <StaleAssetsNotifier />
-                                                <ModalUrlBridge />
-                                                <RootLayoutNav />
-                                                {/* Phone navigation, app-wide: it replaces the
-                                                    header's hamburger, so it cannot live inside a
-                                                    single screen. */}
-                                                {/* Sends an account that already holds funds
-                                                    to its balances panel on connect (one-shot). */}
-                                                <ConnectBalanceLanding />
-                                                <MobileNav />
-                                                {/* Sheets that must escape every screen's
-                                                    stacking context, and be reachable from any
-                                                    route. */}
-                                                <GlobalSheets />
-                                                <SmartWalletOnboardingOverlay />
+                                                {Platform.OS === 'web' && <ModalUrlBridge />}
+                                                <SmartWalletOnboardingOverlay>
+                                                  <RootLayoutNav />
+                                                  {/* Phone navigation, app-wide: it replaces the
+                                                      header's hamburger, so it cannot live inside a
+                                                      single screen. */}
+                                                  {/* Sends an account that already holds funds
+                                                      to its balances panel on connect (one-shot). */}
+                                                  <ConnectBalanceLanding />
+                                                  <MobileNav />
+                                                  {/* Sheets that must escape every screen's
+                                                      stacking context, and be reachable from any
+                                                      route. */}
+                                                  <GlobalSheets />
+                                                </SmartWalletOnboardingOverlay>
                                               </PaymentRequestsModalProvider>
                                             </OriginProofModalProvider>
                                             </ViewingKeyModalProvider>

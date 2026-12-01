@@ -25,6 +25,7 @@ import type {
   PpUsdcVaultMetricsResponse,
   PpUsdcApyWindow,
   AssetStatisticsResponse,
+  AllAssetStatisticsResponse,
   PointsEpochsResponse,
   PointsRateLeavesResponse,
 } from '@/services/api-types';
@@ -127,7 +128,8 @@ class APIClient {
   ): Promise<T> {
     const url = `${this.baseUrl}${path}`;
     const headers = new Headers(init?.headers);
-    if (!headers.has('content-type')) headers.set('content-type', 'application/json');
+    // Only a body needs it. On a GET it makes the browser send a CORS preflight first, one extra round trip.
+    if (init?.body != null && !headers.has('content-type')) headers.set('content-type', 'application/json');
     let response: Response;
     // Bound every ASP request. A connection that goes idle (a tab sitting on a
     // form for a couple of minutes) can be dropped by something in the middle
@@ -255,6 +257,14 @@ class APIClient {
       // checksummed addresses with 404 (kimi round 1, latent until asp-v2 #92).
       headers: { 'X-Asset': tokenAddress.toLowerCase() },
     });
+  }
+
+  /**
+   * Every enabled asset's statistics on a chain, one entry per pool, in one
+   * request that names no asset (asp-v2#252). 404s on an ASP that predates it.
+   */
+  getAllAssetStatistics(chainId: number | string): Promise<AllAssetStatisticsResponse> {
+    return this.request<AllAssetStatisticsResponse>(`/${chainId}/public/asset-statistics/all`);
   }
 
   getTokenPrices(chainId?: string): Promise<TokenPricesResponse> {
@@ -486,7 +496,14 @@ class APIClient {
     return this.request(`/${chainId}/public/event-snapshot/latest${query}`);
   }
 
-  /** One page of a pool's published points epochs; page forward with the returned `lastSyncedId`. */
+  /** Daily historical price components, paged only by the public feed scheduler. */
+  getProtocolTvlHistory(chainId: number, since?: string): Promise<import('./protocol-tvl-history').ProtocolTvlPage> {
+    const params = new URLSearchParams({ breakdown: 'true', limit: '200' });
+    if (since) params.set('since', since);
+    return this.request(`/${chainId}/public/points/cohorts?${params}`);
+  }
+
+  /** One page of published points epochs; page forward with `lastSyncedId`. */
   getPointsEpochs(chainId: number, entrypoint?: string, sinceId?: string): Promise<PointsEpochsResponse> {
     const query = this.buildQuery({ sinceId, entrypoint: aspEntrypoint(entrypoint) });
     return this.request<PointsEpochsResponse>(`/${chainId}/public/points/epochs${query}`);
@@ -529,9 +546,7 @@ class APIClient {
    */
   getEventSnapshotPayload(
     chainId: number,
-    include?: ReadonlyArray<
-      'deposits' | 'transacts' | 'ragequits' | 'leaves' | 'keystoreLeaves' | 'notes'
-    >,
+    include?: readonly ('deposits' | 'transacts' | 'ragequits' | 'leaves' | 'keystoreLeaves' | 'notes')[],
     sinceBlock?: bigint,
     entrypoint?: string,
   ): Promise<EventSnapshotResponse> {

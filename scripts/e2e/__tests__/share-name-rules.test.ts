@@ -52,6 +52,7 @@ describe('share-name guard rules', () => {
     expect(names('Pick a pool share, or use Withdraw.')).toEqual(['share']);
     expect(names('The share amount must be positive.')).toEqual(['share']);
     expect(names('1 share = 1.02 USDC')).toEqual(['share']);
+    expect(names('1.25 share')).toEqual(['share']);
     expect(names('Rate per share: 1.02')).toEqual(['share']);
     expect(names('share count unavailable')).toEqual(['share']);
     expect(names('SHARES')).toEqual(['shares']);
@@ -60,6 +61,8 @@ describe('share-name guard rules', () => {
   test('the verb is not: sharing a link is not a share name', () => {
     for (const copy of [
       'Share',
+      'Recipient: 0x5afc…bd64\nShare this link so the recipient can claim the funds.',
+      'Recipient: 0x5afc…1234\nShare this link so the recipient can claim the funds.',
       'Share this request. The payer fulfills it with a private transfer.',
       'Share a link, get paid privately.',
       'Never share this code.',

@@ -1,25 +1,18 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  Platform,
-  Pressable,
-  ScrollView,
-  Share,
-  Text,
-  TextInput,
-  View,
-  useWindowDimensions,
-} from 'react-native';
-import { Modal } from '@/components/ui/modal';
-import Ionicons from '@expo/vector-icons/Ionicons';
+import { TextField } from '@/components/ui/form-controls';
+import { SelectionMark } from '@/components/ui/selection-mark';
+import { DialogText } from '@/components/ui/dialog-typography';
+import { UtilityDialog } from '@/components/ui/utility-dialog';
+import { DialogNotice } from '@/components/ui/dialog-notice';
+import { DialogButton } from '@/components/ui/dialog-button';
+
+import React, { useLayoutEffect, createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { Platform, Pressable, Share, View } from 'react-native';
 import { useAccount } from 'wagmi';
 import { useSessionChainId } from '@/hooks/use-session-chain-id';
 
-import { useTheme } from '@/components/theme-provider';
 import { useToast } from '@/components/toast-provider';
 import { CopyIconButton } from '@/components/ui/copy-address';
 import { loadStoredAccountExport, saveStoredAccountExport } from '@/components/sdk-provider';
-import { Colors } from '@/constants/theme';
-import { modalCardShadow } from '@/components/ui/web-style-shims';
 
 import type { AccountExport } from '@/services/sdk-types';
 import { usePoolSession } from '@/hooks/use-pool-session';
@@ -63,10 +56,6 @@ function canUseBrowserApis(): boolean {
 }
 
 export function AccountRecoveryModalProvider({ children }: { children: React.ReactNode }) {
-  const { colorScheme } = useTheme();
-  const colors = Colors[colorScheme];
-  const { width: windowWidth } = useWindowDimensions();
-  const isMobileSheet = windowWidth <= 540;
   const { address: walletAddress } = useAccount();
   // Session chain, not the wagmi store: exports/imports address the stored
   // account bucket the SESSION writes — the store value diverges on staging.
@@ -83,7 +72,7 @@ export function AccountRecoveryModalProvider({ children }: { children: React.Rea
   // Live mirror for post-await re-reads (the closure's poolSession can be a
   // stale null while the session commits mid-parse — codex).
   const poolSessionRef = useRef(poolSession);
-  poolSessionRef.current = poolSession;
+  useLayoutEffect(() => { poolSessionRef.current = poolSession; });
   // Effective identity: backups belong to the SESSION owner. An account-key
   // session has no wagmi address but absolutely has notes to back up (codex:
   // the backup surface didn't recognize key sessions).
@@ -102,7 +91,9 @@ export function AccountRecoveryModalProvider({ children }: { children: React.Rea
   const [exportTarget, setExportTarget] = useState<{ address: string; chainId: number } | null>(null);
   const [importPayload, setImportPayload] = useState('');
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [statusTone, setStatusTone] = useState<'neutral' | 'success'>('neutral');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [validationAttempt, setValidationAttempt] = useState(0);
   const [warningMessage, setWarningMessage] = useState<string | null>(null);
   const [isImporting, setIsImporting] = useState(false);
   const [isPreparingExport, setIsPreparingExport] = useState(false);
@@ -115,11 +106,16 @@ export function AccountRecoveryModalProvider({ children }: { children: React.Rea
   const exportBusyRef = useRef(false);
   // Re-read after every await; an old unlock must never populate a new modal.
   const exportContextRef = useRef({ address, chainId, poolSession });
-  exportContextRef.current = { address, chainId, poolSession };
+  useLayoutEffect(() => { exportContextRef.current = { address, chainId, poolSession }; });
 
   useEffect(() => {
     exportAttemptRef.current += 1;
     exportBusyRef.current = false;
+  }, [address, chainId, poolSession]);
+
+  const [exportScope, setExportScope] = useState({ address, chainId, poolSession });
+  if (exportScope.address !== address || exportScope.chainId !== chainId || exportScope.poolSession !== poolSession) {
+    setExportScope({ address, chainId, poolSession });
     setIsPreparingExport(false);
     setExportPayload('');
     setExportTarget(null);
@@ -127,14 +123,16 @@ export function AccountRecoveryModalProvider({ children }: { children: React.Rea
     setPassword('');
     setConfirmPassword('');
     setStatusMessage(null);
+    setStatusTone('neutral');
     setErrorMessage(null);
     setWarningMessage(null);
-  }, [address, chainId, poolSession]);
+  }
 
   useEffect(() => () => { exportAttemptRef.current += 1; }, []);
 
   const resetMessages = useCallback(() => {
     setStatusMessage(null);
+    setStatusTone('neutral');
     setErrorMessage(null);
     setWarningMessage(null);
   }, []);
@@ -178,6 +176,7 @@ export function AccountRecoveryModalProvider({ children }: { children: React.Rea
 
   const handlePrepareExport = useCallback(async () => {
     if (exportBusyRef.current) return;
+    setValidationAttempt(attempt => attempt + 1);
     resetMessages();
     if (!address) { setErrorMessage('Connect your wallet first.'); return; }
     if (useEncryption || isStellar) {
@@ -210,6 +209,7 @@ export function AccountRecoveryModalProvider({ children }: { children: React.Rea
       setExportPayload(prepared.serialized);
       setExportTarget({ address: target.address, chainId: target.chainId });
       setIsEncryptedBackup(prepared.encrypted);
+      setStatusTone('success');
       setStatusMessage(`${prepared.encrypted ? 'Encrypted' : 'Plain'} backup ready: ${prepared.noteCount} note(s). Save it privately.`);
       setWarningMessage(prepared.warning ?? (prepared.noteCount === 0
         ? 'No notes in this backup. If funds are missing, try your original unlock.'
@@ -249,21 +249,21 @@ export function AccountRecoveryModalProvider({ children }: { children: React.Rea
   // downloaded after a switch to B is indistinguishable from a B backup and
   // imports A's notes into B's bucket. Clear it the moment the live
   // (address, chainId) moves off the captured target.
-  useEffect(() => {
-    if (!exportTarget) return;
-    if (exportTarget.address === address && exportTarget.chainId === chainId) return;
+  if (exportTarget && (exportTarget.address !== address || exportTarget.chainId !== chainId)) {
     setExportPayload('');
     setExportTarget(null);
     setIsEncryptedBackup(false);
     if (isOpen && mode === 'export') {
+      setStatusTone('neutral');
       setStatusMessage('Network or account changed. Prepare a fresh backup for the current context.');
     }
-  }, [address, chainId, exportTarget, isOpen, mode]);
+  }
 
   const handleCopy = useCallback(async () => {
     if (!canUseBrowserApis() || !exportPayload) return;
     try {
       await navigator.clipboard.writeText(exportPayload);
+      setStatusTone('success');
       setStatusMessage('Backup copied to clipboard.');
       setErrorMessage(null);
     } catch (error) {
@@ -285,6 +285,7 @@ export function AccountRecoveryModalProvider({ children }: { children: React.Rea
       link.click();
       link.remove();
       window.URL.revokeObjectURL(url);
+      setStatusTone('success');
       setStatusMessage('Backup downloaded.');
       setErrorMessage(null);
     } catch (error) {
@@ -299,6 +300,7 @@ export function AccountRecoveryModalProvider({ children }: { children: React.Rea
         title: 'Privacy Pools Notes Backup',
         message: exportPayload,
       });
+      setStatusTone('success');
       setStatusMessage('Backup shared.');
       setErrorMessage(null);
     } catch (error) {
@@ -329,6 +331,7 @@ export function AccountRecoveryModalProvider({ children }: { children: React.Rea
         const result = typeof reader.result === 'string' ? reader.result : '';
         // Same path as a paste, so an encrypted file shows the password field (DEV-460).
         handleImportPayloadChange(result);
+        setStatusTone('neutral');
         setStatusMessage(`Loaded ${file.name}. Review it, then press Import Notes.`);
         setErrorMessage(null);
       };
@@ -341,15 +344,18 @@ export function AccountRecoveryModalProvider({ children }: { children: React.Rea
   }, [handleImportPayloadChange]);
 
   const handleImport = useCallback(async () => {
+    setValidationAttempt(attempt => attempt + 1);
     if (!importPayload.trim()) {
       setErrorMessage('Paste a backup JSON first.');
       setStatusMessage(null);
+      setStatusTone('neutral');
       return;
     }
 
     if (!address) {
       setErrorMessage('Connect the wallet you want to recover before importing notes.');
       setStatusMessage(null);
+      setStatusTone('neutral');
       return;
     }
 
@@ -449,7 +455,7 @@ export function AccountRecoveryModalProvider({ children }: { children: React.Rea
     } finally {
       setIsImporting(false);
     }
-  }, [address, chainId, importAccount, importPayload, needsPassword, password, poolSession, isInitializing, refreshNotes, resetMessages, toast, isStellar, stellarImportBackup, stellarImportRequestBackup, closeAccountRecoveryModal]);
+  }, [address, chainId, importAccount, importPayload, needsPassword, password, isInitializing, refreshNotes, resetMessages, toast, isStellar, stellarImportBackup, stellarImportRequestBackup, closeAccountRecoveryModal]);
 
   const subtitle = useMemo(() => {
     if (!address) {
@@ -463,248 +469,63 @@ export function AccountRecoveryModalProvider({ children }: { children: React.Rea
       value={{ openExportNotesModal, openImportNotesModal, closeAccountRecoveryModal }}
     >
       {children}
-      <Modal
-        animationType={isMobileSheet ? 'slide' : 'fade'}
-        transparent
-        visible={isOpen}
-        onRequestClose={closeAccountRecoveryModal}
-      >
-        <View className={`flex-1 items-center bg-[rgba(0,0,0,0.48)] ${isMobileSheet ? 'justify-end p-0' : 'justify-center p-[20px]'}`}>
-          <View
-            className={`w-full border border-border bg-card-background p-[24px] ${isMobileSheet ? 'max-w-full max-h-[94%] rounded-t-card rounded-b-none border-b-0 pt-[26px]' : 'max-w-[720px] max-h-[88%] rounded-card'}`}
-            // nw-keep(platform-css): modal-card drop shadow (shared, scheme-tinted)
-            style={modalCardShadow(colorScheme)}
-          >
-            {/* nw-keep(data-color): sheet grabber fill is a runtime theme token (no class value) */}
-            {isMobileSheet && <View className="absolute top-[10px] z-[10] h-[4px] w-[44px] self-center rounded-[2px]" style={{ backgroundColor: colors.border }} />}
-            <View className="flex-row items-start justify-between gap-[12px]">
-              <View className="flex-1 gap-[6px]">
-                <Text className="font-pp-bold text-[26px] leading-[30px] text-text">
-                  {mode === 'export' ? 'Export Notes' : 'Import Notes'}
-                </Text>
-                <Text className="font-pp-regular text-[13px] leading-[18px] text-text-secondary">
-                  {subtitle}
-                  {address ? <CopyIconButton value={address} /> : null}
-                </Text>
-              </View>
-              <Pressable
-                className="h-[36px] w-[36px] items-center justify-center rounded-control border border-border-light"
-                onPress={closeAccountRecoveryModal}
-              >
-                {/* nw-keep(data-color): close glyph color is the text theme token into the vector-icon sink */}
-                <Ionicons name="close" size={18} color={colors.text} />
-              </Pressable>
-            </View>
-
-
-            {statusMessage ? (
-              <View className="mb-[12px] rounded-control border border-[#98B975] bg-[#F5FAEE] px-[14px] py-[12px]">
-                <Text className="font-pp-regular text-[12px] leading-[18px] text-[#6E8A42]">{statusMessage}</Text>
-              </View>
-            ) : null}
-
-            {warningMessage ? (
-              <View className="mb-[12px] rounded-control border border-[#E1C26B] bg-[#FFF9E8] px-[14px] py-[12px]">
-                <Text className="font-pp-regular text-[12px] leading-[18px] text-[#8A6B1F]">{warningMessage}</Text>
-              </View>
-            ) : null}
-
-            {errorMessage ? (
-              <View className="mb-[12px] rounded-control border border-[#F2B8B5] bg-[#FFF4F4] px-[14px] py-[12px]">
-                <Text className="font-pp-regular text-[12px] leading-[18px] text-[#C24131]">{errorMessage}</Text>
-              </View>
-            ) : null}
-
-            <ScrollView className="max-h-[420px] min-h-[280px] grow-0" contentContainerClassName="grow">
-              {mode === 'export' ? (
-                <>
-                  {!exportPayload && (
-                    <View className="my-[8px] gap-[8px]">
-                      {/* Stellar backups are always sealed (SDK exportAccountSealed). */}
-                      {!isStellar && (
-                      <Pressable
-                        className="mb-[4px] flex-row items-center gap-[8px]"
-                        onPress={() => setUseEncryption((v) => !v)}
-                        disabled={isPreparingExport}
-                      >
-                        <View className={`h-[18px] w-[18px] items-center justify-center rounded-control border border-border ${useEncryption ? 'bg-text' : ''}`}>
-                          {useEncryption && <Text className={`text-center text-[11px] leading-[14px] ${colorScheme === 'dark' ? 'text-[#000]' : 'text-[#fff]'}`}>✓</Text>}
-                        </View>
-                        <Text className="font-pp-regular text-[13px] text-text">
-                          Encrypt with password
-                        </Text>
-                      </Pressable>
-                      )}
-                      {!isStellar && !useEncryption && (
-                        <Text className="font-pp-regular text-[12px] leading-[17px] text-text-muted" testID="backup-recipients-encrypted-only">
-                          Recipients are only saved in password-protected backups.
-                        </Text>
-                      )}
-                      {(useEncryption || isStellar) && (
-                        <>
-                          <TextInput
-                            secureTextEntry
-                            autoCapitalize="none"
-                            autoCorrect={false}
-                            value={password}
-                            editable={!isPreparingExport}
-                            onChangeText={setPassword}
-                            placeholder="Password (min 8 characters)"
-                            // nw-keep(data-color): placeholder color is a TextInput sink (theme token, no className path)
-                            placeholderTextColor={colors.textMuted}
-                            className={`h-[40px] rounded-control border border-border-light px-[12px] font-pp-regular text-[14px] text-text ${colorScheme === 'dark' ? 'bg-[#121314]' : 'bg-[#FAFAFA]'}`}
-                          />
-                          <TextInput
-                            secureTextEntry
-                            autoCapitalize="none"
-                            autoCorrect={false}
-                            value={confirmPassword}
-                            editable={!isPreparingExport}
-                            onChangeText={setConfirmPassword}
-                            placeholder="Confirm password"
-                            // nw-keep(data-color): placeholder color is a TextInput sink (theme token, no className path)
-                            placeholderTextColor={colors.textMuted}
-                            className={`h-[40px] rounded-control border border-border-light px-[12px] font-pp-regular text-[14px] text-text ${colorScheme === 'dark' ? 'bg-[#121314]' : 'bg-[#FAFAFA]'}`}
-                          />
-                        </>
-                      )}
-                      <Pressable
-                        className="mt-[4px] h-[38px] items-center justify-center rounded-control bg-text px-[18px]"
-                        onPress={handlePrepareExport}
-                        disabled={isPreparingExport}
-                      >
-                        <Text className={`font-pp-medium text-[14px] ${colorScheme === 'dark' ? 'text-[#000]' : 'text-[#fff]'}`}>
-                          {isPreparingExport ? 'Preparing...' : 'Generate Backup'}
-                        </Text>
-                      </Pressable>
-                    </View>
-                  )}
-                  {exportPayload ? (
-                    <>
-                      <Text className="mb-[8px] font-pp-medium text-[12px] leading-[18px] text-text-secondary">
-                        {isEncryptedBackup ? 'Password-encrypted backup' : 'Plain backup payload'}
-                      </Text>
-                      <TextInput
-                        multiline
-                        editable={false}
-                        selectTextOnFocus
-                        value={exportPayload}
-                        placeholder="No local backup available yet."
-                        // nw-keep(data-color): placeholder color is a TextInput sink (theme token, no className path)
-                        placeholderTextColor={colors.textMuted}
-                        className={`min-h-[280px] rounded-inner border border-border-light px-[14px] py-[14px] font-pp-regular text-[12px] leading-[18px] text-text ${colorScheme === 'dark' ? 'bg-[#121314]' : 'bg-[#FAFAFA]'}`}
-                        // nw-keep(platform-css): textAlignVertical is not css-interop-compatible — the [textAlignVertical:top] arbitrary class compiles to nothing on native, dropping the multiline top-align
-                        style={{ textAlignVertical: 'top' }}
-                      />
-                    </>
-                  ) : null}
-                </>
-              ) : (
-                <>
-                <TextInput
-                  multiline
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                  value={importPayload}
-                  onChangeText={handleImportPayloadChange}
-                  placeholder="Paste backup JSON here"
-                  // nw-keep(data-color): placeholder color is a TextInput sink (theme token, no className path)
-                  placeholderTextColor={colors.textMuted}
-                  className={`min-h-[280px] rounded-inner border border-border-light px-[14px] py-[14px] font-pp-regular text-[12px] leading-[18px] text-text ${colorScheme === 'dark' ? 'bg-[#121314]' : 'bg-[#FAFAFA]'}`}
-                  // nw-keep(platform-css): textAlignVertical is not css-interop-compatible — the [textAlignVertical:top] arbitrary class compiles to nothing on native, dropping the multiline top-align
-                  style={{ textAlignVertical: 'top' }}
-                />
-                {needsPassword && (
-                  <View className="my-[8px] gap-[8px]">
-                    <Text className="font-pp-regular text-[12px] text-text-secondary">
-                      This backup is password-protected.
-                    </Text>
-                    <TextInput
-                      secureTextEntry
-                      autoCapitalize="none"
-                      autoCorrect={false}
-                      value={password}
-                      onChangeText={setPassword}
-                      placeholder="Enter password"
-                      // nw-keep(data-color): placeholder color is a TextInput sink (theme token, no className path)
-                      placeholderTextColor={colors.textMuted}
-                      className={`h-[40px] rounded-control border border-border-light px-[12px] font-pp-regular text-[14px] text-text ${colorScheme === 'dark' ? 'bg-[#121314]' : 'bg-[#FAFAFA]'}`}
-                    />
-                  </View>
-                )}
-                </>
-              )}
-            </ScrollView>
-
-            <View className="mt-[18px] flex-row flex-wrap justify-end gap-[10px]">
-              {mode === 'export' ? (
-                <>
-                  {Platform.OS === 'web' ? (
-                    <>
-                      <Pressable
-                        className="h-[46px] min-w-[120px] items-center justify-center rounded-control border border-border bg-transparent px-[18px]"
-                        onPress={handleCopy}
-                        disabled={!exportPayload || isPreparingExport}
-                      >
-                        <Text className="font-pp-medium text-[14px] text-text">Copy</Text>
-                      </Pressable>
-                      <Pressable
-                        className="h-[46px] min-w-[120px] items-center justify-center rounded-control border border-border bg-transparent px-[18px]"
-                        onPress={handleDownload}
-                        disabled={!exportPayload || isPreparingExport}
-                      >
-                        <Text className="font-pp-medium text-[14px] text-text">Download</Text>
-                      </Pressable>
-                    </>
-                  ) : (
-                    <Pressable
-                      className="h-[46px] min-w-[120px] items-center justify-center rounded-control border border-border bg-transparent px-[18px]"
-                      onPress={handleShare}
-                      disabled={!exportPayload || isPreparingExport}
-                    >
-                      <Text className="font-pp-medium text-[14px] text-text">Share</Text>
-                    </Pressable>
-                  )}
-                  <Pressable
-                      className="h-[46px] min-w-[132px] items-center justify-center rounded-control bg-button-primary px-[18px]"
-                      onPress={closeAccountRecoveryModal}
-                    >
-                    <Text className="font-pp-medium text-[14px] text-button-primary-text">
-                      Done
-                    </Text>
-                  </Pressable>
-                </>
-              ) : (
-                <>
-                  {Platform.OS === 'web' ? (
-                    <Pressable
-                      className="h-[46px] min-w-[120px] items-center justify-center rounded-control border border-border bg-transparent px-[18px]"
-                      onPress={handlePickFile}
-                    >
-                      <Text className="font-pp-medium text-[14px] text-text">Load File</Text>
-                    </Pressable>
-                  ) : null}
-                  <Pressable
-                    className="h-[46px] min-w-[120px] items-center justify-center rounded-control border border-border bg-transparent px-[18px]"
-                    onPress={closeAccountRecoveryModal}
-                  >
-                    <Text className="font-pp-medium text-[14px] text-text">Cancel</Text>
-                  </Pressable>
-                  <Pressable
-                    className="h-[46px] min-w-[132px] items-center justify-center rounded-control bg-button-primary px-[18px]"
-                    onPress={handleImport}
-                    disabled={isImporting}
-                  >
-                    <Text className="font-pp-medium text-[14px] text-button-primary-text">
-                      {isImporting ? 'Importing...' : 'Import Notes'}
-                    </Text>
-                  </Pressable>
-                </>
-              )}
-            </View>
-          </View>
-        </View>
-      </Modal>
+      <AccountRecoveryDialog isOpen={isOpen} closeAccountRecoveryModal={closeAccountRecoveryModal} errorMessage={errorMessage} validationAttempt={validationAttempt} mode={mode} subtitle={subtitle} address={address} statusMessage={statusMessage} statusTone={statusTone} warningMessage={warningMessage} exportPayload={exportPayload} isStellar={isStellar} isPreparingExport={isPreparingExport} useEncryption={useEncryption} setUseEncryption={setUseEncryption} password={password} setPassword={setPassword} confirmPassword={confirmPassword} setConfirmPassword={setConfirmPassword} handlePrepareExport={handlePrepareExport} isEncryptedBackup={isEncryptedBackup} importPayload={importPayload} handleImportPayloadChange={handleImportPayloadChange} needsPassword={needsPassword} handleCopy={handleCopy} handleDownload={handleDownload} handleShare={handleShare} handlePickFile={handlePickFile} handleImport={handleImport} isImporting={isImporting} />
     </AccountRecoveryModalContext.Provider>
   );
+}
+
+
+export function AccountRecoveryDialog({ isOpen, closeAccountRecoveryModal, errorMessage, validationAttempt, mode, subtitle, address, statusMessage, statusTone, warningMessage, exportPayload, isStellar, isPreparingExport, useEncryption, setUseEncryption, password, setPassword, confirmPassword, setConfirmPassword, handlePrepareExport, isEncryptedBackup, importPayload, handleImportPayloadChange, needsPassword, handleCopy, handleDownload, handleShare, handlePickFile, handleImport, isImporting }: {
+  isOpen: boolean; closeAccountRecoveryModal: () => void; errorMessage: string | null; validationAttempt: number;
+  mode: 'export' | 'import'; subtitle: string; address?: string;
+  statusMessage: string | null; statusTone: 'neutral' | 'success'; warningMessage: string | null;
+  exportPayload: string; isStellar: boolean; isPreparingExport: boolean;
+  useEncryption: boolean; setUseEncryption: React.Dispatch<React.SetStateAction<boolean>>;
+  password: string; setPassword: (value: string) => void;
+  confirmPassword: string; setConfirmPassword: (value: string) => void;
+  handlePrepareExport: () => void; isEncryptedBackup: boolean; importPayload: string;
+  handleImportPayloadChange: (value: string) => void; needsPassword: boolean;
+  handleCopy: () => void; handleDownload: () => void; handleShare: () => void;
+  handlePickFile: () => void; handleImport: () => void; isImporting: boolean;
+}) {
+  const busy = isPreparingExport || isImporting;
+  const restored = mode === 'import' && statusTone === 'success';
+  const initialMessage = statusMessage?.startsWith('Choose Generate Backup') || statusMessage?.startsWith('Paste a backup to restore');
+  return <UtilityDialog visible={isOpen} onClose={closeAccountRecoveryModal} closeDisabled={busy} size="standard"
+    resetScrollKey={errorMessage ? `${validationAttempt}:${errorMessage}` : null}
+    title={mode === 'export' ? 'Export notes' : 'Import notes'}
+    description={mode === 'export' ? 'Save a backup of your private notes.' : 'Restore your notes from a saved backup.'}
+    footer={restored ? <DialogButton onPress={closeAccountRecoveryModal}>Done</DialogButton> : <>
+      {!exportPayload && <DialogButton onPress={closeAccountRecoveryModal} disabled={busy}>Cancel</DialogButton>}
+      {restored ? null : mode === 'export' ? exportPayload ? <>
+        {Platform.OS === 'web' ? <>
+          <DialogButton onPress={handleCopy} disabled={busy}>Copy</DialogButton>
+          <DialogButton variant="primary" onPress={handleDownload} disabled={busy}>Download backup</DialogButton>
+        </> : <DialogButton variant="primary" onPress={handleShare} disabled={busy}>Share backup</DialogButton>}
+      </> : <DialogButton variant="primary" onPress={handlePrepareExport} disabled={busy}>{isPreparingExport ? 'Preparing…' : 'Generate backup'}</DialogButton>
+      : <DialogButton variant="primary" onPress={handleImport} disabled={busy || !importPayload.trim()}>{isImporting ? 'Importing…' : 'Import notes'}</DialogButton>}
+    </>}>
+    <View className="flex-row flex-wrap items-center gap-[8px]"><DialogText tone="muted">{subtitle}</DialogText>{address ? <CopyIconButton value={address} /> : null}</View>
+    {errorMessage ? <DialogText tone="danger" accessibilityRole="alert">{errorMessage}</DialogText> : null}
+    {warningMessage ? <DialogNotice tone="warning"><DialogText>{warningMessage}</DialogText></DialogNotice>
+      : mode === 'export' ? <DialogNotice tone="warning"><DialogText>Keep this backup private. Never send it to support.</DialogText></DialogNotice> : null}
+    {statusMessage && !initialMessage ? <DialogText>{statusMessage}</DialogText> : null}
+    {restored ? null : mode === 'export' ? exportPayload ? <View className="gap-[8px]">
+      <DialogText weight="medium">{isEncryptedBackup ? 'Encrypted backup' : 'Unencrypted backup'}</DialogText>
+      <TextField comfortable multiline editable={false} selectTextOnFocus value={exportPayload} accessibilityLabel="Backup" className="h-[144px] font-pp-mono" />
+    </View> : <View className="gap-[16px]">
+      {!isStellar && <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: useEncryption }} className="min-h-[44px] flex-row items-center gap-[10px]" onPress={() => setUseEncryption(v => !v)} disabled={busy}>
+        <SelectionMark selected={useEncryption} /><DialogText tone="default">Encrypt with password</DialogText>
+      </Pressable>}
+      {!isStellar && !useEncryption && <DialogText testID="backup-recipients-encrypted-only">Recipients are only saved in password-protected backups.</DialogText>}
+      {(useEncryption || isStellar) && <>
+        <View className="gap-[8px]"><DialogText weight="medium">Password</DialogText><TextField comfortable secureTextEntry autoCapitalize="none" autoCorrect={false} value={password} editable={!busy} onChangeText={setPassword} placeholder="At least 8 characters" accessibilityLabel="Backup password" /></View>
+        <View className="gap-[8px]"><DialogText weight="medium">Confirm password</DialogText><TextField comfortable secureTextEntry autoCapitalize="none" autoCorrect={false} value={confirmPassword} editable={!busy} onChangeText={setConfirmPassword} accessibilityLabel="Confirm backup password" /></View>
+      </>}
+    </View> : <View className="gap-[12px]">
+      <View className="flex-row items-center justify-between"><DialogText weight="medium">Backup</DialogText>{Platform.OS === 'web' && <DialogButton onPress={handlePickFile} disabled={busy}>Load file</DialogButton>}</View>
+      <TextField comfortable multiline autoCapitalize="none" autoCorrect={false} value={importPayload} editable={!busy} onChangeText={handleImportPayloadChange} placeholder="Paste backup JSON" accessibilityLabel="Backup JSON" className="h-[144px] font-pp-mono" />
+      {needsPassword && <View className="gap-[8px]"><DialogText weight="medium">Backup password</DialogText><TextField comfortable secureTextEntry autoCapitalize="none" autoCorrect={false} value={password} editable={!busy} onChangeText={setPassword} accessibilityLabel="Backup password" /></View>}
+    </View>}
+  </UtilityDialog>;
 }

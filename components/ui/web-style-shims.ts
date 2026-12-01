@@ -29,11 +29,6 @@ export const WEB_FIXED_POSITION: ViewStyle & WebOnlyViewStyle = Platform.OS === 
   ? { position: 'fixed' } as ViewStyle & WebOnlyViewStyle
   : {};
 
-/** The frosted backdrop behind modals. No native equivalent. */
-export const WEB_BLUR_BACKDROP: ViewStyle & WebOnlyViewStyle = Platform.OS === 'web'
-  ? { backdropFilter: 'blur(8px)', WebkitBackdropFilter: 'blur(8px)' } as ViewStyle & WebOnlyViewStyle
-  : {};
-
 /**
  * The soft drop shadows under cards, dropdown menus and toasts, kept light:
  * they separate a surface from the page without darkening it. Web states each
@@ -41,12 +36,12 @@ export const WEB_BLUR_BACKDROP: ViewStyle & WebOnlyViewStyle = Platform.OS === '
  * never has to synthesize one. The Activity row menu restates the dropdown
  * value in its DOM style (transaction-row-menu.web.tsx).
  */
-function softShadow(offsetY: number, radius: number, opacity: number, elevation: number): ViewStyle {
+function softShadow(offsetY: number, radius: number, opacity: number, elevation: number, androidColor = '#000'): ViewStyle {
   return Platform.OS === 'web'
     ? ({ boxShadow: `0px ${offsetY}px ${radius}px rgba(0, 0, 0, ${opacity})` } as ViewStyle)
     : {
       elevation,
-      shadowColor: '#000',
+      shadowColor: Platform.OS === 'android' ? androidColor : '#000',
       shadowOffset: { width: 0, height: offsetY },
       shadowOpacity: opacity,
       shadowRadius: radius,
@@ -60,11 +55,17 @@ function softShadow(offsetY: number, radius: number, opacity: number, elevation:
  * the app (the highest is the Explore tab bar at 12; modals render in their
  * own window).
  */
-export const DROPDOWN_SHADOW_WEB = '0px 2px 8px rgba(0, 0, 0, 0.06)';
-export const DROPDOWN_SHADOW: ViewStyle = softShadow(2, 8, 0.06, 16);
+export const DROPDOWN_SHADOW_WEB = 'var(--pp-dropdown-shadow)';
+export const DROPDOWN_SHADOW = {
+  light: softShadow(3, 12, 0.06, 16, '#999999'),
+  dark: softShadow(6, 18, 0.12, 16),
+};
 
 /** In-page cards: a lighter version, at an Android elevation below every menu. */
-export const CARD_SHADOW: ViewStyle = softShadow(1, 6, 0.04, 2);
+export const CARD_SHADOW = {
+  light: softShadow(1, 4, 0.02, 1, '#999999'),
+  dark: softShadow(1, 6, 0.04, 2),
+};
 
 /**
  * The drop shadow under a modal card, deeper than a menu's because the card sits
@@ -75,11 +76,22 @@ export const CARD_SHADOW: ViewStyle = softShadow(1, 6, 0.04, 2);
 export function modalCardShadow(colorScheme: 'light' | 'dark'): ViewStyle {
   const dark = colorScheme === 'dark';
   return Platform.OS === 'web'
-    ? ({ boxShadow: dark ? '0px 16px 28px rgba(0,0,0,0.18)' : '0px 16px 28px rgba(217,217,217,0.18)' } as ViewStyle)
-    : { shadowColor: dark ? '#000000' : '#D9D9D9', shadowOffset: { width: 0, height: 16 }, shadowOpacity: 0.18, shadowRadius: 28, elevation: 18 };
+    ? ({ boxShadow: dark ? '0px 16px 28px rgba(0,0,0,0.18)' : '0px 6px 16px rgba(180,180,180,0.08)' } as ViewStyle)
+    : { shadowColor: dark ? '#000000' : '#D9D9D9', shadowOffset: { width: 0, height: dark ? 16 : 6 }, shadowOpacity: dark ? 0.18 : 0.08, shadowRadius: dark ? 28 : 16, elevation: dark ? 18 : 6 };
 }
 
 /** Suppresses the browser's focus ring on text inputs that draw their own. */
 export const WEB_NO_OUTLINE: TextStyle & WebOnlyTextStyle = Platform.OS === 'web'
   ? { outlineStyle: 'none' } as TextStyle & WebOnlyTextStyle
+  : {};
+
+/** Persistent navigation floats above cards and needs stronger separation. */
+export const NAVIGATION_SHADOW = {
+  light: softShadow(2, 10, 0.07, 8, '#999999'),
+  dark: softShadow(4, 16, 0.16, 12),
+};
+
+/** Shared frosted material for persistent navigation, with an opaque native fallback. */
+export const NAVIGATION_GLASS: ViewStyle = Platform.OS === 'web'
+  ? { backdropFilter: 'blur(8px)', WebkitBackdropFilter: 'blur(8px)' } as ViewStyle
   : {};

@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
-import { approxUnderlyingText, displayTokenSymbol, isShareSymbol, previewReceiveFigure, shareAmountText, shareSubtitle, wrapsIntoShareSubtitle } from '@/services/share-display';
+import { approxUnderlyingText, displayTokenSymbol, isShareSymbol, previewReceiveFigure, shareAmountText, shareSubtitle, wrapsIntoShareSubtitle , netSharesWei, shareReviewHeadline } from '@/services/share-display';
+
 
 describe('share display', () => {
   test('a share is headlined by its underlying; everything else keeps its symbol', () => {
@@ -94,8 +95,6 @@ describe('a share amount uses underlying only after conversion', () => {
     expect(approxUnderlyingText('', 'ppUSDC')).toBe('');
   });
 });
-
-import { netSharesWei, shareReviewHeadline } from '@/services/share-display';
 
 describe('share review figures', () => {
   test('net shares are bigint arithmetic, never a re-parsed float', () => {

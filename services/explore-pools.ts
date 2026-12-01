@@ -16,7 +16,7 @@ import { paginate } from '@/services/paginate';
 import { formatTokenBalance } from '@/services/token-format';
 
 /** Pools listed before the viewer presses "Show more". */
-export const EXPLORE_POOLS_COLLAPSED_ROWS = 3;
+export const EXPLORE_POOLS_COLLAPSED_ROWS = 10;
 /** Pools per page once expanded. */
 export const EXPLORE_POOLS_PAGE_SIZE = 25;
 
@@ -107,7 +107,7 @@ export function applyChainFilter<T extends { chainId: number }>(
 /**
  * Richest pool first. A pool whose TVL the ASP did not publish sinks below
  * every known figure instead of sorting as a zero next to genuinely empty
- * pools, and equal rows break the tie on `key` so "the top 3" is the same three
+ * pools, and equal rows break the tie on `key` so "the top 10" is the same three
  * pools from one refetch to the next.
  */
 export function sortPoolsByTvl<T extends { tvlUsd: number | null; key: string }>(
@@ -143,12 +143,12 @@ export type PoolsWindow = {
 /**
  * Which pools the table draws.
  *
- * Collapsed it is the top 3: Explore stacks summary, pools and the activity
+ * Collapsed it is the top 10: Explore stacks summary, pools and the activity
  * feed on one page, and a full pool directory at the top pushes the feed out of
  * reach. "Show more" hands the table over to the pager for good — pages of 25
  * that replace each other in place, the same page-at-a-time shape the
  * transactions feed below flips to, rather than a list that only ever grows.
- * The first page keeps the top 3 at its head, so the press adds 22 rows rather
+ * The first page keeps the top 10 at its head, so the press adds 22 rows rather
  * than replacing the three the viewer was already reading.
  *
  * The page index is clamped on read by `paginate`, so a chain filter that
@@ -223,12 +223,12 @@ export function formatPoolTokenAmount(
  * Display only: "134.36539 ETH" beside "55414.12 USDC" read as noise.
  */
 export function formatCompactTokenAmount(value: number, symbol: string): string {
-  // The unit is picked from the ROUNDED figure, so 999.996 reads 1.00K and
+  // The unit is picked from the ROUNDED figure, so 999.996 reads 1.00k and
   // 999,996 reads 1.00M, never "1000.00" of the smaller unit.
   const thousands = Math.round(value / 10) / 100;
   if (thousands >= 1_000) return `${(value / 1_000_000).toFixed(2)}M ${symbol}`;
   const cents = Math.round(value * 100) / 100;
-  if (cents >= 1_000) return `${thousands.toFixed(2)}K ${symbol}`;
+  if (cents >= 1_000) return `${thousands.toFixed(2)}k ${symbol}`;
   if (cents >= 100) return `${formatTokenBalance(cents, symbol)} ${symbol}`;
   return `${formatTokenBalance(value, symbol)} ${symbol}`;
 }
@@ -240,4 +240,14 @@ export function formatCompactTokenAmount(value: number, symbol: string): string 
  */
 export function showMoreLabel(adds: number, hidden: number): string {
   return adds < hidden ? `Show more (${adds} of ${hidden})` : 'Show more';
+}
+
+/** Numeric filters use the published value; unavailable is never treated as zero. */
+export function matchesPoolRange(value: number | null, range: string): boolean {
+  if (range === 'All') return true;
+  if (value === null || !Number.isFinite(value)) return false;
+  if (range === 'Zero') return value === 0;
+  if (range === 'Above zero') return value > 0;
+  const threshold = Number(range.replace('At least ', '').replaceAll(',', ''));
+  return Number.isFinite(threshold) && value >= threshold;
 }

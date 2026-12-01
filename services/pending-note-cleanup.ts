@@ -15,7 +15,7 @@ import type { Hash } from '@/services/sdk-types';
  * write. Pure.
  */
 export function withoutStrandedPendingNote<
-  T extends { notes?: Array<{ commitment?: unknown; status?: unknown }> },
+  T extends { notes?: { commitment?: unknown; status?: unknown }[] },
 >(accountExport: T, commitment: Hash | string): T {
   const target = normalize(commitment);
   if (!target || !Array.isArray(accountExport.notes)) return accountExport;

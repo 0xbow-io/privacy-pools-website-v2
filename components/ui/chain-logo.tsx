@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import { View, Image } from 'react-native';
 import Svg, { Path, Circle } from 'react-native-svg';
 import { TestnetLabel } from './testnet-label';
@@ -62,7 +63,7 @@ export function TestnetPill({ size }: { size: number }) {
  * Chain logo chip: Ethereum / Sui mark in a brand-colored circle, with a
  * "TEST" marker bottom-right for test networks (Sepolia, Sui Testnet).
  */
-export function ChainLogo({ chain, size = 18, testnetLabel = true }: ChainLogoProps) {
+export const ChainLogo = memo(function ChainLogo({ chain, size = 18, testnetLabel = true }: ChainLogoProps) {
   // Inset symbols share one longest dimension; preserve each SVG's aspect
   // ratio instead of fitting tall marks into an undersized square viewport.
   const markSize = size * 0.72;
@@ -149,4 +150,4 @@ export function ChainLogo({ chain, size = 18, testnetLabel = true }: ChainLogoPr
       {isTestnet && testnetLabel && <TestnetPill size={size} />}
     </View>
   );
-}
+});

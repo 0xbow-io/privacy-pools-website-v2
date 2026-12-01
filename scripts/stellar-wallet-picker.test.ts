@@ -26,15 +26,16 @@ function rowFixture({ stellar = true, connected = false, enabled = true } = {}) 
     React: { createElement: (type: unknown, props: unknown, ...children: unknown[]) => ({ type, props, children }) },
     useState: (value: unknown) => [value, () => {}], useRef: (current: unknown) => ({ current }),
     useEffect: (fn: () => (() => void)) => effects.push(fn),
+    WalletChoice: 'WalletChoice',
     useStellarWallet: () => wallet, useDebug: () => ({ isDebugEnabled: false }),
     useChainRouter: () => ({ isStellar: stellar, selectChain: async () => 'committed' }),
     useTheme: () => ({ colorScheme: 'light' }), Colors: { light: {} },
     supportedChainIds: [1], STELLAR_TESTNET_ID: 1, isChainSelectable: () => enabled,
-    Platform: { OS: 'web' }, Pressable: 'Pressable', View: 'View', Text: 'Text', Image: 'Image', Ionicons: 'Icon', ChainLogo: 'Logo',
+    Platform: { OS: 'web' }, Pressable: 'Pressable', View: 'View', Text: 'Text', Image: 'Image', AppIcon: 'Icon', ChainLogo: 'Logo',
     require: () => 'local-icon',
   };
   // The callback is injected separately so an unmounted row cannot report success.
-  const render = new Function(...Object.keys(context), 'done', `${rowJs}; return StellarWalletOption({className:'',onConnected:done});`);
+  const render = new Function(...Object.keys(context), 'done', `${rowJs}; return StellarWalletOption({onConnected:done});`);
   const output = render(...Object.values(context), () => { completions++; }) as { props: { onPress(): void } } | null;
   const cleanups = effects.map((effect) => effect());
   return { output, press: () => output!.props.onPress(), close: () => cleanups.forEach((cleanup) => cleanup()),

@@ -1,3 +1,4 @@
+import { NoticeSurface } from '@/components/ui/notice-surface';
 import React from 'react';
 import { View, Text, Pressable } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
@@ -18,8 +19,8 @@ export function FullWithdrawalGuard({
   onEscape: () => void;
 }) {
   return (
-    <View
-      className="w-full gap-[8px] rounded-control border border-danger bg-danger-bg px-[12px] py-[10px]"
+    <NoticeSurface
+      tone="danger" className="w-full gap-[8px] px-[12px] py-[10px]"
       testID="full-withdrawal-guard"
     >
       <Text className="font-pp-bold text-[13px] leading-[18px] text-danger">
@@ -52,7 +53,7 @@ export function FullWithdrawalGuard({
         </Text>
       </Pressable>
       <Pressable
-        className="self-start rounded-legacy-8 border border-[#B8BBBF] bg-card-background px-[12px] py-[6px] dark:border-border"
+        className="interaction-feedback self-start rounded-control border border-[#B8BBBF] bg-card-background px-[12px] py-[6px] dark:border-border"
         onPress={onEscape}
         testID="full-withdrawal-escape"
       >
@@ -60,6 +61,6 @@ export function FullWithdrawalGuard({
           Withdraw 75% instead
         </Text>
       </Pressable>
-    </View>
+    </NoticeSurface>
   );
 }

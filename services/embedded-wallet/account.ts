@@ -14,6 +14,7 @@
 // The privacy-pools spending/viewing keys are derived elsewhere (ppv2's
 // SdkProvider) from the same passkey/signature — unchanged by this module.
 
+import { TEST_MODE } from '@/config/env';
 import { Platform } from 'react-native';
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 import { keccak256, concat, stringToBytes, hexToBytes, type Address, type Hex } from 'viem';
@@ -65,7 +66,7 @@ function deriveEoaFromPrf(prfFirst: Hex): Hex {
 }
 
 function getTestPk(): Hex | undefined {
-  return typeof __DEV__ !== 'undefined' && __DEV__ && typeof window !== 'undefined'
+  return typeof __DEV__ !== 'undefined' && __DEV__ && TEST_MODE && typeof window !== 'undefined'
     ? (window as unknown as { __POOLS_TEST_PK__?: Hex }).__POOLS_TEST_PK__
     : undefined;
 }

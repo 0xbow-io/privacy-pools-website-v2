@@ -23,7 +23,8 @@ export class FetchHTTPClient implements IHTTPClient {
     try {
       const response = await policedFetch(this.party, this.baseUrl, url, {
         method: 'GET',
-        headers: { 'Content-Type': 'application/json', ...options?.headers },
+        // No Content-Type: a GET has no body, and the header would make the browser send a CORS preflight first.
+        headers: { ...options?.headers },
         signal: controller.signal,
       }, this.intent);
       if (!response.ok) {

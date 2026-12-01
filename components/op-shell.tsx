@@ -1,6 +1,8 @@
+import { ModalCloseButton, SheetHandle } from '@/components/ui/modal-parts';
+import { Modal } from '@/components/ui/modal';
 import type { ReactNode } from 'react';
-import { WEB_FIXED_POSITION, WEB_BLUR_BACKDROP } from '@/components/ui/web-style-shims';
-import { Animated, Pressable, View, type ViewStyle } from 'react-native';
+import { WEB_FIXED_POSITION } from '@/components/ui/web-style-shims';
+import { Pressable, ScrollView, View, type ViewStyle } from 'react-native';
 import { InlineOpPortal } from '@/components/inline-op-portal';
 import { HubErrorBoundary } from '@/components/home/hub-error-boundary';
 import { useBackHandler } from '@/hooks/use-back-handler';
@@ -8,38 +10,39 @@ import { useBackHandler } from '@/hooks/use-back-handler';
 
 /**
  * Presentation switch for the operation flows (withdraw / send / request):
- * the SAME step content renders either as the classic overlay modal (mobile,
- * classic theme, deep links, pool pages) or re-parented into the desktop
+ * the SAME step content renders either as the overlay modal (mobile,
+ * deep links, pool pages) or re-parented into the desktop
  * action hub's inline host (modal-less widget UX). All state stays in the
  * provider; this only decides where the card draws.
  */
 export function OpShell({
   inline,
+  visible = true,
   isSheet,
-  isDark,
-  sheetAnim,
   onClose,
   cardClassName,
   cardStyle,
   closeBlocked,
+  showClose = true,
   onCrashClose,
   children,
 }: {
   inline: boolean;
+  visible?: boolean;
   isSheet: boolean;
   isDark: boolean;
-  sheetAnim: Animated.Value;
   onClose: () => void;
   cardClassName: string;
   cardStyle?: ViewStyle | ViewStyle[];
   /** The provider's close is refused right now (swap executing, withdrawal loading). */
   closeBlocked?: boolean;
+  showClose?: boolean;
   /** What the crash fallback's button runs; the provider's real close, not a leave-confirm. */
   onCrashClose?: () => void;
   children: ReactNode;
 }) {
   // Android back closes the sheet (the inline desktop host has no back).
-  useBackHandler(!inline, onClose);
+  useBackHandler(!inline && visible, onClose);
   // The boundary lives HERE, around the children, so a crash is drawn where the
   // card was: inside the hub's inline host, or inside the sheet / modal overlay.
   // Outside the shell it would land in the page flow, with the overlay gone.
@@ -49,6 +52,7 @@ export function OpShell({
     </HubErrorBoundary>
   );
   if (inline) {
+    if (!visible) return null;
     return (
       <InlineOpPortal>
         {/* relative: the card children include absolutely-positioned bits
@@ -57,34 +61,24 @@ export function OpShell({
       </InlineOpPortal>
     );
   }
-  return (
+  const overlay = (
     <View
-      className={`inset-0 z-[999999] items-center ${isSheet ? 'justify-end' : 'justify-center'}`}
+      className={`flex-1 inset-0 z-[999999] items-center ${isSheet ? 'justify-end' : 'justify-center'}`}
       // nw-keep(platform-css): web-only position:fixed backdrop anchor (empty on native)
       style={WEB_FIXED_POSITION}
     >
       <Pressable
-        className={`absolute inset-0 ${isDark ? 'bg-[rgba(0,0,0,0.6)]' : 'bg-[rgba(255,255,255,0.6)]'}`}
-        // nw-keep(platform-css): web-only backdrop-filter blur (empty on native)
-        style={WEB_BLUR_BACKDROP}
+        className="absolute inset-0 bg-overlay"
         onPress={onClose}
       />
-      {/* nw-keep(animated): open opacity + slide/scale ride the provider's Animated.Value */}
-      <Animated.View
-        role="dialog"
-        className={cardClassName}
-        style={[
-          cardStyle as ViewStyle,
-          {
-            opacity: sheetAnim,
-            transform: isSheet
-              ? [{ translateY: sheetAnim.interpolate({ inputRange: [0, 1], outputRange: [420, 0] }) }]
-              : [{ scale: sheetAnim.interpolate({ inputRange: [0, 1], outputRange: [0.97, 1] }) }],
-          },
-        ]}
-      >
-        {children}
-      </Animated.View>
+      <View role="dialog" className={`${cardClassName} max-h-[94%]`} style={cardStyle}>
+        {isSheet && <SheetHandle />}
+        {showClose && <ModalCloseButton floating disabled={closeBlocked} onPress={onClose} />}
+        <ScrollView className="w-full grow-0 shrink" contentContainerClassName="items-center gap-[16px]" keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" showsVerticalScrollIndicator={false}>
+          {children}
+        </ScrollView>
+      </View>
     </View>
   );
+  return <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>{overlay}</Modal>;
 }

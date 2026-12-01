@@ -1,19 +1,33 @@
 // The exported SPA replaces #root with createRoot (it does not hydrate).
-// Supply the same public story for readers without JavaScript. Browsers with
-// scripting keep the existing blank-to-app startup, without a second layout.
+// Reuse the public document’s heading and description for the first paint.
 import React from 'react';
+import { COMPACT_HERO_TYPE } from '../config/landing-hero';
+import { BLACK_LOGO_PATH } from '../config/logo-path';
+import { SkulletBox, SkeletonTheme } from '../components/ui/skullet-box.web';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { resolve, join } from 'node:path';
 import { LANDING, STEPS, QUESTIONS } from '../config/landing-content';
 import { footerLinks } from '../config/footer-links';
 import { DOCS_URL, SUPPORT_TELEGRAM_URL } from '../config/support';
+import { THEME_BOOTSTRAP_SCRIPT } from '../services/theme-bootstrap';
 import { META } from './social-meta-tags.mjs';
 
 function LandingDocument() {
   return <main id="landing-document">
-    <h1>{LANDING.hero.prefix} {LANDING.hero.phrases[0]}</h1>
-    <p>{LANDING.hero.body}</p>
+    <h1>{LANDING.hero.prefix} <span>{LANDING.hero.phrases[0]}</span></h1>
+    <p><span>{LANDING.hero.sentences[0]}</span>{' '}{LANDING.hero.sentences[1]}{'\n'}{LANDING.hero.sentences[2]}</p>
+    <svg className="boot-brand" viewBox="0 0 312 312" aria-hidden="true"><path d={BLACK_LOGO_PATH} fill="currentColor" /></svg>
+    <div className="boot-card" role="status" aria-label="Loading actions">
+      <SkeletonTheme mode="system"><div className="boot-fields" aria-hidden="true">
+        <SkulletBox width="100%" height={38} radius={8} />
+        {[0, 1].map(i => <div className="boot-field" key={i}>
+          <SkulletBox width={64} height={12} radius={4} />
+          <SkulletBox width={120} height={28} radius={6} />
+        </div>)}
+        <SkulletBox width="100%" height={38} radius={8} />
+      </div></SkeletonTheme>
+    </div>
     <section>
       <h2>{LANDING.balance.title}</h2>
       <p>{LANDING.balance.body}</p>
@@ -76,12 +90,57 @@ const graph = {
   ],
 };
 const head = `<style>
-#landing-document { box-sizing: border-box; width: 100%; overflow-y: auto; padding: 32px max(24px, calc((100% - 800px) / 2)); font: 18px/1.6 system-ui, sans-serif; color: #171717; background: white; }
+#landing-document { box-sizing: border-box; width: 100%; overflow-y: auto; padding: 32px max(24px, calc((100% - 800px) / 2)); font: 18px/1.6 var(--pp-font-regular); color: #171717; background: white; }
 #landing-document h1, #landing-document h2 { line-height: 1.2; white-space: pre-line; }
 #landing-document section { margin-block: 32px; }
 #landing-document a { color: inherit; text-decoration: underline; }
+#landing-document :is(.boot-card,.boot-brand) { display: none; }
+[data-landing-hero] #landing-document .boot-brand { display: block; position: absolute; top: 16px; left: max(19px, calc((100vw - 1280px)/2 + 23px)); width: 35px; height: 35px; }
+[data-landing-hero] #landing-document .boot-card { display: block; box-sizing: border-box; width: min(540px, calc(100vw - 40px)); margin: 22px auto; padding: 16px; border: 1px solid var(--pp-border); border-radius: 16px; background: var(--pp-card-background); }
+.boot-fields { display: grid; gap: 12px; grid-template-rows: 38px 1.2fr 1fr 38px; min-height: 524px; }
+.boot-field { display: grid; align-content: center; gap: 16px; padding: 16px; background: var(--pp-background-secondary); border-radius: var(--pp-radius-inner); }
+@media (max-width: 540px) { .boot-fields { min-height: 468px; } }
+@media (max-width: 380px) { .boot-fields { min-height: 488px; } }
+@media (max-width: 340px) { .boot-fields { min-height: 526px; } }
+@media (max-width: 374px) { [data-landing-hero] #landing-document > p span { display: block; } }
+@media (min-width: 1024px) { [data-landing-hero] #landing-document .boot-card { position: absolute; right: max(20px, calc((100vw - 1120px)/2)); top: max(127px, calc(50dvh - 296.5px)); width: 480px; margin: 0; } }
 @media (scripting: enabled) { #landing-document { display: none; } }
+/* Only a clean visit to the bare root opts in. React replaces this document
+   on mount. The rest of the no-JavaScript story stays out of the first paint. */
+[data-landing-hero] body { margin: 0; background: var(--pp-background); }
+[data-landing-hero] #landing-document {
+  display: block; max-width: 580px; margin: 0 auto; padding: 91px 20px 0;
+  color: var(--pp-text); background: transparent; text-align: left;
+}
+[data-landing-hero] #landing-document > :is(section, footer) { display: none; }
+[data-landing-hero] #landing-document h1 {
+  margin: 0; font-family: var(--pp-font-medium); ${COMPACT_HERO_TYPE}
+}
+[data-landing-hero] #landing-document h1 span { display: block; }
+[data-landing-hero] #landing-document > p {
+  max-width: 440px; margin: 18px 0 0; color: var(--pp-text-secondary);
+  font: 400 16px/24px var(--pp-font-regular); white-space: pre-line;
+}
+@media (max-width: 540px) { [data-landing-hero] #landing-document > :is(h1, p) { padding-left: 8px; } [data-landing-hero] #landing-document > p { margin-top: 12px; } }
+@media (min-width: 930px) { [data-landing-hero] #landing-document { padding-top: 107px; } }
+@media (min-width: 1024px) {
+  [data-landing-hero] #landing-document {
+    display: flex; flex-direction: column; justify-content: center; min-height: 100dvh;
+    width: calc(100% - 40px); max-width: 1120px; padding: 95px 0 88px;
+  }
+  [data-landing-hero] #landing-document h1 { font-size: 72px; line-height: 78px; font-weight: 500; letter-spacing: -2px; }
+  [data-landing-hero] #landing-document > p { margin: 24px 0 0; font-size: 18px; line-height: 28px; }
+}
 </style>
+<script>
+${THEME_BOOTSTRAP_SCRIPT}
+try {
+  if (location.pathname === '/' && !location.search && !location.hash &&
+      localStorage.length === 0 && sessionStorage.length === 0) {
+    document.documentElement.setAttribute('data-landing-hero', '');
+  }
+} catch {}
+</script>
 <script type="application/ld+json">${JSON.stringify(graph).replace(/</g, '\\u003c')}</script>`;
 // Separate markers keep repeated exports idempotent without matching app styles.
 html = html.replace(/<!-- landing-head:start -->[\s\S]*?<!-- landing-head:end -->/g, '');

@@ -7,9 +7,8 @@ export type MyActivityCounts = {
   transfers: number;
 };
 
-/** Shown for every count while no account is connected. Same glyph the
- * portfolio page uses for a value it cannot state. */
-export const MY_ACTIVITY_PLACEHOLDER = '—';
+/** Disconnected accounts have no personal counts to display. */
+export const MY_ACTIVITY_PLACEHOLDER = '';
 
 export type MyActivityCell = { label: MyActivityColumn; value: string };
 

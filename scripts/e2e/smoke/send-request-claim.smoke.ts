@@ -12,8 +12,7 @@
 //     are built here: a receipt is a plain JSON payload, and the page renders
 //     it before anything is imported or claimed.
 //
-// Prod world, read-only wallets (./harness.ts): nothing is ever sent, and the
-// backup "download" goes to an in-page stub.
+// Prod world, read-only wallets (./harness.ts). Playwright captures the recovery file.
 import { randomBytes } from 'node:crypto';
 import { formatUnits } from 'viem';
 import { decodePaymentRequestPayloadFromUrl } from '../../../services/payment-request-codec.ts';
@@ -97,12 +96,6 @@ let payLink = '';
 const req = await launch('send-request', { guardScope: SCOPE });
 try {
   const { page } = req;
-  await page.addInitScript(() => {
-    // The backup "download": a save-picker stub, so nothing touches the disk.
-    (window as any).showSaveFilePicker = async () => ({
-      async createWritable() { return { async write() {}, async close() { (window as any).__backupSaved = true; } }; },
-    });
-  });
   const rates = trackShareRates(page);
   const rate = await hold(page, isShareRateRead);
   await open(page, '/?action=send');
@@ -118,15 +111,11 @@ try {
   const chip = ((await page.locator('[data-testid="hub-page-request"]:not([aria-hidden="true"]) [data-testid="hub-request-token"]').first().innerText().catch(() => '')) ?? '').match(/[A-Za-z0-9]+/g)?.join(' ') ?? '';
   check(chip === 'USDC', 'requester: the Request chip names the coin', JSON.stringify(chip));
   await req.guardStep('request, rate loading');
-  // The Request amount is an amount of the COIN: the app converts it to shares at
-  // creation from the share rate. With the rate held the field waits (shimmer, no
-  // input to type a figure into), so nothing can be converted or sent without it.
-  const requestFace = '[data-testid="hub-page-request"]:not([aria-hidden="true"])';
-  check(
-    await page.locator(`${requestFace} [data-testid="hub-amount-loading"]`).first().waitFor({ state: 'visible', timeout: 30_000 }).then(() => true, () => false),
-    'requester: the Request amount waits for the rate (shimmer)',
-  );
-  check((await page.locator(`${requestFace} [data-testid="hub-amount-input"]`).count()) === 0, 'requester: no amount field to type into before the rate');
+  // The user can type a coin amount before the vault rate arrives. Only
+  // creation needs the conversion to pool shares.
+  await typeAmount(page, 'request', '5');
+  const waiting = page.getByRole('button', { name: 'Waiting for vault rate', exact: true });
+  check(await waiting.isDisabled(), 'requester: creation waits for the vault rate');
   check(rate.held() > 0, 'requester: the share-rate reads were held', `${rate.held()} held`);
   rate.release();
   // Wait for the rate answer itself, not a fixed time: the "rate loaded" steps
@@ -137,13 +126,13 @@ try {
   await typeAmount(page, 'request', '5');
   await req.guardStep('request, rate loaded, amount typed');
 
+  const autoBackup = page.waitForEvent('download', { timeout: 90_000 }).catch(() => null);
   await page.locator('[data-testid="hub-page-request"]:not([aria-hidden="true"])').getByText('Create Request', { exact: true }).last().click();
   await sleep(3000);
   await unlockWithWallet(page);
-  const backup = page.getByText('Download backup', { exact: true }).last();
-  await backup.waitFor({ timeout: 60_000 }).catch(() => {});
-  await req.guardStep('request, register-or-backup choice');
-  await backup.click().catch(() => {});
+  const download = await autoBackup;
+  const file = await download?.path();
+  const backup = file ? await Bun.file(file).json() : null;
   for (let i = 0; i < 60 && !payLink; i++) {
     await sleep(1000);
     payLink = await page.evaluate(() => {
@@ -161,6 +150,9 @@ try {
   if (payLink) {
     const u = new URL(payLink);
     const asked: any = decodePaymentRequestPayloadFromUrl(u.hash.slice(1) || u.pathname.split('/').pop()!);
+    check(backup?.kind === 'ppv2-payment-request-backup'
+      && Object.values(backup.chains).some(state => state.requests.some(record => record.paymentId === asked.paymentId)),
+      'requester: the automatic backup contains the new blind request');
     const worth = expectedFor(rates, String(asked.tokenId), BigInt(asked.amount));
     check(worth === '5.00 USDC', 'requester: the 5 USDC typed is what the link is worth (shares converted at the rate)', `link worth ${worth ?? 'no rate seen'}, ${BigInt(asked.amount)} base units`);
   }

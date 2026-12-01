@@ -1,6 +1,10 @@
+import { MenuOption, optionLabelColor } from '@/components/ui/menu-controls';
+import { DialogTitle } from '@/components/ui/dialog-typography';
+import { DIALOG_HEADER_TOP, ModalCloseButton } from '@/components/ui/modal-parts';
+import { BaseTextInput } from '@/components/ui/form-controls';
+import { AppIcon } from '@/components/ui/app-icon';
 import { createContext, memo, useContext, useState, useCallback, useEffect, useMemo, useRef, ReactNode } from 'react';
-import { Platform, View, Text, ScrollView, Pressable, TextInput, type TextStyle, type ViewStyle } from 'react-native';
-import Ionicons from '@expo/vector-icons/Ionicons';
+import { Platform, View, Text, ScrollView, Pressable, type TextStyle, type ViewStyle } from 'react-native';
 import { Colors } from '@/constants/theme';
 import { ACTIVE_APP_ENVIRONMENT, appEnvironmentLabel } from '@/config/app-environment';
 import { useTheme } from '@/components/theme-provider';
@@ -20,7 +24,7 @@ import {
   type DebugLogLevel,
 } from '@/services/debug-log-filter';
 import { BoundedDebugLog, buildDebugRecording, debugRecordingFileName, RECORDING_SECRET_WARNING } from '@/services/debug-recording';
-import { DEFAULT_REDACTION_LEVEL, REDACTION_LEVEL_INFO, REDACTION_LEVELS, type RedactionLevel } from '@/services/debug-redaction';
+import { DEBUG_SAFE_LEVEL, resolveDebugSafe, DEFAULT_REDACTION_LEVEL, REDACTION_LEVEL_INFO, REDACTION_LEVELS, type RedactionLevel } from '@/services/debug-redaction';
 import { HoverHint } from '@/components/ui/hover-hint';
 import { Pill } from '@/components/ui/pill';
 import { collectDebugSnapshots } from '@/services/debug-snapshots';
@@ -86,6 +90,7 @@ const MAX_LOGS = 2000;
 const HOTKEY_SEQUENCE = ['ArrowUp', 'ArrowUp', 'ArrowDown', 'ArrowDown', 'ArrowLeft', 'ArrowRight'];
 const HOTKEY_TIMEOUT = 3000;
 const DEBUG_STORAGE_KEY = 'ppv2_debug';
+const DEBUG_SAFE_STORAGE_KEY = 'ppv2_debug_safe';
 /** DOM id of the overlay's own search box, so the clickstream can skip it. */
 const DEBUG_SEARCH_INPUT_ID = 'ppv2-debug-search';
 /**
@@ -105,7 +110,7 @@ export function isDebugModeActive(): boolean {
   if (Platform.OS !== 'web' || typeof window === 'undefined') return false;
   try {
     const params = new URLSearchParams(window.location.search);
-    if (params.get('debug') === '1') return true;
+    if (params.get('debug') === '1' || params.get('debugsafe') === '1') return true;
     return localStorage.getItem(DEBUG_STORAGE_KEY) === '1';
   } catch {
     return false;
@@ -114,6 +119,7 @@ export function isDebugModeActive(): boolean {
 
 export function DebugProvider({ children }: { children: ReactNode }) {
   const [isDebugEnabled, setIsDebugEnabled] = useState(false);
+  const [isSafeExport, setIsSafeExport] = useState(false);
   const [isOverlayVisible, setIsOverlayVisible] = useState(false);
   // Debug mode carried in on page load (?debug=1 or the stored flag) opens the
   // panel as a header bar so it does not cover the page; opening it on purpose
@@ -296,9 +302,11 @@ export function DebugProvider({ children }: { children: ReactNode }) {
     if (Platform.OS !== 'web') return;
 
     try {
-      const params = new URLSearchParams(window.location.search);
-      const queryEnabled = params.get('debug') === '1';
       const storedEnabled = localStorage.getItem(DEBUG_STORAGE_KEY) === '1';
+      const { safe, debug: queryEnabled } = resolveDebugSafe(window.location.search, localStorage.getItem(DEBUG_SAFE_STORAGE_KEY) === '1');
+      if (safe) localStorage.setItem(DEBUG_SAFE_STORAGE_KEY, '1');
+      else localStorage.removeItem(DEBUG_SAFE_STORAGE_KEY);
+      setIsSafeExport(safe);
       if (queryEnabled || storedEnabled) {
         // Persist query-param activation so every debug reader (this provider
         // AND the non-hook isDebugModeActive(), which the Sui chain gate uses)
@@ -308,6 +316,8 @@ export function DebugProvider({ children }: { children: ReactNode }) {
         if (queryEnabled && !storedEnabled) {
           localStorage.setItem(DEBUG_STORAGE_KEY, '1');
         }
+        // Hydrate the browser debug bridge after mount, alongside its storage write.
+        // eslint-disable-next-line react-hooks/set-state-in-effect
         setIsDebugEnabled(true);
         setIsOverlayVisible(true);
         setIsOverlayCollapsed(true);
@@ -324,6 +334,8 @@ export function DebugProvider({ children }: { children: ReactNode }) {
         },
         disable: () => {
           localStorage.removeItem(DEBUG_STORAGE_KEY);
+          localStorage.removeItem(DEBUG_SAFE_STORAGE_KEY);
+          setIsSafeExport(false);
           setIsDebugEnabled(false);
           setIsOverlayVisible(false);
         },
@@ -333,6 +345,8 @@ export function DebugProvider({ children }: { children: ReactNode }) {
             localStorage.setItem(DEBUG_STORAGE_KEY, '1');
           } else {
             localStorage.removeItem(DEBUG_STORAGE_KEY);
+            localStorage.removeItem(DEBUG_SAFE_STORAGE_KEY);
+            setIsSafeExport(false);
           }
           setIsDebugEnabled(next);
           setIsOverlayVisible(next);
@@ -369,7 +383,11 @@ export function DebugProvider({ children }: { children: ReactNode }) {
           const next = !prev;
           try {
             if (next) localStorage.setItem(DEBUG_STORAGE_KEY, '1');
-            else localStorage.removeItem(DEBUG_STORAGE_KEY);
+            else {
+              localStorage.removeItem(DEBUG_STORAGE_KEY);
+              localStorage.removeItem(DEBUG_SAFE_STORAGE_KEY);
+              setIsSafeExport(false);
+            }
           } catch {
             // Ignore storage errors.
           }
@@ -392,7 +410,7 @@ export function DebugProvider({ children }: { children: ReactNode }) {
       {isDebugEnabled && isOverlayVisible && (
         <DebugOverlay collapsed={isOverlayCollapsed} onToggleCollapsed={() => setIsOverlayCollapsed((c) => !c)} />
       )}
-      {isDebugEnabled && exportOpen && <DebugExportDialog preferred={exportOpen} onClose={() => setExportOpen(null)} />}
+      {isDebugEnabled && exportOpen && <DebugExportDialog safe={isSafeExport} preferred={exportOpen} onClose={() => setExportOpen(null)} />}
     </DebugContext.Provider>
   );
 }
@@ -441,7 +459,7 @@ export function DebugRecordButton() {
       testID="debug-record-button"
       accessibilityRole="button"
       accessibilityLabel={isRecording ? 'Stop recording' : 'Start recording'}
-      className={`h-[32px] flex-row items-center gap-[6px] rounded-pill border px-[10px] ${isRecording ? 'border-[#EF4444] bg-[rgba(239,68,68,0.12)]' : 'border-border bg-[#FFFFFF]'}`}
+      className={`interaction-feedback h-[32px] flex-row items-center gap-[6px] rounded-control border px-[10px] ${isRecording ? 'border-[#EF4444] bg-[rgba(239,68,68,0.12)]' : 'border-border bg-[#FFFFFF]'}`}
     >
       {/* nw-keep(data-color): fixed record-dot colors, readable on both themes (white chip when idle) */}
       <View className="h-[12px] w-[12px] rounded-full" style={{ backgroundColor: isRecording ? '#EF4444' : '#111111' }} />
@@ -468,9 +486,9 @@ function ExportChoice({ label, detail, onPress, disabled, primary, testID }: { l
       onPress={disabled ? undefined : onPress}
       disabled={disabled}
       testID={testID}
-      className={`gap-[2px] rounded-control border px-[12px] py-[10px] ${primary ? 'border-button-primary' : 'border-border-light'} ${disabled ? 'opacity-40' : ''}`}
+      className={`interaction-feedback gap-[2px] rounded-control border px-[12px] py-[10px] ${primary ? 'border-button-primary' : 'border-border-light'}`}
     >
-      <Text className="font-pp-sans-medium text-[13px] text-text">{label}</Text>
+      <Text className={`font-pp-sans-medium text-[13px] ${optionLabelColor(!!disabled)}`}>{label}</Text>
       <Text className="font-pp-sans text-[11px] text-text-secondary">{detail}</Text>
     </Pressable>
   );
@@ -484,19 +502,16 @@ function RedactionChoice({ level, selected, onSelect }: { level: RedactionLevel;
   const info = REDACTION_LEVEL_INFO[level];
   return (
     <View className="flex-row items-center gap-[8px]">
-      <Pressable
+      <MenuOption selected={selected} showCheck
         onPress={onSelect}
-        accessibilityRole="radio"
+        accessibilityRole="radio" aria-checked={selected}
         accessibilityState={{ checked: selected }}
         testID={`debug-redaction-${level}`}
-        className="min-w-0 flex-1 flex-row items-center gap-[8px] py-[2px]"
+        className="min-w-0 flex-1"
       >
-        <View className={`h-[14px] w-[14px] items-center justify-center rounded-full border ${selected ? 'border-button-primary' : 'border-border'}`}>
-          {selected && <View className="h-[8px] w-[8px] rounded-full bg-button-primary" />}
-        </View>
         <Text className="font-pp-sans-medium text-[12px] text-text">{info.label}</Text>
         <Text className="min-w-0 shrink font-pp-sans text-[11px] text-text-secondary" numberOfLines={1}>{info.hint}</Text>
-      </Pressable>
+      </MenuOption>
       <HoverHint hint={info.keeps}>
         <Text className="font-pp-sans text-[11px] text-text-secondary">(i)</Text>
       </HoverHint>
@@ -511,9 +526,9 @@ function RedactionChoice({ level, selected, onSelect }: { level: RedactionLevel;
  * removed is the user's pick: all keys and transaction details by default, and
  * the spend-grade warning only when they choose Full.
  */
-function DebugExportDialog({ preferred, onClose }: { preferred: 'session' | 'recording'; onClose: () => void }) {
+function DebugExportDialog({ preferred, onClose, safe }: { preferred: 'session' | 'recording'; onClose: () => void; safe: boolean }) {
   const { getSessionLog, getLastRecording, log, isRecording } = useDebug();
-  const [level, setLevel] = useState<RedactionLevel>(DEFAULT_REDACTION_LEVEL);
+  const [level, setLevel] = useState<RedactionLevel>(safe ? DEBUG_SAFE_LEVEL : DEFAULT_REDACTION_LEVEL);
   const sessionLog = getSessionLog();
   const rec = getLastRecording();
   const meta = () => ({
@@ -541,18 +556,29 @@ function DebugExportDialog({ preferred, onClose }: { preferred: 'session' | 'rec
     onClose();
   };
   return (
-    <View className="absolute inset-0 z-[999999] items-center justify-center bg-[rgba(0,0,0,0.5)] px-[16px]" testID="debug-export-dialog">
-      <View className="w-full max-w-[380px] gap-[10px] rounded-card border border-border-light bg-card-background p-[16px]">
-        <Text className="font-pp-bold text-[15px] text-text">Export debug log</Text>
-        <Text className="font-pp-sans text-[12px] leading-[17px] text-text-secondary">
-          Optional for support. No tx details removes keys and transaction details. Never send a note backup.
-        </Text>
-        <View className="gap-[4px]" accessibilityRole="radiogroup" testID="debug-redaction-levels">
-          <Text className="font-pp-sans-medium text-[12px] text-text-secondary">What to remove</Text>
-          {REDACTION_LEVELS.map((l) => (
-            <RedactionChoice key={l} level={l} selected={level === l} onSelect={() => setLevel(l)} />
-          ))}
+    <View className="absolute inset-0 z-[999999] items-center justify-center bg-overlay px-[16px]" testID="debug-export-dialog">
+      <View role="dialog" accessibilityViewIsModal aria-label={safe ? 'Debug export for team' : 'Export debug log'} className={`w-full max-w-[380px] gap-[10px] rounded-card border border-border-light bg-card-background px-[16px] pb-[16px] ${DIALOG_HEADER_TOP}`}>
+        <View className="flex-row items-center gap-[12px]">
+          <DialogTitle className="min-w-0 flex-1">{safe ? 'Debug export for team' : 'Export debug log'}</DialogTitle>
+          <ModalCloseButton onPress={onClose} accessibilityLabel={safe ? 'Close debug export for team' : 'Close export debug log'} />
         </View>
+        {safe ? (
+          <Text className="font-pp-sans text-[12px] leading-[17px] text-text-secondary" testID="debug-safe-note">
+            Send this file to the team so we can look into your issue. It shows your account activity and balances to us. It cannot be used to move your funds.
+          </Text>
+        ) : (
+          <>
+            <Text className="font-pp-sans text-[12px] leading-[17px] text-text-secondary">
+              Optional for support. No tx details removes keys and transaction details. Never send a note backup.
+            </Text>
+            <View className="gap-[4px]" accessibilityRole="radiogroup" testID="debug-redaction-levels">
+              <Text className="font-pp-sans-medium text-[12px] text-text-secondary">What to remove</Text>
+              {REDACTION_LEVELS.map((l) => (
+                <RedactionChoice key={l} level={l} selected={level === l} onSelect={() => setLevel(l)} />
+              ))}
+            </View>
+          </>
+        )}
         {level === 'full' && (
           <Text className="font-pp-sans text-[11px] leading-[15px] text-[#EF4444]">{RECORDING_SECRET_WARNING}</Text>
         )}
@@ -574,7 +600,7 @@ function DebugExportDialog({ preferred, onClose }: { preferred: 'session' | 'rec
           primary={preferred === 'recording'}
           testID="debug-export-recording"
         />
-        <Pressable onPress={onClose} className="self-end rounded-control px-[10px] py-[5px]" testID="debug-export-cancel">
+        <Pressable onPress={onClose} className="interaction-feedback self-end rounded-control px-[10px] py-[5px]" testID="debug-export-cancel">
           <Text className="font-pp-sans-medium text-[12px] text-text-secondary">Cancel</Text>
         </Pressable>
       </View>
@@ -588,10 +614,10 @@ function DebugExportDialog({ preferred, onClose }: { preferred: 'session' | 'rec
  * heavier shadow: a light one disappears against a near-black page.
  */
 function debugPanelShadow(colorScheme: 'light' | 'dark'): ViewStyle {
-  const opacity = colorScheme === 'dark' ? 0.6 : 0.12;
+  const opacity = colorScheme === 'dark' ? 0.6 : 0.06;
   return Platform.OS === 'web'
     ? ({ boxShadow: `0px -4px 16px rgba(0, 0, 0, ${opacity})` } as ViewStyle)
-    : { elevation: 16, shadowColor: '#000', shadowOffset: { width: 0, height: -4 }, shadowOpacity: opacity, shadowRadius: 16 };
+    : { elevation: colorScheme === 'dark' ? 16 : 6, shadowColor: '#000', shadowOffset: { width: 0, height: -4 }, shadowOpacity: opacity, shadowRadius: 16 };
 }
 
 /**
@@ -615,11 +641,11 @@ const LOG_PAYLOAD: TextStyle = Platform.OS === 'web'
  * Severity follows the browser console: debug is dimmed, info is plain, warn
  * and error tint the row and carry an icon. Theme tokens, so both themes read.
  */
-const LEVEL_STYLE: Record<LogLevel, { row: string; text: string; icon?: 'warning' | 'close-circle' }> = {
+const LEVEL_STYLE: Record<LogLevel, { row: string; text: string; icon?: 'alert-triangle-filled' | "circle-x-filled" }> = {
   debug: { row: '', text: 'text-text-muted' },
   info: { row: '', text: 'text-text' },
-  warn: { row: 'bg-warning-bg', text: 'text-warning', icon: 'warning' },
-  error: { row: 'bg-danger-bg', text: 'text-danger', icon: 'close-circle' },
+  warn: { row: 'bg-warning-bg', text: 'text-warning', icon: "alert-triangle-filled" },
+  error: { row: 'bg-danger-bg', text: 'text-danger', icon: "circle-x-filled" },
 };
 
 /** Payload colours from the Chrome DevTools console, light and dark. */
@@ -657,7 +683,7 @@ const DebugLogRow = memo(function DebugLogRow({ entry, expanded, onToggle, color
   return (
     <View className={`flex-row gap-[6px] border-b border-b-border-light px-[8px] py-[2px] ${style.row}`}>
       <View className="h-[16px] w-[12px] items-center justify-center">
-        {style.icon && <Ionicons name={style.icon} size={11} color={iconColor} />}
+        {style.icon && <AppIcon name={style.icon} size={11} color={iconColor} />}
       </View>
       <View className="min-w-0 flex-1">
         <View className="flex-row gap-[12px]">
@@ -680,7 +706,7 @@ const DebugLogRow = memo(function DebugLogRow({ entry, expanded, onToggle, color
             className="flex-row items-start gap-[4px]"
           >
             <View className="h-[16px] w-[10px] items-center justify-center">
-              <Ionicons name={expanded ? 'caret-down' : 'caret-forward'} size={9} color={colors.textMuted} />
+              <AppIcon name={expanded ? "caret-down-filled" : "caret-right-filled"} size={9} color={colors.textMuted} />
             </View>
             {/* nw-keep(platform-css): monospace payload that may break inside long hex strings */}
             <Text selectable style={LOG_PAYLOAD} numberOfLines={expanded ? undefined : 2} className={`min-w-0 flex-1 text-[11px] leading-[16px] ${style.text}`}>
@@ -787,10 +813,10 @@ function DebugOverlay({ collapsed, onToggleCollapsed }: { collapsed: boolean; on
       style={debugPanelShadow(colorScheme)}
     >
       <View
-        className={`flex-row items-center justify-between gap-[12px] px-[12px] py-[8px] ${collapsed ? '' : 'border-b border-b-border'}`}
+        className={`flex-row flex-wrap items-center justify-between gap-[12px] px-[12px] py-[8px] ${collapsed ? '' : 'border-b border-b-border'}`}
       >
         <View className="min-w-0 shrink flex-row items-center gap-[8px]">
-          <Text className="font-pp-sans-semi-bold text-[13px] leading-[18px] text-text">Debug logs</Text>
+          <DialogTitle>Debug logs</DialogTitle>
           <Text className="font-pp-sans text-[12px] leading-[16px] text-text-secondary">
             {formatDebugLogCount(filtered.length, allLogs.length, filterActive)}
           </Text>
@@ -805,7 +831,7 @@ function DebugOverlay({ collapsed, onToggleCollapsed }: { collapsed: boolean; on
                 onPress={() => setFilter(value)}
                 accessibilityRole="button"
                 accessibilityState={{ selected: filter === value }}
-                className={`rounded-pill px-[8px] py-[2px] ${filter === value ? 'bg-button-primary' : ''}`}
+                className={`interaction-feedback rounded-control px-[8px] py-[2px] ${filter === value ? 'bg-button-primary' : ''}`}
               >
                 <Text className={`${actionText} ${filter === value ? 'text-button-primary-text' : 'text-text-secondary'}`}>
                   {label}
@@ -834,26 +860,18 @@ function DebugOverlay({ collapsed, onToggleCollapsed }: { collapsed: boolean; on
             accessibilityLabel={collapsed ? 'Expand debug logs' : 'Collapse debug logs'}
             accessibilityState={{ expanded: !collapsed }}
             hitSlop={8}
-            className="rounded-control p-[4px]"
+            className="interaction-feedback rounded-control p-[4px]"
             testID="debug-collapse-toggle"
           >
-            <Ionicons name={collapsed ? 'chevron-up' : 'chevron-down'} size={16} color={colors.textSecondary} />
+            <AppIcon name={collapsed ? 'chevron-up' : 'chevron-down'} size={16} color={colors.textSecondary} />
           </Pressable>
-          <Pressable
-            onPress={toggleOverlay}
-            accessibilityRole="button"
-            accessibilityLabel="Close debug logs"
-            hitSlop={8}
-            className="rounded-control p-[4px]"
-          >
-            <Ionicons name="close" size={16} color={colors.textSecondary} />
-          </Pressable>
+          <ModalCloseButton onPress={toggleOverlay} accessibilityLabel="Close debug logs" />
         </View>
       </View>
       {!collapsed && (
         <>
           <View className="flex-row items-center gap-[6px] border-b border-b-border px-[12px] py-[6px]">
-            <TextInput
+            <BaseTextInput
               // Skipped by the clickstream recorder via this id (see onChange).
               nativeID={DEBUG_SEARCH_INPUT_ID}
               value={query}
@@ -868,7 +886,7 @@ function DebugOverlay({ collapsed, onToggleCollapsed }: { collapsed: boolean; on
               // Tokens only: the panel sits on rgba white in light and rgba black
               // in dark, so a fixed hex field would read as disabled in one of
               // them. background-secondary + border lift the field off both.
-              className="flex-1 rounded-control border border-border bg-background-secondary px-[8px] py-[4px] font-pp-sans text-[12px] text-text"
+              className="flex-1 rounded-control border border-control-border bg-background-secondary px-[8px] py-[4px] font-pp-sans text-[12px] text-text"
             />
             {query !== '' && (
               <Pressable
@@ -876,9 +894,9 @@ function DebugOverlay({ collapsed, onToggleCollapsed }: { collapsed: boolean; on
                 accessibilityRole="button"
                 accessibilityLabel="Clear search"
                 hitSlop={8}
-                className="rounded-control p-[4px]"
+                className="interaction-feedback rounded-control p-[4px]"
               >
-                <Ionicons name="close" size={14} color={colors.textSecondary} />
+                <AppIcon name="x" size={14} color={colors.textSecondary} />
               </Pressable>
             )}
           </View>

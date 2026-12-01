@@ -1,7 +1,7 @@
+import { AppIcon } from '@/components/ui/app-icon';
 import { useTabBarClearance } from '@/hooks/use-tab-bar-clearance';
-import { Linking, Platform, Pressable, ScrollView, Text, View } from 'react-native';
+import { Linking, Pressable, ScrollView, Text, View } from 'react-native';
 import { Stack, useRouter } from 'expo-router';
-import Ionicons from '@expo/vector-icons/Ionicons';
 
 import { Colors } from '@/constants/theme';
 import { useTheme } from '@/components/theme-provider';
@@ -39,11 +39,11 @@ function Runs({ runs }: { runs: LegalRun[] }) {
           >
             {run.t}
           </Text>
-        ) : (
+        ) : (run.b || run.i || run.u) ? (
           <Text key={i} className={runClass(run)}>
             {run.t}
           </Text>
-        ),
+        ) : run.t,
       )}
     </>
   );
@@ -104,23 +104,23 @@ export function LegalDocumentView({ doc }: { doc: LegalDocument }) {
     <View className="flex-1 bg-background">
       <Stack.Screen options={{ title: doc.title }} />
       <Header />
-      <ScrollView className="flex-1" contentContainerClassName="grow"
+      <ScrollView className="flex-1" contentContainerClassName="grow px-[20px]"
         // nw-keep(measured-or-inset): clearance for the floating bottom bar
         contentContainerStyle={{ paddingBottom: 48 + tabClearance }}
       >
-        <View className="w-full max-w-[760px] grow gap-[12px] self-center px-[18px] pt-[22px]">
+        <View className="w-full max-w-[724px] min-h-screen grow gap-[12px] self-center pt-[22px]">
           <Pressable
             onPress={goBack}
-            className="flex-row items-center gap-[6px] self-start py-[4px] active:opacity-60"
+            className="interaction-control flex-row items-center gap-[6px] self-start py-[4px]"
             accessibilityRole="button"
             accessibilityLabel="Back to Privacy Pools"
             testID="legal-back"
           >
             {/* nw-keep(data-color): arrow tint is the secondary text theme token into the vector-icon sink */}
-            <Ionicons name="arrow-back" size={15} color={colors.textSecondary} />
+            <AppIcon name="arrow-left" size={15} color={colors.textSecondary} />
             <Text className="font-pp-sans-medium text-[13px] text-text-secondary">Back to Privacy Pools</Text>
           </Pressable>
-          <Text accessibilityRole="header" className="font-pp-sans-bold text-[26px] text-text">
+          <Text accessibilityRole="header" className="font-pp-sans-bold text-[26px] leading-[34px] text-text">
             {doc.title}
           </Text>
           <Text className="font-pp-sans text-[13px] text-text-muted">
@@ -130,14 +130,9 @@ export function LegalDocumentView({ doc }: { doc: LegalDocument }) {
             const letterIndex = block.list === 'letter' ? letters++ : 0;
             return <Block key={i} block={block} letterIndex={letterIndex} />;
           })}
-          {Platform.OS === 'web' && <Footer />}
         </View>
+        <Footer />
       </ScrollView>
-      {Platform.OS !== 'web' && (
-        <View className="px-[20px] pb-[20px]">
-          <Footer />
-        </View>
-      )}
     </View>
   );
 }

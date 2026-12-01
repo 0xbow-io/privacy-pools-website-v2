@@ -28,15 +28,15 @@ type PoolVaultLike = {
   getDepositedEvents: (
     fromBlock?: Hex,
     toBlock?: Hex,
-  ) => Promise<Array<BlockScoped & { outputCommitment: Hex }>>;
+  ) => Promise<(BlockScoped & { outputCommitment: Hex })[]>;
   getTransactedEvents: (
     fromBlock?: Hex,
     toBlock?: Hex,
-  ) => Promise<Array<BlockScoped & { outputCommitments: Hex[]; nullifierHashes: Hex[] }>>;
+  ) => Promise<(BlockScoped & { outputCommitments: Hex[]; nullifierHashes: Hex[] })[]>;
   getRagequitEvents: (
     fromBlock?: Hex,
     toBlock?: Hex,
-  ) => Promise<Array<BlockScoped & { commitment: Hex; nullifierHash: Hex }>>;
+  ) => Promise<(BlockScoped & { commitment: Hex; nullifierHash: Hex })[]>;
 };
 
 /**
@@ -173,15 +173,15 @@ export type OnChainNoteIndexParams = {
 /** The subset of the ASP event snapshot this index consumes. */
 export type EventSnapshotLike = {
   snapshotBlockNumber: string;
-  deposits?: Array<{ outputCommitment: string; blockTimestamp: string; blockNumber?: string }>;
-  transacts?: Array<{
+  deposits?: { outputCommitment: string; blockTimestamp: string; blockNumber?: string; txHash?: string }[];
+  transacts?: {
     outputCommitments?: string[];
     nullifierHashes?: string[];
     blockTimestamp: string;
     blockNumber?: string;
     txHash?: string;
-  }>;
-  ragequits?: Array<{ commitment: string; nullifierHash: string; blockTimestamp: string; blockNumber?: string }>;
+  }[];
+  ragequits?: { commitment: string; nullifierHash: string; blockTimestamp: string; blockNumber?: string }[];
 };
 
 /** One observed Transacted event, enough to match a relayed spend exactly. */
@@ -220,6 +220,10 @@ type Built = {
   /** commitment -> block that produced it, for healing a dropped ASP
    *  timestamp from the chain (getBlock(block).timestamp). */
   sourceBlocks: Map<string, Hex>;
+  /** commitment -> hash of the tx whose event minted it (a deposit output or a
+   *  transact output), from the same bulk events. Absent when the source row
+   *  carried no tx hash. */
+  mintTx: Map<string, string>;
 };
 
 export class OnChainNoteIndex {
@@ -309,6 +313,29 @@ export class OnChainNoteIndex {
   }
 
   /**
+   * Hash of the tx whose Deposited / Transacted event minted a commitment, from
+   * the same bulk events as {@link hasCommitment}; null when absent or when the
+   * row carried no tx hash. Never a lookup of its own.
+   */
+  mintingTxHash(commitment: Hash): string | null {
+    return this.built().mintTx.get(key(commitment)) ?? null;
+  }
+
+  /**
+   * Whether a tx minted any note in this pool, per the same bulk events
+   * (Deposited / Transacted that carried a hash). False for a tx on another
+   * chain, such as a bridged deposit's source swap. Never a lookup of its own.
+   */
+  isPoolMintTx(txHash: string): boolean {
+    const needle = String(txHash ?? '').trim().toLowerCase().replace(/^0x/, '');
+    if (!needle) return false;
+    for (const h of this.built().mintTx.values()) {
+      if (h.trim().toLowerCase().replace(/^0x/, '') === needle) return true;
+    }
+    return false;
+  }
+
+  /**
    * Whether a nullifier appears in any Transacted / Ragequit event, independent
    * of whether its block timestamp resolved. THE spent check.
    */
@@ -380,6 +407,7 @@ export class OnChainNoteIndex {
       unverified: [],
       chainVerified: new Set(),
       sourceBlocks: new Map(),
+      mintTx: new Map(),
     };
 
     const snapshotBlock = await this.applySnapshot(next);
@@ -499,6 +527,7 @@ export class OnChainNoteIndex {
       unverified: [],
       chainVerified: new Set(),
       sourceBlocks: new Map(),
+      mintTx: new Map(),
     };
     // A row claiming a block beyond the snapshot's own advertised boundary is
     // self-inconsistent; letting it into the heal queue hands the ASP a lever
@@ -513,6 +542,7 @@ export class OnChainNoteIndex {
     for (const deposit of snapshot.deposits ?? []) {
       const c = key(deposit.outputCommitment);
       staged.observedCommitments.add(c);
+      if (deposit.txHash) staged.mintTx.set(c, deposit.txHash);
       const ts = isoToHexSeconds(deposit.blockTimestamp);
       if (ts) staged.commitments.set(c, ts);
       {
@@ -526,6 +556,7 @@ export class OnChainNoteIndex {
       const nulls = (transact.nullifierHashes ?? []).map(key);
       for (const c of outs) {
         staged.observedCommitments.add(c);
+        if (transact.txHash) staged.mintTx.set(c, transact.txHash);
         if (ts) staged.commitments.set(c, ts);
         {
         const sb = healSourceBlock(transact.blockNumber);
@@ -666,9 +697,15 @@ export class OnChainNoteIndex {
 
     // Presence and spent state first, from every event, before any timestamp
     // work can fail.
-    for (const d of deposits) target.observedCommitments.add(key(d.outputCommitment));
+    for (const d of deposits) {
+      target.observedCommitments.add(key(d.outputCommitment));
+      if (d.txHash) target.mintTx.set(key(d.outputCommitment), String(d.txHash));
+    }
     for (const t of transacts) {
-      for (const c of t.outputCommitments) target.observedCommitments.add(key(c));
+      for (const c of t.outputCommitments) {
+        target.observedCommitments.add(key(c));
+        if (t.txHash) target.mintTx.set(key(c), String(t.txHash));
+      }
       for (const n of t.nullifierHashes) target.spentNullifiers.add(key(n));
     }
     for (const r of ragequits) {
@@ -873,19 +910,13 @@ export class OnChainNoteIndex {
       }
       lastTailHintByChain.set(this.params.chainId, { since, at: now });
       const payload = await this.params.loadEventSnapshotDelta(since);
-      const rows: Array<{ blockNumber?: unknown; blockTimestamp?: unknown }> = [];
+      const rows: { blockNumber?: unknown; blockTimestamp?: unknown }[] = [];
       for (const section of ['deposits', 'transacts', 'privateTransfers', 'ragequits'] as const) {
         const list = (payload as Record<string, unknown> | null)?.[section];
         if (Array.isArray(list)) rows.push(...(list as typeof rows));
       }
       const { recordAspBlockTimestamps } = await import('@/services/asp-block-timestamps');
-      const added = rows.length > 0 ? recordAspBlockTimestamps(this.params.chainId, rows) : 0;
-      try {
-        console.log(
-          `[perf] · tail-hints since=${since} rows=${rows.length} recorded=${added}`
-          + ` sample=${rows.length > 0 ? JSON.stringify({ b: rows[0]?.blockNumber, t: rows[0]?.blockTimestamp }) : 'none'}`,
-        );
-      } catch { /* ignore */ }
+      if (rows.length > 0) recordAspBlockTimestamps(this.params.chainId, rows);
       if (rows.length === 0) return;
     } catch {
       // No hints: fetchBlockTimestamps falls back to the chain, as before.
@@ -951,25 +982,17 @@ export class OnChainNoteIndex {
     // must stay purely chain-derived, or a later session would trust a claim as
     // a chain read.
     const stillMissing: string[] = [];
-    let hintCovered = 0;
     for (const b of missing) {
       const hint = chainOnly ? null : getAspBlockTimestamp(this.params.chainId, b);
       if (hint && /^0x[0-9a-fA-F]+$/.test(hint)) {
         out.set(b, hint as Hex);
         this.aspSourcedBlocks.add(String(b));
-        hintCovered += 1;
         continue;
       }
       stillMissing.push(b);
     }
     missing = stillMissing;
 
-    try {
-      const nums = blockNumbers.map((b) => { try { return BigInt(b); } catch { return 0n; } }).filter((v) => v > 0n);
-      const lo = nums.length ? nums.reduce((a, b) => (b < a ? b : a)) : 0n;
-      const hi = nums.length ? nums.reduce((a, b) => (b > a ? b : a)) : 0n;
-      console.log(`[perf] · block-ts asked=${blockNumbers.length} span=${lo}..${hi} cached=${blockNumbers.length - missing.length} hinted=${hintCovered} toFetch=${missing.length}`);
-    } catch { /* ignore */ }
     if (missing.length === 0) return out;
     let fetchedAny = false;
 
@@ -1053,6 +1076,7 @@ function mergeInto(target: Built, staged: Built): void {
   for (const k of staged.spentNullifiers) target.spentNullifiers.add(k);
   for (const k of staged.chainVerified) target.chainVerified.add(k);
   for (const [k, v] of staged.sourceBlocks) target.sourceBlocks.set(k, v);
+  for (const [k, v] of staged.mintTx) target.mintTx.set(k, v);
   target.transacts.push(...staged.transacts);
 }
 
@@ -1087,7 +1111,7 @@ export function parseEventSnapshot(raw: unknown): EventSnapshotLike {
 
   const optBlock = (v: unknown, where: string): string | undefined => {
     if (v === undefined || v === null) return undefined;
-    if (!isBig(typeof v === 'number' ? String(v) : v)) throw new Error(`snapshot: .blockNumber malformed`);
+    if (!isBig(typeof v === 'number' ? String(v) : v)) throw new Error(`snapshot: ${where}.blockNumber malformed`);
     return String(v);
   };
   const deposits = arr(s.deposits, 'deposits').map((d, i) => {
@@ -1099,6 +1123,7 @@ export function parseEventSnapshot(raw: unknown): EventSnapshotLike {
       outputCommitment: row.outputCommitment,
       blockTimestamp: row.blockTimestamp,
       blockNumber: optBlock(row.blockNumber, `deposits[${i}]`),
+      txHash: typeof row.txHash === 'string' ? row.txHash : undefined,
     };
   });
   const transacts = arr(s.transacts, 'transacts').map((t, i) => {
@@ -1160,7 +1185,7 @@ export function eventSnapshotRowsFrom(payload: unknown, sinceBlock: bigint): Rec
   };
   return Object.fromEntries((['deposits', 'transacts', 'ragequits'] as const).map((section) => {
     const rows = held[section];
-    return [section, Array.isArray(rows) ? (rows as Array<{ blockNumber?: unknown } | null>).filter(inTail) : []];
+    return [section, Array.isArray(rows) ? (rows as ({ blockNumber?: unknown } | null)[]).filter(inTail) : []];
   }));
 }
 

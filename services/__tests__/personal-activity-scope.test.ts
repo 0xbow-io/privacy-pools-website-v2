@@ -51,6 +51,7 @@ test('EVM retains the same account history across chains', () => {
   expect(result.ownAddress).toBe('evm-account');
   expect(result.allOwnedNotes).toHaveLength(3);
   expect([...result.notesByChain.keys()]).toEqual([1, 10]);
+  expect(result.reads).toHaveLength(2);
   expect(new Set(result.reads)).toEqual(new Set(['evm-account']));
 });
 

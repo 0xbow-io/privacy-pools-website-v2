@@ -11,6 +11,8 @@ try {
   await page.getByText('Connect Wallet', { exact: true }).first().click();
   await page.getByRole('button', { name: 'Landing Test Wallet Browser' }).click();
   await page.getByTestId('notification-bell').waitFor();
+  // The disposable wallet declines the unlock signature. Continue with the account locked.
+  await page.getByRole('button', { name: 'Close account unlock', exact: true }).click();
   const cdp = await page.context().newCDPSession(page);
   await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
   for (const action of ['request', 'send', 'request', 'send']) {

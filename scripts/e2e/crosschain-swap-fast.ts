@@ -50,7 +50,7 @@ import {
 } from '@privacy-pools-v2/sdk';
 
 import { STAGING_CHAINS } from '../../config/staging-deployments';
-import { rpcUrlForChain } from '../visual/evm-wallet';
+import { rpcUrlForChain } from './evm-wallet';
 import { envValue } from './funding';
 
 // --- Parameters (the slow run's, so the two spend alike) ---

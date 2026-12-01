@@ -1,6 +1,7 @@
+import { ProgressIndicator } from '@/components/ui/progress-indicator';
+import { AppIcon } from '@/components/ui/app-icon';
 // nw-keep(data-color): demo icons inherit the illustration palette through currentColor.
 import { useCallback, useEffect, useRef, useState } from 'react';
-import Ionicons from '@expo/vector-icons/Ionicons';
 import { LandingReveal } from './landing-motion';
 import { useTheme } from '@/components/theme-provider';
 import { EthTokenIcon, UsdcTokenIcon, UsdtTokenIcon } from '@/components/ui/token-icons';
@@ -220,9 +221,9 @@ function PrivateActionPreview() {
               ) : flow > 0 ? (
                 <div className="demo-action-result" role="status" aria-live="polite">
                   {flow === 1 ? (
-                    <span className="shield-demo-spinner" aria-hidden="true" />
+                    <ProgressIndicator color="currentColor" />
                   ) : (
-                    <Ionicons name="checkmark-circle" size={44} color="currentColor" />
+                    <AppIcon name="circle-check-filled" size={44} color="currentColor" />
                   )}
                   <strong>
                     {flow === 1
@@ -263,7 +264,7 @@ function PrivateActionPreview() {
                   {index === 0 ? (
                     <>
                       <span className="preview-connector">
-                        <Ionicons name="arrow-down" size={16} color="currentColor" />
+                        <AppIcon name="arrow-down" size={16} color="currentColor" />
                       </span>
                       <div className="preview-field">
                         <span className="preview-label">You receive privately</span>
@@ -283,7 +284,7 @@ function PrivateActionPreview() {
                           3.0<span>%</span>
                         </strong>
                         <span>APY</span>
-                        <Ionicons name="trending-up" size={26} color="currentColor" />
+                        <AppIcon name="trending-up" size={26} color="currentColor" />
                       </div>
                       <span className="preview-label">Example rate · Variable</span>
                     </div>
@@ -291,9 +292,9 @@ function PrivateActionPreview() {
                     <div className="preview-recipient">
                       <span className="preview-label">Recipient</span>
                       <div>
-                        <Ionicons name="person-circle-outline" size={27} color="currentColor" />
+                        <AppIcon name="user-circle" size={27} color="currentColor" />
                         <strong>Private account</strong>
-                        <Ionicons name="checkmark-circle" size={18} color="currentColor" />
+                        <AppIcon name="circle-check-filled" size={18} color="currentColor" />
                       </div>
                     </div>
                   )}
@@ -329,8 +330,8 @@ function PrivateActionPreview() {
                         : index === 1
                           ? 'View portfolio'
                           : 'Send privately'}
-                <Ionicons
-                  name={flow >= 2 ? 'refresh' : 'arrow-forward'}
+                <AppIcon
+                  name={flow >= 2 ? 'refresh' : "arrow-right"}
                   size={17}
                   color="currentColor"
                 />
@@ -386,7 +387,7 @@ function DemoAssetSelector({
       >
         <TokenIcon size={24} />
         <span>{asset}</span>
-        <Ionicons name="chevron-down" size={12} color="currentColor" />
+        <AppIcon name="chevron-down" size={12} color="currentColor" />
       </button>
       {pickerOpen && !disabled && (
         <div className="shield-asset-menu" role="group" aria-label="Choose a demo asset">
@@ -407,7 +408,7 @@ function DemoAssetSelector({
                 >
                   <Icon size={24} />
                   <span>{symbol}</span>
-                  {asset === symbol && <Ionicons name="checkmark" size={17} color="currentColor" />}
+                  {asset === symbol && <AppIcon name="check" size={17} color="currentColor" />}
                 </button>
               );
             })}
@@ -532,11 +533,11 @@ function TransferPreview({ action }: { action: 'Shield' | 'Withdraw' }) {
       </div>
       <div className="preview-destination" role="status" aria-live="polite">
         {stage === 1 ? (
-          <span className="shield-demo-spinner" aria-hidden="true" />
+          <ProgressIndicator color="currentColor" />
         ) : (
-          <Ionicons
+          <AppIcon
             name={
-              stage === 2 ? 'checkmark-circle' : withdrawing ? 'wallet-outline' : 'shield-outline'
+              stage === 2 ? "circle-check-filled" : withdrawing ? "wallet" : "shield"
             }
             size={19}
             color="currentColor"
@@ -546,7 +547,7 @@ function TransferPreview({ action }: { action: 'Shield' | 'Withdraw' }) {
           stage={stage}
           labels={[
             // Same wording as the real hub's destination card (services/hub-fiat-entry.ts).
-            withdrawing ? 'To your wallet' : shieldDestinationLabel({ symbol: asset, chainId: 1, chainName: 'Ethereum' }),
+            withdrawing ? 'To your wallet' : shieldDestinationLabel(),
             progress,
             withdrawing ? 'Done. Assets withdrawn.' : 'Done. Assets shielded.',
           ]}
@@ -567,7 +568,7 @@ function TransferPreview({ action }: { action: 'Shield' | 'Withdraw' }) {
         }}
       >
         <PreviewCaption stage={stage} labels={[action, progress, `${action} again`]} />
-        <Ionicons name={stage === 2 ? 'refresh' : 'arrow-forward'} size={17} color="currentColor" />
+        <AppIcon name={stage === 2 ? 'refresh' : "arrow-right"} size={17} color="currentColor" />
       </button>
     </div>
   );
@@ -602,9 +603,9 @@ export function PaymentIllustration() {
     copyVersion.current += 1;
     setStage((value) => (value === 0 ? 1 : 0));
   }, []);
-  const autoplay = usePreviewAutoplay(advance, stage, stage !== 1 && validDemoAmount(amount), {
+  const autoplay = usePreviewAutoplay(advance, stage, validDemoAmount(amount), {
     // Keep the link available while the visitor chooses to copy or retry.
-    pauseOnHover: stage !== 3,
+    pauseOnHover: stage !== 2,
   });
   useEffect(
     () => () => {
@@ -612,11 +613,6 @@ export function PaymentIllustration() {
     },
     [],
   );
-  useEffect(() => {
-    if (stage !== 1) return;
-    const timer = setTimeout(() => setStage(2), ACTION_DEMO_TIMING.complete);
-    return () => clearTimeout(timer);
-  }, [stage]);
   const copyLink = async () => {
     // Share this illustrative flow, not a fabricated payable request.
     const link = new URL('/', window.location.origin);
@@ -624,9 +620,9 @@ export function PaymentIllustration() {
     const version = ++copyVersion.current;
     try {
       await navigator.clipboard.writeText(link.toString());
-      if (version === copyVersion.current) setStage(3);
+      if (version === copyVersion.current) setStage(2);
     } catch {
-      if (version === copyVersion.current) setStage(4);
+      if (version === copyVersion.current) setStage(3);
     }
   };
   return (
@@ -641,7 +637,7 @@ export function PaymentIllustration() {
       <div className="action-preview payment-widget shield-preview">
         <div className="preview-header">
           <strong>Request</strong>
-          {stage >= 2 ? (
+          {stage >= 1 ? (
             <button
               type="button"
               className="payment-demo-reset"
@@ -653,10 +649,10 @@ export function PaymentIllustration() {
                 setAsset('USDC');
               }}
             >
-              <Ionicons name="refresh" size={23} color="currentColor" />
+              <AppIcon name="refresh" size={23} color="currentColor" />
             </button>
           ) : (
-            <Ionicons name="link-outline" size={23} color="currentColor" />
+            <AppIcon name="link" size={23} color="currentColor" />
           )}
         </div>
         <div className="preview-field">
@@ -671,20 +667,15 @@ export function PaymentIllustration() {
           />
         </div>
         <div className="preview-destination" role="status" aria-live="polite">
-          {stage === 1 ? (
-            <span className="shield-demo-spinner" aria-hidden="true" />
-          ) : (
-            <Ionicons
-              name={stage >= 2 ? 'checkmark-circle' : 'shield-outline'}
-              size={21}
-              color="currentColor"
-            />
-          )}
+          <AppIcon
+            name={stage >= 1 ? "circle-check-filled" : "shield"}
+            size={21}
+            color="currentColor"
+          />
           <PreviewCaption
             stage={stage}
             labels={[
               'Your private account',
-              'Creating request…',
               'Payment request link ready',
               'Link copied',
               'Couldn’t copy. Try again.',
@@ -694,7 +685,7 @@ export function PaymentIllustration() {
         <button
           type="button"
           className="preview-cta shield-demo-button"
-          disabled={stage === 1 || (stage === 0 && !validDemoAmount(amount))}
+          disabled={stage === 0 && !validDemoAmount(amount)}
           onClick={() => {
             if (stage === 0) setStage(1);
             else void copyLink();
@@ -702,10 +693,10 @@ export function PaymentIllustration() {
         >
           <PreviewCaption
             stage={stage}
-            labels={['Create a request', 'Creating…', 'Copy link', 'Copied!', 'Copy link']}
+            labels={['Create a request', 'Copy link', 'Copied!', 'Copy link']}
           />
-          <Ionicons
-            name={stage >= 2 ? (stage === 3 ? 'checkmark' : 'copy-outline') : 'arrow-forward'}
+          <AppIcon
+            name={stage >= 1 ? (stage === 2 ? "check" : "copy") : "arrow-right"}
             size={19}
             color="currentColor"
           />
@@ -752,7 +743,7 @@ export function DisclosureIllustration() {
         <div className="disclosure-card">
           <div className="disclosure-heading">
             <span>What you share</span>
-            <Ionicons name={stage === 0 ? 'eye-off-outline' : 'eye-outline'} size={22} color="currentColor" />
+            <AppIcon name={stage === 0 ? "eye-off" : "eye"} size={22} color="currentColor" />
           </div>
           <div className="disclosure-scope" role="group" aria-label="Choose what to share in the demo">
             <span className="disclosure-scope-thumb" aria-hidden="true" />
@@ -768,11 +759,11 @@ export function DisclosureIllustration() {
               return (
                 <div className="disclosure-row" key={row.asset} data-revealed={revealed}>
                   <span className="disclosure-row-mask" aria-hidden={revealed}>
-                    <Ionicons name="lock-closed-outline" size={18} color="currentColor" />
+                    <AppIcon name="lock" size={18} color="currentColor" />
                     <span>••••••</span><span>•••••</span>
                   </span>
                   <span className="disclosure-row-detail" aria-hidden={!revealed}>
-                    <Ionicons name="checkmark-circle-outline" size={18} color="currentColor" />
+                    <AppIcon name="circle-check" size={18} color="currentColor" />
                     <span>{row.label}</span>
                     <strong className="disclosure-amount">
                       {row.amount}
@@ -814,7 +805,7 @@ export function CustodyIllustration() {
                 onClick={() => setAttempt((value) => value + 1)}
               >
                 <span>
-                  <Ionicons name="eye-off-outline" size={22} color="currentColor" />
+                  <AppIcon name="eye-off" size={22} color="currentColor" />
                 </span>
               </button>
             </div>
@@ -834,7 +825,7 @@ export function CustodyIllustration() {
             </div>
           </div>
           <div className="custody-key-tile" aria-hidden="true">
-            <Ionicons name="key" size={70} color="currentColor" />
+            <AppIcon name="key-filled" size={70} color="currentColor" />
           </div>
         </div>
       </div>
@@ -884,19 +875,19 @@ export function SdkIllustration() {
         <div className="sdk-app">
           <div className="sdk-app-title">
             <span>Wallet</span>
-            <Ionicons name="wallet-outline" size={22} color="currentColor" />
+            <AppIcon name="wallet" size={22} color="currentColor" />
           </div>
           <div className="sdk-wallet-actions" aria-label="Illustrative wallet actions">
             {[
-              { label: 'Send', icon: 'arrow-up-outline' },
-              { label: 'Receive', icon: 'arrow-down-outline' },
-              { label: 'Swap', icon: 'swap-horizontal-outline' },
+              { label: 'Send', icon: "arrow-up" },
+              { label: 'Receive', icon: "arrow-down" },
+              { label: 'Swap', icon: "arrows-left-right" },
             ].map(({ label, icon }) => (
               <div className="sdk-wallet-action" key={label}>
                 <span>
-                  <Ionicons
+                  <AppIcon
                     name={
-                      icon as 'arrow-up-outline' | 'arrow-down-outline' | 'swap-horizontal-outline'
+                      icon as "arrow-up" | "arrow-down" | "arrows-left-right"
                     }
                     size={20}
                     color="currentColor"
@@ -907,7 +898,7 @@ export function SdkIllustration() {
             ))}
             <div className="sdk-wallet-action sdk-shield-action" aria-hidden={!sdkEnabled}>
               <span>
-                <Ionicons name="shield-outline" size={20} color="currentColor" />
+                <AppIcon name="shield" size={20} color="currentColor" />
               </span>
               <strong>Shield</strong>
             </div>
@@ -986,7 +977,7 @@ export function SdkIllustration() {
           aria-controls="sdk-private-balances"
           onClick={() => setSdkEnabled((value) => !value)}
         >
-          <Ionicons name="code-slash" size={20} color="currentColor" />
+          <AppIcon name="code" size={20} color="currentColor" />
           <span>Privacy Pools SDK</span>
           <span className="sdk-switch" aria-hidden="true">
             <span />

@@ -345,6 +345,15 @@ describe('recipient address is not shared', () => {
     expect(decoded.noteSecretsMap).toHaveLength(1);
   });
 
+  test('explicit unsigned disclosure shares the wallet and still removes private key material', () => {
+    const request = { ...v3, paymentPrivKey: v3.tag };
+    const encoded = encodePaymentRequestPayloadForUrl(request, { includeWalletAddress: true });
+    const decoded = decodePaymentRequestPayloadFromUrl(encoded) as typeof request;
+    expect(decoded.recipientAddress).toBe(request.recipientAddress);
+    expect(decoded.paymentPrivKey).toBeUndefined();
+    expect(decoded.noteSecretsMap).toEqual([[request.noteSecretsMap[0][0], `0x${'00'.repeat(32)}`]]);
+  });
+
   test('a SIGNED share link keeps it, because the EIP-712 message covers it', () => {
     const signed = { ...v3,
       // Placeholder secrets, exactly as the create flow signs them: a signature

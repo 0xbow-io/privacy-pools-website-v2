@@ -1,3 +1,12 @@
+import { RouteScrollView } from '@/components/ui/route-scroll-view';
+import { useMeasuredWidth } from '@/hooks/use-measured-width';
+import { isStablecoin, LOADING_FIGURE } from '@/services/token-format';
+import { PAGE_CONTENT_TOP_GAP } from '@/services/page-layout';
+import { CompactMetricGrid, FinancialMetric } from '@/components/ui/asset-ledger';
+import { yieldEarnedKey, yieldEarnedRow } from '@/services/yield-earned';
+import { cardYieldEarned } from '@/services/my-pools-display';
+import { PENDING_BALANCE_HINT } from '@/services/funds-state';
+import { SecondaryButton } from '@/components/ui/action-controls';
 import { useTabBarClearance } from '@/hooks/use-tab-bar-clearance';
 // RULE (Pat 2026-10-21): underlying is DISPLAY ONLY. All maths, MAX,
 // amounts, validation, quotes, relayer and on-chain values stay in shares
@@ -9,16 +18,15 @@ import { useTabBarClearance } from '@/hooks/use-tab-bar-clearance';
 // Exception: Withdraw/Send edits cross shareAmountFromUnderlying once; untouched
 // MAX retains the original exact shares. USD edits use an exact decimal price
 // in that same boundary. No other operation converts display back.
-import { useBalanceDisplay } from '@/hooks/use-balance-display';
 import { poolVisible } from '@/services/pool-visibility-rule';
-import { isSupersededLegacyPool, poolDisplayLabel, poolSymbolFromRoute } from '@/config/pool-paths';
+import { isSupersededLegacyPool, poolSymbolFromRoute } from '@/config/pool-paths';
 import { useState, useMemo, useEffect, useRef, useCallback } from 'react';
-import { ScrollView, View, Text, Pressable, Platform, useWindowDimensions } from 'react-native';
+import { View, Text, Platform, useWindowDimensions } from 'react-native';
 import { myActivityCells } from '@/services/pool-my-activity';
 import { useIsFocused, useLocalSearchParams, useRouter } from 'expo-router';
 import { useAccount } from 'wagmi';
 import { usePoolSession } from '@/hooks/use-pool-session';
-import { useQuery } from '@tanstack/react-query';
+
 import { Header } from '@/components/ui/header';
 import { Footer } from '@/components/ui/footer';
 import { Card } from '@/components/ui/card';
@@ -34,8 +42,6 @@ import {
   type PanelSelection,
   type SelectAssetInput,
 } from '@/components/home/explore-panel-context';
-import { PortfolioNetValue, type TimePeriod } from '@/components/portfolio/portfolio-net-value';
-import { usePortfolioHistory } from '@/hooks/use-portfolio-history';
 import { getActionableTokens, getTokenMetadata, NATIVE_ASSET_ADDRESS, getTokenMetadataBySymbol } from '@/config/tokens';
 import { getSwapInputTokens } from '@/config/intent-swaps';
 import { resolveHandoffToken } from '@/services/swap-token-handoff';
@@ -48,10 +54,10 @@ import { useShareRates } from '@/hooks/use-share-rates';
 import { shareNumberAsUnderlying, underlyingPriceFor } from '@/services/share-rates';
 import { formatCompactTokenAmount } from '@/services/explore-pools';
 import { shareBalanceDisplay } from '@/services/share-balance-display';
-import { ShareCountHint } from '@/components/pools/share-count-hint';
-import { useDepositModal } from '@/components/deposit-modal-provider';
-import { useWithdrawModal } from '@/components/withdraw-modal-provider';
-import { useTransferModal } from '@/components/transfer-modal-provider';
+import { YieldMetric } from '@/components/yield/yield-metric';
+import { useOpenDepositModal } from '@/components/deposit-modal-provider';
+import { useOpenWithdrawModal } from '@/components/withdraw-modal-provider';
+import { useTransferActions } from '@/components/transfer-modal-provider';
 import { useSwapModal } from '@/components/swap-modal-provider';
 import { usePaymentRequestModal } from '@/components/payment-request-modal-provider';
 import { useSupportedWalletConnection } from '@/hooks/use-supported-wallet-connection';
@@ -59,8 +65,6 @@ import { useMultiChainWallet } from '@/hooks/use-multi-chain-wallet';
 import { useNotes } from '@/hooks/use-notes';
 import { fundedActionsDisabled } from '@/services/action-gate';
 import { formatUsdBalance } from '@/services/format-fiat';
-import { ShareFigure } from '@/components/ui/share-figure';
-import { Skeleton } from '@/components/ui/skeleton';
 import { isMyDeposit, normalizeCommitment } from '@/services/deposit-ownership';
 import { buildPaidRequestTxHashSet } from '@/services/paid-requests-store';
 import { buildOutgoingDepositTxHashSet } from '@/services/outgoing-deposits-store';
@@ -73,16 +77,13 @@ import { getConfiguredYieldDeployments, VAULT_DEPOSITS_PAUSED_MESSAGE, YIELD_APY
 import { useShareYield } from '@/hooks/use-share-yield';
 import {
   tokenIconFor,
-  SCORE_COLORS,
   type PoolOption,
-  type PoolAccount,
 } from './pool-page-shared';
 import { PoolPageHeader } from './pool-page-header';
 import { useGlobalStatistics } from '@/hooks/use-global-statistics';
+import { PoolTvlChart } from './pool-tvl-chart';
 import { PoolPageStatsCard } from './pool-page-stats-card';
 import { useAssetStatistics } from '@/hooks/use-asset-statistics';
-import { PoolPageAccountsGrid } from './pool-page-accounts-grid';
-import { MyPrivacyPools } from './my-privacy-pools';
 import { PoolActionPanel, type PoolPanelAction } from './pool-action-panel';
 import { Transactions } from './transactions';
 
@@ -95,7 +96,7 @@ export function PoolPageContent({ forcedPoolAsset }: { forcedPoolAsset?: string 
   const { width } = useWindowDimensions();
   const { address, isConnected, status: walletStatus } = useAccount();
   const router = useRouter();
-  const { identityMode } = usePoolSession();
+  const { identityMode, sessionAddress, keysReady, isInitializing, sessionResuming } = usePoolSession();
   const { connectWallet } = useSupportedWalletConnection();
   // isSui reflects the ACTIVE chain, which this page selects to be the pool's
   // chain (below). The connect gate is EVM-specific (connectWallet opens the
@@ -119,14 +120,13 @@ export function PoolPageContent({ forcedPoolAsset }: { forcedPoolAsset?: string 
     action();
   };
 
-  const { data, statistics } = usePools();
-  const { assets: publicPools } = useGlobalStatistics();
+  const { data, yieldEarned, isLoading: poolsLoading } = usePools();
+  const { assets: publicPools, isAssetsLoading: publicStatsLoading } = useGlobalStatistics();
   // Live USDC-per-ppUSDC: a share pool prints the USDC it is worth (Pat, 2026-09-05).
   const { rateFor } = useShareRates();
-  const balanceDisplay = useBalanceDisplay();
-  const { openDepositModal } = useDepositModal();
-  const { openWithdrawModal } = useWithdrawModal();
-  const { openTransferModal } = useTransferModal();
+  const openDepositModal = useOpenDepositModal();
+  const openWithdrawModal = useOpenWithdrawModal();
+  const { openTransferModal } = useTransferActions();
   const { openSwapModal } = useSwapModal();
   const { openRequestPaymentModal } = usePaymentRequestModal();
   // Off the public-feed grid. The unscoped getAllPrices() this replaces keyed a
@@ -135,14 +135,11 @@ export function PoolPageContent({ forcedPoolAsset }: { forcedPoolAsset?: string 
   // a SUI pool, whose id is not in the warmed set at all — another reason to
   // read what is already on the grid rather than ask for a scope.
   const priceMap = useAllChainsPriceMap(activeChainId);
-  const isMobile = width < 768;
   // Below this width the four action buttons can't fit on a single row
   // without truncating ("Dep…" / "Wit…"), so wrap into 2 rows of 2.
-  const compactButtons = width < 540;
   // My Privacy Pools + the action panel sit side by side at 50/50 above this
   // width. Below it each half would be ~350px — narrower than the pools table
   // needs — so they stack full-width instead.
-  const stackPair = width < 900;
   const { chainName: routeChainName, poolAssetName: routeAssetName, action: routeAction } = useLocalSearchParams<{ chainName: string; poolAssetName: string; action?: string }>();
   const poolAssetName = forcedPoolAsset ?? routeAssetName;
   const routeSelectorChain = (routeChainName ?? getChainConfig(defaultChainId)?.name ?? '').toLowerCase();
@@ -161,7 +158,9 @@ export function PoolPageContent({ forcedPoolAsset }: { forcedPoolAsset?: string 
   const splitLayout = Platform.OS === 'web' && width >= SPLIT_MIN_WIDTH;
   // Measured width of the data column, so the tables inside size to IT and not
   // to the window (see explore-panel-context).
-  const [dataColumnWidth, setDataColumnWidth] = useState(0);
+  const { width: dataColumnWidth, ref: dataColumnRef, onLayout: measureDataColumn } = useMeasuredWidth(
+    Math.min(width - 40, SPLIT_MAX_WIDTH) - (splitLayout ? SPLIT_LEFT_WIDTH + SPLIT_GAP : 0),
+  );
   // Seeds the shield widget with the pool you are looking at. Re-pins whenever
   // the route's pool changes; a later pill press inside the widget writes here
   // and is left alone, so switching asset in the widget still works.
@@ -251,6 +250,7 @@ export function PoolPageContent({ forcedPoolAsset }: { forcedPoolAsset?: string 
   // sessions gate too. Request needs no funds and stays active.
   const { isConnected: activeChainConnected } = useMultiChainWallet();
   const { isLoading: notesLoading } = useNotes();
+  const personalPoolLoading = isInitializing || sessionResuming || (keysReady && (!data.holdingsReady || notesLoading)) || (!!sessionAddress && poolsLoading);
   const actionsDisabled = fundedActionsDisabled({
     connected: activeChainConnected,
     balancesLoading: notesLoading,
@@ -308,7 +308,7 @@ export function PoolPageContent({ forcedPoolAsset }: { forcedPoolAsset?: string 
   );
   const poolSpecificStats = useMemo(() => {
     const poolEntry = data.allPools.find((p) => sameSymbol(p.name, currentPoolToken) && p.chainId === poolChainId);
-    const tvlUsd = poolEntry?.poolValue ?? '$0';
+    const tvlUsd = poolEntry?.poolValue ?? '—';
     // The share pool's TVL sub-line in the underlying it is worth, share count until the rate is read.
     // Same rounding as Explore's pool size (formatCompactTokenAmount), display only (review of #35).
     const tvlRate = rateFor(poolChainId, getTokenMetadataBySymbol(currentPoolToken, poolChainId)?.address);
@@ -319,7 +319,7 @@ export function PoolPageContent({ forcedPoolAsset }: { forcedPoolAsset?: string 
         // The ASP's compact figure carries the SHARE's symbol; rename it and
         // mark it approximate rather than printing ppUSDC (Pat, 2026-09-12).
         : approxUnderlyingText(poolEntry.poolValueToken, currentPoolToken))
-      : `0 ${displayTokenSymbol(currentPoolToken)}`;
+      : '—';
 
     const pendingTxs = data.transactions.filter(
       (tx) => isPoolTx(tx) && tx.type === 'Deposit' && tx.status === 'pending',
@@ -331,14 +331,12 @@ export function PoolPageContent({ forcedPoolAsset }: { forcedPoolAsset?: string 
     let withdrawalCount = 0;
     let transferCount = 0;
     let sumDepositUsd = 0;
-    let sumDepositToken = 0;
     for (const tx of data.transactions) {
       if (!isPoolTx(tx)) continue;
-      if (tx.type === 'Deposit') { depositCount += 1; sumDepositUsd += tx.usdValue; sumDepositToken += tx.tokenAmount; }
+      if (tx.type === 'Deposit') { depositCount += 1; sumDepositUsd += tx.usdValue; }
       else if (tx.type === 'Withdrawal' || tx.type === 'Exit') withdrawalCount += 1;
       else if (tx.type === 'Transfer') transferCount += 1;
     }
-    const avgDepositUsd = depositCount > 0 ? sumDepositUsd / depositCount : 0;
     // The ASP has no chain-scoped statistics endpoint, so the SUI pool would
     // otherwise inherit the global (Sepolia) Deposits/Average/Withdrawals. Use
     // the SUI-specific counts derived from the chain-102 events instead, and
@@ -349,9 +347,9 @@ export function PoolPageContent({ forcedPoolAsset }: { forcedPoolAsset?: string 
     // index feeds it.
     const totalDeposited = currentPoolToken === 'XLM'
       ? '\u2014'
-      : isSui ? formatUsd(sumDepositUsd) : (poolEntry?.totalDeposited ?? '$0');
+      : isSui ? formatUsd(sumDepositUsd) : (poolEntry?.totalDeposited ?? '—');
 
-    return { tvlUsd, tvlToken, totalDeposited, pendingUsd, pendingToken, depositCount, withdrawalCount, transferCount, avgDepositUsd, isSui };
+    return { tvlUsd, tvlToken, totalDeposited, pendingUsd, pendingToken, depositCount, withdrawalCount, transferCount, isSui };
   }, [currentPoolToken, poolChainId, isPoolTx, data.allPools, data.transactions, rateFor]);
 
   const { notes } = useNotes();
@@ -397,7 +395,7 @@ export function PoolPageContent({ forcedPoolAsset }: { forcedPoolAsset?: string 
     // it replaced.
     // Merged BEFORE the pool filter, so a swap folds in its output's Deposit
     // row even when only one leg is in this pool.
-    const mineEvents: typeof data.transactions = [];
+    const mineEvents: ReturnType<typeof usePools>['data']['transactions'] = [];
     for (const tx of data.transactions) {
       const txMatch = !!tx.txHash && noteTxHashes.has(tx.txHash.toLowerCase());
       const labelMatch = !!tx.label && noteLabels.has(normalizeCommitment(tx.label) ?? '');
@@ -444,7 +442,7 @@ export function PoolPageContent({ forcedPoolAsset }: { forcedPoolAsset?: string 
       }
     }
     return { deposits, withdrawals, transfers };
-  }, [address, identityMode, isPoolTx, data.transactions, data.lineageRows, data.anchorTxHashes, data.internalTxHashes, notes]);
+  }, [address, identityMode, isPoolTx, data.transactions, data.lineageRows, data.anchorTxHashes, data.internalTxHashes, data.depositOwnership, notes]);
 
   // The provider's allPools is scoped to the active chain. Browse the build's
   // catalog instead; TVLs come from Explore's read-only all-chain feed. A
@@ -465,33 +463,13 @@ export function PoolPageContent({ forcedPoolAsset }: { forcedPoolAsset?: string 
         return {
           id: `${chain.chainId}:${token.address.toLowerCase()}`,
           name: token.symbol,
-          tvl: stats?.tvlUsd != null ? formatUsd(stats.tvlUsd) : '',
+          tvl: stats?.tvlUsd != null ? formatUsd(stats.tvlUsd) : publicStatsLoading ? LOADING_FIGURE : '—',
           icon: tokenIconFor(token.symbol),
           chainId: chain.chainId,
           chainKey: chain.id,
         };
       }),
-  ), [publicPools, data.myPools, poolChainId, currentPoolToken]);
-
-  const poolAccounts = useMemo<PoolAccount[]>(() => {
-    return data.myPools.map((pool, i) => ({
-      name: `${poolDisplayLabel(pool.name, pool.chainId)} Pool`,
-      icon: tokenIconFor(pool.name),
-      // Was EthTokenIcon for every row, so an OP/Citrea/BNB pool account wore
-      // Ethereum's mark (same family as the selector icons Artem reported,
-      // 2026-08-28). myPools spans chains, so resolve per row.
-      chainId: pool.chainId,
-      balance: pool.balance,
-      pendingValue: pool.pending,
-      ethBalance: balanceDisplay(pool.balanceTokenExact, pool.name, pool.chainId, pool.tokenAddress).text,
-      scoreColor: SCORE_COLORS[Math.min(i % 3, 2)],
-      filledDots: Math.min(pool.poolAccounts, 3),
-      total: pool.balance,
-    }));
-  }, [data.myPools, balanceDisplay]);
-
-  // A share pool is named by its underlying: "USDC Pool", not "PPUSDC Pool".
-  const poolName = `${poolDisplayLabel(currentPoolToken, poolChainId)} Pool`;
+  ), [publicPools, publicStatsLoading, data.myPools, poolChainId, currentPoolToken]);
 
   const currentPoolMetadata = useMemo(() => {
     const symbol = currentPoolToken;
@@ -517,7 +495,7 @@ export function PoolPageContent({ forcedPoolAsset }: { forcedPoolAsset?: string 
   // card must never read transfers from the global payload — that is
   // the protocol-wide aggregate and would render the same figure on every
   // pool page. 404s today; every dependent row is omitted until it deploys.
-  const { assetStats } = useAssetStatistics({
+  const { assetStats, isPending: averagePending } = useAssetStatistics({
     // The ROUTE's chain, not the app chain: the first render happens before
     // the chain-pin effect runs, and asking the ASP for another chain's asset
     // is a guaranteed 404 (mainnet has no statistics registration).
@@ -525,21 +503,23 @@ export function PoolPageContent({ forcedPoolAsset }: { forcedPoolAsset?: string 
     tokenAddress: poolSpecificStats.isSui ? undefined : currentPoolMetadata.address,
   });
 
-  const [chartPeriod, setChartPeriod] = useState<TimePeriod>('30D');
-  const portfolioSeries = usePortfolioHistory({
-    tokenAddress: currentPoolMetadata.address,
-    decimals: currentPoolMetadata.decimals,
-    period: chartPeriod,
-  });
+  const averageDeposit = useMemo(() => {
+    const raw = assetStats?.allTime.avgDepositSize;
+    if (!raw || !/^\d+$/.test(raw) || !assetStats?.allTime.totalDepositsCount) return null;
+    const symbol = currentPoolMetadata.symbol;
+    const rate = rateFor(poolChainId, currentPoolMetadata.address);
+    const view = shareBalanceDisplay({ sharesExact: formatUnits(BigInt(raw), currentPoolMetadata.decimals), shareSymbol: symbol, rate, priceMap,
+      fallbackPrice: priceMap[currentPoolMetadata.address.toLowerCase()] || priceMap[symbol] || (isStablecoin(symbol) ? 1 : 0) });
+    const reportedUsd = Number(assetStats.allTime.avgDepositSizeUsd);
+    return { token: view.loading ? view.text : formatCompactTokenAmount(view.amount, view.symbol),
+      usd: view.usd > 0 ? view.usd : reportedUsd > 0 && Number.isFinite(reportedUsd) ? reportedUsd : null, loading: view.loading };
+  }, [assetStats, currentPoolMetadata, poolChainId, rateFor, priceMap]);
+
   // Pool ids are `${chainId}:${symbol}`, so the route's bare symbol is matched
   // on (name, chain) here; falling back to poolOptions[0] would show the first
   // pool's TVL under this page's title.
   const activePool: PoolOption = poolOptions.find((p) => sameSymbol(p.name, currentPoolToken) && p.chainId === poolChainId)
     ?? { id: `${poolChainId}:${currentPoolToken.toLowerCase()}`, name: currentPoolToken, tvl: poolSpecificStats.tvlUsd, icon: tokenIconFor(currentPoolToken), chainId: poolChainId, chainKey: routeSelectorChain };
-
-  const handleConnectWallet = () => {
-    connectWallet();
-  };
 
   /**
    * The action panel's only way out. Every action re-enters the SAME `gated()`
@@ -616,20 +596,22 @@ export function PoolPageContent({ forcedPoolAsset }: { forcedPoolAsset?: string 
             <Text className="text-center text-[14px] text-text-secondary font-pp-regular">
               There is no {displayTokenSymbol(currentPoolToken)} pool on {chainLabel}.
             </Text>
-            <Pressable
-              className="mt-[8px] h-[36px] items-center justify-center rounded-control border border-border bg-button-primary px-[20px]"
-              onPress={() => router.replace('/explore')}
-              accessibilityRole="button"
-              testID="pool-not-found-explore"
-            >
-              <Text className="text-[14px] text-button-primary-text font-pp-medium">Browse pools</Text>
-            </Pressable>
+            <SecondaryButton onPress={() => router.replace('/explore')} testID="pool-not-found-explore">Browse pools</SecondaryButton>
           </Card>
         </View>
       </View>
     );
   }
 
+  const compactOverview = (splitLayout ? dataColumnWidth : width - 40) < 540;
+  const phoneYield = width <= 540 && poolYieldActive;
+  const earned = phoneYield && keysReady && routeTokenAddress
+    ? yieldEarnedRow(yieldEarned.get(yieldEarnedKey(poolChainId, routeTokenAddress)), displayTokenSymbol(currentPoolMetadata.symbol), userPoolBalance.totalNum > 0) : undefined;
+  const OverviewMetrics = compactOverview ? CompactMetricGrid : View;
+  const metricAlign = compactOverview ? 'start' : 'end';
+  const activity = myActivityCells(myPoolActivity, isConnected || !!sessionAddress).map(({ label, value }) => (
+    <View key={label} className={compactOverview ? 'min-w-0' : 'min-w-[72px] flex-1'}><FinancialMetric compact denseValue={phoneYield} align={phoneYield && label === "Transfers" ? "end" : metricAlign} label={label} value={value} loading={personalPoolLoading} /></View>
+  ));
   return (
     <ExplorePanelProvider
       // 'page' keeps the data components on their normal table layouts; only
@@ -641,19 +623,19 @@ export function PoolPageContent({ forcedPoolAsset }: { forcedPoolAsset?: string 
     >
     <View className="flex-1 bg-background">
       <Header />
-      <ScrollView
+      <RouteScrollView
         className="flex-1"
-        contentContainerClassName="grow overflow-visible px-[20px] pt-[20px]"
+        contentContainerClassName="grow overflow-visible px-[20px]"
         // nw-keep(measured-or-inset): clearance for the floating bottom bar
-        contentContainerStyle={{ paddingBottom: 20 + tabClearance }}
+        contentContainerStyle={{ paddingTop: PAGE_CONTENT_TOP_GAP, paddingBottom: 20 + tabClearance }}
       >
         <View
           // row-reverse while split: the shield widget keeps its place in DOM
           // order (primary control — focus and reading order follow it) but
           // paints on the RIGHT, matching My balances and the home split.
-          className={`mx-auto w-full gap-[20px] overflow-visible${splitLayout ? ' flex-row-reverse items-start' : ' grow'}`}
-          // nw-keep(measured-or-inset): the band widens for the two-column split; single-column keeps the original 960 cap
-          style={{ maxWidth: splitLayout ? SPLIT_MAX_WIDTH : 960, ...(splitLayout ? { gap: SPLIT_GAP } : null) }}
+          className={`mx-auto min-h-screen w-full gap-[20px] overflow-visible${splitLayout ? ' flex-row-reverse items-start' : ' grow'}`}
+          // nw-keep(measured-or-inset): all page layouts share the same full content band
+          style={{ maxWidth: SPLIT_MAX_WIDTH, ...(splitLayout ? { gap: SPLIT_GAP } : null) }}
         >
         {/* The shield widget, seeded with this pool's asset. It replaces the
             per-pool action panel that used to sit beside My Privacy Pools
@@ -674,121 +656,41 @@ export function PoolPageContent({ forcedPoolAsset }: { forcedPoolAsset?: string 
 
         <View
           className={`gap-[20px] overflow-visible${splitLayout ? ' flex-1' : ' w-full'}`}
-          onLayout={splitLayout ? (e) => setDataColumnWidth(e.nativeEvent.layout.width) : undefined}
+          ref={splitLayout ? dataColumnRef : undefined}
+          onLayout={splitLayout ? measureDataColumn : undefined}
         >
           {/* Side by side, the two cards share one height; the balance section
               takes any slack so My activity lines up with the bottom row. */}
-          <View className={`${isMobile ? 'flex-col items-start' : 'flex-row items-stretch'} gap-[20px] overflow-visible z-[100]`}>
+          <View className="gap-[20px] overflow-visible z-[100]">
             <Card
               noPadding
               testID="pool-balance-card"
-              className={`${isMobile ? 'w-full' : 'flex-[2]'} z-[100]`}
+              className="w-full z-[100]"
               // nw-keep(forwarded-style-contract): caller-last style overrides Card's overflow:hidden (dropdown stacking) — no reliable className override path
               style={{ overflow: 'visible' }}
             >
-              <PoolPageHeader
-                poolName={poolName}
-                activePool={activePool}
-                poolOptions={poolOptions}
-                selectedChain={routeSelectorChain}
-                yieldApy={poolYieldActive ? poolShareYield.yield?.netApyPercent ?? YIELD_APY_PERCENT ?? undefined : undefined}
-              />
-              <View className={`p-[16px]${isMobile ? '' : ' flex-1'}`}>
-                <View className="items-start gap-[2px]">
-                  <Text className="font-pp-sans-medium text-[13px] leading-[18px] text-text-secondary">
-                    My private balance
-                  </Text>
-                  <Text numberOfLines={1} className="font-pp-bold text-[46px] leading-[56px] tracking-[-1px] text-text">
-                    {userPoolBalance.activeView.loading
-                      ? <Skeleton width={120} height={40} radius={8} />
-                      : formatUsdBalance(userPoolBalance.activeView.usd)}
-                  </Text>
-                  <View className="flex-row flex-wrap items-center gap-[6px]">
-                    <Text testID="pool-private-balance" className="font-pp-regular text-[13px] leading-[15px] text-text-secondary">
-                      <ShareFigure view={userPoolBalance.activeView} />
-                    </Text>
-                    <ShareCountHint hint={userPoolBalance.activeView.hint} testID="pool-private-balance-hint" />
-                  </View>
-                  {userPoolBalance.pendingNum > 0 && (
-                    <View className="flex-row flex-wrap items-center gap-[4px] pt-[4px]">
-                      <Text className="font-pp-regular text-[12px] leading-[16px] text-warning">
-                        <ShareFigure view={userPoolBalance.pendingView} /> pending
-                      </Text>
-                      <ShareCountHint hint={userPoolBalance.pendingView.hint} testID="pool-pending-balance-hint" />
-                    </View>
-                  )}
+              <PoolPageHeader activePool={activePool} poolOptions={poolOptions} selectedChain={routeSelectorChain} />
+              <View className="gap-[16px] px-[16px] min-[541px]:px-[24px] pb-[20px]">
+              <OverviewMetrics {...(phoneYield ? { columns: 3 as const, tight: true, tracks: 'balance' as const } : {})} className="flex-row flex-wrap items-start gap-x-[24px] gap-y-[16px]">
+                <View className={compactOverview ? 'min-w-0' : 'min-w-[160px]'} testID="pool-private-balance">
+                  <FinancialMetric compact denseValue={phoneYield} label="My pool balance" value={userPoolBalance.activeView.text}
+                    loading={personalPoolLoading || userPoolBalance.activeView.loading}
+                    detail={userPoolBalance.activeView.loading ? '…' : userPoolBalance.activeView.amount > 0 && userPoolBalance.activeView.usd <= 0 ? data.pricesLoading ? '…' : undefined : formatUsdBalance(userPoolBalance.activeView.usd)} />
                 </View>
+                {poolYieldActive && poolShareYield.loading && !poolShareYield.yield ? <FinancialMetric compact align={metricAlign} label="APY" value={null} loading /> : poolYieldActive && (poolShareYield.yield?.netApyPercent ?? YIELD_APY_PERCENT) != null &&
+                  <YieldMetric compact denseValue={phoneYield} align={metricAlign} percent={(poolShareYield.yield?.netApyPercent ?? YIELD_APY_PERCENT)!} testID="pool-apy-chip" />}
+                {phoneYield && <FinancialMetric compact denseValue align="end" label="Yield earned" testID="pool-yield-earned"
+                  loading={personalPoolLoading || earned?.state === 'loading'} value={earned?.state === 'ok' ? earned.display.text : null}
+                  detail={earned?.state === 'ok' && userPoolBalance.price > 0 ? cardYieldEarned(earned, userPoolBalance.price) : undefined} />}
+                {userPoolBalance.pendingNum > 0 && <View className={compactOverview ? 'min-w-0' : 'min-w-[130px]'}>
+                  <FinancialMetric compact align={metricAlign} label="Pending" hint={PENDING_BALANCE_HINT} value={userPoolBalance.pendingView.text}
+                    loading={personalPoolLoading || userPoolBalance.pendingView.loading}
+                    detail={userPoolBalance.pendingView.loading ? '…' : userPoolBalance.pendingView.amount > 0 && userPoolBalance.pendingView.usd <= 0 ? data.pricesLoading ? '…' : undefined : formatUsdBalance(userPoolBalance.pendingView.usd)} />
+                </View>}
+                {!compactOverview && <View testID="pool-my-activity" accessibilityLabel="My activity" className="min-w-[216px] flex-1 flex-row flex-wrap gap-[20px]">{activity}</View>}
+              </OverviewMetrics>
+              {compactOverview && <CompactMetricGrid columns={3} tight tracks={phoneYield ? 'balance' : 'equal'}>{activity}</CompactMetricGrid>}
               </View>
-              {/* Personal counts use the same merged rows as the transaction list. */}
-              <View
-                testID="pool-my-activity"
-                className="gap-[12px] border-t border-border p-[16px]"
-              >
-                <Text className="text-[14px] leading-[18px] text-text font-pp-bold">
-                  My activity
-                </Text>
-                <View className="flex-row gap-[12px]">
-                  {myActivityCells(myPoolActivity, isConnected).map(({ label, value }) => (
-                    <View key={label} className="min-w-0 flex-1 gap-[2px]">
-                      <Text numberOfLines={1} className="text-[12px] leading-[16px] text-text-secondary font-pp-regular">
-                        {label}
-                      </Text>
-                      <Text numberOfLines={1} className="text-[18px] leading-[24px] text-text font-pp-bold">
-                        {value}
-                      </Text>
-                    </View>
-                  ))}
-                </View>
-              </View>
-              {!splitLayout && <View className="h-[1px] self-stretch bg-border" />}
-              {/* Desktop split screen: the shield widget in the left column
-                  already offers Deposit/Withdraw/Transfer/Request for this
-                  pool, so repeating them under the balance is the same control
-                  twice on one screen. Kept on the stacked layout, which has no
-                  shield widget. */}
-              {!splitLayout && (
-                <View
-                  testID="pool-balance-actions"
-                  className={`flex-row items-center gap-[8px] p-[12px]${compactButtons ? ' flex-wrap' : ''}`}
-                >
-                  <Pressable
-                    className={`flex-1 h-[34px] items-center justify-center rounded-control border px-[20px] py-[4px] bg-button-primary border-border${compactButtons ? ' basis-[48%]' : ''} ${depositComingSoon ? 'opacity-40' : 'opacity-100'}`}
-                    onPress={gated(() => openDepositModal({ tokenSymbol: currentPoolToken }))}
-                    disabled={depositComingSoon}
-                    testID="pool-deposit-action"
-                  >
-                    <Text numberOfLines={1} className="text-[14px] text-center text-button-primary-text font-pp-medium">
-                      Deposit
-                    </Text>
-                  </Pressable>
-                  <Pressable
-                    className={`flex-1 h-[34px] items-center justify-center rounded-control border px-[20px] py-[4px] bg-card-background border-border${compactButtons ? ' basis-[48%]' : ''} ${actionsDisabled ? 'opacity-40' : 'opacity-100'}`}
-                    onPress={gated(() => openWithdrawModal(undefined, { tokenSymbol: currentPoolToken }))}
-                    disabled={actionsDisabled}
-                  >
-                    <Text numberOfLines={1} className="text-[14px] text-center text-text font-pp-medium">
-                      Withdraw
-                    </Text>
-                  </Pressable>
-                  <Pressable
-                    className={`flex-1 h-[34px] items-center justify-center rounded-control border px-[20px] py-[4px] bg-card-background border-border${compactButtons ? ' basis-[48%]' : ''} ${actionsDisabled ? 'opacity-40' : 'opacity-100'}`}
-                    onPress={gated(() => openTransferModal({ tokenSymbol: currentPoolToken }))}
-                    disabled={actionsDisabled}
-                  >
-                    <Text numberOfLines={1} className="text-[14px] text-center text-text font-pp-medium">
-                      Transfer
-                    </Text>
-                  </Pressable>
-                  <Pressable
-                    className={`flex-1 h-[34px] items-center justify-center rounded-control border px-[20px] py-[4px] bg-card-background border-border${compactButtons ? ' basis-[48%]' : ''}`}
-                    onPress={gated(() => openRequestPaymentModal())}
-                  >
-                    <Text numberOfLines={1} className="text-[14px] text-center text-text font-pp-medium">
-                      Request
-                    </Text>
-                  </Pressable>
-                </View>
-              )}
               {/* The pool exists and holds notes — only the way IN is not open
                   yet. Say so under the actions rather than leaving a dead
                   button unexplained. */}
@@ -805,37 +707,27 @@ export function PoolPageContent({ forcedPoolAsset }: { forcedPoolAsset?: string 
             </Card>
 
             <PoolPageStatsCard
-              isMobile={isMobile}
-              statistics={poolSpecificStats.isSui ? null : statistics}
+              loading={poolsLoading || publicStatsLoading}
+              publicStats={publicPools.find(pool => sameSymbol(pool.symbol, currentPoolToken) && pool.chainId === poolChainId)}
               assetStats={poolSpecificStats.isSui ? null : assetStats}
               tvlUsd={poolSpecificStats.tvlUsd}
               tvlToken={poolSpecificStats.tvlToken}
               totalDeposited={poolSpecificStats.totalDeposited}
               depositCount={poolSpecificStats.depositCount}
-              avgDepositUsd={poolSpecificStats.avgDepositUsd}
+              averageDeposit={averageDeposit}
+              averagePending={averagePending}
               withdrawalCount={poolSpecificStats.withdrawalCount}
               transferCount={poolSpecificStats.transferCount}
             />
           </View>
 
-          {/* Equal-width, equal-height pair. Wide: two `flex-1` children in a
-              `flex-row` are exactly 50/50 (flex-basis 0), and the row's default
-              align-items: stretch gives both cards the SAME height. The taller
-              one sets it, the panel's `grow`/centred body absorbs the slack, and
-              the pools table's `grow` absorbs it on the other side, so neither
-              half carries a dead strip. Narrow: full-width stacked, content
-              height (each branch owns width outright. Never a base + partial
-              override, which would resolve by CSS emission order). The
-              108ff39 / cb297f0 mobile flex distribution belongs to the
-              balance/stats pair ABOVE and is untouched. */}
-          {/* In split mode the action panel is gone — the shield widget in the
-              left column already carries Deposit/Withdraw/Transfer/Request for
-              this pool — and the asset strip is gone too: the pool header card
-              above already states the private balance, so the MyPrivacyPools
-              list above the transactions table said it twice (QA 2026-08-17). */}
+          <PoolTvlChart key={`${poolChainId}:${currentPoolMetadata.address}`} chainId={poolChainId} asset={currentPoolMetadata.address}
+            decimals={currentPoolMetadata.decimals} symbol={currentPoolMetadata.symbol} supported={poolChainId !== SUI_TESTNET_ID} />
+
+          {/* On compact pages the pool-specific preparer retains its existing
+              handoff and chain gates; desktop uses the shared action widget. */}
           {splitLayout ? null : (
-            <View className={`${stackPair ? 'flex-col' : 'flex-row items-stretch'} gap-[20px] overflow-visible z-[10]`}>
-              <MyPrivacyPools className={stackPair ? 'w-full' : 'flex-1'} compact={!stackPair} hideHero />
+            <View className="overflow-visible z-[10]">
               <PoolActionPanel
                 poolToken={currentPoolToken}
                 tokenPriceUsd={userPoolBalance.unitPrice}
@@ -843,7 +735,7 @@ export function PoolPageContent({ forcedPoolAsset }: { forcedPoolAsset?: string 
                 depositSymbol={displayTokenSymbol(currentPoolToken)}
                 depositDecimals={poolYieldDeployment?.underlyingDecimals}
                 actionsDisabled={actionsDisabled}
-                narrow={stackPair}
+                balanceLoading={personalPoolLoading}
                 onLaunch={launchPanelAction}
               />
             </View>
@@ -853,22 +745,12 @@ export function PoolPageContent({ forcedPoolAsset }: { forcedPoolAsset?: string 
             {/* DEV-220: removed the "Portfolio Net Value" chart + "My Assets"
                 accounts grid from the pool-specific page. Portfolio-level
                 content doesn't belong here. */}
-            <Transactions mode="full" assetFilter={currentPoolToken} chainFilter={poolChainId} />
+            <Transactions mode="full" activityCard assetFilter={currentPoolToken} chainFilter={poolChainId} />
           </View>
-          {Platform.OS === 'web' && !splitLayout && <Footer />}
         </View>
         </View>
-        {Platform.OS === 'web' && splitLayout && (
-          <View className="mx-auto w-full max-w-[960px] mt-[24px]">
-            <Footer />
-          </View>
-        )}
-      </ScrollView>
-      {Platform.OS !== 'web' && (
-        <View className="px-[20px] pb-[20px]">
-          <Footer />
-        </View>
-      )}
+        <Footer />
+      </RouteScrollView>
     </View>
     </ExplorePanelProvider>
   );

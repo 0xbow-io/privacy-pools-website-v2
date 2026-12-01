@@ -2,7 +2,6 @@ import React from 'react';
 import { View, Text, Pressable } from 'react-native';
 import { formatApyPercent } from '@/services/share-yield';
 import { tokenAmountLabel } from '@/services/share-display';
-import { YieldPositionHint } from '@/components/yield/yield-position-hint';
 
 /**
  * YieldBlock (A1/A2) — the Aave-yield opt-out control on the Review Deposit
@@ -33,11 +32,11 @@ export function YieldBlock({
             Aave yield
           </Text>
           {apyPercent !== null && (
-            <Text className="font-pp-regular text-[14px] leading-[20px] text-success">
+            <Text className="font-pp-regular text-[14px] leading-[20px] text-accent">
               {formatApyPercent(apyPercent)}% APY
             </Text>
           )}
-          <YieldPositionHint size={13} testID="review-yield-position-hint" />
+
         </View>
         <Pressable
           onPress={() => onToggle(!optIn)}
@@ -49,7 +48,7 @@ export function YieldBlock({
         >
           <View
             className={`h-[22px] w-[40px] justify-center rounded-control p-[2px] ${
-              optIn ? 'bg-success' : 'bg-[#B8BBBF] dark:bg-border'
+              optIn ? 'bg-accent' : 'bg-[#B8BBBF] dark:bg-border'
             }`}
           >
             <View className={`h-[18px] w-[18px] rounded-control bg-[#FFFFFF] ${optIn ? 'self-end' : 'self-start'}`} />
@@ -89,10 +88,10 @@ export function YieldCostRow({
   if (optIn) {
     return (
       <View className="min-h-[24px] w-full flex-row items-center justify-between" testID="yield-cost-row">
-        <Text className="font-pp-regular text-[16px] leading-[24px] text-success">
+        <Text className="font-pp-regular text-[16px] leading-[24px] text-accent">
           Yield pool
         </Text>
-        <Text className="text-right font-pp-regular text-[16px] leading-[24px] text-success">
+        <Text className="text-right font-pp-regular text-[16px] leading-[24px] text-accent">
           No fee
         </Text>
       </View>

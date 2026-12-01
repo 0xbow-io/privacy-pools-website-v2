@@ -15,6 +15,7 @@
  * leaves and label lists), exactly what the SDK would otherwise ask the public RPC for.
  * Nothing sent to it is derived from this user's notes.
  */
+import { loadStellarModule } from '@/services/crypto-runtime';
 import type {
   EventSnapshot,
   Hash,
@@ -50,7 +51,7 @@ let sdkPromise: Promise<StellarSdk> | null = null;
 
 /** Lazy-loads the Stellar SDK (it pulls in snarkjs and circomlibjs). */
 export function loadStellarSdk(): Promise<StellarSdk> {
-  sdkPromise ??= import('@privacy-pools-v2/stellar-sdk');
+  sdkPromise ??= loadStellarModule();
   return sdkPromise;
 }
 

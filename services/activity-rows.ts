@@ -6,6 +6,7 @@
 //
 // PURE module (no react-native imports).
 
+import { canonicalAddress, shortAddress } from '@/services/address-book-core';
 import type { Transaction } from '@/components/pools-provider';
 import { getChainConfig } from '@/config/chains';
 import { getTokenMetadata, isStablecoin } from '@/config/tokens';
@@ -13,7 +14,7 @@ import { formatUsd } from '@/services/format-fiat';
 import { noteTimeMs } from '@/services/own-actions-core';
 import { snapshotTimestampToMs, type UserSpend } from '@/services/outgoing-transfers';
 import { priceFromMap } from '@/services/price-map-merge';
-import { aggregateOutputStatus, hexKey, type OwnOutputProjection, type SwapLeg } from '@/services/swap-rows';
+import { aggregateOutputStatus, hexKey, isSwapOutputRow, type OwnOutputProjection, type SwapLeg, type SwapOutLeg } from '@/services/swap-rows';
 import type { CrossChainSwapRecord, SwapRecord } from '@/services/swap-records-core';
 
 export type RecipientLookup = (txHash: string) => string | null | undefined;
@@ -176,6 +177,7 @@ export function buildSwapRow(
   chainId: number,
   priceMap: Record<string, number>,
   outputStatus: OutputStatusFields,
+  routingProvider?: SwapOutLeg['routingProvider'],
 ): Transaction {
   const source = buildUserSpendRow(spend, chainId, priceMap);
   const outputs = spend.swapOutputs ?? [];
@@ -189,6 +191,7 @@ export function buildSwapRow(
     fullAddress: '',
     ...outputStatus,
     swapOut: {
+      ...(routingProvider && { routingProvider }),
       ...legOf(chainId, String(outputs[0]?.tokenId ?? ''), outRaw.toString(), priceMap),
       txHash: spend.txHash.toLowerCase(),
       labels: outputs.map((o) => hexKey(o.label)),
@@ -221,9 +224,11 @@ export function swapOutputStatus(
 ): OutputStatusFields | null {
   const outputs = spend.swapOutputs ?? [];
   if (outputs.length === 0) return null;
-  const labels = outputs.map((o) => hexKey(o.label));
-  const outRows = feedRows.filter((t) => t.type === 'Deposit' && t.chainId === chainId && !!t.label && labels.includes(hexKey(t.label)));
-  if (labels.every((l) => outRows.some((r) => hexKey(r.label) === l))) return aggregateOutputStatus(outRows);
+  const matches = outputs.map(output => {
+    const identity = { chainId, labels: [hexKey(output.label)], commitments: [hexKey(output.commitment)] };
+    return feedRows.filter(row => isSwapOutputRow(row, identity));
+  });
+  if (matches.every(rows => rows.length > 0)) return aggregateOutputStatus(matches.flat());
   const local = projectLocalOutputs(chainId, outputs.map((o) => ({ status: o.status ?? '', commitment: o.commitment })));
   return local ? projectionFields(local) : null;
 }
@@ -256,6 +261,8 @@ export function buildSpendRows(input: {
   noteOn?: NoteLookup;
   /** Every chain's snapshot deposit commitments: a listed destination note was delivered. */
   depositCommitments?: ReadonlySet<string>;
+  /** Submitted app swaps, keyed by source chain and transaction hash. */
+  submittedSwaps?: ReadonlySet<string>;
   /** This device's own setup actions (services/own-actions-core.ts), by spend
    *  tx: a relayed spend made only to register or to pay for the viewing key. */
   setupKindOf?: (chainId: number, txHash: string) => Transaction['setupKind'] | null;
@@ -275,7 +282,7 @@ export function buildSpendRows(input: {
     if (spend.kind === 'swap') {
       const status = swapOutputStatus(spend, chainId, input.feedRows, input.projectLocalOutputs);
       if (status) {
-        rows.push(buildSwapRow(spend, chainId, input.priceMap, status));
+        rows.push(buildSwapRow(spend, chainId, input.priceMap, status, input.submittedSwaps?.has(`${chainId}:${spendTx}`) ? 'LI.FI' : undefined));
         continue;
       }
     }
@@ -293,7 +300,10 @@ export function buildSpendRows(input: {
       continue;
     }
     if (record?.kind === 'receive-as') {
-      rows.push({ ...row, receivedAs: legOf(record.outputChainId, record.outputToken, record.quotedOutput, input.priceMap) });
+      rows.push({ ...row, receivedAs: {
+        ...legOf(record.outputChainId, record.outputToken, record.receivedOutput ?? record.quotedOutput, input.priceMap),
+        settled: record.receivedOutput !== undefined,
+      } });
       continue;
     }
     // A private swap-send, known only from this device's record. Chain data
@@ -307,6 +317,15 @@ export function buildSpendRows(input: {
         ? { ...row, viaSwap: true, delivery: outcome }
         : { ...row, viaSwap: true, sentToOther: true });
       continue;
+    }
+    // Only the logs matched to this account's inputs can identify its own payout
+    // in a batch. A swap processor is an intermediate destination.
+    if (spend.kind === 'withdrawal' && !spend.swapRoute && !row.fullAddress && spend.recipients?.length === 1) {
+      const recipient = canonicalAddress(spend.recipients[0]);
+      if (recipient?.format === 'evm') {
+        rows.push({ ...row, fullAddress: recipient.display, address: shortAddress(recipient.display) });
+        continue;
+      }
     }
     // No record here, but a RelaySwaps caller: a cross-chain swap or a
     // receive-as payout made elsewhere. Nothing names its output.
@@ -335,7 +354,7 @@ function crossChainRow(
   const note = input.noteOn?.(record.outputChainId, record.commitment) ?? null;
   const noteStatus = String(note?.status ?? '').toUpperCase();
   const delivered = record.outcome === 'deposited'
-    || noteStatus === 'ACTIVE' || noteStatus === 'SPENT'
+    || noteStatus === 'ACTIVE' || noteStatus === 'SPENT' || noteStatus === 'EXITED'
     || !!input.depositCommitments?.has(hexKey(record.commitment));
   // The output is the owned note when this device holds it: its own token and
   // value, never the record's. The record stands in only for a note not held.
@@ -345,7 +364,8 @@ function crossChainRow(
   const labels = note?.label ? [hexKey(note.label)] : [];
   let status: OutputStatusFields = { status: 'pending', reviewStatus: '' };
   if (delivered) {
-    const outRows = input.feedRows.filter((t) => t.type === 'Deposit' && t.chainId === record.outputChainId && !!t.label && labels.includes(hexKey(t.label)));
+    const identity = { chainId: record.outputChainId, labels, commitments: [hexKey(record.commitment)] };
+    const outRows = input.feedRows.filter(row => isSwapOutputRow(row, identity));
     const local = note ? input.projectLocalOutputs(record.outputChainId, [{ status: note.status, commitment: note.commitment }]) : null;
     status = outRows.length > 0
       ? aggregateOutputStatus(outRows) ?? status
@@ -360,6 +380,7 @@ function crossChainRow(
     fullAddress: '',
     ...status,
     swapOut: {
+      routingProvider: 'LI.FI',
       ...leg,
       // The deposit identity (fully spent, Exit filter, row actions) is the
       // held note's own tx, the source hash it was stored under; the delivery

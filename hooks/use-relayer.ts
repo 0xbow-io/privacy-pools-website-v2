@@ -86,10 +86,11 @@ export function useRelayerQuote() {
     },
   });
 
+  const { mutateAsync } = mutation;
   const getQuote = useCallback(
     (chainId: number, amount: string, asset: Hex, recipient: Hex, extraGas?: boolean, counts?: QuoteNoteCounts) =>
-      mutation.mutateAsync({ chainId, amount, asset, recipient, extraGas, counts }),
-    [mutation.mutateAsync],
+      mutateAsync({ chainId, amount, asset, recipient, extraGas, counts }),
+    [mutateAsync],
   );
 
   return {

@@ -75,6 +75,12 @@ describe('ALCHEMY_HOST_BY_CHAIN', () => {
     ]);
   });
 
+  test('tries each public standby once in configuration order', () => {
+    expect(buildRpcOrder(undefined, undefined, 'https://first', undefined, 'https://first', 'https://second')).toEqual([
+      'https://first', 'https://second',
+    ]);
+  });
+
   test('a mapped chain picks Alchemy up automatically from the key alone', () => {
     expect(buildRpcOrder('KEY', alchemyHostFor(56), undefined, undefined, 'https://bsc-dataseed.binance.org')).toEqual([
       'https://bnb-mainnet.g.alchemy.com/v2/KEY',

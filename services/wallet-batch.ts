@@ -41,7 +41,7 @@ export interface CallsStatus {
   status: string | undefined;
   /** EIP-5792 status code: 1xx pending, 2xx confirmed, 4xx never included (off-chain failure), 5xx/6xx reverted on chain. */
   statusCode?: number;
-  receipts?: ReadonlyArray<{ transactionHash?: string; status?: string }>;
+  receipts?: readonly { transactionHash?: string; status?: string }[];
 }
 
 /** How long a signed bundle is followed before its outcome is reported as unknown. */

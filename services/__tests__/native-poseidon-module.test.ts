@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { resolve } from 'node:path';
 import { buildPoseidon as buildWasmPoseidon } from 'circomlibjs';
@@ -54,6 +54,24 @@ function wireNative(calls: { hash: number; batch: number }): Native {
     hashBatchAsync: async (arity, hex) => { calls.batch++; return parse(hex, arity); },
   };
 }
+
+test('the mobile app ships the Rust libraries and bindings needed by its native adapter', () => {
+  const moduleDir = resolve(crate, '..');
+  const framework = 'native_poseidonFFI.framework';
+  const iosFiles = ['ios-arm64', 'ios-arm64_x86_64-simulator'].flatMap(slice => [
+    `ios/native_poseidonFFI.xcframework/${slice}/${framework}/native_poseidonFFI`,
+    `ios/native_poseidonFFI.xcframework/${slice}/${framework}/Headers/native_poseidonFFI.h`,
+    `ios/native_poseidonFFI.xcframework/${slice}/${framework}/Modules/module.modulemap`,
+  ]);
+  for (const file of [
+    'android/src/main/jniLibs/arm64-v8a/libnative_poseidon.so',
+    'ios/native_poseidon.swift',
+    'ios/native_poseidonFFI.xcframework/Info.plist',
+    ...iosFiles,
+  ]) {
+    expect(statSync(resolve(moduleDir, file)).size).toBeGreaterThan(0);
+  }
+});
 
 describe('native Poseidon module data comes from circomlibjs', () => {
   test('rust/src/constants.bin is circomlibjs poseidon_constants_opt', () => {

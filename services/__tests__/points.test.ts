@@ -196,7 +196,7 @@ describe('formatting', () => {
   });
 
   test('formatCohort', () => {
-    expect(formatCohort(null)).toBe('—');
+    expect(formatCohort(null)).toBe('');
     expect(formatCohort({ min: 60_000, max: 60_000 })).toBe('6×');
     expect(formatCohort({ min: 15_000, max: 15_000 })).toBe('1.5×');
   });

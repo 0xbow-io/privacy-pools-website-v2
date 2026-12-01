@@ -1,26 +1,20 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import { ShareLinkDialog } from '@/components/ui/share-link-dialog';
+import { useRouter } from 'expo-router';
+import { TextField } from '@/components/ui/form-controls';
+import { DialogButton } from '@/components/ui/dialog-button';
+import { DialogDetail, DialogText } from '@/components/ui/dialog-typography';
+import { DialogNotice } from '@/components/ui/dialog-notice';
+import { AppIcon } from '@/components/ui/app-icon';
+import { useCallback, useEffect, useState } from 'react';
 import { ExplorerPrivacyHint } from '@/components/ui/explorer-privacy-hint';
-import { Linking, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { Linking, Pressable, View } from 'react-native';
 import { formatUnits } from 'viem';
-import Ionicons from '@expo/vector-icons/Ionicons';
 
 import { useTheme } from '@/components/theme-provider';
 import { Colors } from '@/constants/theme';
 import { getChainConfig, getExplorerName, getExplorerTxUrl } from '@/config/chains';
 import { formatTokenBalance, getTokenMetadata } from '@/config/tokens';
-import {
-  decodePartialViewingKey,
-  decodePartialViewingKeyBatch,
-  isBatchEncoded,
-  verifyPartialViewingKey,
-  decodeOriginProof,
-  isOriginEncoded,
-  verifyOriginProof,
-  type PartialViewingKeyV1,
-  type VerifyResult,
-  type OriginProofV1,
-  type OriginVerifyResult,
-} from '@/services/audit-receipt';
+import { decodePartialViewingKey, decodePartialViewingKeyBatch, isBatchEncoded, verifyPartialViewingKey, decodeOriginProof, isOriginEncoded, verifyOriginProof, type PartialViewingKeyV1, type VerifyResult, type OriginProofV1, type OriginVerifyResult } from '@/services/audit-receipt';
 import { isShareSymbol, tokenAmountLabel } from '@/services/share-display';
 import { useShareRateBook, type ShareRateBook } from '@/hooks/use-share-rates';
 import { shareRateKey } from '@/services/share-rates';
@@ -47,6 +41,7 @@ function amountText(
 }
 
 export function AuditVerifyView({ initialEncoded }: { initialEncoded?: string }) {
+  const router = useRouter();
   const { colorScheme } = useTheme();
   const colors = Colors[colorScheme];
 
@@ -68,7 +63,7 @@ export function AuditVerifyView({ initialEncoded }: { initialEncoded?: string })
       const decoded = decodeOriginProof(raw);
       if (!decoded) {
         reset();
-        setDecodeError('This is not a valid proof of origin. Ask the sender to copy the whole link again.');
+        setDecodeError('Invalid proof of origin. Ask the sender for a fresh copy.');
         setPhase('done');
         return;
       }
@@ -84,7 +79,7 @@ export function AuditVerifyView({ initialEncoded }: { initialEncoded?: string })
       const decoded = decodePartialViewingKeyBatch(raw);
       if (!decoded) {
         setBundle(null); setResult(null); setBatch(null); setOrigin(null);
-        setDecodeError('This is not a valid viewing-key bundle. Ask the sender to copy the whole link again.');
+        setDecodeError('Invalid viewing-key bundle. Ask the sender for a fresh copy.');
         setPhase('done');
         return;
       }
@@ -104,7 +99,7 @@ export function AuditVerifyView({ initialEncoded }: { initialEncoded?: string })
       setResult(null);
       setBatch(null);
       setOrigin(null);
-      setDecodeError('This is not a valid partial viewing key. Ask the sender to copy it again.');
+      setDecodeError('Invalid partial viewing key. Ask the sender for a fresh copy.');
       setPhase('done');
       return;
     }
@@ -121,6 +116,8 @@ export function AuditVerifyView({ initialEncoded }: { initialEncoded?: string })
 
   // Auto-verify when arriving from a link.
   useEffect(() => {
+    // A deep link starts external proof verification, including its pending state.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     if (initialEncoded) void run(initialEncoded);
   }, [initialEncoded, run]);
 
@@ -135,154 +132,112 @@ export function AuditVerifyView({ initialEncoded }: { initialEncoded?: string })
   const verified = result?.verified === true;
 
   return (
-    <ScrollView
-      className="flex-1 bg-background"
-      contentContainerClassName="items-center gap-[12px] px-[24px] py-[32px]"
-    >
-      <Text className="font-pp-medium text-[11px] tracking-[2px] text-text-muted">PRIVACY POOLS V2</Text>
-      <Text className="text-center font-pp-bold text-[20px] text-text">Verify a payment</Text>
-      <Text className="max-w-[460px] text-center font-pp-regular text-[12px] text-text-secondary">
-        Confirm the amount, token and recipient of a single transaction onchain.{"\n"}No wallet needed.
-      </Text>
-
-      <View className="w-full max-w-[520px] gap-[12px] rounded-control border border-border-light bg-card-background px-[20px] py-[20px]">
-        <Text className="font-pp-medium text-[11px] uppercase tracking-[0.5px] text-text-secondary">Partial viewing key</Text>
-        <TextInput
+    <ShareLinkDialog title="Verify a payment"
+      description={<>Confirm the amount, token and recipient of a transaction.{"\n"}No wallet needed.</>}
+      footer={<>
+        <DialogButton onPress={() => router.replace('/')}>Back to Privacy Pools</DialogButton>
+        <DialogButton variant="primary" onPress={() => void run(input)} disabled={phase === 'verifying' || !input.trim()}>
+          {phase === 'verifying' ? 'Verifying…' : 'Verify'}
+        </DialogButton>
+      </>}>
+      <View className="gap-[8px]">
+        <DialogText weight="medium" tone="default">Partial viewing key</DialogText>
+        <TextField comfortable accessibilityLabel="Partial viewing key"
           value={input}
           onChangeText={setInput}
-          placeholder="pvk1.…"
+          placeholder="Paste your viewing key"
           // nw-keep(data-color): placeholder color is a TextInput sink (theme token, no className path)
           placeholderTextColor={colors.textMuted}
           multiline
           autoCapitalize="none"
           autoCorrect={false}
-          className="min-h-[72px] rounded-[8px] border border-border-light p-[12px] font-pp-regular text-[12px] text-text"
+          className="min-h-[120px]"
           // nw-keep(platform-css): textAlignVertical is not a css-interop-compatible property — the
           // [textAlignVertical:top] arbitrary class compiles to nothing on native, dropping
           // Android's multiline top alignment. Keep it as a plain style (same as passkey-spike).
           style={{ textAlignVertical: 'top' }}
         />
-        <Pressable
-          className={`items-center justify-center rounded-[8px] py-[14px] ${(phase === 'verifying' || !input.trim()) ? 'bg-[#B8BBBF]' : 'bg-button-primary'}`}
-          onPress={() => run(input)}
-          disabled={phase === 'verifying' || !input.trim()}
-        >
-          <Text className="font-pp-semi-bold text-[15px] text-button-primary-text">
-            {phase === 'verifying' ? 'Verifying…' : 'Verify'}
-          </Text>
-        </Pressable>
-
-        {decodeError ? (
-          <View className="flex-row items-start gap-[8px] rounded-[8px] border border-[#E3B5AE] bg-[#FBEFED] p-[12px]">
-            {/* nw-keep(data-color): fixed status color into the vector-icon sink */}
-            <Ionicons name="alert-circle" size={20} color="#BA6B5D" />
-            <Text className="flex-1 font-pp-regular text-[13px] leading-[18px] text-[#BA6B5D]">{decodeError}</Text>
-          </View>
-        ) : null}
-
-        {origin ? <OriginResult entry={origin} rateBook={rateBook} colors={colors} /> : null}
-
-        {batch ? (
-          <View className="gap-[10px]">
-            {(() => {
-              const okCount = batch.filter((b) => b.result.verified).length;
-              const allOk = okCount === batch.length;
-              return (
-                <View className={`flex-row items-start gap-[8px] rounded-[8px] border p-[12px] ${allOk ? 'border-success bg-success-bg' : 'border-[#E3B5AE] bg-[#FBEFED]'}`}>
-                  {/* nw-keep(data-color): pass/fail status color (theme token or fixed) into the vector-icon sink */}
-                  <Ionicons name={allOk ? 'checkmark-circle' : 'alert-circle'} size={20} color={allOk ? colors.success : '#BA6B5D'} />
-                  <Text className={`flex-1 font-pp-regular text-[13px] leading-[18px] ${allOk ? 'text-success' : 'text-[#BA6B5D]'}`}>
-                    {`${okCount} of ${batch.length} verified onchain.`}
-                  </Text>
-                </View>
-              );
-            })()}
-            {batch.map((entry, i) => <BatchRow key={`${entry.bundle.commitment}-${i}`} entry={entry} rateBook={rateBook} colors={colors} />)}
-          </View>
-        ) : null}
-
-        {!batch && phase === 'done' && result && bundle ? (
-          verified ? (
-            <View className="flex-row items-start gap-[8px] rounded-[8px] border border-success bg-success-bg p-[12px]">
-              {/* nw-keep(data-color): success color (theme token) into the vector-icon sink */}
-              <Ionicons name="checkmark-circle" size={20} color={colors.success} />
-              <Text className="flex-1 font-pp-regular text-[13px] leading-[18px] text-success">
-                Verified onchain. The transaction values below are confirmed.
-              </Text>
-            </View>
-          ) : (
-            <View className="flex-row items-start gap-[8px] rounded-[8px] border border-[#E3B5AE] bg-[#FBEFED] p-[12px]">
-              {/* nw-keep(data-color): fixed fail color into the vector-icon sink */}
-              <Ionicons name="close-circle" size={20} color="#BA6B5D" />
-              <Text className="flex-1 font-pp-regular text-[13px] leading-[18px] text-[#BA6B5D]">
-                {result.error
-                  ? result.error
-                  : !result.hashMatch
-                    ? 'The key does not match its commitment. The disclosed values were tampered with.'
-                    : 'This commitment was not found onchain. The payment may not have settled, or the key is for a different network.'}
-              </Text>
-            </View>
-          )
-        ) : null}
-
-        {bundle ? (
-          <View className="gap-[9px] rounded-[8px] border border-border-light p-[12px]">
-            <Row label="Amount" value={amountLabel ?? '—'} colors={colors} strong={verified} />
-            <Row
-              label={bundle.kind === 'sent' ? 'Paid to' : 'Owner'}
-              value={`${bundle.ownerAddress.slice(0, 6)}…${bundle.ownerAddress.slice(-4)}`}
-              colors={colors}
-            />
-            <Row label="Network" value={chainName ?? '—'} colors={colors} />
-            {dateLabel ? <Row label="Date (onchain)" value={dateLabel} colors={colors} /> : null}
-            <Pressable
-              className="flex-row items-center justify-between gap-[12px]"
-              onPress={() => bundle.txHash && Linking.openURL(getExplorerTxUrl(bundle.chainId, bundle.txHash))}
-            >
-              <Text className="font-pp-medium text-[12px] text-text-muted">Transaction</Text>
-              <View className="flex-row shrink items-center gap-[6px]">
-                <ExplorerPrivacyHint explorerName={getExplorerName(bundle.chainId)} />
-                <Text className="font-pp-regular text-[13px] text-text" numberOfLines={1}>
-                  {`${bundle.txHash.slice(0, 10)}…${bundle.txHash.slice(-8)}`}
-                </Text>
-                {/* nw-keep(data-color): open-in-explorer glyph color (theme token) into the vector-icon sink */}
-                <Ionicons name="open-outline" size={13} color={colors.textSecondary} />
-              </View>
-            </Pressable>
-            {bundle.memo ? <Row label="Memo" value={bundle.memo} colors={colors} /> : null}
-          </View>
-        ) : null}
-
-        <View className="rounded-[8px] bg-background-secondary p-[12px]">
-          <Text className="font-pp-regular text-[12px] leading-[17px] text-text-muted">
-            Verification recomputes the note&apos;s cryptographic commitment from the disclosed values and checks
-            that exact commitment exists onchain. A forged key can&apos;t pass: changing any value breaks the
-            commitment, and a made-up commitment was never recorded onchain.
-          </Text>
-        </View>
       </View>
-    </ScrollView>
-  );
-}
 
-function Row({
-  label,
-  value,
-  colors,
-  strong,
-}: {
-  label: string;
-  value: string;
-  colors: (typeof Colors)['light'];
-  strong?: boolean;
-}) {
-  return (
-    <View className="flex-row items-center justify-between gap-[12px]">
-      <Text className="font-pp-medium text-[12px] text-text-muted">{label}</Text>
-      <Text className={`text-[13px] text-text ${strong ? 'font-pp-bold' : 'font-pp-regular'}`}>
-        {value}
-      </Text>
-    </View>
+      {decodeError ? (
+        <DialogNotice tone="danger">
+          <DialogText>{decodeError}</DialogText>
+        </DialogNotice>
+      ) : null}
+
+      {origin ? <OriginResult entry={origin} rateBook={rateBook} colors={colors} /> : null}
+
+      {batch ? (
+        <View className="gap-[10px]">
+          {(() => {
+            const okCount = batch.filter((b) => b.result.verified).length;
+            const allOk = okCount === batch.length;
+            return (
+              <DialogNotice tone={allOk ? 'success' : 'danger'}>
+                <DialogText>
+                  {`${okCount} of ${batch.length} verified onchain.`}
+                </DialogText>
+              </DialogNotice>
+            );
+          })()}
+          {batch.map((entry, i) => <BatchRow key={`${entry.bundle.commitment}-${i}`} entry={entry} rateBook={rateBook} colors={colors} />)}
+        </View>
+      ) : null}
+
+      {!batch && phase === 'done' && result && bundle ? (
+        verified ? (
+          <DialogNotice tone="success">
+            <DialogText>
+              Verified onchain.
+              {result.sourceTxUnchecked
+                ? ' The source transaction on the other network is unverified.'
+                : ''}
+            </DialogText>
+          </DialogNotice>
+        ) : (
+          <DialogNotice tone="danger">
+            <DialogText>
+              {result.error
+                ? result.error
+                : !result.hashMatch
+                  ? 'The key does not match its commitment.'
+                  : 'Payment not found. Check the network or try again after settlement.'}
+            </DialogText>
+          </DialogNotice>
+        )
+      ) : null}
+
+      {bundle ? (
+        <View className="gap-[9px] rounded-control border border-border-light p-[12px]">
+          <DialogDetail label="Amount" value={amountLabel ?? 'Unavailable'} emphasized={verified} />
+          <DialogDetail
+            label={bundle.kind === 'sent' ? 'Paid to' : 'Owner'}
+            value={`${bundle.ownerAddress.slice(0, 6)}…${bundle.ownerAddress.slice(-4)}`}
+          />
+          <DialogDetail label="Network" value={chainName ?? 'Unknown network'} />
+          {dateLabel ? <DialogDetail label="Date (onchain)" value={dateLabel} /> : null}
+          <Pressable
+            className="flex-row flex-wrap items-center justify-between gap-[12px]"
+            onPress={() => bundle.txHash && Linking.openURL(getExplorerTxUrl(bundle.chainId, bundle.txHash))}
+          >
+            <DialogText tone="muted" weight="medium">Transaction</DialogText>
+            <View className="flex-row shrink items-center gap-[6px]">
+              <ExplorerPrivacyHint explorerName={getExplorerName(bundle.chainId)} />
+              <DialogText tone="default" numberOfLines={1}>
+                {`${bundle.txHash.slice(0, 10)}…${bundle.txHash.slice(-8)}`}
+              </DialogText>
+              {/* nw-keep(data-color): open-in-explorer glyph color (theme token) into the vector-icon sink */}
+              <AppIcon name="external-link" size={13} color={colors.textSecondary} />
+            </View>
+          </Pressable>
+          {bundle.memo ? <DialogDetail label="Memo" value={bundle.memo} /> : null}
+        </View>
+      ) : null}
+
+      <DialogNotice>
+        <DialogText>Privacy Pools checks that the details in the viewing key match the payment recorded onchain.</DialogText>
+      </DialogNotice>
+    </ShareLinkDialog>
   );
 }
 
@@ -291,19 +246,19 @@ function BatchRow({ entry, rateBook, colors }: { entry: BatchEntry; rateBook: Sh
   const amount = amountText(rateBook, bundle.chainId, bundle.tokenId, BigInt(bundle.value), { timestampSec: result.onChainTimestampSec });
   const ok = result.verified === true;
   return (
-    <View className="flex-row items-center gap-[10px] rounded-[8px] border border-border-light px-[12px] py-[10px]">
+    <View className="flex-row items-center gap-[10px] rounded-control border border-border-light px-[12px] py-[10px]">
       {/* nw-keep(data-color): pass/fail status color (theme token or fixed) into the vector-icon sink */}
-      <Ionicons name={ok ? 'checkmark-circle' : 'close-circle'} size={18} color={ok ? colors.success : '#BA6B5D'} />
+      <AppIcon name={ok ? "circle-check-filled" : "circle-x-filled"} size={18} color={ok ? colors.success : colors.danger} />
       <View className="flex-1 gap-[2px]">
-        <Text className="font-pp-semi-bold text-[14px] text-text">{amount}</Text>
-        <Text className="font-pp-regular text-[11px] text-text-muted" numberOfLines={1}>
+        <DialogText tone="default" weight="semibold">{amount}</DialogText>
+        <DialogText tone="muted" numberOfLines={1}>
           {bundle.memo ? `${bundle.memo} · ` : ''}{`${bundle.ownerAddress.slice(0, 6)}…${bundle.ownerAddress.slice(-4)}`}
-        </Text>
+        </DialogText>
       </View>
       <View className="flex-row items-center gap-[6px]">
 <Pressable onPress={() => bundle.txHash && Linking.openURL(getExplorerTxUrl(bundle.chainId, bundle.txHash))}>
         {/* nw-keep(data-color): open-in-explorer glyph color (theme token) into the vector-icon sink */}
-        <Ionicons name="open-outline" size={15} color={colors.textSecondary} />
+        <AppIcon name="external-link" size={15} color={colors.textSecondary} />
       </Pressable>
         <ExplorerPrivacyHint explorerName={getExplorerName(bundle.chainId)} />
       </View>
@@ -334,64 +289,58 @@ function OriginResult({ entry, rateBook, colors }: { entry: OriginEntry; rateBoo
     : asp === 'rejected' ? 'Rejected (flagged)'
     : asp === 'poi_required' ? 'Proof of Innocence required'
     : 'Unavailable';
-  const aspColor = asp === 'approved' ? colors.success : asp === 'rejected' ? '#BA6B5D' : asp === 'poi_required' ? colors.warning : colors.textSecondary;
-  const aspIcon = asp === 'approved' ? 'shield-checkmark' : asp === 'rejected' ? 'alert-circle' : asp === 'poi_required' ? 'alert-circle-outline' : 'help-circle-outline';
+  const aspColor = asp === 'approved' ? colors.success : asp === 'rejected' ? colors.danger : asp === 'poi_required' ? colors.warning : colors.textSecondary;
+  const aspIcon = asp === 'approved' ? "shield-check-filled" : asp === 'rejected' ? "alert-circle-filled" : asp === 'poi_required' ? "alert-circle" : "help-circle";
 
   return (
     <>
       {ok ? (
-        <View className="flex-row items-start gap-[8px] rounded-[8px] border border-success bg-success-bg p-[12px]">
-          {/* nw-keep(data-color): success color (theme token) into the vector-icon sink */}
-          <Ionicons name="shield-checkmark" size={20} color={colors.success} />
-          <Text className="flex-1 font-pp-regular text-[13px] leading-[18px] text-success">
-            Verified onchain. The sender controls a note tied to this {label.toLowerCase()}, belonging to a
-            single Privacy Pools lineage. (This shows control of the lineage. It doesn&apos;t prove they were
-            the original depositor.)
-          </Text>
-        </View>
+        <DialogNotice tone="success">
+          <DialogText>
+            The sender controls a note linked to this {label.toLowerCase()}. The original depositor’s identity is unverified.
+          </DialogText>
+        </DialogNotice>
       ) : (
-        <View className="flex-row items-start gap-[8px] rounded-[8px] border border-[#E3B5AE] bg-[#FBEFED] p-[12px]">
-          {/* nw-keep(data-color): fixed fail color into the vector-icon sink */}
-          <Ionicons name="close-circle" size={20} color="#BA6B5D" />
-          <Text className="flex-1 font-pp-regular text-[13px] leading-[18px] text-[#BA6B5D]">
+        <DialogNotice tone="danger">
+          <DialogText>
             {result.error
               ?? (!result.noteOnChain
                 ? 'The disclosed note was not found onchain.'
                 : `Could not tie this ${label.toLowerCase()} to the disclosed note.`)}
-          </Text>
-        </View>
+          </DialogText>
+        </DialogNotice>
       )}
-      <View className="gap-[9px] rounded-[8px] border border-border-light p-[12px]">
-        <Row label={proof.target.type === 'exit' ? 'Exit' : 'Withdrawal'} value={amt ?? (proof.target.type === 'exit' ? 'Exit transaction' : '—')} colors={colors} strong={ok} />
+      <View className="gap-[9px] rounded-control border border-border-light p-[12px]">
+        <DialogDetail label={proof.target.type === 'exit' ? 'Exit' : 'Withdrawal'} value={amt ?? (proof.target.type === 'exit' ? 'Exit transaction' : 'Withdrawal transaction')} emphasized={ok} />
         {ok ? (
-          <View className="flex-row items-center justify-between gap-[12px]">
-            <Text className="font-pp-medium text-[12px] text-text-muted">ASP status</Text>
+          <View className="flex-row flex-wrap items-center justify-between gap-[12px]">
+            <DialogText tone="muted" weight="medium">ASP status</DialogText>
             <View className="flex-row shrink items-center gap-[6px]">
               {/* nw-keep(data-color): ASP-status color (theme token or fixed) into the vector-icon sink */}
-              <Ionicons name={aspIcon} size={14} color={aspColor} />
+              <AppIcon name={aspIcon} size={14} color={aspColor} />
               {/* nw-keep(data-color): ASP-status text color is a runtime token/fixed value, not a class token */}
-              <Text className="font-pp-medium text-[13px]" style={{ color: aspColor }}>{aspText}</Text>
+              <DialogText weight="medium" style={{ color: aspColor }}>{aspText}</DialogText>
             </View>
           </View>
         ) : null}
         {proof.target.recipient ? (
-          <Row label="Paid to" value={`${proof.target.recipient.slice(0, 6)}…${proof.target.recipient.slice(-4)}`} colors={colors} />
+          <DialogDetail label="Paid to" value={`${proof.target.recipient.slice(0, 6)}…${proof.target.recipient.slice(-4)}`} />
         ) : null}
         <Pressable
-          className="flex-row items-center justify-between gap-[12px]"
+          className="flex-row flex-wrap items-center justify-between gap-[12px]"
           onPress={() => proof.target.txHash && Linking.openURL(getExplorerTxUrl(proof.chainId, proof.target.txHash))}
         >
-          <Text className="font-pp-medium text-[12px] text-text-muted">Transaction</Text>
+          <DialogText tone="muted" weight="medium">Transaction</DialogText>
           <View className="flex-row shrink items-center gap-[6px]">
             <ExplorerPrivacyHint explorerName={getExplorerName(proof.chainId)} />
-            <Text className="font-pp-regular text-[13px] text-text" numberOfLines={1}>
+            <DialogText tone="default" numberOfLines={1}>
               {`${proof.target.txHash.slice(0, 10)}…${proof.target.txHash.slice(-8)}`}
-            </Text>
+            </DialogText>
             {/* nw-keep(data-color): open-in-explorer glyph color (theme token) into the vector-icon sink */}
-            <Ionicons name="open-outline" size={13} color={colors.textSecondary} />
+            <AppIcon name="external-link" size={13} color={colors.textSecondary} />
           </View>
         </Pressable>
-        {proof.memo ? <Row label="Memo" value={proof.memo} colors={colors} /> : null}
+        {proof.memo ? <DialogDetail label="Memo" value={proof.memo} /> : null}
       </View>
     </>
   );

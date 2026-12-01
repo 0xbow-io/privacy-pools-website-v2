@@ -1,0 +1,4 @@
+framework module native_poseidonFFI {
+  umbrella header "native_poseidonFFI.h"
+  export *
+}

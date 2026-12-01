@@ -1,3 +1,12 @@
+import { useRouter } from 'expo-router';
+import { DialogDetail, DialogText } from '@/components/ui/dialog-typography';
+import { DialogNotice } from '@/components/ui/dialog-notice';
+import { LinkLeaveConfirm } from '@/components/ui/link-leave-confirm';
+import { needsLeaveConfirm } from '@/services/link-leave-guard';
+import { useTabCloseGuard } from '@/hooks/use-tab-close-guard';
+import { SupportingText } from '@/components/ui/typography';
+import { ShareLinkDialog } from '@/components/ui/share-link-dialog';
+import { DialogButton } from '@/components/ui/dialog-button';
 /**
  * /pay page for a Stellar payment request (services/stellar/stellar-request.ts).
  *
@@ -14,12 +23,12 @@
 import { selectStellarTransferForRelay, selectStellarInputs } from '@/services/stellar-fee-selection';
 import React, { useMemo, useState } from 'react';
 import { ExplorerPrivacyHint } from '@/components/ui/explorer-privacy-hint';
-import { Linking, Platform, Pressable, ScrollView, Text, View } from 'react-native';
+import { Linking, Platform, Pressable, Text, View } from 'react-native';
 import { formatUnits } from 'viem';
 
 import { useStellarConnectAction } from '@/hooks/use-stellar-connect-action';
 import { useStellarWallet } from '@/components/stellar-wallet-provider';
-import { useTransferModal } from '@/components/transfer-modal-provider';
+import { useTransferActions } from '@/components/transfer-modal-provider';
 import { STELLAR_TESTNET_ID, getExplorerTxUrl } from '@/config/chains';
 import { STELLAR_XLM } from '@/config/stellar-deployment';
 import { useChainRouter } from '@/hooks/use-chain-router';
@@ -33,7 +42,8 @@ import { stellarTimeoutMessage, WALLET_MINIMUM_MESSAGE } from '@/services/stella
 import type { PendingLabel } from '@/services/stellar/stellar-account';
 import { StellarLabelRetryNotice } from '@/components/stellar-label-retry';
 import type { Note as UiNote } from '@/services/sdk-types';
-import { CARD_SHADOW } from '@/components/ui/web-style-shims';
+import { stellarRelayFeeRecord } from '@/services/stellar/stellar-audit';
+import { recordWithdrawFee } from '@/services/withdraw-fees-store';
 
 /** The payer-facing text for a failed Stellar pay attempt. */
 export function stellarPayErrorMessage(e: unknown): string {
@@ -62,13 +72,27 @@ export function StellarPayRequestScreen({ encoded }: { encoded: string }) {
   const { selectChain, activeChainId } = useChainRouter();
   const wallet = useStellarWallet();
   const stellarSession = useStellarSession();
-  const { openTransferModal } = useTransferModal();
+  const { openTransferModal } = useTransferActions();
   const [paidTx, setPaidTx] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState<string | null>(null);
   const [busy, setBusy] = useState<'private' | 'wallet' | null>(null);
   const [claimUrl, setClaimUrl] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [confirmLeave, setConfirmLeave] = useState(false);
+  const router = useRouter();
+  const unsaved = needsLeaveConfirm({ link: claimUrl, copied });
+  useTabCloseGuard(!!busy || unsaved);
+  const copyClaimLink = async () => {
+    if (!claimUrl) return false;
+    try {
+      await copyText(claimUrl);
+      setCopied(true);
+      return true;
+    } catch {
+      return false;
+    }
+  };
   // The deposit landed but its ASP registration did not (DEV-500 review).
   const [labelPending, setLabelPending] = useState<PendingLabel | null>(null);
 
@@ -206,6 +230,14 @@ export function StellarPayRequestScreen({ encoded }: { encoded: string }) {
         onStage: (stage) => setStatus(describeStellarStage(stage)),
       });
       setPaidTx(result.txHash);
+      // The relayer fee came on top of the request, as on the EVM payment path:
+      // without it the payer's history and accounting understate the spend.
+      try {
+        const fee = stellarRelayFeeRecord({ txHash: result.txHash, fee: result.fee, kind: 'transfer', nowMs: Date.now() });
+        if (fee) recordWithdrawFee(fee);
+      } catch (e) {
+        console.warn('[stellar] could not record the relayer fee', e);
+      }
     } catch (e) {
       setError(stellarPayErrorMessage(e));
     } finally {
@@ -261,152 +293,119 @@ export function StellarPayRequestScreen({ encoded }: { encoded: string }) {
     }
   };
 
-  return (
-    <ScrollView
-      className="flex-1 bg-background"
-      contentContainerClassName="items-center gap-[16px] px-[24px] py-[32px]"
-    >
-      <Text className="font-pp-medium text-[11px] tracking-[2px] text-text-muted">PRIVACY POOLS V2</Text>
-      <Text className="font-pp-bold text-[20px] text-center text-text">Payment Request</Text>
-      <Text className="font-pp-regular text-[12px] text-center text-text-secondary">
-        Private payment on Stellar testnet
-      </Text>
+  let footer;
+  if (paidTx && claimUrl) {
+    footer = (
+      <DialogButton variant="primary" onPress={() => { void copyClaimLink(); }} testID="stellar-pay-copy-claim">
+        {copied ? 'Claim link copied' : 'Copy claim link for the recipient'}
+      </DialogButton>
+    );
+  } else if (!paidTx && link && amountLabel && !isOwnRequest && !expired) {
+    footer = (<>
+      {!belowWalletMinimum && (
+        <DialogButton onPress={() => { void payFromWallet(); }} disabled={!!busy} testID="stellar-pay-wallet">
+          {busy === 'wallet' ? 'Processing...' : 'Pay via Wallet'}
+        </DialogButton>
+      )}
+      <DialogButton variant="primary" disabled={!!busy} testID="stellar-pay-private"
+        onPress={() => { void (link.format === 'blind' ? (needsSignIn ? signIn() : payBlind()) : payByAddress()); }}>
+        {busy === 'private' ? 'Processing...' : needsSignIn ? 'Sign in to pay' : 'Pay via Private Transfer'}
+      </DialogButton>
+    </>);
+  }
 
-      <View className="w-full max-w-[560px] gap-[18px] rounded-card border border-border-light bg-card-background px-[24px] py-[24px]"
-        // nw-keep(platform-css): the shared soft card shadow (web box-shadow, native elevation)
-        style={CARD_SHADOW}>
+  return (
+    <>
+    <ShareLinkDialog title="Payment request" footer={footer} visible={!confirmLeave} closeDisabled={!!busy}
+      onClose={() => unsaved ? setConfirmLeave(true) : router.replace('/')}>
         {paidTx ? (
-          <View className="items-center gap-[10px] py-[8px]">
-            <Text className="font-pp-bold text-[16px] text-success">Payment sent ✓</Text>
-            <Text className="text-center font-pp-regular text-[13px] text-text-secondary">
+          <View className="gap-[10px] py-[8px]">
+            <DialogDetail label="Chain" value="Stellar testnet" />
+            <Text className="font-pp-sans-semi-bold text-[16px] text-success">Payment sent ✓</Text>
+            <Text className="text-center font-pp-sans text-[13px] text-text-secondary">
               {claimUrl
                 ? 'Send the recipient this claim link. It is the only way to the money.'
                 : 'This request is paid. The recipient discovers the payment automatically on their next sync. No receipt link is needed.'}
             </Text>
             <View className="flex-row items-center gap-[6px]">
 <Pressable onPress={() => Linking.openURL(getExplorerTxUrl(STELLAR_TESTNET_ID, paidTx))} accessibilityRole="link" hitSlop={8}>
-              <Text className="font-pp-medium text-[12px] underline text-primary">
+              <Text className="font-pp-sans-medium text-[12px] underline text-primary">
                 Tx: {paidTx.replace(/^0x/, '').slice(0, 10)}…{paidTx.slice(-8)}
               </Text>
             </Pressable>
               <ExplorerPrivacyHint explorerName={'StellarExpert'} />
             </View>
             {labelPending ? <StellarLabelRetryNotice retry={retryLabel} /> : null}
-            {error ? <Text className="font-pp-regular text-[12px] text-[#E11D48]">{error}</Text> : null}
-            {claimUrl ? (
-              <Pressable
-                onPress={() => { void copyText(claimUrl).then(() => setCopied(true), () => setCopied(false)); }}
-                accessibilityRole="button"
-                testID="stellar-pay-copy-claim"
-                className="items-center justify-center rounded-control bg-button-primary px-[16px] py-[10px]"
-              >
-                <Text className="font-pp-semi-bold text-[13px] text-button-primary-text">
-                  {copied ? 'Claim link copied' : 'Copy claim link for the recipient'}
-                </Text>
-              </Pressable>
-            ) : null}
+            {error ? <Text className="font-pp-sans text-[12px] text-danger">{error}</Text> : null}
+
           </View>
         ) : link && amountLabel ? (
           <>
-            <View className="gap-[4px]">
-              <Text className="font-pp-bold text-[16px] text-text">Privacy Pools Payment</Text>
-              <Text className="font-pp-regular text-[12px] text-text-muted">Pay from your pool balance or your wallet</Text>
-            </View>
-
             <View className="flex-row items-center justify-between gap-[12px]">
-              <Text className="font-pp-medium text-[14px] text-text">1x Private pool payment</Text>
-              <Text className="font-pp-semi-bold text-[14px] text-text">{amountLabel}</Text>
+              <Text className="font-pp-sans-medium text-[14px] text-text">Amount requested</Text>
+              <Text className="font-pp-sans-semi-bold text-[14px] text-text">{amountLabel}</Text>
             </View>
             <View className="flex-row items-center justify-between gap-[12px]">
-              <Text className="font-pp-medium text-[14px] text-text">Relayer fee</Text>
-              <Text className="font-pp-semi-bold text-[14px] text-text" testID="stellar-pay-fee">{relayFee === null ? 'Estimate unavailable' : `~${formatUnits(relayFee, STELLAR_XLM.decimals)} XLM`}</Text>
+              <Text className="font-pp-sans-medium text-[14px] text-text">Relayer fee</Text>
+              <Text className="font-pp-sans-semi-bold text-[14px] text-text" testID="stellar-pay-fee">{relayFee === null ? 'Estimate unavailable' : `~${formatUnits(relayFee, STELLAR_XLM.decimals)} XLM`}</Text>
             </View>
 
-            <View className="border-t border-dashed border-border-light" />
+            <View className="border-t border-border-light" />
 
             <View className="flex-row items-center justify-between">
-              <Text className="font-pp-bold text-[16px] text-text">Total</Text>
-              <Text className="font-pp-bold text-[16px] text-text">{totalLabel}</Text>
+              <Text className="font-pp-sans-semi-bold text-[16px] text-text">Total</Text>
+              <Text className="font-pp-sans-semi-bold text-[16px] text-text">{totalLabel}</Text>
             </View>
 
             <View className="gap-[8px]">
+              <DialogDetail label="Chain" value="Stellar testnet" />
               <View className="flex-row items-center justify-between gap-[12px]">
-                <Text className="font-pp-medium text-[12px] text-text-muted">Payment code</Text>
-                <Text className="font-pp-medium text-[12px] text-right text-text-secondary">{paymentCode}</Text>
+                <Text className="font-pp-sans-medium text-[14px] text-text-muted">Payment code</Text>
+                <Text className="font-pp-sans-medium text-[14px] text-right text-text-secondary">{paymentCode}</Text>
               </View>
               {link.format === 'address' ? (
                 <View className="flex-row items-center justify-between gap-[12px]">
-                  <Text className="font-pp-medium text-[12px] text-text-muted">Recipient</Text>
-                  <Text className="font-pp-medium text-[12px] text-right text-text-secondary">{short(link.request.recipient)}</Text>
+                  <Text className="font-pp-sans-medium text-[14px] text-text-muted">Recipient</Text>
+                  <Text className="font-pp-sans-medium text-[14px] text-right text-text-secondary">{short(link.request.recipient)}</Text>
                 </View>
               ) : null}
               <View className="flex-row items-center justify-between gap-[12px]">
-                <Text className="font-pp-medium text-[12px] text-text-muted">Status</Text>
-                <Text className={`font-pp-medium text-[12px] text-right ${expired ? 'text-text-muted' : 'text-success'}`}>{expired ? 'Expired' : 'Ready'}</Text>
+                <Text className="font-pp-sans-medium text-[14px] text-text-muted">Status</Text>
+                <Text className={`font-pp-sans-medium text-[14px] text-right ${expired ? 'text-text-muted' : 'text-success'}`}>{expired ? 'Expired' : 'Ready'}</Text>
               </View>
             </View>
 
-            <View className="gap-[6px] rounded-inner border border-border bg-success-bg px-[14px] py-[12px]">
-              <Text className="font-pp-semi-bold text-[13px] text-success">Private payment</Text>
-              <Text className="font-pp-regular text-[12px] leading-[18px] text-text-secondary">
+            <DialogNotice title="Private payment">
+              <DialogText>
                 {link.format === 'blind'
                   ? 'Private Transfer pays from your shielded balance. The amount, who paid and who is paid stay private.'
                   : "Private Transfer pays from your shielded balance. The amount and who paid stay private. This older link names the recipient's Stellar address."}
                 {' Wallet pay is a public deposit: your wallet and the amount are visible on chain.'}
-              </Text>
-            </View>
+              </DialogText>
+            </DialogNotice>
 
             {isOwnRequest ? (
               <View className="gap-[6px] rounded-inner border border-border-light px-[14px] py-[12px]">
-                <Text className="font-pp-semi-bold text-[13px] text-text">This is your payment request</Text>
-                <Text className="font-pp-regular text-[12px] leading-[18px] text-text-secondary">
+                <Text className="font-pp-sans-semi-bold text-[13px] text-text">This is your payment request</Text>
+                <SupportingText size="small">
                   Share this link with the payer. The payment shows up in your balance after your next sync.
-                </Text>
+                </SupportingText>
               </View>
-            ) : expired ? null : (
-              <>
-                <Pressable
-                  onPress={() => { void (link.format === 'blind' ? (needsSignIn ? signIn() : payBlind()) : payByAddress()); }}
-                  accessibilityRole="button"
-                  accessibilityState={{ disabled: !!busy }}
-                  disabled={!!busy}
-                  testID="stellar-pay-private"
-                  className={`items-center justify-center rounded-control bg-button-primary py-[14px] ${busy ? 'opacity-[0.45]' : 'opacity-100'}`}
-                >
-                  <Text className="font-pp-semi-bold text-[15px] text-button-primary-text">
-                    {busy === 'private' ? 'Processing...' : needsSignIn ? 'Sign in to pay' : 'Pay via Private Transfer'}
-                  </Text>
-                </Pressable>
-                {/* Same pair as the EVM /pay page: the wallet route needs no
-                    shielded balance, so a first-time payer can pay too. */}
-                {belowWalletMinimum ? (
-                  <Text className="font-pp-regular text-[12px] leading-[18px] text-text-secondary">{WALLET_MINIMUM_MESSAGE}</Text>
-                ) : (
-                  <Pressable
-                    onPress={() => { void payFromWallet(); }}
-                    accessibilityRole="button"
-                    accessibilityState={{ disabled: !!busy }}
-                    disabled={!!busy}
-                    testID="stellar-pay-wallet"
-                    className={`items-center justify-center rounded-control bg-button-primary py-[14px] ${busy ? 'opacity-[0.45]' : 'opacity-[0.85]'}`}
-                  >
-                    <Text className="font-pp-semi-bold text-[15px] text-button-primary-text">
-                      {busy === 'wallet' ? 'Processing...' : 'Pay via Wallet'}
-                    </Text>
-                  </Pressable>
-                )}
-              </>
-            )}
-            {status ? <Text className="font-pp-regular text-[12px] text-text-secondary">{status}</Text> : null}
-            {error ? <Text className="font-pp-regular text-[12px] text-[#E11D48]">{error}</Text> : null}
+            ) : !expired && belowWalletMinimum ? (
+              <SupportingText size="small">{WALLET_MINIMUM_MESSAGE}</SupportingText>
+            ) : null}
+            {status ? <Text className="font-pp-sans text-[12px] text-text-secondary">{status}</Text> : null}
+            {error ? <Text className="font-pp-sans text-[12px] text-danger">{error}</Text> : null}
           </>
         ) : (
           <View className="gap-[6px]">
-            <Text className="font-pp-bold text-[16px] text-text">Invalid payment request</Text>
-            <Text className="font-pp-regular text-[13px] text-text-secondary">{decoded.error}</Text>
+            <Text className="font-pp-sans-semi-bold text-[16px] text-text">Invalid payment request</Text>
+            <Text className="font-pp-sans text-[13px] text-text-secondary">{decoded.error}</Text>
           </View>
         )}
-      </View>
-    </ScrollView>
+    </ShareLinkDialog>
+    <LinkLeaveConfirm visible={confirmLeave} copy={{ title: 'Did you copy the claim link?', body: 'Send the link to the recipient so they can claim this payment.' }}
+      onCopy={copyClaimLink} onCancel={() => setConfirmLeave(false)} onLeave={() => router.replace('/')} />
+    </>
   );
 }

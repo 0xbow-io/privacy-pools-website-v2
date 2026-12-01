@@ -77,9 +77,13 @@ describe('createSnapshotStore: only the owner fetches', () => {
 
   test('heldAt moves only when a refresh lands', async () => {
     const h = harness();
+    expect(h.store.peek(POOL)).toBeUndefined();
+    expect(h.calls).toEqual([]);
     expect(h.store.heldAt(POOL)).toBeUndefined();
     await h.store.refresh(POOL);
     expect(h.store.heldAt(POOL)).toBe(1_000);
+    expect(h.store.peek(POOL)).toBeDefined();
+    expect(h.calls).toEqual(['full']);
     h.advance(120_000);
     await h.store.read(POOL, { mayBootstrap: false });
     expect(h.store.heldAt(POOL)).toBe(1_000);

@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 // ?env=staging-mainnet (config/staging-mainnet.ts): the staging world with its
 // Ethereum, OP and Base pools. Plain staging never shows them, and no menu
 // offers the value. The unit suite runs as staging-mainnet
@@ -51,7 +52,7 @@ describe('resolveStagingMainnet', () => {
     expect(resolveStagingMainnetSource({ buildDefault: 'true' })).toEqual({ on: true, explicit: false });
     expect(resolveStagingMainnetSource({ search: '?env=staging-mainnet', storage: memory() })).toEqual({ on: true, explicit: true });
     expect(resolveStagingMainnetSource({ storage: memory({ [STAGING_MAINNET_STORAGE_KEY]: '1' }) })).toEqual({ on: true, explicit: true });
-    const { readFileSync } = require('node:fs') as typeof import('node:fs');
+
     const src = readFileSync(require.resolve('../../config/staging-deployments.ts'), 'utf8');
     expect(src).toMatch(/\(!onPublicProductionHost \|\| STAGING_MAINNET_EXPLICIT\)/);
     expect(src).not.toMatch(/onPublicProductionHost \|\| STAGING_MAINNET_OPT_IN/);

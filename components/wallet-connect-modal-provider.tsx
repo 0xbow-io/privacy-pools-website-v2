@@ -1,13 +1,19 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useWindowLayout } from '@/hooks/use-window-layout';
+import { WalletChoice } from '@/components/ui/wallet-choice';
+import { InlineAction } from '@/components/ui/inline-action';
+import { compactPhoneLayout } from '@/services/header-nav';
+import { CARD_SHADOW } from '@/components/ui/web-style-shims';
+import { ProgressIndicator } from '@/components/ui/progress-indicator';
+import { DialogButton } from '@/components/ui/dialog-button';
+import { DialogActions, UtilityDialog } from '@/components/ui/utility-dialog';
+import { AppIcon } from '@/components/ui/app-icon';
+import { useLayoutEffect, createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { dropStaleWcSession } from '@/services/wc-stale-session';
 import { isWalletTileDisabled, primaryMobileWalletIds, walletListMaxHeight, WALLET_OPEN_CHECK_MS, isTilePending, mobileOsFromUserAgent, mobileWalletLinksFor, shareablePageUrl, type MobileOs } from '@/services/wc-mobile-links';
-import { WEB_FIXED_POSITION, WEB_BLUR_BACKDROP } from '@/components/ui/web-style-shims';
-import { View, Text, Image, Pressable, Platform, Linking, ActivityIndicator, ScrollView, useWindowDimensions } from 'react-native';
-import type { ViewStyle } from 'react-native';
+import { View, Text, Pressable, Platform, Linking, ScrollView, useWindowDimensions } from 'react-native';
 import { useAccount, useChainId, useConnect, useConnectionEffect } from 'wagmi';
 import type { Connector } from 'wagmi';
 import QRCode from 'react-native-qrcode-svg';
-import Ionicons from '@expo/vector-icons/Ionicons';
 
 import { Colors } from '@/constants/theme';
 import { useTheme } from '@/components/theme-provider';
@@ -35,24 +41,6 @@ function hasWindowEthereum(): boolean {
   const w = window as unknown as { ethereum?: unknown };
   return typeof w.ethereum !== 'undefined' && w.ethereum !== null;
 }
-
-// react-native-web-only style escape hatches: position:fixed lets the
-// modal stay anchored over scrolling content, the blur-backdrop matches
-// the look used by the other modal providers in ppv2.
-interface WebOnlyViewStyle {
-  position?: string;
-  backdropFilter?: string;
-  WebkitBackdropFilter?: string;
-}
-
-// QR-frame shadow: a subtle floating card. WEB carries the verbatim baseline
-// box-shadow (RN-Web would convert the shadow* anyway); native keeps shadow*/
-// elevation. Kept as a style sink because it's a runtime Platform.select.
-const QR_FRAME_SHADOW = Platform.select({
-  web: { boxShadow: '0 6px 24px rgba(0, 0, 0, 0.15)' } as ViewStyle,
-  ios: { shadowColor: '#000', shadowOpacity: 0.15, shadowRadius: 12, shadowOffset: { width: 0, height: 6 } },
-  android: { elevation: 4 },
-});
 
 // Wallets whose universal links accept a WalletConnect URI. iOS does not
 // reliably route a bare `wc:` link to an installed wallet, and in-app browsers
@@ -93,6 +81,12 @@ interface WalletConnectModalContextValue {
   close: () => void;
   /** Whether the picker is currently shown — consumed by the URL bridge. */
   isOpen: boolean;
+}
+
+const OpenWalletPickerContext = createContext<WalletConnectModalContextValue['open']>(async () => {});
+
+export function useOpenWalletPicker() {
+  return useContext(OpenWalletPickerContext);
 }
 
 const WalletConnectModalContext = createContext<WalletConnectModalContextValue>({
@@ -224,42 +218,13 @@ function isDetectedWallet(connector: Connector): boolean {
   return connector.type === 'injected' && connector.id !== 'injected';
 }
 
-/** Shared by the modal and inline picker. Wallet icons stay in image elements
- * (including SVG data URIs), with a local glyph if metadata is absent or broken. */
-export function WalletOptionContent({ option, isPending }: { option: WalletOption; isPending: boolean }) {
-  const { colorScheme } = useTheme();
-  const colors = Colors[colorScheme];
-  const [failedIcon, setFailedIcon] = useState<string | null>(null);
-  // Some wallets (including Phantom) announce a multiline data URI.
-  const icon = (option.kind === 'wc-link' ? option.icon : option.connector.icon)?.trim();
-  const showIcon = !!icon && /^data:image\/(png|webp|svg\+xml|jpeg)[;,]/i.test(icon) && failedIcon !== icon;
-  const glyph = option.kind === 'wc-deeplink' || option.kind === 'wc-link' ? 'phone-portrait-outline'
-    : option.connector.type === 'walletConnect' ? 'qr-code-outline' : 'wallet-outline';
-  return (
-    <>
-      <View className="h-[36px] w-[36px] items-center justify-center overflow-hidden rounded-[10px] bg-card-background">
-        {showIcon ? (
-          <Image source={{ uri: icon }} className="h-[28px] w-[28px]" resizeMode="contain" onError={() => setFailedIcon(icon)} accessibilityElementsHidden />
-        ) : (
-          <Ionicons name={glyph} size={20} color={colors.textSecondary} />
-        )}
-      </View>
-      <View className="min-w-0 flex-1 gap-[2px]">
-        <Text className="font-pp-medium text-[14px] text-text" numberOfLines={1}>{option.label}</Text>
-        <Text className="font-pp-regular text-[12px] text-text-secondary" numberOfLines={1}>
-          {isPending ? (option.kind === 'wc-link' ? 'Preparing…' : 'Connecting…') : isDetectedWallet(option.connector) ? 'Browser extension' : option.description}
-        </Text>
-      </View>
-      {isDetectedWallet(option.connector) && !isPending && (
-        <View className="rounded-control bg-background-secondary px-[7px] py-[4px]">
-          <Text className="font-pp-medium text-[10px] text-text-secondary">Installed</Text>
-        </View>
-      )}
-      {isPending && option.kind === 'wc-link'
-        ? <ActivityIndicator size="small" color={colors.textMuted} />
-        : <Ionicons name="chevron-forward" size={15} color={colors.textMuted} />}
-    </>
-  );
+export function WalletOptionRow({ option, isPending, disabled, onPress }: {
+  option: WalletOption; isPending: boolean; disabled: boolean; onPress: () => void;
+}) {
+  return <WalletChoice label={option.label} disabled={disabled} busy={isPending} onPress={onPress}
+    installed={isDetectedWallet(option.connector)} icon={option.kind === 'wc-link' ? option.icon : option.connector.icon}
+    glyph={option.kind === 'wc-deeplink' || option.kind === 'wc-link' ? 'device-mobile' : option.connector.type === 'walletConnect' ? 'qrcode' : 'wallet'}
+    detail={isPending ? (option.kind === 'wc-link' ? 'Preparing…' : 'Connecting…') : isDetectedWallet(option.connector) ? 'Browser extension' : option.description} />;
 }
 
 /** One subtle line while the shared pairing link is created. */
@@ -268,7 +233,7 @@ export function WalletLinksPreparing() {
   const colors = Colors[colorScheme];
   return (
     <View className="flex-row items-center gap-[6px] px-[2px]" accessibilityLiveRegion="polite">
-      <ActivityIndicator size="small" color={colors.textMuted} />
+      <ProgressIndicator color={colors.textMuted} />
       <Text className="font-pp-regular text-[12px] text-text-secondary">Preparing wallet links</Text>
     </View>
   );
@@ -278,9 +243,9 @@ export function MoreWalletsButton({ label, onPress }: { label: string; onPress: 
   const { colorScheme } = useTheme();
   const colors = Colors[colorScheme];
   return (
-    <Pressable onPress={onPress} accessibilityRole="button" className="min-h-[44px] flex-row items-center justify-center gap-[6px] rounded-[8px] active:opacity-[0.7]">
+    <Pressable onPress={onPress} accessibilityRole="button" className="interaction-control min-h-[44px] flex-row items-center justify-center gap-[6px] rounded-control">
       <Text className="font-pp-medium text-[13px] text-text-secondary">{label}</Text>
-      <Ionicons name="chevron-down" size={14} color={colors.textMuted} />
+      <AppIcon name="chevron-down" size={14} color={colors.textMuted} />
     </Pressable>
   );
 }
@@ -300,12 +265,11 @@ export function useWalletPicker(onConnected?: () => void) {
   // completes fine a beat later. The catch must not paint that as a failure.
   const { isConnected: liveConnected, address: liveAddress } = useAccount();
   const liveConnectedRef = useRef(liveConnected);
-  liveConnectedRef.current = liveConnected;
+  useLayoutEffect(() => { liveConnectedRef.current = liveConnected; });
   const liveAddressRef = useRef(liveAddress);
-  liveAddressRef.current = liveAddress;
+  useLayoutEffect(() => { liveAddressRef.current = liveAddress; });
   // 540 mirrors the breakpoint other ppv2 modals use (transfer, deposit, …).
-  const { width: viewportWidth } = useWindowDimensions();
-  const isMobile = viewportWidth <= 540;
+  const isMobile = useWindowLayout(size => compactPhoneLayout(size.width));
 
   const [error, setError] = useState<string | null>(null);
   const [pendingId, setPendingId] = useState<string | null>(null);
@@ -504,9 +468,9 @@ export function useWalletPicker(onConnected?: () => void) {
 
   const linkConnector = useMemo(() => options.find((o) => o.kind === 'wc-link')?.connector ?? null, [options]);
   const preparedUriRef = useRef(preparedUri);
-  preparedUriRef.current = preparedUri;
+  useLayoutEffect(() => { preparedUriRef.current = preparedUri; });
   const pendingIdRef = useRef(pendingId);
-  pendingIdRef.current = pendingId;
+  useLayoutEffect(() => { pendingIdRef.current = pendingId; });
 
   // Mobile picker opened: create the pairing now so the wc URI exists before
   // the tap. Same WalletConnect relay request the old flow made on tap.
@@ -545,7 +509,7 @@ export function useWalletPicker(onConnected?: () => void) {
   // Only the tapped tile is pending. The shared pairing prepare is shown once
   // (preparingLinks), never as every tile spinning.
   const preparingLinks = pendingId === PREPARE_UID;
-  useEffect(() => { if (!preparingLinks) setWaitingUid(null); }, [preparingLinks]);
+  if (!preparingLinks && waitingUid !== null) setWaitingUid(null);
   const isOptionPending = useCallback((option: WalletOption) =>
     isTilePending(pendingId, option.uid, PREPARE_UID) || (preparingLinks && waitingUid === option.uid), [pendingId, preparingLinks, waitingUid]);
   const isOptionDisabled = useCallback((option: WalletOption) =>
@@ -562,18 +526,122 @@ export function useWalletPicker(onConnected?: () => void) {
   return { options, shownOptions, moreCount, moreLabel, expandMore, preparingLinks, error, pendingId, wcUri, wcView, showQr, pick, reset, isMobile, prepare, select, isOptionPending, isOptionDisabled, notOpened, openLink: openWalletLink };
 }
 
-export function WalletConnectModalProvider({ children }: { children: ReactNode }) {
+export function walletPickerTitle(picker: ReturnType<typeof useWalletPicker>, accountKey: boolean) {
+  if (accountKey) return 'Use an account key';
+  if (!picker.wcUri) return 'Connect Wallet';
+  return picker.wcView === 'wallets' ? 'Open your wallet' : 'Scan with your wallet';
+}
+
+export function WalletPickerBody({ picker, showAccountKey, setShowAccountKey, onClose, error = picker.error }: {
+  picker: ReturnType<typeof useWalletPicker>; showAccountKey: boolean; setShowAccountKey: (show: boolean) => void;
+  onClose: () => void; error?: string | null;
+}) {
+  const { options, shownOptions, moreCount, moreLabel, expandMore, preparingLinks, wcUri, wcView, showQr, reset, isMobile, select, isOptionPending, isOptionDisabled, notOpened } = picker;
   const { colorScheme } = useTheme();
   const colors = Colors[colorScheme];
+  const mobileAccountKeys = useMobileAccountKeys();
+  const { height: windowHeight } = useWindowDimensions();
+  const stellarWalletOption = <StellarWalletOption key="stellar" onConnected={onClose} />;
+  const walletRows = shownOptions.map((option) => {
+    const isPending = isOptionPending(option);
+    const disabled = isOptionDisabled(option);
+    return <WalletOptionRow key={option.uid} option={option} isPending={isPending} disabled={disabled} onPress={() => select(option)} />;
+  });
+  const walletConnectIndex = shownOptions.findIndex((option) => option.connector.type === 'walletConnect');
+  walletRows.splice(walletConnectIndex < 0 ? walletRows.length : walletConnectIndex, 0, stellarWalletOption);
 
+  return (
+    <View className="gap-[8px] pt-[4px]">
+      {/* Native: passkey sign-in + account picker first. Renders nothing on web. */}
+      {!showAccountKey && !wcUri && <PasskeySignInPanel colors={colors} onDone={onClose} />}
+
+      {showAccountKey ? (
+        <AccountKeySignIn colors={colors} onBack={() => setShowAccountKey(false)}
+          onDone={onClose} />
+      ) : wcUri ? (
+        wcView === 'wallets'
+          ? <WalletDeepLinkList uri={wcUri} onShowQr={showQr} onBack={reset} />
+          : <WalletConnectQr uri={wcUri} onBack={reset} />
+      ) : options.length === 0 ? (
+        <View className="gap-[12px]">
+          <Text className="font-pp-regular text-[14px] leading-[22px] text-text-secondary">
+            {isMobile
+              ? 'Open this page in your wallet’s browser, or get a wallet to connect.'
+              : 'No wallet detected. Get a wallet below, then return here to connect.'}
+          </Text>
+          <View className="gap-[10px]">
+            {[
+              { name: 'MetaMask', url: 'https://metamask.io' },
+              { name: 'Ambire', url: 'https://ambire.com' },
+            ].map((wallet) => (
+              <Pressable
+                key={wallet.name}
+                accessibilityRole="link"
+                onPress={() => { void Linking.openURL(wallet.url); }}
+                className="interaction-control min-h-[32px] flex-row items-center justify-between rounded-control border border-border-light bg-background-secondary px-[18px] py-[4px]"
+              >
+                <Text className="font-pp-medium text-[15px] text-text">Get {wallet.name}</Text>
+                <AppIcon name="external-link" size={16} color={colors.textSecondary} />
+              </Pressable>
+            ))}
+          </View>
+        </View>
+      ) : (
+        <View className="gap-[8px]">
+          {preparingLinks && <WalletLinksPreparing />}
+          {/* Bounded: the expanded list scrolls inside the sheet. */}
+          {/* nw-keep(measured-or-inset): maxHeight is measured from the window height; the gap goes to the content-container sink */}
+          <ScrollView style={{ maxHeight: walletListMaxHeight(windowHeight), flexGrow: 0 }} contentContainerStyle={{ gap: 8 }} keyboardShouldPersistTaps="handled">
+          {walletRows}
+          </ScrollView>
+          {moreCount > 0 && <MoreWalletsButton label={moreLabel} onPress={expandMore} />}
+          {notOpened && <WalletNotOpened {...notOpened} />}
+        </View>
+      )}
+
+      {!showAccountKey && !wcUri && options.length === 0 && stellarWalletOption}
+
+      {/* Wallet-less path: sign in with an exported account key. */}
+      {!showAccountKey && !wcUri && (
+        <View className="items-start"><InlineAction onPress={() => setShowAccountKey(true)}>Use an account key</InlineAction></View>
+      )}
+
+      {/* Native app: bring an account key over from the web by QR. */}
+      {mobileAccountKeys.available && !showAccountKey && !wcUri ? (
+        <View className="gap-[6px]">
+          <Pressable
+            onPress={() => { onClose(); mobileAccountKeys.open('import'); }}
+            accessibilityRole="button"
+            testID="wallet-modal-import-key-from-web"
+            className="interaction-control min-h-[32px] flex-row items-center justify-center gap-[8px] rounded-control border border-border-light bg-background px-[16px]"
+          >
+            <AppIcon name="device-mobile" size={16} color={colors.text} />
+            <Text className="font-pp-medium text-[14px] text-text">Import account key from web</Text>
+          </Pressable>
+          {mobileAccountKeys.count > 0 ? (
+            <Pressable onPress={() => { onClose(); mobileAccountKeys.open('list'); }} hitSlop={8}>
+              <Text className="py-[6px] text-center font-pp-medium text-[12px] text-text-secondary underline">
+                Saved keys on this phone ({mobileAccountKeys.count})
+              </Text>
+            </Pressable>
+          ) : null}
+        </View>
+      ) : null}
+
+      {error && (
+        <Text className="font-pp-regular text-[12px] text-danger">{error}</Text>
+      )}
+    </View>
+  );
+}
+
+export function WalletConnectModalProvider({ children }: { children: ReactNode }) {
   const [isOpen, setIsOpen] = useState(false);
   // Account-key sign-in view inside the picker (wallet-less sessions).
   const [showAccountKey, setShowAccountKey] = useState(false);
-  const mobileAccountKeys = useMobileAccountKeys();
   const onConnected = useCallback(() => setIsOpen(false), []);
-  const { options, shownOptions, moreCount, moreLabel, expandMore, preparingLinks, error, wcUri, wcView, showQr, reset, isMobile, prepare, select, isOptionPending, isOptionDisabled, notOpened } = useWalletPicker(onConnected);
-  const { height: windowHeight } = useWindowDimensions();
-
+  const picker = useWalletPicker(onConnected);
+  const { reset, prepare } = picker;
   const { selectChain } = useChainRouter();
   const evmChainId = useChainId();
   const open = useCallback(async () => {
@@ -604,156 +672,21 @@ export function WalletConnectModalProvider({ children }: { children: ReactNode }
     close();
   } });
 
-  // Web: Escape dismisses the picker (same guard as the × button).
-  useEffect(() => {
-    if (Platform.OS !== 'web' || !isOpen || typeof window === 'undefined') return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') close();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isOpen, close]);
   useBackHandler(isOpen, close);
 
   const value = useMemo(() => ({ open, close, isOpen }), [open, close, isOpen]);
-  const stellarWalletOption = <StellarWalletOption key="stellar" className="min-h-[68px] flex-row items-center gap-[12px] rounded-[8px] border border-border-light bg-background px-[16px] py-[14px] active:opacity-[0.85]" onConnected={onConnected} />;
-  const walletRows = shownOptions.map((option) => {
-    const isPending = isOptionPending(option);
-    const disabled = isOptionDisabled(option);
-    return (
-      <Pressable
-        key={option.uid}
-        onPress={() => select(option)}
-        disabled={disabled}
-        accessibilityRole="button"
-        accessibilityState={{ disabled, busy: isPending }}
-        // Fill/border are class-authored and the pressed dim is active:; a style
-        // FUNCTION on a className'd Pressable is arrayed by css-interop's web runtime
-        // and never invoked, which would drop the fill + pressed state.
-        className={`min-h-[68px] flex-row items-center gap-[12px] rounded-[8px] border border-border-light bg-background px-[16px] py-[14px] active:opacity-[0.85] ${disabled ? 'opacity-50' : 'opacity-100'}`}
-      >
-        <WalletOptionContent option={option} isPending={isPending} />
-      </Pressable>
-    );
-  });
-  const walletConnectIndex = shownOptions.findIndex((option) => option.connector.type === 'walletConnect');
-  walletRows.splice(walletConnectIndex < 0 ? walletRows.length : walletConnectIndex, 0, stellarWalletOption);
-
   return (
+    <OpenWalletPickerContext.Provider value={open}>
     <WalletConnectModalContext.Provider value={value}>
       {children}
-      {isOpen && (
-        <View
-          className={`absolute inset-0 z-[9999] bg-[rgba(0,0,0,0.5)] ${isMobile ? 'items-stretch justify-end' : 'items-center justify-center'}`}
-          // nw-keep(platform-css): web-only position:fixed (anchor over scrolling content) + backdrop blur — no className path; empty on native
-          style={[WEB_FIXED_POSITION as ViewStyle, WEB_BLUR_BACKDROP as ViewStyle]}
-          pointerEvents="auto"
-        >
-          <HubErrorBoundary onRetry={close}>
-          <Pressable className="absolute inset-0" onPress={close} />
-          <View
-            className={`w-full gap-[16px] border-border bg-card-background p-[24px] ${isMobile ? 'max-w-full rounded-t-[18px] rounded-b-none border-t pb-[32px] pt-[14px]' : 'max-w-[420px] rounded-card border'}`}
-          >
-            {isMobile && <View className="mb-[6px] h-[4px] w-[40px] self-center rounded-control bg-border-light" />}
-            <View className="flex-row items-center justify-between">
-              <Text className="font-pp-semi-bold text-[18px] text-text">{!wcUri ? 'Connect Wallet' : wcView === 'wallets' ? 'Open your wallet' : 'Scan with your wallet'}</Text>
-              <Pressable onPress={close} accessibilityRole="button" accessibilityLabel="Close">
-                <Text className="px-[8px] font-pp-semi-bold text-[28px] leading-[28px] text-text-secondary">×</Text>
-              </Pressable>
-            </View>
-
-            {/* Native: passkey sign-in + account picker first. Renders nothing on web. */}
-            {!showAccountKey && !wcUri && <PasskeySignInPanel colors={colors} onDone={() => setIsOpen(false)} />}
-
-            {showAccountKey ? (
-              <>
-                <AccountKeySignIn colors={colors} onDone={() => { setShowAccountKey(false); setIsOpen(false); }} />
-                <Pressable onPress={() => setShowAccountKey(false)} hitSlop={8}>
-                  <Text className="py-[6px] text-center font-pp-medium text-[12px] text-text-secondary underline">← Back to wallets</Text>
-                </Pressable>
-              </>
-            ) : wcUri ? (
-              wcView === 'wallets'
-                ? <WalletDeepLinkList uri={wcUri} onShowQr={showQr} onBack={reset} />
-                : <WalletConnectQr uri={wcUri} onBack={reset} />
-            ) : options.length === 0 ? (
-              <View className="gap-[24px] pt-[4px]">
-                <Text className="font-pp-regular text-[14px] leading-[22px] text-text-secondary">
-                  {isMobile
-                    ? 'Open this page in your wallet’s browser, or get a wallet to connect.'
-                    : 'No wallet detected. Get a wallet below, then return here to connect.'}
-                </Text>
-                <View className="gap-[10px]">
-                  {[
-                    { name: 'MetaMask', url: 'https://metamask.io' },
-                    { name: 'Ambire', url: 'https://ambire.com' },
-                  ].map((wallet) => (
-                    <Pressable
-                      key={wallet.name}
-                      accessibilityRole="link"
-                      onPress={() => { void Linking.openURL(wallet.url); }}
-                      className="min-h-[56px] flex-row items-center justify-between rounded-control border border-border-light bg-background-secondary px-[18px] py-[16px] hover:opacity-80 active:opacity-70"
-                    >
-                      <Text className="font-pp-medium text-[15px] text-text">Get {wallet.name}</Text>
-                      <Ionicons name="open-outline" size={16} color={colors.textSecondary} />
-                    </Pressable>
-                  ))}
-                </View>
-              </View>
-            ) : (
-              <View className="gap-[8px]">
-                {preparingLinks && <WalletLinksPreparing />}
-                {/* Bounded: the expanded list scrolls inside the sheet. */}
-                {/* nw-keep(measured-or-inset): maxHeight is measured from the window height; the gap goes to the content-container sink */}
-                <ScrollView style={{ maxHeight: walletListMaxHeight(windowHeight), flexGrow: 0 }} contentContainerStyle={{ gap: 8 }} keyboardShouldPersistTaps="handled">
-                {walletRows}
-                </ScrollView>
-                {moreCount > 0 && <MoreWalletsButton label={moreLabel} onPress={expandMore} />}
-                {notOpened && <WalletNotOpened {...notOpened} />}
-              </View>
-            )}
-
-            {!showAccountKey && !wcUri && options.length === 0 && stellarWalletOption}
-
-            {/* Wallet-less path: sign in with an exported account key. */}
-            {!showAccountKey && !wcUri && (
-              <Pressable onPress={() => setShowAccountKey(true)} hitSlop={8}>
-                <Text className="py-[6px] text-center font-pp-medium text-[12px] text-text-secondary underline">
-                  Or sign in with an account key (no wallet)
-                </Text>
-              </Pressable>
-            )}
-
-            {/* Native app: bring an account key over from the web by QR. */}
-            {mobileAccountKeys.available && !showAccountKey && !wcUri ? (
-              <View className="gap-[6px]">
-                <Pressable
-                  onPress={() => { close(); mobileAccountKeys.open('import'); }}
-                  accessibilityRole="button"
-                  testID="wallet-modal-import-key-from-web"
-                  className="min-h-[52px] flex-row items-center justify-center gap-[8px] rounded-[8px] border border-border-light bg-background px-[16px] active:opacity-[0.85]"
-                >
-                  <Ionicons name="phone-portrait-outline" size={16} color={colors.text} />
-                  <Text className="font-pp-medium text-[14px] text-text">Import account key from web</Text>
-                </Pressable>
-                {mobileAccountKeys.count > 0 ? (
-                  <Pressable onPress={() => { close(); mobileAccountKeys.open('list'); }} hitSlop={8}>
-                    <Text className="py-[6px] text-center font-pp-medium text-[12px] text-text-secondary underline">
-                      Saved keys on this phone ({mobileAccountKeys.count})
-                    </Text>
-                  </Pressable>
-                ) : null}
-              </View>
-            ) : null}
-
-            {error && (
-              <Text className="font-pp-regular text-[12px] text-[#E11D48]">{error}</Text>
-            )}
-          </View>
-          </HubErrorBoundary>
-        </View>
-      )}
+      <UtilityDialog visible={isOpen} onClose={close} dismissOnBackdrop size="compact"
+        title={walletPickerTitle(picker, showAccountKey)}>
+        <HubErrorBoundary onRetry={close}>
+          {isOpen && <WalletPickerBody picker={picker} showAccountKey={showAccountKey} setShowAccountKey={setShowAccountKey} onClose={close} />}
+        </HubErrorBoundary>
+      </UtilityDialog>
     </WalletConnectModalContext.Provider>
+    </OpenWalletPickerContext.Provider>
   );
 }
 
@@ -771,6 +704,7 @@ export function WalletConnectQr({
 }) {
   const { width } = useWindowDimensions();
   const [copied, setCopied] = useState(false);
+  const { colorScheme } = useTheme();
   const copyResetRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => () => {
@@ -801,15 +735,15 @@ export function WalletConnectQr({
   const handleOpenInWallet = useCallback(() => openWalletLink(uri), [uri]);
 
   return (
-    <View className="items-center gap-[14px] py-[4px]">
-      <Text className="px-[8px] text-center font-pp-regular text-[12px] leading-[17px] text-text-secondary">
+    <View className="gap-[14px] py-[4px]">
+      <Text className="font-pp-regular text-[12px] leading-[17px] text-text-secondary">
         Scan this code with your mobile wallet.
       </Text>
 
       <View
-        className="rounded-control bg-[#FFFFFF] p-[16px]"
-        // nw-keep(platform-css): QR-frame float shadow — WEB carries the verbatim baseline box-shadow, native keeps shadow*/elevation via Platform.select
-        style={QR_FRAME_SHADOW}
+        className="self-center rounded-control bg-[#FFFFFF] p-[16px]"
+        // nw-keep(platform-css): shared card shadow across platforms
+        style={CARD_SHADOW[colorScheme]}
       >
         {/* nw-keep(svg-or-canvas): fixed QR module/background colors (theme-independent for scannability; QRCode color props) */}
         <QRCode
@@ -820,33 +754,13 @@ export function WalletConnectQr({
         />
       </View>
 
-      <Pressable
-        onPress={handleCopy}
-        // Fill is class-authored and the pressed dim is active:; a style FUNCTION on a
-        // className'd Pressable is arrayed by css-interop's web runtime and never invoked.
-        accessibilityRole="button"
-        className="w-full min-h-[44px] items-center justify-center rounded-control py-[12px] active:opacity-70"
-      >
-        <Text accessibilityLiveRegion="polite" className="font-pp-medium text-[13px] text-text-secondary">
+      <DialogActions>
+        <DialogButton onPress={onBack}>Back to wallets</DialogButton>
+        <DialogButton onPress={handleCopy} variant={compactPhoneLayout(width) ? 'secondary' : 'primary'} accessibilityLiveRegion="polite">
           {copied ? 'Copied!' : 'Copy connection link'}
-        </Text>
-      </Pressable>
-
-      {width <= 540 && <Pressable
-        onPress={handleOpenInWallet}
-        accessibilityRole="button"
-        // Border is class-authored and the pressed dim is active:; a style FUNCTION on a
-        // className'd Pressable is arrayed by css-interop's web runtime and never invoked.
-        className="w-full items-center justify-center rounded-[8px] border border-border bg-transparent py-[11px] active:opacity-[0.7]"
-      >
-        <Text className="font-pp-medium text-[13px] tracking-[0.2px] text-text">
-          Open wallet app
-        </Text>
-      </Pressable>}
-
-      <Pressable onPress={onBack} accessibilityRole="button" className="min-h-[44px] items-center justify-center px-[12px] active:opacity-70">
-        <Text className="font-pp-medium text-[12px] text-text-secondary">← Back to wallets</Text>
-      </Pressable>
+        </DialogButton>
+        {compactPhoneLayout(width) && <DialogButton variant="primary" onPress={handleOpenInWallet}>Open wallet app</DialogButton>}
+      </DialogActions>
     </View>
   );
 }
@@ -893,7 +807,7 @@ export function WalletDeepLinkList({
         onPress={() => handleOpen('Your wallet', uri)}
         accessibilityRole="link"
         testID="wc-open-wallet"
-        className="min-h-[52px] flex-row items-center justify-center gap-[8px] rounded-[8px] bg-text px-[16px] py-[12px] active:opacity-[0.85]"
+        className="interaction-ink min-h-[32px] flex-row items-center justify-center gap-[8px] rounded-control bg-text px-[16px] py-[4px]"
       >
         <Text className="font-pp-semi-bold text-[14px] text-background">Open wallet</Text>
       </Pressable>
@@ -903,10 +817,10 @@ export function WalletDeepLinkList({
           key={row.name}
           onPress={() => handleOpen(row.name, row.href)}
           accessibilityRole="link"
-          className="min-h-[52px] flex-row items-center justify-between rounded-[8px] border border-border-light bg-background px-[16px] py-[12px] active:opacity-[0.85]"
+          className="interaction-control min-h-[32px] flex-row items-center justify-between rounded-control border border-border-light bg-background px-[16px] py-[4px]"
         >
           <Text className="font-pp-medium text-[14px] text-text">{row.name}</Text>
-          <Ionicons name="open-outline" size={16} color={colors.textSecondary} />
+          <AppIcon name="external-link" size={16} color={colors.textSecondary} />
         </Pressable>
       ))}
 
@@ -921,12 +835,10 @@ export function WalletDeepLinkList({
         </Text>
       )}
 
-      <Pressable onPress={onShowQr} accessibilityRole="button" className="min-h-[44px] items-center justify-center active:opacity-70">
-        <Text className="font-pp-medium text-[13px] text-text-secondary underline">Show QR code or copy link</Text>
-      </Pressable>
-      <Pressable onPress={onBack} accessibilityRole="button" className="min-h-[44px] items-center justify-center px-[12px] active:opacity-70">
-        <Text className="font-pp-medium text-[12px] text-text-secondary">← Back to wallets</Text>
-      </Pressable>
+      <DialogActions>
+        <DialogButton onPress={onBack}>Back to wallets</DialogButton>
+        <DialogButton onPress={onShowQr}>Show QR code or copy link</DialogButton>
+      </DialogActions>
     </View>
   );
 }
@@ -945,27 +857,17 @@ async function copyText(text: string): Promise<void> {
 export function WalletNotOpened({ label, href, uri }: { label: string; href: string; uri: string | null }) {
   const [copied, setCopied] = useState(false);
   return (
-    <View className="gap-[8px] rounded-[8px] border border-border-light px-[14px] py-[12px]">
+    <View className="gap-[8px] rounded-control border border-border-light px-[14px] py-[12px]">
       <Text accessibilityLiveRegion="polite" className="font-pp-regular text-[12px] leading-[17px] text-text-secondary">
         {label} didn’t open. Check it’s installed.
       </Text>
-      <View className="flex-row gap-[8px]">
-        <Pressable
-          onPress={() => { console.info('[wc] retry open', label); openWalletLink(href); }}
-          accessibilityRole="link"
-          testID="wc-retry-open"
-          className="min-h-[40px] flex-1 items-center justify-center rounded-[8px] bg-text px-[12px] active:opacity-[0.85]"
-        >
-          <Text className="font-pp-semi-bold text-[13px] text-background">Open</Text>
-        </Pressable>
-        {uri && <Pressable
-          onPress={() => { void copyText(uri).then(() => setCopied(true)).catch(() => {}); }}
-          accessibilityRole="button"
-          className="min-h-[40px] flex-1 items-center justify-center rounded-[8px] border border-border px-[12px] active:opacity-[0.7]"
-        >
-          <Text className="font-pp-medium text-[13px] text-text">{copied ? 'Copied' : 'Copy link'}</Text>
-        </Pressable>}
-      </View>
+      <DialogActions>
+        {uri && <DialogButton onPress={() => { void copyText(uri).then(() => setCopied(true)).catch(() => {}); }}>
+          {copied ? 'Copied' : 'Copy link'}
+        </DialogButton>}
+        <DialogButton variant="primary" accessibilityRole="link" testID="wc-retry-open"
+          onPress={() => { console.info('[wc] retry open', label); openWalletLink(href); }}>Open</DialogButton>
+      </DialogActions>
     </View>
   );
 }

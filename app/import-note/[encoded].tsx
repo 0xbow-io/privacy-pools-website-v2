@@ -1,9 +1,11 @@
-import { PUBLIC_PAYOUT_LABEL } from '@/services/gasless-registration';
-import React, { useCallback, useMemo, useState } from 'react';
+import { ShareLinkDialog } from '@/components/ui/share-link-dialog';
+import { DialogNotice } from '@/components/ui/dialog-notice';
+import { DialogButton } from '@/components/ui/dialog-button';
+import { DialogDetail, DialogText } from '@/components/ui/dialog-typography';
+import { useCallback, useMemo, useState } from 'react';
 import { ReceiptWrongNetworkCopy } from '@/components/receipt-wrong-network';
 import { receiptChain } from '@/services/receipt-chain-registry';
-import { Pressable, ScrollView, Text, View } from 'react-native';
-import Ionicons from '@expo/vector-icons/Ionicons';
+import { Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useAccount } from 'wagmi';
 
@@ -17,14 +19,13 @@ import { isStellarClaimLink } from '@/services/stellar/stellar-claim';
 import { StellarClaimNoteScreen } from '@/components/stellar-claim-note';
 import { usePoolSession } from '@/hooks/use-pool-session';
 import { useSessionChainId } from '@/hooks/use-session-chain-id';
+import { useReceiptChainSwitch } from '@/hooks/use-receipt-chain-switch';
 import { useShareLinkPayload } from '@/hooks/use-share-link-payload';
 import { useNoteImport } from '@/hooks/use-note-import';
 import { useLinkApproval } from '@/hooks/use-link-approval';
 import { isBlockedApproval, LINK_APPROVAL_COPY } from '@/services/link-approval-rules';
 import { useTabCloseGuard } from '@/hooks/use-tab-close-guard';
 import { FlowProgress } from '@/components/ui/flow-progress';
-import { useTheme } from '@/components/theme-provider';
-import { Colors } from '@/constants/theme';
 import { useSeedDerivationModal } from '@/components/seed-derivation-modal-provider';
 import { useSupportedWalletConnection } from '@/hooks/use-supported-wallet-connection';
 import { useReceiveSetup } from '@/hooks/use-receive-setup';
@@ -32,6 +33,7 @@ import { isViewingKeyGasShort, usePublishViewingKey } from '@/hooks/use-publish-
 import { useKeystoreRegistrationModal } from '@/components/keystore-registration-modal-provider';
 import { formatGasTopUp } from '@/services/gas-top-up';
 import { FeeWarning } from '@/components/fee-warning';
+import { claimProgressSurface, claimSetupPlan, claimSetupSteps } from '@/services/claim-setup-steps';
 import { useWalletTokens } from '@/components/wallet-tokens-provider';
 import { NATIVE_ASSET_ADDRESS } from '@/config/environments';
 import { useFeePricing } from '@/hooks/use-fee-pricing';
@@ -40,41 +42,36 @@ import { decideRegistrationPath } from '@/services/cold-start-claim';
 import { relayedSpendBreakdown } from '@/services/fee-warning';
 import { SHIELDED_TRANSFER_GAS } from '@/services/transfer-fee-estimate';
 import { RegisterWalletOffer, registerOfferGasText } from '@/components/register-wallet-offer';
-import {
-  CLAIM_FINISH_SETUP_BODY,
-  CLAIM_FINISH_SETUP_BODY_NO_GAS,
-  CLAIM_ONE_STEP_LEFT,
-  FINISH_SETUP_PRIMARY,
-  markFinishSetupFromClaim,
-} from '@/services/receive-setup';
+import { CLAIM_FINISH_SETUP_BODY, CLAIM_ONE_STEP_LEFT, FINISH_SETUP_PRIMARY, markFinishSetupFromClaim } from '@/services/receive-setup';
 
 /** Stellar claim links (`xlmn.…`) have their own page; everything else is the EVM one. */
 export default function ImportNoteScreen() {
   const encoded = useShareLinkPayload();
-  if (isStellarClaimLink(encoded)) return <StellarClaimNoteScreen encoded={encoded as string} />;
-  return <EvmImportNoteScreen />;
+  if (isStellarClaimLink(encoded)) return <StellarClaimNoteScreen key={encoded} encoded={encoded as string} />;
+  return <EvmImportNoteScreen key={encoded} encoded={encoded} />;
 }
 
-function EvmImportNoteScreen() {
-  const encoded = useShareLinkPayload();
+function EvmImportNoteScreen({ encoded }: { encoded?: string }) {
   const router = useRouter();
   const { address } = useAccount();
   const { keysReady, sessionAddress, identityMode } = usePoolSession();
   const { openSeedDerivationModal } = useSeedDerivationModal();
   const { connectWallet } = useSupportedWalletConnection();
-  const { colorScheme } = useTheme();
-  const colors = Colors[colorScheme];
   // Device-only import lives behind this toggle — expert affordance.
   const {
     status,
     statusMessage,
+    claimPhase,
+    claimFunding,
+    relayCanRegister,
     errMessage,
     busy,
     done,
     hasUnanchoredLocalNote,
     approvalBlock,
     claimGasTopUpWei,
-    claimSplit,
+    claimSplit: confirmedClaimSplit,
+    quotedClaimSplit,
     importToDevice,
     importOnChain,
     registerOffer,
@@ -103,7 +100,7 @@ function EvmImportNoteScreen() {
 
   // A relayed claim sets the auth policy but not the viewing key, so the claim
   // isn't finished until the viewing key is published.
-  const { partial: setupPartial } = useReceiveSetup(receiptChainId);
+  const { partial: setupPartial, state: setupState } = useReceiveSetup(receiptChainId);
   const { publishViewingKey } = usePublishViewingKey(receiptChainId);
   const { openFinishSetup } = useKeystoreRegistrationModal();
   const [finish, setFinish] = useState<{ busy: boolean; message: string; error: string | null; gasShort: boolean }>(
@@ -134,10 +131,10 @@ function EvmImportNoteScreen() {
   // publish-viewing-key flow while this page's transaction is still pending,
   // racing the same on-chain write from two places at once.
   const leaveClaimPage = useCallback(() => {
-    if (finish.busy) return;
+    if (busy || finish.busy || registerState.status === 'registering') return;
     if (oneStepLeft) markFinishSetupFromClaim();
     router.replace('/?panel=balances');
-  }, [router, oneStepLeft, finish.busy]);
+  }, [router, oneStepLeft, busy, finish.busy, registerState.status]);
 
   const runFinishSetup = useCallback(async () => {
     setFinish({ busy: true, message: '', error: null, gasShort: false });
@@ -175,34 +172,50 @@ function EvmImportNoteScreen() {
   // Exact share counts read as their underlying at the feed-grid rate (display only).
   const { rateFor: shareRateFor } = useShareRates();
   const shareRate = note ? shareRateFor(receipt?.chainId ?? 0, note.tokenId) : undefined;
-  // A wallet that can pay its own registration has the relayer anchor each
-  // note in its own transfer; one that cannot gets a single relayed claim over
-  // the whole receipt. The path is decided at press, so a wallet whose gas is
-  // not known yet is priced as the single claim: never more than it pays.
+  // Use only cached public prices for the preview. The execution path supplies the binding quote.
   const feePricing = useFeePricing(receiptChainId);
   const transferFeeFor = useTransferFeeEstimate(receiptChainId);
   const walletTokensOn = useWalletTokens();
+  // Read from data the page already holds (wallet balances, fee pricing).
+  // undefined / null: not loaded yet, or the read failed.
+  const nativeBalanceWei = walletTokensOn(receiptChainId).find((t) => t.address.toLowerCase() === NATIVE_ASSET_ADDRESS)?.balance;
+  const claimGasPriceWei = feePricing.gasPriceOf(receiptChainId);
+  const walletPays = nativeBalanceWei !== undefined && claimGasPriceWei !== null
+    && decideRegistrationPath({ supported: true, balanceWei: nativeBalanceWei, gasPriceWei: claimGasPriceWei }).reason === 'funded';
   const claimFeeBreakdown = useMemo(() => {
     if (!note || !token?.known) return null;
     const perNote = transferFeeFor(note.tokenId);
     if (perNote === null) return null;
     const claimed = receipt?.notes ?? [];
     const gasPriceWei = feePricing.gasPriceOf(receiptChainId);
-    const nativeWei = walletTokensOn(receiptChainId).find((t) => t.address.toLowerCase() === NATIVE_ASSET_ADDRESS)?.balance;
-    const walletPays = nativeWei !== undefined && gasPriceWei !== null
-      && decideRegistrationPath({ supported: true, balanceWei: nativeWei, gasPriceWei }).reason === 'funded';
-    const count = walletPays ? BigInt(claimed.length) : 1n;
-    return relayedSpendBreakdown({
+    if (!walletPays || claimed.some(n => n.tokenId.toLowerCase() !== note.tokenId.toLowerCase())) return null;
+    const count = BigInt(claimed.length);
+    const fee = perNote * count;
+    const amount = claimed.reduce((sum, n) => sum + BigInt(n.value), 0n);
+    const warning = relayedSpendBreakdown({
       chainId: receiptChainId,
-      amountWei: claimed.reduce((sum, n) => sum + BigInt(n.value), 0n),
-      feeWei: perNote * count,
+      amountWei: amount,
+      feeWei: fee,
       decimals: token.decimals,
       tokenUsd: feePricing.tokenUsdOf(receiptChainId, note.tokenId, token.symbol),
       gasUnits: SHIELDED_TRANSFER_GAS * count,
       gasPriceWei,
       nativeUsd: feePricing.nativeUsdOf(receiptChainId),
     });
-  }, [note, receipt, token, transferFeeFor, feePricing, receiptChainId, walletTokensOn]);
+    return { fee, net: amount > fee ? amount - fee : null, warning };
+  }, [note, receipt, token, transferFeeFor, feePricing, receiptChainId, walletPays]);
+  const claimSplit = confirmedClaimSplit ?? (busy ? quotedClaimSplit : null);
+  // A wallet that pays its own setup sends it as wallet transactions before
+  // the relayed claim; a user took those prompts for the claim. Name both steps.
+  // The claim's own funding decision once it has one; until then the same
+  // rule over what the page holds, hedged whenever an input is unknown.
+  const setupSteps = claimSetupSteps(claimSetupPlan({
+    setupState,
+    funding: claimFunding
+      ? { source: 'probed', kind: claimFunding.kind }
+      : { source: 'estimate', balanceWei: nativeBalanceWei, gasPriceWei: claimGasPriceWei, relayCanRegister },
+  }));
+  const inSetup = status === 'anchoring' && claimPhase === 'setup';
   const receiptChainInfo = receiptChain(receiptChainId);
   const chainName = receiptChainInfo.name;
   const nativeCurrency = getChainConfig(receiptChainId)?.nativeCurrency ?? { symbol: 'ETH', decimals: 18 };
@@ -249,6 +262,8 @@ function EvmImportNoteScreen() {
   // old behavior.
   const sessionChainId = useSessionChainId();
   const chainMismatch = receipt?.chainId !== undefined && receipt.chainId !== sessionChainId;
+  // Switch the app to the receipt's chain instead of telling the user to.
+  const chainSwitch = useReceiptChainSwitch({ linkChainId: receipt?.chainId, sessionChainId, chain: receiptChainInfo, paused: busy });
   const baseDisabled = !recipientMatches || !keysReady || busy || chainMismatch;
 
   // A note is spendable only once the ASP approves the sender's deposit. Read
@@ -272,125 +287,85 @@ function EvmImportNoteScreen() {
   // Only a completed anchor disables it.
   const anchorDisabled = baseDisabled || status === 'anchored' || !!approvalBlocked || approvalChecking;
 
+  let action;
+  if (receipt && note && amountLabel) {
+    if (!effectiveAddress || !recipientMatches) {
+      action = <DialogButton variant="primary" onPress={() => connectWallet()}>{effectiveAddress ? 'Connect a different wallet' : 'Connect wallet'}</DialogButton>;
+    } else if (locked) {
+      action = <DialogButton variant="primary" onPress={() => openSeedDerivationModal()}>Sign in to claim payment</DialogButton>;
+    } else if (oneStepLeft) {
+      action = <DialogButton variant="primary" testID="claim-finish-setup" disabled={finish.busy}
+        onPress={finish.gasShort ? () => openFinishSetup({ targetChainId: receiptChainId }) : () => { void runFinishSetup(); }}>
+        {finish.busy ? 'Finishing…' : finish.gasShort ? 'Get gas and finish' : FINISH_SETUP_PRIMARY}
+      </DialogButton>;
+    } else if (canAnchorOnChain && status !== 'anchored') {
+      action = <DialogButton variant="primary" disabled={anchorDisabled} onPress={() => importOnChain(notes, { expectedChainId: receipt?.chainId })}>
+        {inSetup ? 'One-time setup…' : status === 'anchoring' ? 'Claiming…' : approvalCopy ? approvalCopy.button : approvalChecking ? 'Checking approval…' : 'Claim Payment'}
+      </DialogButton>;
+    } else if (!canAnchorOnChain && !done) {
+      action = <DialogButton variant="primary" disabled={deviceDisabled} onPress={() => importToDevice(notes, { expectedChainId: receipt?.chainId })}>
+        {status === 'imported' ? 'Kept in this tab ✓' : status === 'importing' ? 'Adding…' : 'Keep on this device only'}
+      </DialogButton>;
+    }
+    if (recipientMatches && done) {
+      action = (<>
+        <DialogButton variant={action ? 'secondary' : 'primary'} onPress={leaveClaimPage}
+          disabled={busy || finish.busy || registerState.status === 'registering'} testID="import-note-leave">
+          Back to Privacy Pools
+        </DialogButton>
+        {action}
+      </>);
+    }
+  }
+
   return (
-    <ScrollView
-      className="flex-1 bg-background"
-      contentContainerClassName="items-center gap-[16px] px-[24px] py-[32px]"
-    >
-      {/* The way out, in EVERY state. This route used to lean on the native
-          stack header's back arrow, which was the last unstyled bar in the app
-          (Pat, 2026-08-31). Removing it would have stranded the states a
-          receipt link actually opens in — invalid link, no wallet, wrong
-          account, locked session, mid-claim — because the in-body button below
-          renders only once a claim has SUCCEEDED. So the exit moves up here,
-          outside every conditional, and is themed like the rest of the app. */}
-      <View className="w-full max-w-[560px]">
-        <Pressable
-          className={`flex-row items-center gap-[6px] self-start py-[4px] ${finish.busy ? 'opacity-40' : 'active:opacity-60'}`}
-          onPress={leaveClaimPage}
-          disabled={finish.busy}
-          accessibilityRole="button"
-          accessibilityLabel="Back to Privacy Pools"
-          testID="import-note-back"
-        >
-          {/* nw-keep(data-color): arrow tint is the secondary text theme token into the vector-icon sink */}
-          <Ionicons name="arrow-back" size={15} color={colors.textSecondary} />
-          <Text className="font-pp-medium text-[13px] text-text-secondary">Back to Privacy Pools</Text>
-        </Pressable>
-      </View>
-
-      <Text className="font-pp-medium text-[11px] tracking-[2px] text-text-muted">PRIVACY POOLS V2</Text>
-      <Text className="font-pp-bold text-[20px] text-center text-text">Receive Private Transfer</Text>
-      <Text className="font-pp-regular text-[12px] text-center text-text-secondary">
-        Import a one-time transfer on {chainName}
-      </Text>
-
-      <View className="w-full max-w-[560px] gap-[18px] border border-border-light bg-card-background px-[24px] py-[24px]">
+    <ShareLinkDialog footer={action} title="Receive private transfer"
+      onClose={leaveClaimPage} closeTestID="import-note-back" closeDisabled={busy || finish.busy || registerState.status === 'registering'}>
         {receipt && note && amountLabel ? (
           <>
-            <View className="gap-[4px]">
-              <Text className="font-pp-bold text-[16px] text-text">Transfer Receipt</Text>
-              <Text className="font-pp-regular text-[12px] text-text-muted">One-time link from the sender</Text>
-            </View>
-
-            <View className="flex-row items-center justify-between">
-              <Text className="font-pp-bold text-[16px] text-text">Amount</Text>
-              <Text className="font-pp-bold text-[16px] text-text"><FigureText text={amountLabel} /></Text>
+            <View className="flex-row flex-wrap items-center justify-between">
+              <Text className="font-pp-sans-semi-bold text-[16px] text-text">{status === 'anchored' && !oneStepLeft ? 'Payment claimed' : 'Amount'}</Text>
+              <Text className="font-pp-sans-semi-bold text-[16px] text-text"><FigureText text={amountLabel} /></Text>
             </View>
 
             <View className="gap-[8px]">
-              <View className="flex-row items-center justify-between gap-[12px]">
-                <Text className="font-pp-medium text-[12px] text-text-muted">Owner</Text>
-                <Text className="font-pp-medium text-[12px] text-right text-text-secondary">
-                  {expectedRecipient ? shortRecipient : '—'}
-                </Text>
+              <DialogDetail label="Chain" value={chainName} />
+              <View className="flex-row flex-wrap items-center justify-between gap-[12px]">
+                <DialogText tone="muted" weight="medium">Owner</DialogText>
+                <DialogText weight="medium" className="text-right">
+                  {expectedRecipient ? shortRecipient : 'Unknown recipient'}
+                </DialogText>
               </View>
-              <View className="flex-row items-center justify-between gap-[12px]">
-                <Text className="font-pp-medium text-[12px] text-text-muted">{notes.length > 1 ? 'Notes' : 'Commitment'}</Text>
-                <Text className="font-pp-medium text-[12px] text-right text-text-secondary">
-                  {notes.length > 1
-                    ? `${notes.length} notes`
-                    : note.commitment
-                      ? `${note.commitment.slice(0, 8)}…${note.commitment.slice(-6)}`
-                      // A claim recovered from the sender's backup has no
-                      // commitment until the import derives it from the
-                      // signed-in address.
-                      : 'Derived on claim'}
-                </Text>
-              </View>
-              <View className="flex-row items-center justify-between gap-[12px]">
-                <Text className="font-pp-medium text-[12px] text-text-muted">Status</Text>
-                <Text className={`font-pp-medium text-[12px] text-right ${done ? 'text-success' : 'text-text-secondary'}`}>
-                  {oneStepLeft ? 'Added to your shielded balance · 1 step left'
-                    : status === 'anchored' ? 'Added to your shielded balance'
-                    : approvalCopy ? approvalCopy.status
-                    : status === 'imported' ? 'In this tab only'
-                    : hasUnanchoredLocalNote ? 'In this tab only'
-                    : approvalChecking ? 'Checking approval…'
-                    : 'Ready to add'}
-                </Text>
-              </View>
+              {notes.length > 1 && <DialogDetail label="Notes" value={String(notes.length)} />}
             </View>
 
             {chainMismatch ? (
-              <View className="gap-[6px] border border-warning bg-warning-bg px-[14px] py-[12px]">
-                <Text className="font-pp-semi-bold text-[13px] text-warning">Wrong network</Text>
-                <ReceiptWrongNetworkCopy chain={receiptChainInfo} textClassName="font-pp-regular text-[12px] leading-[18px] text-warning" />
-              </View>
+              <DialogNotice tone="warning" title={chainSwitch.switching ? 'Switching network' : 'Wrong network'}>
+                <ReceiptWrongNetworkCopy chain={receiptChainInfo} chainSwitch={chainSwitch} textClassName="font-pp-sans text-[14px] leading-[20px] text-text-secondary" />
+              </DialogNotice>
             ) : !effectiveAddress ? (
-              <View className="gap-[6px] border border-border bg-success-bg px-[14px] py-[12px]">
-                <Text className="font-pp-semi-bold text-[13px] text-success">Connect your wallet</Text>
-                <Text className="font-pp-regular text-[12px] leading-[18px] text-text-secondary">
+              <DialogNotice tone="neutral" title="Connect your wallet">
+                <DialogText>
                   Connect the wallet that owns {shortRecipient} to claim the transfer.
-                </Text>
-              </View>
+                </DialogText>
+              </DialogNotice>
             ) : !recipientMatches ? (
-              <View className="gap-[6px] border border-warning bg-warning-bg px-[14px] py-[12px]">
-                <Text className="font-pp-semi-bold text-[13px] text-warning">Wrong account</Text>
-                <Text className="font-pp-regular text-[12px] leading-[18px] text-warning">
+              <DialogNotice tone="warning" title="Wrong account">
+                <DialogText>
                   The current account doesn&apos;t match the recipient on this receipt. Switch to {shortRecipient} to import.
-                </Text>
-              </View>
+                </DialogText>
+              </DialogNotice>
             ) : locked ? (
-              <View className="gap-[6px] border border-warning bg-warning-bg px-[14px] py-[12px]">
-                <Text className="font-pp-semi-bold text-[13px] text-warning">You&apos;re not signed in</Text>
-                <Text className="font-pp-regular text-[12px] leading-[18px] text-warning">
+              <DialogNotice tone="warning" title="You're not signed in">
+                <DialogText>
                   Sign in to claim this payment. Sign-in only lasts for this session.
-                </Text>
-              </View>
+                </DialogText>
+              </DialogNotice>
             ) : approvalCopy ? (
-              <View testID="claim-approval-blocked" className="gap-[6px] border border-warning bg-warning-bg px-[14px] py-[12px]">
-                <Text className="font-pp-semi-bold text-[13px] text-warning">{approvalCopy.title}</Text>
-                <Text className="font-pp-regular text-[12px] leading-[18px] text-warning">{approvalCopy.body}</Text>
-              </View>
-            ) : (
-              <View className="gap-[6px] border border-border bg-success-bg px-[14px] py-[12px]">
-                <Text className="font-pp-semi-bold text-[13px] text-success">You&apos;ve been sent a private payment</Text>
-                <Text className="font-pp-regular text-[12px] leading-[18px] text-text-secondary">
-                  Add it to your shielded balance to use it from any device with your wallet.
-                </Text>
-              </View>
-            )}
+              <DialogNotice testID="claim-approval-blocked" tone="warning" title={approvalCopy.title}>
+                <DialogText>{approvalCopy.body}</DialogText>
+              </DialogNotice>
+            ) : null}
 
             {/* Ungated on `status` (code review 2026-08-27): the hook's
                   re-entrancy refusal sets errMessage WITHOUT moving status off
@@ -399,10 +374,10 @@ function EvmImportNoteScreen() {
                   made that refusal invisible here, which is the silent dead
                   click the hook comment says it is fixing. */}
               {errMessage && !approvalBlock && (
-              <Text className="font-pp-regular text-[12px] leading-[18px] text-[#BA6B5D]">
+              <DialogText tone="danger">
                 {errMessage}
                 {hasUnanchoredLocalNote ? ' Your funds are safe on this device. You can retry.' : ''}
-              </Text>
+              </DialogText>
             )}
             <RegisterWalletOffer
               offered={!!registerOffer}
@@ -415,183 +390,74 @@ function EvmImportNoteScreen() {
             {/* On-chain add = the same staged flow as shield/send, so it gets
                 the same horizontal progress. The quick device merge keeps a
                 plain status line. */}
-            {status === 'anchoring' ? (
+            {claimProgressSurface({ anchoring: status === 'anchoring', claimPhase }) === 'progress' ? (
               <FlowProgress message={statusMessage} />
             ) : busy && statusMessage ? (
-              <Text className="font-pp-regular text-[12px] leading-[18px] text-primary">{statusMessage}</Text>
+              <DialogText className="text-primary">{statusMessage}</DialogText>
             ) : null}
 
             {status === 'imported' && (
-              <Text className="font-pp-regular text-[11px] leading-[16px] text-text-muted">
+              <DialogText tone="muted">
                 Saved to this tab. This link is your backup.
-              </Text>
+              </DialogText>
             )}
-
-            {/* Account-state action: get the user to an identity that can
-                import (connect, switch wallet, or sign in). The import
-                buttons below stay greyed until the account is unlocked. */}
-            {!effectiveAddress ? (
-              <Pressable
-                className="items-center justify-center bg-button-primary py-[14px]"
-                onPress={() => connectWallet()}
-              >
-                <Text className="font-pp-semi-bold text-[15px] text-button-primary-text">
-                  Connect wallet
-                </Text>
-              </Pressable>
-            ) : !recipientMatches ? (
-              <Pressable className="items-center justify-center border border-[#B8BBBF] bg-transparent py-[12px]" onPress={() => connectWallet()}>
-                <Text className="font-pp-medium text-[14px] text-text">Connect a different wallet</Text>
-              </Pressable>
-            ) : locked ? (
-              <Pressable
-                className="items-center justify-center bg-button-primary py-[14px]"
-                onPress={() => openSeedDerivationModal()}
-              >
-                <Text className="font-pp-semi-bold text-[15px] text-button-primary-text">
-                  Sign in to claim payment
-                </Text>
-              </Pressable>
-            ) : null}
 
             {recipientMatches && (
               <>
+                {canAnchorOnChain && !done && !approvalBlocked && !chainMismatch && setupSteps && (status !== 'anchoring' || inSetup) && (
+                  <View testID="claim-setup-steps" className="gap-[2px]">
+                    <DialogText className={inSetup ? 'text-primary' : undefined}>{setupSteps.setup}</DialogText>
+                    <DialogText tone="muted">{setupSteps.claim}</DialogText>
+                  </View>
+                )}
+                {canAnchorOnChain && !done && !claimSplit && !approvalBlocked && !chainMismatch && (
+                  <View className="gap-[8px]">
+                    <DialogDetail label={claimFeeBreakdown ? 'Estimated relayer fee' : 'Relayer fee'}
+                      value={claimFeeBreakdown && token ? <FigureText text={linkAmountText(claimFeeBreakdown.fee, token, shareRate)} /> : 'Quoted when claiming'} />
+                    {claimFeeBreakdown && claimFeeBreakdown.net !== null && token && (
+                      <DialogDetail label="Estimated shielded amount" value={<FigureText text={linkAmountText(claimFeeBreakdown.net, token, shareRate)} />} />
+                    )}
+                  </View>
+                )}
+                {canAnchorOnChain && !done && !busy && !approvalBlocked && claimFeeBreakdown?.warning && (
+                  <FeeWarning breakdown={claimFeeBreakdown.warning} testID="claim-fee-warning" />
+                )}
+                {claimSplit && token && (
+                  <View testID="claim-split" className="gap-[8px]">
+                    <DialogDetail label={confirmedClaimSplit ? 'Relayer fee' : 'Quoted relayer fee'} value={<FigureText text={linkAmountText(claimSplit.feeWei, token, shareRate)} />}
+                      detail={claimTopUpText ? `Includes ${claimTopUpText} gas top-up.` : undefined} />
+                    <DialogDetail label={confirmedClaimSplit ? 'Added to shielded balance' : 'Estimated shielded amount'} value={<FigureText text={linkAmountText(claimSplit.changeWei, token, shareRate)} />} />
+                  </View>
+                )}
+
                 {oneStepLeft ? (
                   <View testID="claim-one-step-left" className="gap-[10px]">
-                    <View className="gap-[6px] border border-warning bg-warning-bg px-[14px] py-[12px]">
-                      <Text className="font-pp-semi-bold text-[13px] text-warning">{CLAIM_ONE_STEP_LEFT}</Text>
-                      <Text className="font-pp-regular text-[12px] leading-[18px] text-text-secondary">
-                        {claimGasTopUpWei ? CLAIM_FINISH_SETUP_BODY : CLAIM_FINISH_SETUP_BODY_NO_GAS}
-                      </Text>
-                      {claimTopUpText ? (
-                        <Text className="font-pp-medium text-[12px] leading-[18px] text-text-secondary">
-                          Native gas received: {claimTopUpText}
-                        </Text>
-                      ) : null}
-                      {claimSplit && token ? (
-                        <View testID="claim-split" className="gap-[2px]">
-                          <Text className="font-pp-regular text-[12px] leading-[18px] text-text-secondary">
-                            Fee: <FigureText text={linkAmountText(claimSplit.feeWei, token, shareRate)} />
-                          </Text>
-                          {claimSplit.payoutWei > 0n ? (
-                            <Text className="font-pp-regular text-[12px] leading-[18px] text-text-secondary">
-                              {PUBLIC_PAYOUT_LABEL}: <FigureText text={linkAmountText(claimSplit.payoutWei, token, shareRate)} />
-                            </Text>
-                          ) : null}
-                          <Text className="font-pp-regular text-[12px] leading-[18px] text-text-secondary">
-                            Stays shielded: <FigureText text={linkAmountText(claimSplit.changeWei, token, shareRate)} />
-                          </Text>
-                        </View>
-                      ) : null}
-                    </View>
+                    <DialogNotice tone="warning" title={CLAIM_ONE_STEP_LEFT}>
+                      <DialogText>{CLAIM_FINISH_SETUP_BODY}</DialogText>
+                    </DialogNotice>
                     {finish.error ? (
-                      <Text className="font-pp-regular text-[12px] leading-[18px] text-[#BA6B5D]">{finish.error}</Text>
+                      <DialogText tone="danger">{finish.error}</DialogText>
                     ) : null}
                     {finish.busy && finish.message ? (
-                      <Text className="font-pp-regular text-[12px] leading-[18px] text-primary">{finish.message}</Text>
+                      <DialogText className="text-primary">{finish.message}</DialogText>
                     ) : null}
-                    <Pressable
-                      className={`items-center justify-center py-[14px] ${finish.busy ? 'bg-[#B8BBBF]' : 'bg-button-primary'}`}
-                      onPress={finish.gasShort
-                        // The modal can relay a gas top-up first.
-                        ? () => openFinishSetup({ targetChainId: receiptChainId })
-                        : () => { void runFinishSetup(); }}
-                      disabled={finish.busy}
-                      accessibilityRole="button"
-                      testID="claim-finish-setup"
-                    >
-                      <Text className="font-pp-semi-bold text-[15px] text-button-primary-text">
-                        {finish.busy ? 'Finishing…' : finish.gasShort ? 'Get gas and finish' : FINISH_SETUP_PRIMARY}
-                      </Text>
-                    </Pressable>
                   </View>
-                ) : canAnchorOnChain && (
-                  <Pressable
-                    className={`items-center justify-center py-[14px] ${anchorDisabled ? 'bg-[#B8BBBF]' : 'bg-button-primary'}`}
-                    onPress={() => importOnChain(notes, { expectedChainId: receipt?.chainId })}
-                    disabled={anchorDisabled}
-                  >
-                    <Text className="font-pp-semi-bold text-[15px] text-button-primary-text">
-                      {status === 'anchored' ? 'Payment claimed ✓'
-                        : status === 'anchoring' ? 'Claiming…'
-                        : approvalCopy ? approvalCopy.button
-                        : approvalChecking ? 'Checking approval…'
-                        : 'Claim Payment'}
-                    </Text>
-                  </Pressable>
-                )}
-
-                {/* Say the fee exists BEFORE the button is pressed. A tester
-                    claimed 0.001 ETH and lost 55% of it, having been told
-                    nothing: the relayer's cost is a fixed ~21000 gas plus 0.1%,
-                    so it is negligible at scale and brutal on a test amount.
-                    The exact figure would be better still, but the fee
-                    commitment lives ~60s, so quoting here and confirming later
-                    risks an expiry - tracked separately. */}
-                {canAnchorOnChain && !done && !approvalBlocked && (
-                  <Text className="px-[16px] pt-[8px] font-pp-regular text-[11px] leading-[15px] text-text-secondary">
-                    A relayer submits this for you, so your address stays private. Its fee is 0.1% plus gas.
-                  </Text>
-                )}
-                {canAnchorOnChain && !done && !approvalBlocked && claimFeeBreakdown && claimFeeBreakdown.level !== 'none' && (
-                  <View className="px-[16px] pt-[8px]">
-                    <FeeWarning breakdown={claimFeeBreakdown} testID="claim-fee-warning" />
-                  </View>
-                )}
-
-                {/* On success the CTA above turns into an inert "Payment claimed
-                    ✓", and the only exit left was the native header's back
-                    arrow — easy to miss, and a no-op on the cold tab a receipt
-                    link usually opens in. Give the same action a real button in
-                    the body, at the terminal state where it is the one thing
-                    left to do. */}
-                {done && (
-                  <Pressable
-                    className="flex-row items-center justify-center gap-[8px] border border-border bg-transparent py-[13px] active:opacity-60"
-                    onPress={leaveClaimPage}
-                    accessibilityRole="button"
-                    accessibilityLabel="Back to Privacy Pools"
-                    testID="import-note-leave"
-                  >
-                    {/* nw-keep(data-color): arrow tint is the text theme token into the vector-icon sink */}
-                    <Ionicons name="arrow-back" size={15} color={colors.text} />
-                    <Text className="font-pp-semi-bold text-[14px] text-text">Back to Privacy Pools</Text>
-                  </Pressable>
-                )}
-
-                {/* DEV-569: wallet sessions get one path, Claim Payment, and no
-                    device-only import. Account-key sessions cannot claim
-                    onchain, so for them keeping it in this tab IS the path. */}
-                {!canAnchorOnChain && (
-                  <>
-                    <Text className="font-pp-regular text-[12px] leading-[18px] text-text-secondary">
+                ) : null}
+                {!canAnchorOnChain && status !== 'imported' && (
+                    <DialogText>
                       Keeps it in this tab only. The link is your backup.
-                    </Text>
-                    <Pressable
-                      className={`items-center justify-center border border-[#B8BBBF] py-[12px] ${deviceDisabled ? 'bg-[#B8BBBF]' : 'bg-transparent'}`}
-                      onPress={() => importToDevice(notes, { expectedChainId: receipt?.chainId })}
-                      disabled={deviceDisabled}
-                    >
-                      <Text className={`font-pp-medium text-[14px] ${deviceDisabled ? 'text-[#4D4D4D]' : 'text-text'}`}>
-                        {status === 'imported' ? 'Kept in this tab ✓'
-                          : status === 'importing' ? 'Adding…'
-                          : 'Keep on this device only'}
-                      </Text>
-                    </Pressable>
-                  </>
+                    </DialogText>
                 )}
               </>
             )}
           </>
         ) : (
           <>
-            <Text className="font-pp-bold text-[16px] text-center text-text">Invalid receipt link</Text>
-            <Text className="font-pp-regular text-[13px] text-center leading-[20px] text-text-secondary">
-              This receipt couldn&apos;t be decoded. Ask the sender to copy the link again.
-            </Text>
+            <DialogNotice tone="warning" title="Invalid receipt link">
+              <DialogText>This receipt couldn&apos;t be decoded. Ask the sender to copy the link again.</DialogText>
+            </DialogNotice>
           </>
         )}
-      </View>
-    </ScrollView>
+    </ShareLinkDialog>
   );
 }

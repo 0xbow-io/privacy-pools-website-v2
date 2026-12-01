@@ -77,6 +77,7 @@ describe('real request construction reaches the egress allowlist', () => {
           ['getGlobalEvents', () => api.getGlobalEvents({ page: 2, perPage: 100, action: 'transfer', status: 'pending', chainId: 11155111, token: ADDRESS, includeRagequit: true, entrypoint: ADDRESS })],
           ['getGlobalStatistics', () => api.getGlobalStatistics()],
           ['getAssetStatistics', () => api.getAssetStatistics(11155111, ADDRESS)],
+          ['getAllAssetStatistics', () => api.getAllAssetStatistics(11155111)],
           ['getTokenPrices', () => api.getTokenPrices()],
           ['getTokenPrices', () => api.getTokenPrices('11155111')],
           ['getAssetsStats', () => api.getAssetsStats('all')],
@@ -99,6 +100,8 @@ describe('real request construction reaches the egress allowlist', () => {
           ['getEventSnapshot', () => api.getEventSnapshot(11155111, ADDRESS)],
           ['getEventSnapshotPayload', () => api.getEventSnapshotPayload(11155111, ['deposits', 'transacts', 'ragequits', 'leaves', 'keystoreLeaves', 'notes'], 10930000n, ADDRESS)],
           ['getEventSnapshotPayload', () => api.getEventSnapshotPayload(11155111)],
+          ['getProtocolTvlHistory', () => api.getProtocolTvlHistory(1)],
+          ['getProtocolTvlHistory', () => api.getProtocolTvlHistory(1, '2026-11-12T00:00:00.000Z')],
           ['getPointsEpochs', () => api.getPointsEpochs(11155111)],
           ['getPointsEpochs', () => api.getPointsEpochs(11155111, ADDRESS, '7')],
           ['getPointsRateLeaves', () => api.getPointsRateLeaves(11155111, 3n, ADDRESS)],
@@ -114,8 +117,10 @@ describe('real request construction reaches the egress allowlist', () => {
       }
       const event = sent.find((r) => r.url.includes('perPage='));
       expect(new URL(event!.url).searchParams.size).toBe(8);
-      const asset = sent.find((r) => r.url.includes('/asset-statistics'));
+      const asset = sent.find((r) => new URL(r.url).pathname.endsWith('/asset-statistics'));
       expect(new Headers(asset!.init?.headers).get('x-asset')).toBe(ADDRESS);
+      const list = sent.find((r) => r.url === `${ASP}/11155111/public/asset-statistics/all`);
+      expect(new Headers(list!.init?.headers).get('x-asset')).toBeNull();
       expect(sent.some((r) => r.url === `${ASP}/association-set/305/leaves`)).toBe(true);
       // The epoch rows carry Hex epoch numbers; the rate-leaves path stays decimal.
       expect(sent.some((r) => new URL(r.url).pathname === '/11155111/public/points/epochs/3/rate-leaves')).toBe(true);
@@ -136,6 +141,22 @@ describe('real request construction reaches the egress allowlist', () => {
         await expect(request.request('/public-key', { headers })).rejects.toBeInstanceOf(policy.EgressRefusedError);
       }
       expect(sent.length).toBe(0);
+    });
+  });
+
+  test('a GET carries no Content-Type, so the browser sends it without a CORS preflight', async () => {
+    await capture(async (sent) => {
+      const api = new (loadApi(false).APIClient)(ASP);
+      await api.getGlobalStatistics();
+      await api.getAssetStatistics(11155111, ADDRESS);
+      await api.reportAddress({ address: ADDRESS, nonce: 'nonce', message: 'message', signature: HASH, reason: 'reason' });
+      await new FetchHTTPClient('asp', ASP).get(`${ASP}/association-set/root?chainId=11155111&entrypoint=${ADDRESS}`);
+      await new FetchHTTPClient('relayer', RELAYER).get(`${RELAYER}/v1/details`);
+
+      const contentType = (r: Captured) => new Headers(r.init?.headers).get('content-type');
+      const gets = sent.filter((r) => (r.init?.method ?? 'GET') === 'GET');
+      expect(gets.map(contentType)).toEqual([null, null, null, null]);
+      expect(sent.filter((r) => r.init?.method === 'POST').map(contentType)).toEqual(['application/json']);
     });
   });
 

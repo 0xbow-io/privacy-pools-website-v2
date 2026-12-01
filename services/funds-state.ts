@@ -169,7 +169,7 @@ export function projectDepositFunds(input: DepositFundsInput): FundsProjection |
   const note = String(input.noteStatus ?? '').toUpperCase();
   if (note === 'REJECTED') return { state: 'at_risk', reason: 'note_rejected' };
 
-  if (note === 'ACTIVE') {
+  if (note === 'ACTIVE' && input.reviewStatus !== 'pending') {
     const spendable = !input.leafReady || input.leafConfirmed;
     if (!spendable) return null;
     if (input.registration === 'unregistered') return { state: 'claim', reason: 'registration_required' };
@@ -194,15 +194,15 @@ export function projectReceivedFunds(input: Omit<DepositFundsInput, 'reviewStatu
 /** Short badge word per state. */
 export const FUNDS_STATE_LABEL: Record<FundsState, string> = {
   ready: 'Ready',
-  claim: 'Claim',
-  at_risk: 'At risk',
+  claim: 'Register to spend',
+  at_risk: 'Rejected',
   invisible: 'Syncing',
 };
 
 /** One-line explanation per reason (tooltips, detail chip, callouts). */
 export const FUNDS_REASON_COPY: Record<FundsStateReason, string> = {
   spendable: 'Ready to spend',
-  registration_required: 'Claim: register this wallet to spend these funds',
+  registration_required: 'Register your account to spend these funds',
   poi_required: 'Proof required: the ASP asks for a Proof of Innocence for this deposit',
   asp_declined: 'Declined by the ASP. The note owner can still exit it',
   note_rejected: 'Removed from the ASP set. Exit is still available',
@@ -214,11 +214,11 @@ export const FUNDS_REASON_COPY: Record<FundsStateReason, string> = {
 export function fundsChipText(p: FundsProjection): string {
   switch (p.reason) {
     case 'poi_required':
-      return 'At risk · Proof required';
+      return 'Proof required';
     case 'asp_declined':
-      return 'At risk · Declined';
+      return 'Rejected';
     case 'note_rejected':
-      return 'At risk · Rejected';
+      return 'Rejected';
     default:
       return FUNDS_STATE_LABEL[p.state];
   }
@@ -230,42 +230,51 @@ export function isOverlayState(p: FundsProjection | null | undefined): p is Fund
 }
 
 /** Status-filter options offered by the activity list, in display order. */
-export const STATUS_FILTER_OPTIONS = ['All', 'Completed', 'Pending', 'At risk', 'Claim', 'Failed', 'Exit'] as const;
+export const STATUS_FILTER_OPTIONS = ['All', 'Approved', 'Completed', 'Pending', 'Fully spent', 'Rejected', 'Proof required', 'Register to spend', 'Exited'] as const;
 export type StatusFilterOption = (typeof STATUS_FILTER_OPTIONS)[number];
 
-/**
- * What a status-filter word means, for the (i) beside it.
- *
- * Two of these options are the app's own vocabulary rather than plain English,
- * and a reviewer who knows the product still asked what they were (Nathaniel,
- * QA 2026-09-21: "What is 'At Risk' and 'Claim'?"). FUNDS_REASON_COPY already
- * had the explanations but is keyed by REASON, and a filter names a STATE, so
- * nothing could reach them from here.
- *
- * The outcome words (Completed, Pending, Failed, Exit) explain themselves and
- * get no hint; the absence is the signal that the other two need one.
- */
+/** Explanations for funds states shown alongside historical outcomes. */
 export const STATUS_FILTER_HINTS: Partial<Record<StatusFilterOption, string>> = {
-  'At risk': 'Flagged by the ASP. You can still exit these funds.',
-  Claim: 'Register this wallet to spend these funds.',
+  Rejected: 'Rejected by the ASP. You can still exit these funds.',
+  'Proof required': 'The ASP requires a Proof of Innocence for these funds.',
+  'Register to spend': 'Register this wallet to spend these funds.',
 };
 
-/**
- * Does a row pass the Status filter? `Exit` matches on-chain Exit rows by TYPE
- * (no producer ever set `status: 'exit'`, so the old status comparison hid
- * every real exit) or a deposit whose lineage is fully spent. At risk / Claim
- * read the projection; the outcome options read `status`.
- */
+type ReviewRow = {
+  type: string; status: string; reviewStatus?: string | null; setupKind?: string;
+  isOptimistic?: boolean; swapOut?: { delivering?: boolean };
+};
+
+/** Only indexed pool entries carry an approval verdict. Other transfers can also have a completed outcome. */
+export function poolEntryReview(row: ReviewRow) {
+  if (row.setupKind || row.isOptimistic || row.swapOut?.delivering || row.status === 'failed') return null;
+  return row.type === 'Deposit' || row.type === 'Swap' ? row.reviewStatus : null;
+}
+
+// Swap rows pair a mined spend with its received deposit, or track a pending cross-chain delivery.
+export function swapExecutionLabel(row: Pick<ReviewRow, 'type' | 'swapOut'>) {
+  if (row.type !== 'Swap' || !row.swapOut) return null;
+  return row.swapOut.delivering ? 'Delivering' : 'Completed';
+}
+
+/** Exited requires exit evidence; a spent note alone is not an exit. */
 export function matchesStatusFilter(
   filter: string,
-  row: { status: string; type: string; fundsState?: FundsState | null },
-  fullySpentDeposit: boolean,
+  row: ReviewRow & { fundsState?: FundsState | null; fundsReason?: FundsStateReason | null; noteStatus?: string | null; reviewStatus?: string | null },
+  fullySpentDeposit?: boolean,
 ): boolean {
   if (filter === 'All') return true;
-  if (filter === 'Exit') return row.type === 'Exit' || fullySpentDeposit;
-  if (filter === 'At risk') return row.fundsState === 'at_risk';
-  if (filter === 'Claim') return row.fundsState === 'claim';
-  return row.status === filter.toLowerCase();
+  const execution = swapExecutionLabel(row);
+  if (execution) return filter === (execution === 'Delivering' ? 'Pending' : 'Completed');
+  if (filter === 'Approved') return poolEntryReview(row) === 'approved';
+  if (filter === 'Pending') return row.status === 'pending' || poolEntryReview(row) === 'pending';
+  if (filter === 'Fully spent') return !!fullySpentDeposit && row.status !== 'exit' && row.noteStatus?.toUpperCase() !== 'EXITED';
+  if (filter === 'Exited') return row.status === 'exit' || (row.type === 'Exit' && row.status === 'completed') || row.noteStatus?.toUpperCase() === 'EXITED';
+  if (filter === 'Proof required') return row.fundsReason === 'poi_required' || row.reviewStatus === 'poi_required';
+  if (filter === 'Rejected') return row.fundsReason === 'asp_declined' || row.fundsReason === 'note_rejected' || row.reviewStatus === 'declined' || row.noteStatus?.toUpperCase() === 'REJECTED';
+  if (filter === 'Register to spend') return row.fundsState === 'claim';
+  if (filter === 'Completed') return row.status === 'completed';
+  return false;
 }
 
 /**
@@ -287,3 +296,6 @@ export function swapOutputReviewStatus(noteStatus: string | null | undefined, le
   if (String(noteStatus ?? '').toUpperCase() === 'SPENT') return 'approved';
   return leafConfirmed ? 'approved' : 'pending';
 }
+
+/** Shared pending-balance explanation, consistent with deposit completion and authorization terms. */
+export const PENDING_BALANCE_HINT = 'Funds are waiting for approval from the pool’s association set provider. Approval times vary by user. Funds become spendable once approved.';
