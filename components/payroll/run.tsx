@@ -3,16 +3,17 @@ import React, { useMemo, useState } from 'react';
 import { View, Text, Alert } from 'react-native';
 import { useRouter, type Href } from 'expo-router';
 
-import { usePools } from '@/components/pools-provider';
+import { useAllChainsPriceMap } from '@/hooks/use-all-chains-price-map';
+import { PayrollAmount, payrollAmount, payrollAssetTotals } from './payroll-amount';
 import { useTransferActions } from '@/components/transfer-modal-provider';
 import { usePayroll } from '@/hooks/use-payroll';
 import { usePayrollDisplayCurrency } from '@/components/payroll/use-display-currency';
-import { NATIVE_ASSET_ADDRESS, getTokenMetadataBySymbol, isStablecoin , getKnownTokenMetadata } from '@/config/tokens';
+import { getTokenMetadataBySymbol, getKnownTokenMetadata } from '@/config/tokens';
 import {
   addRun, updateRun, deleteRun, newId, getSnapshot,
   type PayrollRun, type PayrollRunItem,
 } from '@/services/payroll-store';
-import { PCard, PBadge, PButton, CardTitle, CardEmptyState, shortAddr, fmtToken, cx } from '@/components/payroll/ui';
+import { PCard, PBadge, PButton, CardTitle, CardEmptyState, shortAddr, cx } from '@/components/payroll/ui';
 import { buildRunItems, resolvePayrollTransferParams, applyMarkPaid, payrollSentMatchesRow, payrollFeePreviewText } from '@/components/payroll/io';
 import { useShareRates } from '@/hooks/use-share-rates';
 import { networkChainId } from '@/services/payroll-store';
@@ -22,11 +23,9 @@ import { useBalanceDisplay } from '@/hooks/use-balance-display';
 import { getConfiguredYieldDeploymentForAsset } from '@/config/yield';
 import { formatUnits } from 'viem';
 
-const usdRate = (cur: string, eth: number) => (cur.toUpperCase() === 'ETH' ? eth : isStablecoin(cur) ? 1 : 0);
-
 export function PayrollRunView() {
   const router = useRouter();
-  const { data } = usePools();
+  const prices = useAllChainsPriceMap();
   const { openTransferModal } = useTransferActions();
   const { employees, runs } = usePayroll();
   const { formatFull } = usePayrollDisplayCurrency();
@@ -37,23 +36,18 @@ export function PayrollRunView() {
   // shows on the next one.
   const [noticeState, setNoticeState] = useState<{ runId: string; text: string } | null>(null);
 
-  const ethPrice = data.priceMap?.[NATIVE_ASSET_ADDRESS.toLowerCase()] ?? 3000;
   const active = useMemo(() => employees.filter((e) => e.status === 'active'), [employees]);
   const pendingRun = useMemo(() => runs.find((r) => r.status === 'pending') ?? null, [runs]);
 
-  const totalUsd = active.reduce((s, e) => s + e.salary * usdRate(e.currency, ethPrice), 0);
-  const byCurrency = useMemo(() => {
-    const m = new Map<string, number>();
-    for (const e of active) m.set(e.currency, (m.get(e.currency) ?? 0) + e.salary);
-    return Array.from(m.entries());
-  }, [active]);
+  const totals = payrollAssetTotals(active.map(e => ({ amount: e.salary, currency: e.currency, network: e.network })), prices);
+  const totalUsd = totals.reduce<number | null>((sum, total) => sum === null || total.usd === null ? null : sum + total.usd, 0);
   // Relayer fee preview per transfer: the SAME estimate and rounding the Send form
   // and its review show (DEV-622), read off the feed grid (no request). Per coin,
   // for the pool token a payment of that coin is spent from.
   const feeFor = useTransferFeeEstimate(activeEvmChainId);
   const feeDisplay = useBalanceDisplay(activeEvmChainId);
   const { rateFor } = useShareRates();
-  const feePreview = byCurrency.map(([cur]) => {
+  const feePreview = totals.map(({ currency: cur }) => {
     const meta = getTokenMetadataBySymbol(cur, activeEvmChainId);
     if (!meta) return null;
     const pool = getKnownTokenMetadata(getConfiguredYieldDeploymentForAsset(activeEvmChainId, meta.address)?.ppUSDC ?? meta.address, activeEvmChainId) ?? meta;
@@ -61,7 +55,7 @@ export function PayrollRunView() {
     // Send's own fee formatter (rounds up), so the same fee reads the same here.
     return fee == null ? null : payrollFeePreviewText(fee, { symbol: pool.symbol, decimals: pool.decimals }, rateFor(activeEvmChainId, pool.address),
       (wei) => `~${feeDisplay(formatUnits(wei, pool.decimals), pool.symbol, activeEvmChainId, pool.address).text}`);
-  }).filter((t): t is string => !!t).join('  ·  ');
+  }).filter((t): t is string => !!t).join(', ');
 
   const startRun = () => {
     // Guard against a double-click creating two pending runs before the
@@ -149,8 +143,8 @@ export function PayrollRunView() {
     if (active.length === 0) {
       return (
         <PCard>
-          <CardEmptyState icon="users" description="No active team members to pay.">
-            <PButton label="Manage team" icon="users" onPress={() => router.push('/payroll/employees' as Href)} />
+          <CardEmptyState description="No active team members to pay.">
+            <PButton label="Manage team" onPress={() => router.push('/payroll/employees' as Href)} />
           </CardEmptyState>
         </PCard>
       );
@@ -163,10 +157,10 @@ export function PayrollRunView() {
           <View className="flex-row flex-wrap items-start justify-between gap-[16px]">
             <View className="gap-[4px]">
               <Text className="font-pp-sans-medium text-[12px] text-text-secondary">Total this run</Text>
-              <Text className="font-pp-sans-bold text-[26px] leading-[28px] text-text">{formatFull(totalUsd)}</Text>
-              <SupportingText >
+              {totals.length > 1 && <Text className="font-pp-sans-bold text-[26px] leading-[28px] text-text">{totalUsd === null ? 'Unavailable' : formatFull(totalUsd)}</Text>}
+              {totals.map(total => <PayrollAmount key={total.currency} amount={total} formatFull={formatFull} />)}
+              <SupportingText>
                 {active.length} {active.length === 1 ? 'recipient' : 'recipients'}
-                {byCurrency.length ? ` · ${byCurrency.map(([cur, amt]) => fmtToken(amt, cur)).join('  ·  ')}` : ''}
               </SupportingText>
             </View>
           </View>
@@ -176,19 +170,19 @@ export function PayrollRunView() {
               <View key={e.id} className={cx('flex-row items-center justify-between gap-[12px] py-[10px]', i > 0 && 'border-t border-border-light')}>
                 <View className="min-w-0 flex-1 gap-[2px]">
                   <Text numberOfLines={1} className="font-pp-sans-semi-bold text-[14px] text-text">{e.name}</Text>
-                  <Text numberOfLines={1} className="font-pp-sans text-[12px] text-text-secondary">{shortAddr(e.walletAddress)} · {e.network}</Text>
+                  <Text numberOfLines={1} className="font-pp-sans text-[12px] text-text-secondary">{shortAddr(e.walletAddress)} on {e.network}</Text>
                 </View>
-                <Text className="font-pp-sans-medium text-[13px] text-text">{fmtToken(e.salary, e.currency)}</Text>
+                <PayrollAmount compact amount={payrollAmount(e.salary, e.currency, networkChainId(e.network), prices)} formatFull={formatFull} />
               </View>
             ))}
           </View>
 
           <SupportingText size="small">
-            Each payment is a private transfer you sign from your Privacy Pools balance, and each pays the full salary amount.{feePreview ? ` Relayer fee ${feePreview} per transfer, on top of the salary.` : ' The relayer fee is shown when you pay, on top of the salary.'}
+            Each payment is a private transfer you send from your shielded balance.{feePreview ? ` Relayer fee ${feePreview} per transfer, on top of the salary amount.` : ' The relayer fee is shown when you pay, on top of the salary amount.'}
           </SupportingText>
         </PCard>
 
-        <PButton label={`Start payroll run · ${active.length} ${active.length === 1 ? 'payee' : 'payees'}`} icon="send" onPress={startRun} className="self-end" />
+        <PButton label={`Start payroll for ${active.length} ${active.length === 1 ? 'payee' : 'payees'}`} icon="send" onPress={startRun} className="self-end" />
       </View>
     );
   }
@@ -215,9 +209,9 @@ export function PayrollRunView() {
           <PCard key={it.employeeId} className="flex-row flex-wrap items-center gap-[12px]">
             <View className="w-full gap-[3px] min-[541px]:min-w-[150px] min-[541px]:flex-1 min-[541px]:basis-[150px]">
               <Text className="font-pp-sans-semi-bold text-[14px] leading-[20px] text-text">{it.name}</Text>
-              <Text className="font-pp-sans text-[12px] leading-[18px] text-text-secondary">{shortAddr(it.walletAddress)} · {it.network}</Text>
+              <Text className="font-pp-sans text-[12px] leading-[18px] text-text-secondary">{shortAddr(it.walletAddress)} on {it.network}</Text>
             </View>
-            <Text className="mr-auto font-pp-sans-medium text-[13px] leading-[18px] text-text">{fmtToken(it.amount, it.currency)}</Text>
+            <View className="mr-auto"><PayrollAmount compact amount={payrollAmount(it.amount, it.currency, it.chainId ?? networkChainId(it.network), prices)} formatFull={formatFull} /></View>
             {it.status === 'paid' ? (
               <PBadge label="paid" variant="success" className="self-center" />
             ) : (

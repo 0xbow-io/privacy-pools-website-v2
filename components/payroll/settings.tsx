@@ -44,7 +44,7 @@ export function PayrollSettings() {
             <Text className="font-pp-sans-medium text-[14px] text-text">Display currency</Text>
             <SupportingText size="small">Currency for the fiat values shown across payroll. Rates from the ECB, updated daily.</SupportingText>
           </View>
-          <PSegmented
+          <PSegmented accessibilityLabel="Display currency"
             value={settings.displayCurrency}
             onChange={(v) => saveSettings({ displayCurrency: v })}
             options={CURRENCY_OPTIONS}

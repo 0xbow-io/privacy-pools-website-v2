@@ -113,9 +113,9 @@ export function EmployeeFormModal({ visible, employee, onClose }: {
           ))}
         </View>
       </FormField>
-      <View className="flex-row gap-[12px]">
-        <View className="flex-1"><FormField label="Salary (monthly)"><PInput accessibilityLabel="Monthly salary" value={salary} onChangeText={setSalary} placeholder="5000" keyboardType="numeric" /></FormField></View>
-        <View className="flex-1"><FormField label="Currency"><Chips options={currencyOptions} value={currency} onPick={setCurrency} labelOf={displayTokenSymbol} /></FormField></View>
+      <View className="flex-row flex-wrap items-start gap-[8px] min-[541px]:gap-[12px]">
+        <View className="min-w-[88px] flex-1"><FormField label="Salary (monthly)"><PInput accessibilityLabel="Monthly salary" value={salary} onChangeText={setSalary} placeholder="5000" keyboardType="numeric" /></FormField></View>
+        <View className="max-w-full shrink min-[541px]:flex-1"><FormField label="Currency"><Chips options={currencyOptions} value={currency} onPick={setCurrency} labelOf={displayTokenSymbol} /></FormField></View>
       </View>
       <FormField label="Status"><Chips options={STATUSES} value={status} onPick={setStatus} /></FormField>
       {error ? <DialogText tone="danger" weight="medium">{error}</DialogText> : null}
