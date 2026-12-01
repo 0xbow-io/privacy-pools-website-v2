@@ -19,7 +19,7 @@
 import {
   account, openApp, signIn, tab, enterAmount, clickButton, submit, unlockIfPrompted, forceUnlock,
   acknowledgeFullWithdrawal,
-  waitForShieldedBalance, waitForDepositHash, waitForText, fillRecipient,
+  waitForShieldedBalance, waitForDepositHash, waitForText, waitForSettledTransfer, fillRecipient,
   registerKeystoreIfPrompted, submitOrPast,
   cardError, bodyText, publicClient, reportBalance, sleep, env, BASE,
   selectToken, awaitNativeDeposit, openTransactionDetail, accountNotes, waitForApprovedDeposit, waitForInitialDiscovery,
@@ -370,7 +370,7 @@ async function doWithdraw(p: Page, requested: string, capRetriesLeft = 1, quoteR
   const REQUOTE = /relayer fee went up|Fee quote has expired/i;
   // Either the app is working, or it has bounced us back to re-quote. Waiting
   // for only the bounce meant paying its full timeout on every healthy run.
-  const SETTLED = /relayer fee went up|Fee quote has expired|Processing Withdrawal|Confirming|Generating|Preparing|Submitting|Building|Withdrawal Successful|transaction reverted|Withdrawal failed/i;
+  const SETTLED = /relayer fee went up|Fee quote has expired|Processing Withdrawal|Confirming|Generating|Preparing|Submitting|Building|Withdrawal confirmed|transaction reverted|Withdrawal failed/i;
   let reviewed = false;
   for (let attempt = 1; attempt <= 5; attempt += 1) {
     const logMark = appLogs.length;
@@ -400,7 +400,7 @@ async function doWithdraw(p: Page, requested: string, capRetriesLeft = 1, quoteR
   // the recipient's balance is the real assertion.
   const panel = await waitForText(
     p,
-    /Withdrawal Successful|transaction reverted|Withdrawal failed|Withdrawal outcome unknown|most you can withdraw right now is/i,
+    /Withdrawal confirmed|transaction reverted|Withdrawal failed|Withdrawal outcome unknown|most you can withdraw right now is/i,
     900_000,
   );
   if (canRetryExpiredWithdrawal(panel ?? '') && quoteRetriesLeft > 0) {
@@ -415,7 +415,7 @@ async function doWithdraw(p: Page, requested: string, capRetriesLeft = 1, quoteR
   // loop for a transaction that was never broadcast: take the app at its word
   // and retry once under the stated cap instead.
   const capped_msg = (panel ?? '').match(/most you can withdraw right now is ([\d.]+) ETH/i);
-  if (capped_msg && !/Withdrawal Successful/i.test(panel ?? '')) {
+  if (capped_msg && !/Withdrawal confirmed/i.test(panel ?? '')) {
     const room = Number(capped_msg[1]);
     // 10% under the stated cap: the relayer re-quotes at submit time and a
     // slightly higher fee would trip the same guard again.
@@ -433,7 +433,7 @@ async function doWithdraw(p: Page, requested: string, capRetriesLeft = 1, quoteR
     await sleep(2000);
     return doWithdraw(p, retry, capRetriesLeft - 1, quoteRetriesLeft);
   }
-  if (!/Withdrawal Successful/i.test(panel ?? '')) {
+  if (!/Withdrawal confirmed/i.test(panel ?? '')) {
     record('withdraw', false, (await cardError(p)) ?? 'withdrawal did not report success; no payout polling or resubmission');
     return false;
   }
@@ -572,19 +572,14 @@ async function doSend(p: Page, requested: string, opts: { disclosed?: boolean; s
   // accepted, masking the spend. The flow's own success panel is the honest one.
   // "Transfer outcome unknown" is a deliberate third state in the provider and
   // must never be read as success.
-  const settled = await waitForText(
-    p,
-    /Transfer Successful|Transfer outcome unknown|transaction reverted|Transfer failed/i,
-    900_000,
-  );
+  const ok = await waitForSettledTransfer(p);
   await shot(`${name}-after`);
   const t = await bodyText(p);
-  const ok = /Transfer Successful/i.test(t);
   const unknown = /Transfer outcome unknown/i.test(t);
   // Name the relayer refusal explicitly when it shows up. On the disclosed path
   // no relayer is involved at all, so a relayer message there means the quote
   // the SDK used to fetch unconditionally is back (DEV-370).
-  let why = settled ? 'flow surfaced an error' : 'no terminal state within 900s';
+  let why = 'no confirmed transfer receipt within 900s';
   if (!ok && !unknown) {
     const m = t.match(/All configured relayers failed to quote[^\n]{0,200}|PoolVault_[A-Za-z]+|Transfer failed:[^\n]{0,300}|No relayer quote available[^\n]{0,120}/i);
     if (m) why = m[0].replace(/\s+/g, ' ').trim();
@@ -594,7 +589,7 @@ async function doSend(p: Page, requested: string, opts: { disclosed?: boolean; s
     }
   }
   record(name, ok, ok
-    ? `${amt} ETH sent ${disclosed ? 'from the wallet directly, no relayer' : 'privately'} (flow reported Transfer Successful)`
+    ? `${amt} ETH sent ${disclosed ? 'from the wallet directly, no relayer' : 'privately'} (settled transfer receipt shown)`
     : unknown
       ? 'flow reported "Transfer outcome unknown" - treated as a failure on purpose'
       : why);
@@ -701,7 +696,7 @@ async function doDrain(p: Page): Promise<boolean> {
     for (const label of ['Confirm withdrawal', 'Confirm', 'Withdraw']) {
       if (await clickButton(p, label)) break;
     }
-    await waitForText(p, /Withdrawal Successful|transaction reverted|Withdrawal failed/i, 900_000);
+    await waitForText(p, /Withdrawal confirmed|transaction reverted|Withdrawal failed/i, 900_000);
     let after = before;
     for (let i = 0; i < 24 && after <= before; i++) {
       await sleep(15_000);
@@ -726,7 +721,7 @@ async function doDrain(p: Page): Promise<boolean> {
 async function doRagequit(p: Page): Promise<boolean> {
   const before = await client.getBalance({ address: acct.address });
   await p.goto(`${BASE}/chains/sepolia/eth`, { waitUntil: 'domcontentloaded' });
-  const sync = p.getByRole('button', { name: 'Sync full activity', exact: true });
+  const sync = p.getByRole('button', { name: 'Sign in to sync', exact: true });
   await sync.waitFor({ timeout: 60_000 });
   await sync.click();
   await unlockIfPrompted(p);

@@ -87,8 +87,8 @@ try {
   record('status says published', /Published on-chain/i.test(status), status || 'no status text');
 
   const t = await app.page.getByTestId('viewing-key-overview').innerText();
-  record('copy discipline present', /cannot rotate it today/i.test(t) && /past and future/i.test(t) && /shows only the public key/i.test(t) && !/auto-rotate|revoke/i.test(t),
-    'static + whole-history + public-only wording present, no rotation/revocation promise');
+  record('copy discipline present', /cannot be rotated here/i.test(t) && /past and future/i.test(t) && /keep the private key secret/i.test(t) && !/auto-rotate|revoke/i.test(t),
+    'static + whole-history + private-key warning present, no rotation/revocation promise');
   // No full 32-byte hex (a private key) is rendered anywhere in the section.
   const fullHexes = (t.match(/0x[0-9a-fA-F]{64}/g) ?? []).filter((h) => h.toLowerCase() !== onChain && h.toLowerCase() !== fullFromLabel);
   record('no private key material rendered', fullHexes.length === 0, fullHexes.length ? `unexpected 32-byte hex on screen: ${fullHexes[0].slice(0, 14)}…` : 'only the short public key form is shown');

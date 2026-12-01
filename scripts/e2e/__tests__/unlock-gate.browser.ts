@@ -3,10 +3,20 @@ import { expect } from 'bun:test';
 import { confirmConsolidation } from '../consolidation-confirm';
 import { launchChrome } from '../../lib/chrome.mjs';
 import { installUnlockGateHandler, unlockIfPrompted, waitForUnlockedLink } from '../unlock-gate';
-import { clickWhenReady, registerSepoliaFixture, fillRecipient, registerKeystoreIfPrompted, waitForShieldedBalance } from '../lib';
+import { clickWhenReady, registerSepoliaFixture, fillRecipient, registerKeystoreIfPrompted, waitForSettledTransfer, waitForShieldedBalance } from '../lib';
 
 const browser = await launchChrome({ headless: true });
 try {
+  for (const confirmed of [false, true]) {
+    const receipt = await browser.newPage();
+    await receipt.setContent('<p data-testid="transfer-settled" hidden>Sent</p><p id="state">Transfer pending</p>');
+    await receipt.evaluate((ok) => setTimeout(() => {
+      if (ok) document.querySelector('p')!.hidden = false;
+      else document.querySelector('#state')!.textContent = 'Transfer outcome unknown';
+    }, 100), confirmed);
+    expect(await waitForSettledTransfer(receipt)).toBe(confirmed);
+    await receipt.close();
+  }
   for (const passkey of [false, true]) {
     const page = await browser.newPage();
     await page.setContent(`<button id="header" onclick="this.dataset.clicked='yes'">Sign in</button><button id="pill" onclick="this.textContent='Token picker opened'">Choose token</button>`);

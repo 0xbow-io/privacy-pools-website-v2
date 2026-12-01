@@ -196,7 +196,7 @@ try {
     await unlockIfPrompted(payer.page);
     await sleep(6000);
     if (/Sign in to sync/i.test(await bodyText(payer.page))) {
-      await payer.page.getByRole('button', { name: 'Sync full activity', exact: true }).click();
+      await payer.page.getByRole('button', { name: 'Sign in to sync', exact: true }).click();
       await sleep(2000);
       await unlockIfPrompted(payer.page);
     }
@@ -218,7 +218,7 @@ try {
     if (!hasRow) failed = true;
     // Unsigned SDK requests are deliberately double-blind: their paid
     // record and history must not invent or disclose the recipient address.
-    const paid = await payer.page.evaluate(() => JSON.parse(localStorage.getItem('ppv2_paid_requests_v1') || '[]').at(-1));
+    const paid = await payer.page.evaluate(id => JSON.parse(localStorage.getItem('ppv2_paid_requests_v1') || '[]').find(row => row.requestId === id), shared.paymentId);
     paymentHash = paid?.txHash;
     const privatePayee = paid?.requestKind === 'sdk' && paid.recipient === '';
     record('payment preserves payee privacy', privatePayee, 'unsigned SDK request retains an undisclosed recipient');
@@ -254,12 +254,12 @@ try {
     // paid-requests record; if that precedence breaks, the payment reads as
     // "Transfer In" and the fee rows disappear with it. That is the whole
     // reason a payer's history could not be summed to their balance.
-    const feeRow = await payer.page.evaluate(() => {
+    const feeRow = await payer.page.evaluate((hash) => {
       const rows = JSON.parse(localStorage.getItem('ppv2_withdraw_fees_v1') || '[]');
       if (!Array.isArray(rows)) return null;
-      const hit = rows.find((r: { kind?: string }) => r?.kind === 'transfer');
-      return hit ?? null;
-    });
+      return rows.find((r: { kind?: string; txHash?: string }) =>
+        hash && r?.kind === 'transfer' && r.txHash?.toLowerCase() === hash.toLowerCase()) ?? null;
+    }, paymentHash);
     let feeWei = 0n;
     try { feeWei = BigInt(feeRow?.feeAmount ?? '0'); } catch { feeWei = 0n; }
     record('payment stamps its relayer fee', feeWei > 0n,
@@ -295,7 +295,7 @@ try {
   await payee.page.getByTestId('my-privacy-pools-card').waitFor({ state: 'visible' });
   await sleep(6000);
   await unlockIfPrompted(payee.page);
-  const syncBalances = payee.page.getByRole('button', { name: 'Sync balances', exact: true }).filter({ visible: true }).first();
+  const syncBalances = payee.page.getByTestId('private-balance-card').getByRole('button', { name: 'Sign in to sync', exact: true }).filter({ visible: true }).first();
   if (await syncBalances.isVisible()) await syncBalances.click();
   await unlockIfPrompted(payee.page);
   let fulfilled = false;
@@ -328,7 +328,7 @@ try {
       await sleep(5000);
     }
     if (claimSeen) {
-      await payee.page.getByTestId('claim-callout').getByRole('button', { name: 'Register to spend', exact: true }).click();
+      await payee.page.getByTestId('balance-pending-summary').getByRole('button', { name: 'Register to spend', exact: true }).click();
       claimModal = !!(await waitForText(payee.page, /Register your account/i, 20_000));
       await payee.shot('unreg-payee-claim');
       await payee.page.keyboard.press('Escape').catch(() => {});

@@ -11,6 +11,7 @@
 //
 // Separate browser contexts keep account storage isolated. The payer receives
 // only the shared /pay/ link; the payee discovers the resulting note itself.
+import { decodePaymentRequestPayloadFromUrl } from '../../services/payment-request-codec';
 import { waitForUnlockedLink } from './unlock-gate';
 import { fixtureBarrier } from './fixture-barrier';
 import { envValue, paymentRequestEth } from './funding';
@@ -126,8 +127,11 @@ try {
   // Explicit user refresh discovers the payment. Assert ownership of THIS payment's
   // exact note, not a balance increase from an unrelated pending deposit.
   if (results.find((r) => r.name === 'pay request')?.ok) {
-    const paid = await payer.page.evaluate(() => JSON.parse(localStorage.getItem('ppv2_paid_requests_v1') || '[]').at(-1));
-    if (!paid?.txHash || paid.recipient.toLowerCase() !== payeeAccount().address.toLowerCase()
+    const request = decodePaymentRequestPayloadFromUrl(new URL(payUrl!).hash.slice(1));
+    if (request.kind !== 'ppv2-sdk-payment-request') throw new Error('Expected an SDK payment request');
+    const paid = await payer.page.evaluate(id => JSON.parse(localStorage.getItem('ppv2_paid_requests_v1') || '[]').find(row => row.requestId === id), request.paymentId);
+    if (!paid?.txHash || paid.requestKind !== 'sdk' || paid.recipient !== (request.recipientAddress ?? '')
+      || paid.chainId !== request.chainId || paid.tokenAddress.toLowerCase() !== request.tokenId.toLowerCase()
       || BigInt(paid.rawAmount) !== parseEther(amount)) throw new Error('payment record does not match this request');
     await tab(payee.page, 'Send');
     await selectToken(payee.page, 'Send');

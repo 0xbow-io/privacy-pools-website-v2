@@ -4074,7 +4074,7 @@ export function PaymentRequestModalProvider({ children }: { children: React.Reac
       <ActionButton
       className="w-full"
       // nw-keep(platform-css): preserve the reference inline CTA placement.
-      style={inlineHubActive ? { marginTop: 'auto', marginBottom: 3 } : undefined}
+      style={inlineHubActive && !compact ? { marginTop: 'auto', marginBottom: 3 } : undefined}
       onPress={handleCreateRequest}
       disabled={isBusy || requestRateLoading || !(Number(amountInput) > 0)}
     >
@@ -4228,7 +4228,7 @@ export function PaymentRequestModalProvider({ children }: { children: React.Reac
                       <Pressable accessibilityRole="checkbox" accessibilityLabel="Include my wallet address"
                         accessibilityState={{ checked: includeWalletAddress, disabled: isBusy }} aria-checked={includeWalletAddress}
                         disabled={isBusy} testID="request-include-wallet"
-                        className="min-h-[44px] self-start flex-row items-center gap-[8px]"
+                        hitSlop={4} className="min-h-[32px] min-[541px]:min-h-[44px] self-start flex-row items-center gap-[8px]"
                         onPress={() => {
                           setIncludeWalletAddress(!includeWalletAddress);
                           if (includeWalletAddress) setSellerName('');

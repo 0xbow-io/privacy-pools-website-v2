@@ -3111,7 +3111,7 @@ export function SwapModalProvider({ children }: { children: React.ReactNode }) {
                     Cross-chain delivery: the on-chain recipient is the zero-address sentinel. Your address is sealed in the proof-bound route and paid out on {destinationName}. If the destination swap fails, LiFi refunds bridged funds to your address there; certain bridge failures instead refund on the source chain to the RelaySwaps contract, where recovery needs relayer assistance.
                   </Text>
                 )}
-                {!spendabilityResolved && (
+                {!spendabilityResolved && (!inlineHubActive || swapApproval.status === 'unavailable') && (
                   <Text className="text-[12px] leading-[17px] text-text-muted font-pp-regular">
                     {swapApproval.status === 'unavailable' ? SWAP_APPROVAL_UNAVAILABLE : SWAP_APPROVAL_CHECKING}
                   </Text>

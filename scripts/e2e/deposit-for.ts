@@ -102,8 +102,10 @@ try {
   const said = payer.appLogs.slice(logFrom).join('\n');
   record('payer keeps no recipient note', !/Persisted pending deposit note|Updated note with block timestamp/.test(said) && /Deposit for another address confirmed and stamped/.test(said),
     /stamped/.test(said) ? 'no own-note write; outgoing tx stamped' : 'stamp log missing or a note was persisted');
-  const settled = await waitForText(payer.page, /shielded for 0x/i, 30_000);
-  record('payer success copy names the recipient', !!settled, settled ? 'says "shielded for 0x…"' : 'own-balance copy shown instead');
+  const recipientLabel = `Recipient: ${B.address.slice(0, 6)}…${B.address.slice(-4)}`;
+  const receipt = payer.page.getByText(new RegExp('^' + recipientLabel + '$', 'i')).filter({ visible: true });
+  await receipt.first().waitFor({ timeout: 30_000 });
+  record('payer success copy names the recipient', true, 'receipt identifies the intended recipient');
   await payer.shot('depfor-success');
 
   // ---- B discovers the note -------------------------------------------------
@@ -146,11 +148,11 @@ try {
   const blindStatus = await awaitNativeDeposit(blindHash, AMOUNT, A.address);
   record('unregistered deposit confirmed', blindStatus === 'success' && payer.sent.length === sentBefore2 + 1,
     'exactly one deposit for the unregistered recipient');
-  const claimCopy = await waitForText(payer.page, /send them the claim link below/i, 30_000);
+  const claimCopy = await waitForText(payer.page, /share this link so the recipient can claim the funds/i, 30_000);
   if (!claimCopy) throw new Error('Blind deposit success did not explain the claim link');
   await payer.page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
   if (!(await clickButton(payer.page, 'Copy claim link'))) throw new Error('Claim link copy is not actionable');
-  await waitForText(payer.page, /Claim link copied/i, 15_000);
+  await payer.page.getByRole('button', { name: 'Copied ✓', exact: true }).first().waitFor({ timeout: 15_000 });
   let matches = false;
   try {
     const link = await payer.page.evaluate(() => navigator.clipboard.readText());

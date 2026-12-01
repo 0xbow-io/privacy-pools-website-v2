@@ -557,6 +557,21 @@ export async function submit(page: Page, labels: string[]): Promise<string | nul
   return used;
 }
 
+/** Only the settled transfer branch owns this marker. Pending and unknown receipts also contain amounts. */
+export async function waitForSettledTransfer(page: Page): Promise<boolean> {
+  const success = page.getByTestId('transfer-settled').filter({ visible: true });
+  const failure = page.getByText(/^(?:Transfer outcome unknown|Transfer failed|Funds already spent)$|transaction reverted|too small to cover|would not submit/i).filter({ visible: true });
+  try {
+    await success.or(failure).first().waitFor({ timeout: 900_000 });
+  } catch (error) {
+    if (error instanceof Error && error.name === 'TimeoutError') return false;
+    throw error;
+  }
+  const confirmed = await success.isVisible();
+  if (confirmed) await shareNameStep(page, 'settled transfer receipt');
+  return confirmed;
+}
+
 /** Wait until the page text matches, returning the matching text or null. */
 export async function waitForText(page: Page, re: RegExp, timeoutMs: number): Promise<string | null> {
   const deadline = Date.now() + timeoutMs;
@@ -577,7 +592,7 @@ export async function forceUnlock(page: Page): Promise<boolean> {
   if (url.pathname !== '/') await page.goto(`${BASE}/`, { waitUntil: 'domcontentloaded' });
   await page.getByTestId('my-privacy-pools-card').waitFor();
   if (await unlockIfPrompted(page)) return true;
-  const sync = page.getByRole('button', { name: 'Sync balances', exact: true }).filter({ visible: true }).first();
+  const sync = page.getByTestId('private-balance-card').getByRole('button', { name: 'Sign in to sync', exact: true }).filter({ visible: true }).first();
   if (await sync.isVisible()) {
     await sync.click();
     await sleep(1000);
@@ -746,7 +761,7 @@ export async function openTransactionDetail(page: Page, hash: string) {
   await page.goto(`${BASE}/chains/sepolia/eth`, { waitUntil: 'domcontentloaded' });
   await sleep(9000);
   await unlockIfPrompted(page);
-  const sync = page.getByRole('button', { name: 'Sync full activity', exact: true });
+  const sync = page.getByRole('button', { name: 'Sign in to sync', exact: true });
   if (await sync.isVisible()) {
     await sync.click();
     await unlockIfPrompted(page);
@@ -819,7 +834,7 @@ export async function payPrivateRequest(page: Page, logs: string[]) {
       await unlockIfPrompted(page);
       const text = await bodyText(page);
       const current = logs.slice(from).join('\n');
-      if (/Transfer Successful|Payment sent|sent via relay/i.test(text)) return;
+      if (/Payment sent|sent via relay/i.test(text)) return;
       if (/outcome unknown|transaction reverted|Payment cannot be funded|Insufficient value for transact|Relayer quote failed to fetch/i.test(text + current)) {
         throw new Error('Private payment failed; inspect the payment log and screenshot');
       }

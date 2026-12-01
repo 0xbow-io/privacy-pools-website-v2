@@ -4517,7 +4517,7 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
                   </>
                 ) : (
                   <>
-                    <ModalTitle>
+                    <ModalTitle testID={isConsolidating ? undefined : 'transfer-settled'}>
                       {isConsolidating ? 'Consolidation complete' : 'Transfer submitted'}
                     </ModalTitle>
 
