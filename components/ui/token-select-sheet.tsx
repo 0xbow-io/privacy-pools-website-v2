@@ -17,8 +17,8 @@ import { AppIcon } from '@/components/ui/app-icon';
 // in that same boundary. No other operation converts display back.
 import { useBalanceDisplay } from '@/hooks/use-balance-display';
 import { poolDisplayLabel } from '@/config/pool-paths';
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { FlatList, Platform, Pressable, ScrollView, Text, View } from 'react-native';
+import React, { useCallback, useMemo, useState } from 'react';
+import { FlatList, Pressable, ScrollView, Text, View } from 'react-native';
 import { useQuery } from '@tanstack/react-query';
 import { useAccount, useConfig, useReadContract, useReadContracts } from 'wagmi';
 import { getBalance } from 'wagmi/actions';
@@ -324,15 +324,8 @@ export function TokenSelectSheet({
   // Android back closes the picker instead of leaving the app.
   const [chainMenuOpen, setChainMenuOpen] = useState(false);
   const [filterRowBottom, setFilterRowBottom] = useState(0);
-  useEffect(() => {
-    if (!chainMenuOpen || Platform.OS !== 'web') return;
-    const dismiss = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') { event.stopPropagation(); setChainMenuOpen(false); }
-    };
-    window.addEventListener('keydown', dismiss, true);
-    return () => window.removeEventListener('keydown', dismiss, true);
-  }, [chainMenuOpen]);
-  useBackHandler(true, chainMenuOpen ? () => setChainMenuOpen(false) : onClose);
+  const dismiss = chainMenuOpen ? () => setChainMenuOpen(false) : onClose;
+  useBackHandler(true, dismiss);
   const { colorScheme } = useTheme();
   const colors = Colors[colorScheme];
   const [search, setSearch] = useState('');
@@ -869,7 +862,7 @@ export function TokenSelectSheet({
   ], [visibleRows]);
 
   return (
-    <PickerSheetFrame title={title} closeLabel="Close token selector" testID="token-select-sheet" onClose={onClose}>
+    <PickerSheetFrame title={title} closeLabel="Close token selector" testID="token-select-sheet" onClose={onClose} onEscape={dismiss}>
         <View className="flex-row items-center gap-[8px] px-[16px]" onLayout={({ nativeEvent: { layout } }) => setFilterRowBottom(layout.y + layout.height)}>
           <SearchField
             className="min-w-0 flex-1"
