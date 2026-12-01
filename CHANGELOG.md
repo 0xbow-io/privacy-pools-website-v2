@@ -11,6 +11,7 @@ All notable changes to the Privacy Pools v2 web app are documented in this file.
 - Redesigned pool navigation and transaction flows: balances, payment requests and history on My Pools, charts on Explore and Portfolio, per-position yield on Portfolio, and one action widget for Shield, Withdraw, Send and Request (#139).
 - Asset statistics are read in one request per chain instead of one per asset (#136).
 - ASP GET requests no longer trigger a CORS preflight, which saves a round trip on most feed reads (#140).
+- The activity feed is read in 1,000-row pages, and its later pages are no longer queued behind the page-load burst, so the full list on Explore loads in seconds instead of half a minute (#143).
 - RPC discovery falls back to configured standby endpoints, and a throttled relay submission is reported as such instead of as an uncertain payment (#139).
 
 ### Fixed
