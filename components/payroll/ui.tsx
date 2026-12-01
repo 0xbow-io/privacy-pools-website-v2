@@ -4,7 +4,7 @@ import { View, Text, ViewStyle } from 'react-native';
 import { UtilityDialog } from '@/components/ui/utility-dialog';
 import { DialogButton } from '@/components/ui/dialog-button';
 import { TextField } from '@/components/ui/form-controls';
-import { ActionTabButton } from '@/components/ui/action-controls';
+import { ActionTabButton, SegmentedTabGroup } from '@/components/ui/action-controls';
 import { PageControls } from '@/components/ui/page-controls';
 import { UtilityIconButton } from '@/components/ui/menu-controls';
 import { Pill } from '@/components/ui/pill';
@@ -48,21 +48,14 @@ export function PCard({ children, style, className }: { children: React.ReactNod
 
 export { CardTitle } from '@/components/ui/card';
 
-/**
- * The centered empty/placeholder state for a card body: an optional bare icon,
- * an optional title, a muted line, and optional action(s) as children.
- */
-export function CardEmptyState({ icon, title, description, children }: {
-  icon?: IconName;
+/** Empty cards share a text description and optional next action. */
+export function CardEmptyState({ title, description, children }: {
   title?: string;
   description: string;
   children?: React.ReactNode;
 }) {
-  const c = useC();
   return (
     <View className="items-center gap-[8px] py-[24px]">
-      {/* nw-keep(data-color): muted glyph color (theme token) into the vector-icon color prop */}
-      {icon ? <AppIcon name={icon} size={20} color={c.textMuted} /> : null}
       {title ? <Text className="font-pp-sans-semi-bold text-[14px] text-text">{title}</Text> : null}
       <Text className="max-w-[300px] text-center font-pp-sans text-[13px] leading-[20px] text-text-secondary">{description}</Text>
       {children}
@@ -75,61 +68,13 @@ export function PBadge({ label, variant = 'default', className }: { label: strin
   return <View className={className ?? 'self-start'}><Pill tone={tone} label={label.charAt(0).toUpperCase() + label.slice(1)} /></View>;
 }
 
-// Lightweight bar chart (no chart lib) — values normalized to the max. Each
-// column is a faint recessed track holding an accent-tinted fill, so the
-// series reads as a chart rather than a wall of solid blocks. The current
-// column (the caller marks it) is drawn brighter to anchor "now".
-export function MiniBars({
-  data,
-  height = 152,
-  currentIndex,
-  formatValue,
-}: {
-  data: { label: string; value: number }[];
-  height?: number;
-  /** Index to highlight as the current period (brighter fill). */
-  currentIndex?: number;
-  /** Render the bar's value above it (e.g. the fiat format). Omit for no value row. */
-  formatValue?: (value: number) => string;
-}) {
-  const max = Math.max(1, ...data.map((d) => d.value));
-  return (
-    // nw-keep(measured-or-inset): chart height is a caller-driven dimension (runtime value)
-    <View className="flex-row items-end gap-[8px]" style={{ height }}>
-      {data.map((d, i) => {
-        const pct = d.value > 0 ? Math.max(4, (d.value / max) * 100) : 0;
-        const current = i === currentIndex;
-        return (
-          <View key={`${d.label}-${i}`} className="h-full flex-1 items-center gap-[6px]">
-            {formatValue ? (
-              <Text numberOfLines={1} className={cx('text-[10px]', current ? 'font-pp-sans-medium text-text' : 'font-pp-sans text-text-muted')}>
-                {d.value > 0 ? formatValue(d.value) : ' '}
-              </Text>
-            ) : null}
-            <View className="w-full flex-1 justify-end overflow-hidden rounded-control bg-background-secondary">
-              {pct > 0 ? (
-                <View
-                  className={cx('w-full rounded-control bg-accent', !current && 'opacity-[0.35]')}
-                  // nw-keep(measured-or-inset): bar height is the value normalized to the series max (runtime %)
-                  style={{ height: `${pct}%`, minHeight: 4 }}
-                />
-              ) : null}
-            </View>
-            <Text numberOfLines={1} className={cx('text-[10px]', current ? 'font-pp-sans-medium text-text' : 'font-pp-sans text-text-muted')}>{d.label}</Text>
-          </View>
-        );
-      })}
-    </View>
-  );
-}
-
 export function PButton({ label, onPress, variant = 'primary', icon, disabled, className, style }: {
   label: string; onPress: () => void; variant?: 'primary' | 'outline' | 'danger';
   icon?: IconName; disabled?: boolean; className?: string; style?: ViewStyle;
 }) {
   const c = useC();
   const fg = variant === 'primary' ? c.buttonActionText : variant === 'danger' ? c.danger : c.text;
-  return <DialogButton onPress={onPress} disabled={disabled} variant={variant === 'outline' ? 'secondary' : variant}
+  return <DialogButton compact onPress={onPress} disabled={disabled} variant={variant === 'outline' ? 'secondary' : variant}
     className={className} style={style}
     leading={icon ? <AppIcon name={icon} size={16} color={fg} /> : undefined}>{label}</DialogButton>;
 }
@@ -168,7 +113,7 @@ export function PInput({ value, onChangeText, placeholder, keyboardType, classNa
   className?: string;
 }) {
   return (
-    <TextField comfortable
+    <TextField action comfortable
       value={value}
       onChangeText={onChangeText}
       placeholder={placeholder}
@@ -193,7 +138,7 @@ export function FormField({ label, children }: { label: string; children: React.
 
 /** Selectable filter/option chip. */
 export function PChip({ label, selected, onPress }: { label: string; selected: boolean; onPress: () => void }) {
-  return <ActionTabButton selected={selected} compact={false} narrow={false} roomy staticThumb onPress={onPress}>{label}</ActionTabButton>;
+  return <ActionTabButton selected={selected} compact={false} narrow={false} dense staticThumb onPress={onPress}>{label}</ActionTabButton>;
 }
 
 export type SegmentedOption<T extends string> = { value: T; label: string };
@@ -203,14 +148,16 @@ export type SegmentedOption<T extends string> = { value: T; label: string };
  * lifted onto a card-background chip — the payroll stand-in for the kit's
  * SegmentedControl.
  */
-export function PSegmented<T extends string>({ options, value, onChange }: {
+export function PSegmented<T extends string>({ options, value, onChange, accessibilityLabel, compact = false }: {
+  accessibilityLabel: string;
   options: readonly SegmentedOption<T>[];
+  compact?: boolean;
   value: T;
   onChange: (v: T) => void;
 }) {
-  return <View className="flex-row flex-wrap self-start rounded-inner bg-background-secondary p-[4px]">
-    {options.map(opt => <ActionTabButton key={opt.value} selected={opt.value === value} compact={false} narrow={false} roomy staticThumb onPress={() => onChange(opt.value)}>{opt.label}</ActionTabButton>)}
-  </View>;
+  return <SegmentedTabGroup accessibilityLabel={accessibilityLabel}>
+    {options.map(opt => <ActionTabButton key={opt.value} selected={opt.value === value} compact={compact} narrow={compact} dense staticThumb onPress={() => onChange(opt.value)}>{opt.label}</ActionTabButton>)}
+  </SegmentedTabGroup>;
 }
 
 /**
