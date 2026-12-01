@@ -1,4 +1,5 @@
 import { ProgressIndicator } from '@/components/ui/progress-indicator';
+import { InfoHint } from '@/components/ui/info-hint';
 import { DialogNotice } from '@/components/ui/dialog-notice';
 import { SelectionMark } from '@/components/ui/selection-mark';
 import { DialogActions, DIALOG_WIDTHS } from '@/components/ui/utility-dialog';
@@ -108,8 +109,10 @@ type RowState = {
  * provider's body free of JSX, which is what services/__tests__/custom-rpc-modal.test.ts
  * evaluates.
  */
+const RPC_OPERATOR_DISCLOSURE = 'RPC operators can see app requests, including requests routed through anon-rpc.';
+
 function TorSection({
-  colors, checking,
+  colors, checking, showOperatorHint,
   torEnabled, setTorEnabled,
   torProvider, setTorProvider,
   torGateway, setTorGateway,
@@ -119,6 +122,7 @@ function TorSection({
 }: {
   colors: (typeof Colors)['light'];
   checking: boolean;
+  showOperatorHint: boolean;
   torEnabled: boolean;
   setTorEnabled: React.Dispatch<React.SetStateAction<boolean>>;
   torProvider: TorProviderId;
@@ -147,19 +151,22 @@ function TorSection({
               which is why the address is the user's to supply and there is
               no default.
             */}
-            <Pressable
-              className="interaction-surface menu-option-focus flex-row items-center gap-[10px] rounded-control"
-              onPress={() => setTorEnabled((on) => !on)}
-              testID="custom-rpc-tor"
-              accessibilityRole="checkbox"
-              accessibilityState={{ checked: torEnabled }}
-            >
-              {/* nw-keep(data-color): checkbox glyph color is a theme token into the vector-icon sink */}
-              <SelectionMark selected={torEnabled} />
-              <DialogText tone="default" className="flex-1">
-                Use anon-rpc
-              </DialogText>
-            </Pressable>
+            <View className="flex-row items-center gap-[6px]">
+              <Pressable
+                className="interaction-surface menu-option-focus flex-row items-center gap-[10px] rounded-control"
+                onPress={() => setTorEnabled((on) => !on)}
+                testID="custom-rpc-tor"
+                accessibilityRole="checkbox"
+                accessibilityState={{ checked: torEnabled }}
+              >
+                {/* nw-keep(data-color): checkbox glyph color is a theme token into the vector-icon sink */}
+                <SelectionMark selected={torEnabled} />
+                <DialogText tone="default">
+                  Use anon-rpc
+                </DialogText>
+              </Pressable>
+              {showOperatorHint && <InfoHint testID="rpc-operator-hint" accessibilityLabel="What RPC operators can see" hint={RPC_OPERATOR_DISCLOSURE} />}
+            </View>
 
             {torEnabled && (
               <View className="gap-[6px]">
@@ -806,7 +813,7 @@ export function CustomRpcModalProvider({ children }: { children: React.ReactNode
               the bottom edge, and the whole arrangement quietly degrades back
               into the bug it replaced.
             */}
-            <View className="shrink-0 flex-row items-center justify-between px-[24px] pb-[20px] pt-[24px]">
+            <View className="shrink-0 flex-row items-center justify-between px-[24px] pb-[8px] pt-[16px]">
               {/* One form for routing and optional custom endpoints. */}
               <DialogTitle className="min-w-0 flex-1">Connection settings</DialogTitle>
               <ModalCloseButton onPress={closeCustomRpcModal} />
@@ -831,7 +838,7 @@ export function CustomRpcModalProvider({ children }: { children: React.ReactNode
 
               {/* Tor leads when that is what the user came for. */}
               {torFirst && <TorSection
-                colors={colors} checking={checking}
+                colors={colors} checking={checking} showOperatorHint={!TOR_ON_DEVICE}
                 torEnabled={torEnabled} setTorEnabled={setTorEnabled}
                 torProvider={torProvider} setTorProvider={setTorProvider}
                 torGateway={torGateway} setTorGateway={setTorGateway}
@@ -983,7 +990,7 @@ export function CustomRpcModalProvider({ children }: { children: React.ReactNode
                   {/* nw-keep(data-color): checkbox glyph color is a theme token into the vector-icon sink */}
                   <AppIcon name="chevron-right" size={18} color={colors.textMuted} />
                   <DialogText tone="default" className="flex-1">
-                    Custom RPCs · advanced
+                    Custom RPCs (advanced)
                   </DialogText>
                 </Pressable>
               )}
@@ -996,18 +1003,8 @@ export function CustomRpcModalProvider({ children }: { children: React.ReactNode
                 </DialogNotice>
               )}
 
-              {!TOR_ON_DEVICE && (
-              <View className="flex-row items-start gap-[8px] rounded-control bg-background-secondary p-[10px]">
-                {/* nw-keep(data-color): warning glyph color is the text-muted theme token into the vector-icon sink */}
-                <AppIcon name="eye" size={14} color={colors.textMuted} />
-                <DialogText tone="muted" className="flex-1">
-                  RPC operators can see app requests, including requests routed through anon-rpc.
-                </DialogText>
-              </View>
-              )}
-
               {!torFirst && <TorSection
-                colors={colors} checking={checking}
+                colors={colors} checking={checking} showOperatorHint={!TOR_ON_DEVICE}
                 torEnabled={torEnabled} setTorEnabled={setTorEnabled}
                 torProvider={torProvider} setTorProvider={setTorProvider}
                 torGateway={torGateway} setTorGateway={setTorGateway}

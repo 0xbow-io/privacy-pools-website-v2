@@ -79,12 +79,19 @@ export function HoverHint({
       if (el?.contains && e.target instanceof Node && el.contains(e.target)) return;
       close();
     };
-    const escape = (event: KeyboardEvent) => { if (event.key === 'Escape') close(); };
-    document.addEventListener('keydown', escape);
+    // Handle both halves of Escape before the containing dialog's keyup handler.
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      event.stopPropagation();
+      if (event.type === 'keyup') close();
+    };
+    window.addEventListener('keydown', escape, true);
+    window.addEventListener('keyup', escape, true);
     document.addEventListener('pointerdown', outside, true);
     return () => {
       cancelAnimationFrame(raf);
-      document.removeEventListener('keydown', escape);
+      window.removeEventListener('keydown', escape, true);
+      window.removeEventListener('keyup', escape, true);
       document.removeEventListener('pointerdown', outside, true);
       window.removeEventListener('scroll', close, true);
       window.removeEventListener('resize', close);
@@ -131,7 +138,6 @@ export function HoverHint({
         onHoverOut={close}
         onFocus={open}
         onBlur={close}
-        {...(Platform.OS === 'web' ? { onKeyDown: (event: React.KeyboardEvent) => { if (event.key === 'Escape') close(); } } : {})}
         onPress={Platform.OS === 'web' ? open : () => Alert.alert(accessibilityLabel ?? '', hint)}
         hitSlop={6}
         accessibilityRole="button"

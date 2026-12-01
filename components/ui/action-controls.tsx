@@ -6,7 +6,7 @@ import { DialogButton } from './dialog-button';
 import { InlineAction } from './inline-action';
 import { forwardRef, useContext, useState, type ReactNode } from 'react';
 import { Pressable, Text, TextInput, View, type PressableProps, type ViewProps, type TextProps, type TextInputProps } from 'react-native';
-import { actionButtonClass, actionButtonTextClass, actionCardSpacing, actionAmountFontSize, CONTROL_HEIGHT, COMPACT_BUTTON_FACE, NEUTRAL_CONTROL_FACE, ACTION_CARD_LABEL_TYPE, ACTION_CARD_HEADER, ACTION_CARD_LABEL } from './action-card-styles';
+import { actionButtonClass, actionButtonTextClass, actionCardSpacing, actionAmountFontSize, COMPACT_BUTTON_FACE, NEUTRAL_CONTROL_FACE, ACTION_CARD_LABEL_TYPE, ACTION_CARD_HEADER, ACTION_CARD_LABEL } from './action-card-styles';
 import { WEB_NO_OUTLINE } from './web-style-shims';
 import { useTheme } from '@/components/theme-provider';
 import { Colors } from '@/constants/theme';
@@ -55,12 +55,12 @@ export function SegmentedTabGroup({ children, accessibilityLabel, className = ''
 }
 
 /** In-place action tab; the hub retains selection and reduced-motion settling. */
-export function ActionTabButton({ children, selected, compact, narrow, staticThumb = false, roomy = false, dense = false, disabled, accessibilityState, ...props }: ActionButtonProps & {
-  selected: boolean; compact: boolean; narrow: boolean; staticThumb?: boolean; roomy?: boolean; dense?: boolean;
+export function ActionTabButton({ children, selected, compact, narrow, fill = false, staticThumb = false, roomy = false, dense = false, disabled, accessibilityState, ...props }: ActionButtonProps & {
+  selected: boolean; compact: boolean; narrow: boolean; fill?: boolean; staticThumb?: boolean; roomy?: boolean; dense?: boolean;
 }) {
   return <Pressable hitSlop={dense ? { top: 8, bottom: 8, left: 0, right: 0 } : undefined} {...props} accessibilityRole="tab" disabled={disabled}
     accessibilityState={{ ...accessibilityState, selected, disabled: !!disabled }} aria-selected={selected}
-    className={`interaction-tab menu-option-focus ${dense ? 'interaction-tab-flush min-h-[28px]' : 'min-h-[44px]'} justify-center items-center rounded-control ${roomy ? 'px-[14px]' : dense ? 'px-[10px]' : compact ? 'px-[2px]' : 'px-[6px]'} ${dense ? 'py-[4px]' : 'py-[10px]'}`}>
+    className={`interaction-tab menu-option-focus ${fill ? 'grow' : ''} ${dense ? 'interaction-tab-flush min-h-[28px]' : 'min-h-[44px]'} justify-center items-center rounded-control ${roomy ? 'px-[14px]' : dense ? (compact ? 'px-[6px]' : 'px-[10px]') : compact ? 'px-[2px]' : 'px-[6px]'} ${dense ? 'py-[4px]' : 'py-[10px]'}`}>
     {staticThumb && selected && <View pointerEvents="none" className={`absolute ${dense ? 'inset-0' : 'top-[6px] bottom-[6px] left-[2px] right-[2px]'} rounded-control bg-selection-surface`} />}
     <Text numberOfLines={1} className={`font-pp-sans-medium ${narrow ? 'text-[13px]' : 'text-[14px]'} ${disabled && !selected ? 'text-text-muted' : selected ? 'text-text' : 'text-text-secondary'}`}>{children}</Text>
   </Pressable>;
@@ -91,7 +91,7 @@ export const AmountInput = forwardRef<TextInput, TextInputProps & { compact: boo
       event.nativeEvent.layout.width > 0 && setFieldWidth(Math.round(event.nativeEvent.layout.width));
       onLayout?.(event);
     }}
-    className={`${CONTROL_HEIGHT} py-0 font-pp-sans-medium tracking-[-1px] text-text ${className}`}
+    className={`h-[38px] py-0 font-pp-sans-medium tracking-[-1px] text-text ${className}`}
     // nw-keep(measured-or-inset): long amount fitting uses the measured input width, never changes its value.
     // nw-keep(platform-css): the owning panel supplies the focus boundary on web; native receives an empty reset.
     style={[WEB_NO_OUTLINE, { fontSize, lineHeight: Math.ceil(fontSize * 1.16) }, style]} />;

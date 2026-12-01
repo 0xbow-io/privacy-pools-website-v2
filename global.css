@@ -169,14 +169,18 @@
   }
 }
 
-/* Ecosystem links and filters share the app's theme tokens. */
+/* Keyboard focus uses a neutral cue that follows the active surface theme. */
+:root, :root.dark { --pp-focus-ring: color-mix(in srgb, var(--pp-text) 58%, transparent); }
+@media (forced-colors: active) {
+  :root, :root.dark { --pp-focus-ring: Highlight; }
+}
 /* css-interop drops :focus-visible on native, which would paint a permanent border. */
 html .interaction-focus-border:focus-visible { border-color: var(--pp-text-secondary); }
 @media (display-mode: native) {
   .interaction-focus-border:focus { border-color: var(--pp-text-secondary); }
 }
 .interaction-focus:focus-visible {
-  outline: 2px solid var(--pp-text);
+  outline: 2px solid var(--pp-focus-ring);
   outline-offset: 4px;
 }
 /* Native browser controls follow the explicit app theme, including OS overrides. */
@@ -184,14 +188,14 @@ html .interaction-focus-border:focus-visible { border-color: var(--pp-text-secon
 :root.dark { color-scheme: dark; }
 
 .my-pools-filter-control:focus-visible {
-  outline: 2px solid var(--pp-text);
+  outline: 2px solid var(--pp-focus-ring);
   outline-offset: 2px;
 }
 
 /* Amount shortcuts are momentary actions, not persistent selections. */
 .amount-preset:focus { outline: none; }
 .amount-preset:focus-visible {
-  outline: 2px solid var(--pp-text);
+  outline: 2px solid var(--pp-focus-ring);
   outline-offset: 2px;
 }
 @media (prefers-reduced-motion: no-preference) {
@@ -202,7 +206,7 @@ html .interaction-focus-border:focus-visible { border-color: var(--pp-text-secon
 /* Keep focus inside scrollable menu rows so its corners cannot be clipped. */
 .my-pools-filter-option:focus, .menu-option-focus:focus { outline: none !important; }
 .my-pools-filter-option:focus-visible, .menu-option-focus:focus-visible {
-  outline: 1px solid var(--pp-text-secondary) !important;
+  outline: 2px solid var(--pp-focus-ring) !important;
   outline-offset: -2px !important;
 }
 
@@ -316,7 +320,7 @@ html .interaction-focus-border:focus-visible { border-color: var(--pp-text-secon
 .interaction-tab[aria-selected="true"]::after {
   background: var(--pp-interaction-tint); z-index: 0;
 }
-.interaction-tab-dock::after { inset: 4px 2px; }
+.interaction-tab-dock::after { inset: 0; }
 .interaction-tab-dock { touch-action: manipulation; }
 @media (prefers-reduced-motion: no-preference) {
   .dock-selection { transition: background-color var(--pp-interaction-duration) ease-out; }
@@ -380,7 +384,7 @@ html .interaction-focus-border:focus-visible { border-color: var(--pp-text-secon
 /* Browsers also make overflowing divs focusable without a tabindex. */
 :is(div, button, a, [role="button"], [role="link"], [role="tab"], [role="checkbox"], [role="menuitem"], [tabindex]):focus { outline: none; }
 :is(div:not([tabindex="-1"]), button, a, [role="button"], [role="link"], [role="tab"], [role="checkbox"], [role="menuitem"], [tabindex]:not([tabindex="-1"])):focus-visible:not(input):not(textarea) {
-  outline: 1px solid var(--pp-text-secondary);
+  outline: 2px solid var(--pp-focus-ring);
   outline-offset: -2px;
 }
 

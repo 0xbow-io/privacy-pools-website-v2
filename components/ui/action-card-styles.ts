@@ -9,10 +9,10 @@ export function actionAmountFontSize(compact: boolean): number {
   return compact ? 30 : 32;
 }
 
-export const CONTROL_HEIGHT = 'h-[38px]';
-export const BUTTON_HEIGHT = 'min-h-[38px] py-[6px]';
-export const BUTTON_LABEL = 'font-pp-sans-semi-bold text-[16px] leading-[20px]';
-export const NEUTRAL_CONTROL_FACE = `${BUTTON_HEIGHT} menu-option-focus flex-row items-center rounded-control bg-background-secondary dark:bg-control-surface px-[12px] interaction-control active:bg-control-pressed`;
+export const CONTROL_HEIGHT = 'h-[32px] min-[541px]:h-[38px]';
+export const BUTTON_HEIGHT = 'min-h-[32px] py-[4px] min-[541px]:min-h-[38px] min-[541px]:py-[6px]';
+export const BUTTON_LABEL = 'font-pp-sans-semi-bold text-[14px] leading-[20px] min-[541px]:text-[16px]';
+export const NEUTRAL_CONTROL_FACE = `${BUTTON_HEIGHT} menu-option-focus flex-row items-center rounded-control border border-border bg-background-secondary dark:bg-control-surface px-[12px] interaction-control active:bg-control-pressed`;
 export const STANDARD_BUTTON_FACE = `${BUTTON_HEIGHT} px-[16px]`;
 export const COMPACT_BUTTON_FACE = `${BUTTON_HEIGHT} px-[14px]`;
 export const COMPACT_INK_BUTTON = `interaction-ink items-center justify-center rounded-control bg-button-primary ${COMPACT_BUTTON_FACE}`;
@@ -27,10 +27,10 @@ export function actionButtonTextClass(disabled = false): string {
 
 export function buttonSurface(tone: 'primary' | 'secondary' | 'ink' | 'danger', disabled: boolean, inset = false) {
   if (disabled) return tone === 'secondary' || tone === 'danger' ? 'border border-transparent bg-button-disabled' : 'bg-button-disabled';
-  if (tone === 'primary') return 'interaction-action bg-button-action active:bg-button-action-pressed';
+  if (tone === 'primary') return 'interaction-action border border-border bg-button-action active:bg-button-action-pressed';
   if (tone === 'ink') return 'interaction-ink bg-button-primary';
   if (tone === 'danger') return 'interaction-feedback border border-danger bg-danger-bg active:bg-notice-danger-bg';
-  return `interaction-control border border-control-border ${inset ? 'bg-background-secondary' : 'bg-control-surface'}`;
+  return `interaction-control border border-border ${inset ? 'bg-background-secondary' : 'bg-control-surface'}`;
 }
 
 export function buttonInk(tone: 'primary' | 'secondary' | 'ink' | 'danger', disabled: boolean) {

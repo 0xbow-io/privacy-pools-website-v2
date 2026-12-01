@@ -33,7 +33,7 @@ export const TextField = forwardRef<TextInput, TextInputProps & { invalid?: bool
   return <BaseTextInput placeholderTextColor={Colors[colorScheme].textSecondary} {...props} ref={ref} aria-invalid={invalid || undefined}
     // nw-keep(platform-css): the shared field owns the focus border instead of the browser outline.
     style={style}
-    className={`${embedded ? '' : action ? ACTION_FIELD_CLASS : FORM_FIELD_CLASS} w-full px-[14px] ${action ? 'py-0' : 'py-[11px]'} font-pp-regular ${comfortable ? 'text-[16px] leading-[24px]' : 'text-[14px]'} text-text ${invalid ? '!border-danger' : 'border-control-border'} ${className}`} />;
+    className={`${embedded ? '' : action ? ACTION_FIELD_CLASS : FORM_FIELD_CLASS} w-full px-[14px] ${action ? 'py-0' : props.multiline ? 'py-[11px]' : 'py-[3px] min-[541px]:py-[11px]'} font-pp-regular ${comfortable ? 'text-[16px] leading-[24px]' : 'text-[14px]'} text-text ${invalid ? '!border-danger' : 'border-control-border'} ${className}`} />;
 });
 
 export const RecipientField = forwardRef<TextInput, TextInputProps & { invalid?: boolean; embedded?: boolean }>(function RecipientField(
