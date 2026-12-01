@@ -559,14 +559,23 @@ export async function submit(page: Page, labels: string[]): Promise<string | nul
 }
 
 /** Only the settled transfer branch owns this marker. Pending and unknown receipts also contain amounts. */
-export async function waitForSettledTransfer(page: Page): Promise<boolean> {
+export async function waitForSettledTransfer(page: Page, { refusalsLeft = 2, retryAfterMs = 60_000 } = {}): Promise<boolean> {
   const success = page.getByTestId('transfer-settled').filter({ visible: true });
   const failure = page.getByText(/^(?:Transfer outcome unknown|Transfer failed|Funds already spent)$|transaction reverted|too small to cover|would not submit/i).filter({ visible: true });
+  // The relayer's rate limit refuses before any broadcast, and the review stays open under the toast.
+  const refused = page.getByRole('alert').getByText(relayerRateLimitedMessage('transfer'), { exact: true });
   try {
-    await success.or(failure).first().waitFor({ timeout: 900_000 });
+    await success.or(failure).or(refused).first().waitFor({ timeout: 900_000 });
   } catch (error) {
     if (error instanceof Error && error.name === 'TimeoutError') return false;
     throw error;
+  }
+  if (!(await success.isVisible()) && await refused.isVisible()) {
+    if (refusalsLeft === 0) return false;
+    console.log('  the relayer refused this transfer before broadcast; confirming again in a minute');
+    await sleep(retryAfterMs);
+    if (!(await clickButton(page, 'Confirm Transfer'))) return false;
+    return waitForSettledTransfer(page, { refusalsLeft: refusalsLeft - 1, retryAfterMs });
   }
   const confirmed = await success.isVisible();
   if (confirmed) await shareNameStep(page, 'settled transfer receipt');

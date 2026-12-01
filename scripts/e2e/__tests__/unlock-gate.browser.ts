@@ -1,6 +1,7 @@
 // Local browser regression; no RPC, wallet key, application server or spending.
 import { expect } from 'bun:test';
 import { confirmConsolidation } from '../consolidation-confirm';
+import { relayerRateLimitedMessage } from '../../../services/transfer-outcome';
 import { launchChrome } from '../../lib/chrome.mjs';
 import { installUnlockGateHandler, unlockIfPrompted, waitForUnlockedLink } from '../unlock-gate';
 import { clickWhenReady, registerSepoliaFixture, fillRecipient, registerKeystoreIfPrompted, waitForSettledTransfer, waitForShieldedBalance } from '../lib';
@@ -16,6 +17,25 @@ try {
     }, 100), confirmed);
     expect(await waitForSettledTransfer(receipt)).toBe(confirmed);
     await receipt.close();
+  }
+  for (const refusals of [1, 3]) {
+    const review = await browser.newPage();
+    await review.setContent(`<p data-testid="transfer-settled" hidden>Sent</p><button id="confirm">Confirm Transfer</button><div id="toasts"></div>`);
+    await review.evaluate(({ message, refusals }) => {
+      let presses = 0;
+      const refuse = () => setTimeout(() => { document.querySelector('#toasts')!.innerHTML = `<div role="alert">${message}</div>`; }, 50);
+      document.querySelector('#confirm')!.addEventListener('click', () => {
+        presses += 1;
+        document.querySelector('#toasts')!.innerHTML = '';
+        (document.body as HTMLElement).dataset.presses = String(presses);
+        if (presses < refusals) refuse();
+        else setTimeout(() => { (document.querySelector('[data-testid="transfer-settled"]') as HTMLElement).hidden = false; }, 50);
+      });
+      refuse();
+    }, { message: relayerRateLimitedMessage('transfer'), refusals });
+    expect(await waitForSettledTransfer(review, { retryAfterMs: 50 })).toBe(refusals <= 2);
+    expect(await review.evaluate(() => Number((document.body as HTMLElement).dataset.presses ?? 0))).toBe(Math.min(refusals, 2));
+    await review.close();
   }
   for (const passkey of [false, true]) {
     const page = await browser.newPage();

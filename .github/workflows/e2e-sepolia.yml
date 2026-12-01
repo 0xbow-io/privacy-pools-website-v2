@@ -167,7 +167,7 @@ jobs:
         run: bun scripts/e2e/group-barrier.ts follow spent
 
       - name: Wait until no group is proving
-        if: matrix.group == 'core'
+        if: matrix.group == 'core' || matrix.group == 'payment'
         run: bun scripts/e2e/group-barrier.ts wait "Spend" go-after
 
       - name: Finish

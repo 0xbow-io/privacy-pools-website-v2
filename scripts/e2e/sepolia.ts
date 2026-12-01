@@ -61,6 +61,11 @@ function capped(value: string, what: string): string {
   return String(MAX_ETH);
 }
 const amount = process.argv[3] || '';
+// CI runs the two spends of `all` on different runners (scripts/e2e/ci.ts).
+const SPENDS = new Set((process.env.E2E_SPENDS ?? 'withdraw,send').split(',').map((s) => s.trim()));
+if (!SPENDS.size || [...SPENDS].some((s) => s !== 'withdraw' && s !== 'send')) {
+  throw new Error(`E2E_SPENDS lists withdraw and/or send, not "${process.env.E2E_SPENDS}"`);
+}
 const WHICH = (process.env.E2E_ACCOUNT as 'DEV_PK' | 'DEV_PK2' | 'TEST_PHRASE') || 'DEV_PK';
 
 const acct = account(WHICH);
@@ -867,7 +872,7 @@ try {
     // lineage, and the withdrawal cap is per-lineage, so one deposit per spend
     // is also the shape that keeps the withdrawal inside its own note.
     const shielded = await doShield(page, amount || String(MAX_ETH));
-    const secondShield = shielded ? await doShield(page, String(MAX_ETH)) : false;
+    const secondShield = shielded && SPENDS.size > 1 ? await doShield(page, String(MAX_ETH)) : false;
     if (shielded) {
       // Finish fixture approval before proving spends: these deposits can
       // otherwise trigger an ASP root rotation while a spend is in flight.
@@ -875,25 +880,28 @@ try {
         waitForApprovedDeposit(page, acct.address, hash))));
       // Spend below the deposited value: the relayer fee comes out of the note,
       // so asking for the whole note leaves nothing to pay it with.
-      await measureFormTiming(page, SPEND_ETH);
-      await captureSpend('withdraw', () => doWithdraw(page, SPEND_ETH));
-      if (secondShield) await captureSpend('send', () => doSend(page, SPEND_ETH));
-      else record('send', false, 'skipped: the second capped deposit did not land');
+      if (SPENDS.has('withdraw')) {
+        await measureFormTiming(page, SPEND_ETH);
+        await captureSpend('withdraw', () => doWithdraw(page, SPEND_ETH));
+      }
+      if (SPENDS.has('send')) {
+        if (SPENDS.size === 1 || secondShield) await captureSpend('send', () => doSend(page, SPEND_ETH));
+        else record('send', false, 'skipped: the second capped deposit did not land');
+      }
       // The disclosed send (E2E_DISCLOSED) was retired 2026-08-29 with the
       // "Hide my wallet" toggle: every send is relayed now.
       // CI asks for this: nothing may be left in a key that is about to be
       // discarded.
       if (process.env.E2E_DRAIN) await doDrain(page);
     } else {
-      record('withdraw', false, 'skipped: shield did not land');
-      record('send', false, 'skipped: shield did not land');
+      for (const spend of SPENDS) record(spend, false, 'skipped: shield did not land');
     }
   }
 } catch (e: unknown) {
   record(phase, false, `threw: ${(e as Error).message}`);
   await shot('threw').catch(() => {});
 } finally {
-  if ((phase === 'all' || phase === 'withdraw') && !results.some((r) => r.name === 'withdraw-preparation-privacy')) {
+  if (((phase === 'all' && SPENDS.has('withdraw')) || phase === 'withdraw') && !results.some((r) => r.name === 'withdraw-preparation-privacy')) {
     record('withdraw-preparation-privacy', false, 'preparation window was not successfully measured and assessed');
   }
   await browser.close();
