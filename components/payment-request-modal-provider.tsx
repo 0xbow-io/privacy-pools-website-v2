@@ -154,7 +154,7 @@ import {
   verifyTransferSpendability,
 } from '@/services/transfer-spendability';
 import { maxCoverableTransfer } from '@/services/transfer-note-selection';
-import { translateSdkTransactError } from '@/services/transfer-outcome';
+import { isThrottledRelaySubmission, relayerRateLimitedMessage, translateSdkTransactError } from '@/services/transfer-outcome';
 import {
   isPayRelayIndeterminate,
   latchPayRelay,
@@ -3562,7 +3562,9 @@ export function PaymentRequestModalProvider({ children }: { children: React.Reac
       // as the gate above, not its long internal sentence.
       const isExpired = error instanceof Error
         && (error.name === 'PaymentRequestExpired' || /^Payment request expired at /.test(error.message));
-      const emsg = (isExpired ? PAYMENT_REQUEST_EXPIRED_MESSAGE : null)
+      const throttledSubmission = relayAttempted && !relayHeardHash && isThrottledRelaySubmission(error);
+      const emsg = (throttledSubmission ? relayerRateLimitedMessage('payment') : null)
+        ?? (isExpired ? PAYMENT_REQUEST_EXPIRED_MESSAGE : null)
         ?? (payToken ? translateSdkTransactError(rawMsg, payToken) : null)
         ?? (knownPayUnits
           ? sdkErrorText(error, { input: knownPayUnits, swapInput: knownPayUnits }, rawMsg)
@@ -3573,7 +3575,7 @@ export function PaymentRequestModalProvider({ children }: { children: React.Reac
       // A relay that was handed over and did not provably fail may still land.
       // Latch the request whatever the screen shows now, so neither this
       // modal nor the /pay page can start a second payment beside it (DEV-486).
-      const unknownOutcome = !paymentRecorded && isPayRelayIndeterminate(rawMsg, relayAttempted);
+      const unknownOutcome = !paymentRecorded && isPayRelayIndeterminate(rawMsg, relayAttempted, throttledSubmission, !!relayHeardHash);
       if (payRequestKey) {
         if (unknownOutcome) latchPayRelay(payRequestKey, !!relayHeardHash);
         else if (relayAttempted) releasePayRelay(payRequestKey);

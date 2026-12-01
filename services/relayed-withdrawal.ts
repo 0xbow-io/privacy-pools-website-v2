@@ -4,6 +4,7 @@ import { FEE_COMMITMENT_EXPIRED_MESSAGE, isLocalFeeCommitmentExpired } from '@/s
 import { isFreshCommitmentLive } from '@/services/intent-swaps';
 import { feeWithinReviewed } from '@/services/relayer-fee-jitter';
 import { quoteMatchesSignedCommitment } from '@/services/relayer-quote-integrity';
+import { isThrottledRelaySubmission } from '@/services/transfer-outcome';
 import { mentionsInvalidAspRoot, RelayedRevertError, StaleAspRootError } from '@/services/stale-asp-root';
 
 const EXPIRED_ON_ARRIVAL_MESSAGE =
@@ -46,7 +47,7 @@ export function isStaleAspRootRejection(error: unknown): boolean {
 
 /** A 429 while waiting for a receipt can follow a broadcast. Only the relay POST's own refusal is safe to retry. */
 export function isThrottledWithdrawalSubmission(error: unknown, phase: string): boolean {
-  return phase === 'submit' && error instanceof Error && error.name === 'RelayerRejected' && /^HTTP 429\b/.test(error.message);
+  return phase === 'submit' && isThrottledRelaySubmission(error);
 }
 
 /**

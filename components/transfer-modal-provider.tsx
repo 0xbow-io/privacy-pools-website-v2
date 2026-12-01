@@ -131,7 +131,7 @@ import { isSwapSendSelection, sameAssetAddressesFor } from '@/services/intent-sw
 import { getConfiguredYieldDeploymentForAsset } from '@/config/yield';
 import { preferredReceiveAsset } from '@/services/receive-asset-pick';
 import { isUnknownKeystoreRoot, keystoreRootRefreshingMessage } from '@/services/keystore-root-error';
-import { isConfirmedRevert, isKnownRejection, isRawRelayerHttpAnswer, isRelayerFeeShort, isRelayerNullifierInFlight, isRelayerOutOfGas, isRelayerRateLimited, isRelayerRefusal, isRelayerUnreachable, isRelayWaitTimeout, relayerAnswerFallbackMessage, relayerFeeShortMessage, relayerOutOfGasMessage, relayerRateLimitedMessage, relayInFlightMessage } from '@/services/transfer-outcome';
+import { isConfirmedRevert, isKnownRejection, isRawRelayerHttpAnswer, isRelayerFeeShort, isRelayerNullifierInFlight, isRelayerOutOfGas, isRelayerRateLimited, isThrottledRelaySubmission, isRelayerRefusal, isRelayerUnreachable, isRelayWaitTimeout, relayerAnswerFallbackMessage, relayerFeeShortMessage, relayerOutOfGasMessage, relayerRateLimitedMessage, relayInFlightMessage } from '@/services/transfer-outcome';
 import { isPendingRelayBlocked, landedTxHash, PENDING_RELAY_TTL_MS } from '@/services/pending-relays-core';
 import { onPendingRelaySettled, type PendingRelayResolution } from '@/services/pending-relays-store';
 import { PendingRelayNotice } from '@/components/pending-relay-notice';
@@ -3448,7 +3448,8 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
       if (isRelayerRateLimited(message)) {
         if (live()) {
           setStep('review');
-          reportTransferError(relayerRateLimitedMessage('transfer'));
+          const flow = isConsolidating && !relayRun.hash && isThrottledRelaySubmission(err) ? 'consolidation' : 'transfer';
+          reportTransferError(relayerRateLimitedMessage(flow));
         }
         return;
       }

@@ -172,8 +172,12 @@ export function isRelayerRateLimited(message: string): boolean {
   return /\bHTTP 429\b/.test(message);
 }
 
+export function isThrottledRelaySubmission(error: unknown): boolean {
+  return error instanceof Error && error.name === 'RelayerRejected' && /^HTTP 429\b/.test(error.message);
+}
+
 /** The user-facing sentence for isRelayerRateLimited, with the flow named. */
-export function relayerRateLimitedMessage(flow: 'withdrawal' | 'transfer' | 'swap'): string {
+export function relayerRateLimitedMessage(flow: 'withdrawal' | 'transfer' | 'swap' | 'payment' | 'consolidation'): string {
   return `The relayer is rate limiting requests right now, so this ${flow} was not sent and your balance is unchanged. Wait a minute and try again.`;
 }
 

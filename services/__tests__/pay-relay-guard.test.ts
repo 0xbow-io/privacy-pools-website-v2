@@ -38,6 +38,13 @@ describe('which failures may still have paid', () => {
     expect(isPayRelayIndeterminate('Failed to fetch', true)).toBe(true);
   });
 
+  test('a throttled receipt read or an accepted payment must stay latched', () => {
+    const message = 'HTTP 429: Too Many Requests';
+    expect(isPayRelayIndeterminate(message, true)).toBe(true);
+    expect(isPayRelayIndeterminate(message, true, true)).toBe(false);
+    expect(isPayRelayIndeterminate(message, true, true, true)).toBe(true);
+  });
+
   test('every relayer answer that means "not sent" is known', () => {
     for (const msg of [
       'PoolVault transact failed: The contract function "transact" reverted. (PoolVault_InvalidASPRoot).',
