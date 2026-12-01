@@ -806,9 +806,18 @@ export function PoolsProvider({ children }: { children: ReactNode }) {
         // Read on this query's fixed cadence, never on a scroll.
         feedChainIds.map((cid) =>
           readAllGlobalEventPages(async (page, perPage) => {
-            const response = await apiClient.getGlobalEvents({
-              page, perPage, includeRagequit: true, chainId: cid,
-            });
+            const fetchPage = () => apiClient.getGlobalEvents({ page, perPage, includeRagequit: true, chainId: cid });
+            // The outer query resolves even if one chain fails. Give that
+            // chain's opening page one retry before treating it as missing.
+            // Healthy chains and pagination keep their ordinary request count.
+            const response = page === 1 ? await queryClient.fetchQuery({
+              queryKey: ['publicHistoryFirstPage', cid, perPage],
+              queryFn: async () => { await whenActive(); return fetchPage(); },
+              staleTime: 0,
+              gcTime: 0,
+              retry: 1,
+              retryDelay: 15_000,
+            }) : await fetchPage();
             if (page === 1 && Number.isSafeInteger(response.total) && response.total >= 0) {
               firstPageTotals[cid] = response.total;
               if (!previous) recentPages.set(cid, response.events);

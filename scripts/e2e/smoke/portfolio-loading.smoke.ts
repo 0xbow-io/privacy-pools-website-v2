@@ -22,12 +22,40 @@ const isPortfolioInput = (url: string, body: string) =>
 
 const s = await launch('portfolio-loading');
 const { page } = s;
+// On a failed CI run, report only public feed names and chain IDs. A summary
+// of "Unavailable" alone cannot distinguish missing history from discovery.
+const publicReads = new Map<string, string>();
+function readKey(raw: string) {
+  const { pathname, searchParams } = new URL(raw);
+  if (pathname.endsWith('/global/public/events') && searchParams.get('page') === '1') return 'history/' + searchParams.get('chainId');
+  const snapshot = pathname.match(/\/(\d+)\/public\/event-snapshot\/payload$/);
+  if (snapshot && searchParams.get('include')?.split(',').includes('notes')) return 'notes/' + snapshot[1];
+}
+page.on('response', response => {
+  const key = readKey(response.url());
+  if (key) publicReads.set(key, String(response.status()));
+});
+page.on('requestfailed', request => {
+  const key = readKey(request.url());
+  if (key) publicReads.set(key, 'request failed');
+});
+
 // On release, lose one cold snapshot response. The public feed must recover
 // on its own while the same wallet stays on the same page.
 let interruptedSnapshot = false;
 await page.route('**/1/public/event-snapshot/**', async route => {
-  if (interruptedSnapshot) return route.fallback();
+  const sections = new URL(route.request().url()).searchParams.get('include')?.split(',');
+  if (interruptedSnapshot || !sections?.includes('notes')) return route.fallback();
   interruptedSnapshot = true;
+  return route.abort('timedout');
+});
+// An incomplete public history response must recover too. A successful read
+// from the other chains must not hide this chain's missing first page.
+let interruptedEvents = false;
+await page.route('**/global/public/events?**', async route => {
+  const params = new URL(route.request().url()).searchParams;
+  if (interruptedEvents || params.get('chainId') !== '1' || params.get('page') !== '1') return route.fallback();
+  interruptedEvents = true;
   return route.abort('timedout');
 });
 const inputs = await hold(page, isPortfolioInput);
@@ -76,7 +104,9 @@ try {
   }
   await s.shot('inputs-in');
   const text = await summary.innerText();
+  check(interruptedEvents, 'interrupted the first mainnet history page');
   check(interruptedSnapshot, 'interrupted the first mainnet snapshot');
+  if (!settled) console.log('Last public responses:', Object.fromEntries(publicReads));
   check(settled, 'the real figures replace the shimmer once the inputs land', text.slice(0, 200).replace(/\s+/g, ' '));
   await s.guardStep('portfolio, inputs in');
   check(s.refusedSends.length === 0, 'nothing asked the wallet to send', s.refusedSends.join(', '));
