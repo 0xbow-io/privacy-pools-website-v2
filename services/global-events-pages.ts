@@ -1,20 +1,24 @@
 /**
  * The public activity feed, read in full per chain.
  *
- * `/global/public/events` serves at most 100 rows a page and reports the
- * chain's `total`. Reading only the first page (the old 50-row window per
- * chain) made the protocol-wide "All" list stop after ~50 rows a chain and its
- * "(N)" count report that window, not the protocol's activity: prod Ethereum
- * had 259 events and BNB Chain 176 while the list showed 77 rows.
+ * `/global/public/events` serves up to 1,000 rows a page, 100 on an older
+ * ASP, and reports the chain's `total`. Reading only the first page (the old
+ * 50-row window per chain) made the protocol-wide "All" list stop after ~50
+ * rows a chain and its "(N)" count report that window, not the protocol's
+ * activity: prod Ethereum had 259 events and BNB Chain 176 while the list
+ * showed 77 rows.
  *
  * Every page is read on the feed's fixed cadence, never on a scroll or a tap,
  * so no request is timed by what the user is doing, and none names a note.
  */
 import type { GlobalEvent, GlobalEventsResponse } from '@/services/api-types';
 
-/** The ASP's per-page ceiling: a larger perPage is silently clamped to it. */
-export const GLOBAL_EVENTS_PAGE_SIZE = 100;
-/** Bounds one chain's read (5,000 rows) so a runaway total cannot loop. */
+/**
+ * An older ASP clamps this to 100, and the loop follows the size it reports.
+ * At 100, prod Ethereum's 2,408 events took 25 paced requests and about 40 s.
+ */
+export const GLOBAL_EVENTS_PAGE_SIZE = 1000;
+/** Bounds one chain's read so a runaway total cannot loop. */
 export const GLOBAL_EVENTS_MAX_PAGES = 50;
 
 /** `complete`: every page up to the total (or the cap) was read, none failed. */

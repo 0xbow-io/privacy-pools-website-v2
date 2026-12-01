@@ -363,6 +363,35 @@ describe('production ASP pacing and fixed-grid recovery', () => {
     expect(released).toEqual(['first', 'snapshot', 'a', 'yield1', 'b', 'yield2', 'c']);
   });
 
+  test('the activity feed keeps page 1 in order and sends later pages before queued rate history', async () => {
+    const clock = fakeClock();
+    const b = createAspBackoff(clock);
+    const pacer = createAspPacer(clock);
+    const transport = createEgressFetch(b, pacer);
+    const original = globalThis.fetch;
+    const sent: string[] = [];
+    globalThis.fetch = (async (url) => {
+      const u = new URL(String(url));
+      sent.push(u.pathname === '/global/public/events' ? `events p${u.searchParams.get('page')}` : u.pathname.split('/').pop()!);
+      return Response.json({});
+    }) as typeof fetch;
+    const events = (page: number) => transport.policedFetch('asp', ASP, `${ASP}/global/public/events?page=${page}&perPage=1000&includeRagequit=true&chainId=1`);
+    try {
+      const queued = [
+        ...Array.from({ length: 3 }, () => transport.policedFetch('asp', ASP, `${ASP}/labels/rejected?chainId=1`)),
+        events(1),
+        ...Array.from({ length: 10 }, () => transport.policedFetch('asp', ASP, `${ASP}/1/public/ppusdc-rate-history?asset=0xc246afb23482ff9596e9cee5f1f678efe0eb1ad6&sinceId=1`)),
+        events(2),
+        events(3),
+      ];
+      await clock.advance(20 * ASP_PACE_MS);
+      await Promise.all(queued);
+      expect(sent.slice(0, 7)).toEqual(['rejected', 'events p2', 'rejected', 'events p3', 'rejected', 'ppusdc-rate-history', 'events p1']);
+    } finally {
+      transport.stopAspRequests(); b.reset(); globalThis.fetch = original;
+    }
+  });
+
   test('63 concurrent releases are FIFO; late timers cannot create a burst', async () => {
     const clock = fakeClock();
     const pacer = createAspPacer(clock);

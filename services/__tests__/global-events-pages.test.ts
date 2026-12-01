@@ -50,6 +50,21 @@ describe('readAllGlobalEventPages', () => {
     expect(calls).toEqual([1, 2]);
   });
 
+  test('reads prod Ethereum (2,408 rows) in 3 requests at the 1,000-row ceiling', async () => {
+    const { fetchPage, calls } = asp(2408, 1000);
+    const read = await readAllGlobalEventPages(fetchPage);
+    expect(read.events).toHaveLength(2408);
+    expect(new Set(read.events.map((e) => e.eventId)).size).toBe(2408);
+    expect(calls).toEqual([1, 2, 3]);
+  });
+
+  test('an ASP still clamping to 100 gets every row too', async () => {
+    const { fetchPage, calls } = asp(2408, 100);
+    const read = await readAllGlobalEventPages(fetchPage);
+    expect(read.events).toHaveLength(2408);
+    expect(calls).toHaveLength(25);
+  });
+
   test('a server that clamps perPage below the request still terminates', async () => {
     const { fetchPage } = asp(130, 50);
     const read = await readAllGlobalEventPages(fetchPage, { perPage: 100 });
@@ -59,14 +74,15 @@ describe('readAllGlobalEventPages', () => {
   });
 });
 
-/** Newest first, as the feed serves it: ids total-1 .. 0. */
+/** Newest first, as the feed serves it: ids total-1 .. 0. Clamps to 100 rows a page, as the ASP did before 1,000. */
 function liveAsp(initial: number) {
   let total = initial;
   const calls: number[] = [];
   let failPage: number | undefined;
-  const fetchPage = async (page: number, perPage: number): Promise<GlobalEventsResponse> => {
+  const fetchPage = async (page: number, requested: number): Promise<GlobalEventsResponse> => {
     calls.push(page);
     if (page === failPage) throw new Error('429');
+    const perPage = Math.min(requested, 100);
     const start = (page - 1) * perPage;
     const events = Array.from({ length: Math.max(0, Math.min(perPage, total - start)) }, (_, i) => ev(total - 1 - start - i));
     return { page, perPage, total, events };

@@ -75,7 +75,10 @@ try {
   await page.setViewportSize({ width: 1440, height: 1200 });
   statRequests.length = 0;
   await page.goto(`${BASE}/chains/sepolia/usdc`, { waitUntil: 'domcontentloaded' });
+  // Statistics wait in the paced ASP queue with the rest of the page load, so they can leave after 8 s.
+  const statsDeadline = Date.now() + 30_000;
   await sleep(8000);
+  while (!statRequests.some((u) => statChain(u) === '11155111') && Date.now() < statsDeadline) await sleep(500);
   await unlockIfPrompted(page);
   const sepoliaStats = statRequests.filter((u) => statChain(u) === '11155111');
   const foreign = statRequests.filter((u) => !SERVED_CHAIN_IDS.has(statChain(u) ?? ''));
