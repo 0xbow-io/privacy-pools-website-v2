@@ -45,16 +45,20 @@ const ROOT = new URL('../..', import.meta.url).pathname;
 // every group has reached the same point (scripts/e2e/group-barrier.ts):
 //   1. seed: each group deposits its fixtures and waits for their approval.
 //   2. spend: no group deposits, so nothing is approved under another's proof.
-//   3. after: the root-rotating steps (deposit-for, the fresh key's shield and
-//      ragequit), in core only, once every group has stopped proving.
-// Wallets and notes never overlap between groups:
+//   3. after: the root-rotating steps, once every group has stopped proving.
+//      Payment runs deposit-for while core runs the fresh key's shield and
+//      ragequit. Ragequit accepts any recent keystore root, so the two can overlap.
+// Wallets and notes never overlap between groups, and only one runner sends
+// from A at a time: core during seeding, payment during the after phase.
 //   fund      A tops up B and the fixtures treasury, before any group starts.
-//   core      Run-specific derived wallet: shield/withdraw/send (privacy gates).
-//             A funds it, then owns the after phase's deposit-for sends.
+//   core      Run-specific derived wallet: shield/withdraw (privacy gates).
+//             A funds it and the fresh key while seeding.
 //   payment   B pays A's request and an unregistered payee; viewing key and
-//             pool page (read-only). Spends B's notes; A only receives.
+//             pool page (read-only). Spends B's notes; A only receives until
+//             the after phase's deposit-for sends.
 //   fixtures  consolidate and batch on accounts derived from a treasury that
-//             is itself derived from A's key, so its address never churns.
+//             is itself derived from A's key, so its address never churns, and
+//             shield/send on a run-specific wallet the treasury funds.
 const GROUPS = ['fund', 'core', 'payment', 'fixtures'] as const;
 const GROUP = envValue('E2E_GROUP') ?? process.argv[2] ?? 'all';
 if (GROUP !== 'all' && !GROUPS.includes(GROUP as never)) {
@@ -117,7 +121,7 @@ const start = (label: string, args: string[], env: Record<string, string>, prepa
 };
 const prepare = async (label: string, args: string[], env: Record<string, string>) => {
   const journey = start(label, args, env, true);
-  prepared.set(args[0], journey);
+  prepared.set(label, journey);
   if (!(await journey.seeded)) throw new Error(`${label}: fixture submission failed`);
 };
 const awaitPrepared = async () => {
@@ -127,10 +131,10 @@ const awaitPrepared = async () => {
   console.log('===== Fixture wave approved; spending =====');
 };
 const run = async (label: string, args: string[], env: Record<string, string>) => {
-  const journey = prepared.get(args[0]);
+  const journey = prepared.get(label);
   if (!journey) return start(label, args, env).done;
   console.log(`===== ${label}: executing after shared approval barrier =====`);
-  prepared.delete(args[0]);
+  prepared.delete(label);
   journey.proc.send('run');
   return journey.done;
 };
@@ -144,9 +148,10 @@ if (runs('fund') || runs('core')) await requireFunds(A, MIN_FUNDER_ETH, 'account
 // Two 0.001 ETH fixtures, their transaction fees, and the form's gas reserve.
 const ACCOUNT_FLOOR_ETH = envValue('E2E_ACCOUNT_FLOOR_ETH') ?? '0.008';
 const ACCOUNT_TARGET_ETH = envValue('E2E_ACCOUNT_TARGET_ETH') ?? '0.01';
-// The fixtures treasury covers the consolidation (0.01) and batch (0.016) accounts.
-const TREASURY_FLOOR_ETH = envValue('E2E_TREASURY_FLOOR_ETH') ?? '0.03';
-const TREASURY_TARGET_ETH = envValue('E2E_TREASURY_TARGET_ETH') ?? '0.04';
+// The fixtures treasury covers the consolidation (0.01), batch (0.016) and send
+// (FUND_ETH, mostly swept back) accounts.
+const TREASURY_FLOOR_ETH = envValue('E2E_TREASURY_FLOOR_ETH') ?? '0.04';
+const TREASURY_TARGET_ETH = envValue('E2E_TREASURY_TARGET_ETH') ?? '0.05';
 const topUps = [] as [string, `0x${string}`, string, string][];
 if (runs('fund') && B) topUps.push(['account B', B.address, ACCOUNT_FLOOR_ETH, ACCOUNT_TARGET_ETH]);
 if (GROUP === 'fund') topUps.push(['fixtures treasury', treasury.address, TREASURY_FLOOR_ETH, TREASURY_TARGET_ETH]);
@@ -177,10 +182,21 @@ const coreIdentity = envValue('E2E_CORE_FIXTURE_ID')
 const coreKey = coreFixtureKey(aKey, coreIdentity);
 const coreAccount = accountFromKey(coreKey);
 let coreFunded = false;
+// In CI the send runs on the fixtures runner, which finishes spending minutes
+// before core. A local run keeps both spends in core, one browser per journey.
+const SPLIT_SEND = GROUP !== 'all';
+const sendKey = coreFixtureKey(treasuryKey, `${coreIdentity}:send`);
+const sendAccount = accountFromKey(sendKey);
+let sendFunded = false;
 const { privateKey: freshKey, account: fresh } = mintEphemeral();
 const CORE = ['scripts/e2e/sepolia.ts', 'all', '0.001'];
+const CORE_LABEL = SPLIT_SEND ? 'shield and withdraw' : 'shield, withdraw and send';
+const coreEnv = () => ({ E2E_PK: coreKey, E2E_COUNTERPARTY: B.address, E2E_SPENDS: SPLIT_SEND ? 'withdraw' : 'withdraw,send' });
+const SEND_LABEL = 'shield and send';
+const sendEnv = () => ({ E2E_PK: sendKey, E2E_COUNTERPARTY: (B ?? A).address, E2E_SPENDS: 'send' });
 const PAYMENT = ['scripts/e2e/payment-request.ts', REQUEST_ETH, '--prepare-next-payment'];
 let freshFunded = false;
+let freshShieldStarted = false;
 
 try {
   // Phase 1: seed. Locally (no group) at most two fixture groups are alive per
@@ -189,13 +205,22 @@ try {
     console.log(`core fixture ${coreIdentity}: ${coreAccount.address} (recover from A with coreFixtureKey)`);
     coreFunded = true;
     await fundAccount(A, coreAccount.address, FUND_ETH);
-    await prepare('shield, withdraw and send', CORE, { E2E_PK: coreKey, E2E_COUNTERPARTY: B.address });
+    // Funded while seeding, so core sends nothing from A while payment's deposit-for does.
+    console.log(`fresh account for this run: ${fresh.address}`);
+    freshFunded = true;
+    await fundAccount(A, fresh.address, FUND_ETH);
+    await prepare(CORE_LABEL, CORE, coreEnv());
   }
   if (runs('payment')) await prepare('payment request: create, pay, claim', PAYMENT, { E2E_PAYEE_PK: aKey, E2E_PAYER_PK: bKey });
   if (prepared.size) await awaitPrepared();
   if (GROUP === 'fixtures') {
-    // consolidate.ts and batch-withdraw.ts derive their accounts from the key
-    // they are handed and fund them from it.
+    // The send wallet's deposit goes through full KYT like core's, so it is seeded
+    // first. The treasury funds it before consolidate.ts and batch-withdraw.ts fund
+    // their own accounts from the key they are handed, so it never sends two at once.
+    console.log(`send fixture ${coreIdentity}: ${sendAccount.address} (recover from the treasury with coreFixtureKey)`);
+    sendFunded = true;
+    await fundAccount(treasury, sendAccount.address, FUND_ETH);
+    await prepare(SEND_LABEL, CORE, sendEnv());
     await prepare('consolidate: fold small notes of one lineage', ['scripts/e2e/consolidate.ts'], { E2E_ACCOUNT_A_PK: treasuryKey });
     if (BATCH_ENABLED) await prepare('batch withdrawal via account C', ['scripts/e2e/batch-withdraw.ts'], { E2E_ACCOUNT_A_PK: treasuryKey });
     await awaitPrepared();
@@ -204,8 +229,9 @@ try {
   await phaseGate('go-spend');
 
   // Phase 2: spend.
-  if (runs('core')) outcomes['shield/withdraw/send (isolated fixture)'] = await run('shield, withdraw and send', CORE,
-    { E2E_PK: coreKey, E2E_COUNTERPARTY: B.address });
+  if (runs('core')) {
+    outcomes[SPLIT_SEND ? 'shield/withdraw (isolated fixture)' : 'shield/withdraw/send (isolated fixture)'] = await run(CORE_LABEL, CORE, coreEnv());
+  }
   if (runs('payment')) {
     // Same fee arithmetic as the spends: the relayer fee comes out of the note
     // being spent, so the request stays well inside one.
@@ -234,6 +260,7 @@ try {
     // derived account C.
     if (BATCH_ENABLED) outcomes['batch withdrawal (multiple proofs)'] = await run('batch withdrawal via account C',
       ['scripts/e2e/batch-withdraw.ts'], { E2E_ACCOUNT_A_PK: treasuryKey });
+    if (GROUP === 'fixtures') outcomes['shield/send (isolated fixture)'] = await run(SEND_LABEL, CORE, sendEnv());
   }
   if (runs('payment')) {
     // Read-only: the viewing key shown equals Keystore.viewingKeys(A), and the
@@ -245,9 +272,10 @@ try {
   }
   phaseFlag('spent');
 
-  // Phase 3: after. Only core, and only once no group is proving.
-  if (runs('core')) {
-    await phaseGate('go-after');
+  // Phase 3: after, once no group is proving. Payment's deposit-for and core's
+  // fresh shield and ragequit use different accounts, so they run side by side.
+  if (runs('payment') || runs('core')) await phaseGate('go-after');
+  if (runs('payment')) {
     // Deposit FOR another address: B discovers the registered-recipient note;
     // an unregistered recipient instead receives a one-time claim link.
     outcomes['deposit to another address (depositFor)'] = await run(
@@ -255,11 +283,10 @@ try {
       ['scripts/e2e/deposit-for.ts'],
       { E2E_ACCOUNT_A_PK: aKey, E2E_ACCOUNT_B_PK: bKey },
     );
-
-    // The from-scratch path: a brand-new address, funded here, shielding once.
-    console.log(`\nfresh account for this run: ${fresh.address}`);
-    freshFunded = true;
-    await fundAccount(A, fresh.address, FUND_ETH);
+  }
+  if (runs('core')) {
+    // The from-scratch path: a brand-new address, funded while seeding, shielding once.
+    freshShieldStarted = true;
     const freshShielded = await run(
       'shield from scratch',
       ['scripts/e2e/sepolia.ts', 'shield', FRESH_SHIELD_ETH],
@@ -292,13 +319,15 @@ try {
   // The derived key remains recoverable even after failure. Keep exit gas for
   // its remaining note/change, return the rest of the wallet float to A.
   if (coreFunded) await sweepTo(coreAccount, A.address, parseEther('0.0015'));
+  if (sendFunded) await sweepTo(sendAccount, treasury.address, parseEther('0.0015'));
   // The deposit is only recoverable by the key that made it, and this key is
   // minted in-process and thrown away. So when the return path did not run or
   // did not work, print the key: without it a failed ragequit silently burns the
   // deposit, which is exactly what happened on 2026-08-19. Only on failure, and
   // only ever a throwaway testnet key holding test ETH.
   if (freshFunded) {
-  const stranded = outcomes['ragequit back to the fresh account'] !== true;
+  // Funded while seeding, so a run that stopped before the shield left no deposit to recover.
+  const stranded = freshShieldStarted && outcomes['ragequit back to the fresh account'] !== true;
   if (stranded) {
     console.log(`fresh key still holds a deposit in the pool. Recover it with:\n  E2E_PK=${freshKey} bun scripts/e2e/sepolia.ts ragequit`);
   }
