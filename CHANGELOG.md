@@ -6,6 +6,7 @@ All notable changes to the Privacy Pools v2 web app are documented in this file.
 
 ### Added
 - Stellar viewing keys, transaction proofs, proof of origin and accounting exports, at parity with EVM (#134).
+- `?debugsafe=1` opens a one-step debug export for support, fixed to a level that holds no spending keys (#114).
 
 ### Changed
 - Redesigned pool navigation and transaction flows: balances, payment requests and history on My Pools, charts on Explore and Portfolio, per-position yield on Portfolio, and one action widget for Shield, Withdraw, Send and Request (#139).
