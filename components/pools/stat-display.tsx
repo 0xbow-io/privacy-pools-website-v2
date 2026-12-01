@@ -26,11 +26,11 @@ export function StatGrid({ items, columns, groupCounts = false }: { items: StatI
     ? <View key={item.label} aria-hidden className={compact ? "h-[44px] min-[640px]:h-[48px] min-[1024px]:h-[50px]" : "h-[50px] min-[640px]:h-[58px] min-[1024px]:h-[60px]"} />
     : <FinancialMetric key={item.label} compact={compact} label={item.label} value={item.value} detail={item.sub} detailLoading={item.subLoading} loading={item.loading} />;
   return <View testID="pool-stat-grid" ref={ref} onLayout={onLayout}>
-    {width < wideWidth ? <View className={`${CARD_CONTENT_INSET} gap-[12px] min-[640px]:gap-[20px] pb-[24px] pt-[16px]`}>
+    {width < wideWidth ? <View className={`${CARD_CONTENT_INSET} gap-[12px] min-[640px]:gap-[20px] ${groupCounts ? 'pb-[12px] min-[541px]:pb-[24px]' : 'pb-[24px]'} pt-[16px]`}>
       {groupCounts ? <>
         <CompactMetricGrid>{items.slice(0, 2).map(item => metric(item, true))}</CompactMetricGrid>
         <CompactMetricGrid columns={3}>{items.slice(2).map(item => metric(item, true))}</CompactMetricGrid>
-      </> : <CompactMetricGrid columns={width >= 480 ? 3 : 2}>
+      </> : <CompactMetricGrid columns={columns ?? (width >= 480 ? 3 : 2)} tight={columns === 3 && width < 480}>
         {items.map(item => metric(item, true))}
       </CompactMetricGrid>}
     </View> : <View className={`flex-row flex-wrap gap-x-[24px] gap-y-[24px] ${CARD_CONTENT_INSET} pb-[24px] pt-[16px]`}>

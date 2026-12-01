@@ -3,6 +3,8 @@ import { useMeasuredWidth } from '@/hooks/use-measured-width';
 import { isStablecoin, LOADING_FIGURE } from '@/services/token-format';
 import { PAGE_CONTENT_TOP_GAP } from '@/services/page-layout';
 import { CompactMetricGrid, FinancialMetric } from '@/components/ui/asset-ledger';
+import { yieldEarnedKey, yieldEarnedRow } from '@/services/yield-earned';
+import { cardYieldEarned } from '@/services/my-pools-display';
 import { PENDING_BALANCE_HINT } from '@/services/funds-state';
 import { SecondaryButton } from '@/components/ui/action-controls';
 import { useTabBarClearance } from '@/hooks/use-tab-bar-clearance';
@@ -118,7 +120,7 @@ export function PoolPageContent({ forcedPoolAsset }: { forcedPoolAsset?: string 
     action();
   };
 
-  const { data, isLoading: poolsLoading } = usePools();
+  const { data, yieldEarned, isLoading: poolsLoading } = usePools();
   const { assets: publicPools, isAssetsLoading: publicStatsLoading } = useGlobalStatistics();
   // Live USDC-per-ppUSDC: a share pool prints the USDC it is worth (Pat, 2026-09-05).
   const { rateFor } = useShareRates();
@@ -602,10 +604,13 @@ export function PoolPageContent({ forcedPoolAsset }: { forcedPoolAsset?: string 
   }
 
   const compactOverview = (splitLayout ? dataColumnWidth : width - 40) < 540;
+  const phoneYield = width <= 540 && poolYieldActive;
+  const earned = phoneYield && keysReady && routeTokenAddress
+    ? yieldEarnedRow(yieldEarned.get(yieldEarnedKey(poolChainId, routeTokenAddress)), displayTokenSymbol(currentPoolMetadata.symbol), userPoolBalance.totalNum > 0) : undefined;
   const OverviewMetrics = compactOverview ? CompactMetricGrid : View;
   const metricAlign = compactOverview ? 'start' : 'end';
   const activity = myActivityCells(myPoolActivity, isConnected || !!sessionAddress).map(({ label, value }) => (
-    <View key={label} className={compactOverview ? 'min-w-0' : 'min-w-[72px] flex-1'}><FinancialMetric compact align={metricAlign} label={label} value={value} loading={personalPoolLoading} /></View>
+    <View key={label} className={compactOverview ? 'min-w-0' : 'min-w-[72px] flex-1'}><FinancialMetric compact denseValue={phoneYield} align={phoneYield && label === "Transfers" ? "end" : metricAlign} label={label} value={value} loading={personalPoolLoading} /></View>
   ));
   return (
     <ExplorePanelProvider
@@ -665,22 +670,26 @@ export function PoolPageContent({ forcedPoolAsset }: { forcedPoolAsset?: string 
               style={{ overflow: 'visible' }}
             >
               <PoolPageHeader activePool={activePool} poolOptions={poolOptions} selectedChain={routeSelectorChain} />
-              <View className="px-[24px] pb-[20px]">
-              <OverviewMetrics className="flex-row flex-wrap items-start gap-x-[24px] gap-y-[16px]">
+              <View className="gap-[16px] px-[16px] min-[541px]:px-[24px] pb-[20px]">
+              <OverviewMetrics {...(phoneYield ? { columns: 3 as const, tight: true, tracks: 'balance' as const } : {})} className="flex-row flex-wrap items-start gap-x-[24px] gap-y-[16px]">
                 <View className={compactOverview ? 'min-w-0' : 'min-w-[160px]'} testID="pool-private-balance">
-                  <FinancialMetric compact label="My pool balance" value={userPoolBalance.activeView.text}
+                  <FinancialMetric compact denseValue={phoneYield} label="My pool balance" value={userPoolBalance.activeView.text}
                     loading={personalPoolLoading || userPoolBalance.activeView.loading}
                     detail={userPoolBalance.activeView.loading ? '…' : userPoolBalance.activeView.amount > 0 && userPoolBalance.activeView.usd <= 0 ? data.pricesLoading ? '…' : undefined : formatUsdBalance(userPoolBalance.activeView.usd)} />
                 </View>
                 {poolYieldActive && poolShareYield.loading && !poolShareYield.yield ? <FinancialMetric compact align={metricAlign} label="APY" value={null} loading /> : poolYieldActive && (poolShareYield.yield?.netApyPercent ?? YIELD_APY_PERCENT) != null &&
-                  <YieldMetric compact align={metricAlign} percent={(poolShareYield.yield?.netApyPercent ?? YIELD_APY_PERCENT)!} testID="pool-apy-chip" />}
+                  <YieldMetric compact denseValue={phoneYield} align={metricAlign} percent={(poolShareYield.yield?.netApyPercent ?? YIELD_APY_PERCENT)!} testID="pool-apy-chip" />}
+                {phoneYield && <FinancialMetric compact denseValue align="end" label="Yield earned" testID="pool-yield-earned"
+                  loading={personalPoolLoading || earned?.state === 'loading'} value={earned?.state === 'ok' ? earned.display.text : null}
+                  detail={earned?.state === 'ok' && userPoolBalance.price > 0 ? cardYieldEarned(earned, userPoolBalance.price) : undefined} />}
                 {userPoolBalance.pendingNum > 0 && <View className={compactOverview ? 'min-w-0' : 'min-w-[130px]'}>
                   <FinancialMetric compact align={metricAlign} label="Pending" hint={PENDING_BALANCE_HINT} value={userPoolBalance.pendingView.text}
                     loading={personalPoolLoading || userPoolBalance.pendingView.loading}
                     detail={userPoolBalance.pendingView.loading ? '…' : userPoolBalance.pendingView.amount > 0 && userPoolBalance.pendingView.usd <= 0 ? data.pricesLoading ? '…' : undefined : formatUsdBalance(userPoolBalance.pendingView.usd)} />
                 </View>}
-                {compactOverview ? activity : <View testID="pool-my-activity" accessibilityLabel="My activity" className="min-w-[216px] flex-1 flex-row flex-wrap gap-[20px]">{activity}</View>}
+                {!compactOverview && <View testID="pool-my-activity" accessibilityLabel="My activity" className="min-w-[216px] flex-1 flex-row flex-wrap gap-[20px]">{activity}</View>}
               </OverviewMetrics>
+              {compactOverview && <CompactMetricGrid columns={3} tight tracks={phoneYield ? 'balance' : 'equal'}>{activity}</CompactMetricGrid>}
               </View>
               {/* The pool exists and holds notes — only the way IN is not open
                   yet. Say so under the actions rather than leaving a dead

@@ -32,6 +32,7 @@ import { useShareYield } from '@/hooks/use-share-yield';
 import { formatApyPercent } from '@/services/share-yield';
 
 import { CARD_CONTENT_INSET, Card, CardTitle, CardCount } from '@/components/ui/card';
+import { COMPACT_PHONE_MAX_WIDTH } from '@/services/header-nav';
 import { BUTTON_HEIGHT } from '@/components/ui/action-card-styles';
 import { Skeleton, SkeletonGroup } from '@/components/ui/skeleton';
 import { useSupportedWalletConnection } from '@/hooks/use-supported-wallet-connection';
@@ -134,8 +135,8 @@ export function AllPositions({
   const { width, ref, onLayout } = useMeasuredWidth(Math.min(viewport.width - 40, PAGE_CONTENT_MAX_WIDTH));
   // Measure the actual card: the same ledger can appear inside a split page.
   const compact = width < 896;
-  // Below 440px the action gets its own line so the two metrics keep their width.
-  const narrow = width < 440;
+  // On phones the action shares the asset heading above the position figures.
+  const narrow = width < 440 || viewport.width <= COMPACT_PHONE_MAX_WIDTH;
   const { connectWallet } = useSupportedWalletConnection();
   const { selectChain } = useChainRouter();
   const router = useRouter();
@@ -159,7 +160,7 @@ export function AllPositions({
       className="z-[1]"
       // nw-keep(forwarded-style-contract): row menus must escape the shared card clip.
       style={{ overflow: 'visible' }}>
-      <View className={`flex-row items-center gap-[10px] ${CARD_CONTENT_INSET} pt-[20px] pb-[16px]`}>
+      <View className={`flex-row items-center gap-[10px] ${CARD_CONTENT_INSET} pt-[20px] pb-[2px] min-[541px]:pb-[16px]`}>
         <CardTitle>All positions</CardTitle>{loading && !hasPositions ? <Skeleton testID="positions-loading" width={20} height={20} accessibilityLabel="Loading position count" /> : locked && !hasPositions ? null : <CardCount>{positionsCount}</CardCount>}
       </View>
       {hasPositions ? <View className={`${CARD_CONTENT_INSET} pb-[16px]`}>
@@ -198,7 +199,7 @@ export function AllPositions({
             });
           };
           const earned = locked && !position.earnedText ? null : <View testID={position.earnedLoading ? "position-yield-earned-loading" : "position-yield-earned"}>
-            <AssetValue loadingLabel="Loading yield earned" align={compact ? 'left' : 'right'} quantity={position.earnedLoading ? '…' : position.earnedText ?? '—'} value={position.earnedLoading ? '…' : position.earnedUsd ?? '—'} />
+            <AssetValue loadingLabel="Loading yield earned" align={compact && !narrow ? 'left' : 'right'} quantity={position.earnedLoading ? '…' : position.earnedText ?? '—'} value={position.earnedLoading ? '…' : position.earnedUsd ?? '—'} />
           </View>;
           const actions = <PositionActions asset={position.poolName} chain={position.chainName} getActions={getActions} />;
           return <View key={position.id} className={`relative py-[10px] gap-[8px] min-[640px]:py-[12px] min-[640px]:gap-[12px] z-[1]`} testID="position-ledger-row">
@@ -209,18 +210,28 @@ export function AllPositions({
                   <AssetIdentity symbol={position.canonicalPoolSymbol ?? position.poolName} name={position.poolName} chain={position.chainName} chainId={position.chainId ?? 1} />
 
                 </View>
+                {narrow && actions}
                 {!compact && <>
                   <View className={POSITION_COLUMN}>{position.yield && <PositionApy position={position} />}</View>
                   <View className={POSITION_COLUMN}>{position.yield && earned}</View>
                 </>}
-                <View className={narrow ? 'min-w-0 max-w-[50%] items-end' : compact ? 'min-w-[110px] shrink grow items-end' : POSITION_COLUMN}>
+                {!narrow && <View className={compact ? 'min-w-[110px] shrink grow items-end' : POSITION_COLUMN}>
                   <AssetValue value={position.myValueUsd} quantity={position.myValueToken} />
-                </View>
+                </View>}
                 {!compact && <View className={POSITION_COLUMN}>{actions}</View>}
 
               </View>
             </View>
-            {compact && position.yield && <View pointerEvents="box-none" className="flex-row items-center gap-[12px]">
+            {narrow && <View className="flex-row flex-wrap items-start gap-[12px] min-[390px]:gap-[16px] min-[541px]:gap-[8px]">
+              <View className={width < 300 ? 'w-full' : 'min-w-0 flex-1'}>
+                <MetricStack label="Balance"><AssetValue align="left" value={position.myValueUsd} quantity={position.myValueToken} /></MetricStack>
+              </View>
+              {position.yield && <>
+                <View className="w-[48px] min-[541px]:w-auto min-[541px]:min-w-[44px] shrink-0"><MetricStack label="APY"><PositionApy position={position} /></MetricStack></View>
+                <View className="ml-auto w-[37%] min-w-[110px] min-[541px]:w-auto shrink-0"><MetricStack label="Yield earned" align="end">{earned}</MetricStack></View>
+              </>}
+            </View>}
+            {compact && !narrow && position.yield && <View pointerEvents="box-none" className="flex-row items-center gap-[12px]">
               <View className="min-w-0 flex-1">
                 <Pressable accessible={false} tabIndex={-1} onPress={openPool} className="absolute inset-0 rounded-control interaction-surface" />
                 <View pointerEvents="box-none" className="ledger-row-content">
@@ -230,9 +241,9 @@ export function AllPositions({
                   </CompactMetricGrid>
                 </View>
               </View>
-              {!narrow && actions}
+              {actions}
             </View>}
-            {compact && (narrow || !position.yield) && <View className="flex-row justify-end">{actions}</View>}
+            {compact && !narrow && !position.yield && <View className="flex-row justify-end">{actions}</View>}
           </View>;
         })}
         <PendingHoldings rows={pendingRows} testID="portfolio-pending-summary" />
@@ -241,7 +252,11 @@ export function AllPositions({
           <View className="h-[24px] justify-center"><Skeleton width={104} height={16} /></View>
           <View className={`justify-center ${BUTTON_HEIGHT}`}><Skeleton width={80} height={16} /></View>
         </SkeletonGroup>
-      ) : locked ? null : <View className={EMPTY_BODY}>
+      ) : locked ? (
+        <View className={`${CARD_CONTENT_INSET} py-[16px]`}>
+          <Text className="font-pp-sans text-[13px] leading-[20px] text-center text-text-secondary">Sign in to view your positions.</Text>
+        </View>
+      ) : <View className={EMPTY_BODY}>
         <Text className="font-pp-sans text-[16px] leading-[24px] text-center text-text-secondary">{EMPTY_STATE_COPY.assets}</Text>
         <ActionButton onPress={isConnected ? handleDeposit : handleConnectWallet}>{isConnected ? 'Shield assets' : 'Connect wallet'}</ActionButton>
       </View>}

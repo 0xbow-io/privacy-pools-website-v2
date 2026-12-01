@@ -158,9 +158,9 @@ function PortfolioBody({ signedOut, signInAction }: { signedOut: boolean; signIn
     [chainDisplayName, chainId, positions, liveApy.percent, signedOut],
   );
 
-  // Only a real yield position fills the tile.
+  // A fully discovered, empty account also has a known zero.
   const hasRealYield = positions.some((p) => p.isYield);
-  const yieldEarnedTile = portfolioLoading || hasRealYield ? yieldEarnedDisplay : null;
+  const yieldEarnedTile = portfolioLoading || hasRealYield || !hasPositions ? yieldEarnedDisplay : null;
   const { isLoading: poolsLoading, data: pools } = usePools();
   const allocationLoading = portfolioAssets.length === 0 && (poolsLoading || portfolioLoading || refreshingHoldings
     || (pools.hasStoredPortfolioNotes && pools.pricesLoading)
@@ -212,7 +212,7 @@ function PortfolioBody({ signedOut, signInAction }: { signedOut: boolean; signIn
             yieldEarnedUsd={yieldEarnedTile?.text ?? priorEarned ?? null}
             yieldEarnedLoading={yieldEarnedTile?.loading === true && !priorEarned}
             breakdownLoading={allocationLoading && !assets.length}
-            assetsLabel={signedOut ? 'Sync required' : hasPositions ? 'Allocation unavailable' : 'No assets yet'}
+            assetsLabel={hasPositions ? 'Allocation unavailable' : 'No assets yet'}
             hasData={assets.length > 0}
             assets={assets}
           />
