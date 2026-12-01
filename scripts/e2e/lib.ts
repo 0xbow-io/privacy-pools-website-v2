@@ -20,7 +20,7 @@ import { sepolia } from 'viem/chains';
 import { mnemonicToAccount, privateKeyToAccount, type PrivateKeyAccount } from 'viem/accounts';
 import { installEvmWallet } from './evm-wallet';
 import { waitForApproval } from './approval-wait';
-import { FIXTURE_NOTE_ETH, PAYMENT_FEE_RESERVE_ETH } from './funding';
+import { envValue, FIXTURE_NOTE_ETH, PAYMENT_FEE_RESERVE_ETH } from './funding';
 import { installUnlockGateHandler, unlockIfPrompted } from './unlock-gate';
 export { unlockIfPrompted } from './unlock-gate';
 import { installShareNameGuard, type ShareNameGuard } from './share-name-guard';
@@ -766,8 +766,31 @@ export async function accountNotes(page: Page, address: string) {
   }, address.toLowerCase());
 }
 
+/**
+ * The detail is built from the public feed, so a reload before the ASP lists the
+ * transaction waits two minutes for the feed's next refresh. The ASP takes 3–18 s.
+ */
+async function waitForAspTransaction(hash: string, timeoutMs = 90_000): Promise<void> {
+  const asp = (envValue('EXPO_PUBLIC_ASP_URL') ?? 'https://api-dev.0xbow.io').replace(/\/$/, '');
+  const want = hash.toLowerCase();
+  const started = Date.now();
+  while (Date.now() - started < timeoutMs) {
+    try {
+      const res = await fetch(`${asp}/global/public/events?chainId=${sepolia.id}&page=1&perPage=100&includeRagequit=true`);
+      const json = res.ok ? await res.json() as { events?: { txHash?: string }[] } : {};
+      if (json.events?.some((e) => e.txHash?.toLowerCase() === want)) {
+        console.log(`  the ASP lists ${hash.slice(0, 10)}… after ${Math.round((Date.now() - started) / 1000)}s`);
+        return;
+      }
+    } catch { /* The detail below still has its own wait. */ }
+    await sleep(3000);
+  }
+  console.log(`  the ASP did not list ${hash.slice(0, 10)}… within ${timeoutMs / 1000}s; opening the detail anyway`);
+}
+
 /** Reloaded activity needs an explicit signing session before reconstruction. */
 export async function openTransactionDetail(page: Page, hash: string) {
+  await waitForAspTransaction(hash);
   await page.goto(`${BASE}/chains/sepolia/eth`, { waitUntil: 'domcontentloaded' });
   await sleep(9000);
   await unlockIfPrompted(page);
