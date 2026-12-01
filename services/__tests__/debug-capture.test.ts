@@ -70,7 +70,7 @@ describe('capture hardening', () => {
       const g = { console: { log: () => {}, info: () => {}, debug: () => {}, warn: () => {}, error: () => {} }, fetch: async () => new Response('ok') } as unknown as typeof globalThis;
       return { g };
     })();
-    const entries: Array<{ message: string; data?: unknown }> = [];
+    const entries: { message: string; data?: unknown }[] = [];
     const off = installDebugCapture((_l, _t, message, data) => entries.push({ message, data }), g);
     g.console.log({ a: 1 });
     expect(entries.at(-1)).toEqual({ message: '(object)', data: '[{"a":1}]' });

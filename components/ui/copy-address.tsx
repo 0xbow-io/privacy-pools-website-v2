@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { AppIcon } from '@/components/ui/app-icon';
+import { createElement, useCallback, useEffect, useRef, useState } from 'react';
 import { Linking, Platform, Text } from 'react-native';
-import Ionicons from '@expo/vector-icons/Ionicons';
 import { Colors } from '@/constants/theme';
 import { useTheme } from '@/components/theme-provider';
 import { useToast } from '@/components/toast-provider';
@@ -10,7 +10,7 @@ import { useToast } from '@/components/toast-provider';
  * value, flashes a check for a moment. Implemented as a nested <Text> (not a
  * Pressable) so it can sit inline INSIDE other Text runs — "Deposit to:
  * 0x12…34 ⧉ (account key)" — as well as in ordinary rows; RN allows onPress
- * on nested Text on every platform.
+ * on nested Text; the SVG has explicit dimensions for its inline attachment.
  */
 export function CopyIconButton({
   value,
@@ -70,16 +70,21 @@ export function CopyIconButton({
       {leading}
       <Text
         onPress={copy}
+        className="interaction-feedback rounded-control"
         accessibilityRole="button"
         accessibilityLabel={copied ? 'Copied' : 'Copy address'}
         // nw-keep(measured-or-inset): see the outer Text.
         style={lineHeight}
       >
-        <Ionicons
-          name={copied ? 'checkmark' : 'copy-outline'}
-          size={size}
-          color={copied ? colors.success : (color ?? colors.textSecondary)}
-        />
+        {Platform.OS === 'web' ? createElement('span', {
+          className: `copy-feedback ${copied ? 'copy-feedback-confirmed' : ''}`,
+          'aria-hidden': true,
+          // nw-keep(platform-css): inline grid overlays two SVGs without changing text layout.
+          style: { display: 'inline-grid', width: size, height: size, verticalAlign: 'middle' },
+        },
+          createElement('span', { className: 'copy-feedback-original' }, <AppIcon name="copy" size={size} color={color ?? colors.textSecondary} />),
+          createElement('span', { className: 'copy-feedback-check' }, <AppIcon name="check" size={size} color={colors.success} />),
+        ) : <AppIcon name={copied ? 'check' : 'copy'} size={size} color={copied ? colors.success : (color ?? colors.textSecondary)} />}
       </Text>
     </Text>
   );

@@ -19,12 +19,12 @@ describe('formatShortDate', () => {
   });
 
   test('marks a missing time instead of printing 1970', () => {
-    expect(formatShortDate(0, now)).toBe('—');
-    expect(formatShortDate(Number.NaN, now)).toBe('—');
+    expect(formatShortDate(0, now)).toBe('Unknown date');
+    expect(formatShortDate(Number.NaN, now)).toBe('Unknown date');
   });
 
   test('marks a timestamp past the Date range as missing', () => {
-    expect(formatShortDate(1e20, now)).toBe('—');
+    expect(formatShortDate(1e20, now)).toBe('Unknown date');
   });
 });
 

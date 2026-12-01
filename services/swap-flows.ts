@@ -1,3 +1,5 @@
+import { loadSdkCore } from '@/services/crypto-runtime';
+import { formatUsdPrecise } from './format-fiat';
 // Swaps SDK flows 1, 3 and the cross-chain bridge poll, per
 // swaps_sdk_integration_guide_for_ui.md.
 //
@@ -306,7 +308,7 @@ export function normalizeUsd(value: string | undefined | null): string | null {
   if (!trimmed) return null;
   const numeric = Number(trimmed.replace(/[$,]/g, ''));
   if (!Number.isFinite(numeric) || numeric <= 0) return null;
-  return `$${numeric.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  return formatUsdPrecise(numeric);
 }
 
 /** Decimal string for a base-unit hex/bigint amount, trailing zeros trimmed. */
@@ -1815,7 +1817,7 @@ async function buildRedeposit(
   if (!target) {
     return session.prepareDeposit({ tokenId: outputToken, value: estimate.noteValue });
   }
-  const { prepareYieldSwapDeposit, CROSS_CHAIN_DEPOSIT_RATE_HEADROOM_PPM } = await import('@privacy-pools-v2/sdk');
+  const { prepareYieldSwapDeposit, CROSS_CHAIN_DEPOSIT_RATE_HEADROOM_PPM } = await loadSdkCore();
   // One structural cast at the SDK boundary, like the other opaque SDK values
   // in this file: the namespace object comes from the session that owns it.
   // Keep the bridge estimate's rate reserve. The same-chain default can spend
@@ -1938,12 +1940,6 @@ async function runReshieldOnce(
      * reviewed figure would just have been decoration.
      */
     minNoteValueWei?: bigint;
-    /**
-     * Runs on the FRESH estimate's note value before proving (launch deposit
-     * cap: the reshield redeposits the swap output as a new note, so it is a
-     * deposit for the ASP's purposes). Throw to abort; nothing is signed yet.
-     */
-    assertNoteValue?: (noteValueWei: bigint) => Promise<void> | void;
     /** Checked immediately before the relayer submission — the estimate/proof
      *  work above can outlive the caller's modal session (codex). */
     shouldContinue?: () => boolean;
@@ -1952,7 +1948,7 @@ async function runReshieldOnce(
     inputUnits?: { decimals: number; symbol: string };
     /**
      * Reshield-and-transfer: the new note is FOR this account, not the caller.
-     * Everything else (estimate guards, consent floor, cap, proof, quote check,
+     * Everything else (estimate guards, consent floor, proof, quote check,
      * receipt check) is the same code as a reshield of your own, which is the
      * point: one copy of the gates. The differences are the four SDK calls, and
      * that no output note is returned to store, because the sender must never
@@ -2020,7 +2016,6 @@ async function runReshieldOnce(
       'The rate moved against you since you reviewed. Nothing was signed or spent. Review again for current numbers.',
     );
   }
-  if (params.assertNoteValue) await params.assertNoteValue(hexToBigInt(estimate.noteValue));
 
   params.onStep?.('proving');
   assertIntentDepositTarget(params.outputToken, params.chainId);
@@ -2354,12 +2349,6 @@ export async function runReshieldCrosschain(
     /** The note value the user reviewed; a worse route must not execute silently. */
     minNoteValueWei?: bigint;
 
-    /**
-     * Runs on the FRESH estimate's note value before proving (launch deposit
-     * cap: the reshield redeposits the swap output as a new note, so it is a
-     * deposit for the ASP's purposes). Throw to abort; nothing is signed yet.
-     */
-    assertNoteValue?: (noteValueWei: bigint) => Promise<void> | void;
     /** Output units + destination name for the too-small-note refusal message. */
     outputUnits?: { symbol: string; decimals: number };
     destinationName?: string;
@@ -2435,7 +2424,7 @@ export async function runReshieldCrosschain(
   // moves, a share's rate accrues between two reads, LiFi answers 422. Each is
   // thrown before anything is signed, so the answer is to size again from a
   // fresh estimate and a fresh proof, not to fail. Bounded, and the consent
-  // floor and the cap below are asked again on every pass.
+  // floor below is checked again on every pass.
   const denyExchanges = [...CROSS_CHAIN_DENY_EXCHANGES];
   let estimate!: ReshieldCrosschainEstimateLike;
   let depositResult!: Awaited<ReturnType<typeof buildRedeposit>>;
@@ -2491,7 +2480,6 @@ export async function runReshieldCrosschain(
           'The rate moved against you since you reviewed. Nothing was signed or spent. Review again for current numbers.',
         );
       }
-      if (params.assertNoteValue) await params.assertNoteValue(hexToBigInt(estimate.noteValue));
 
       // The proof belongs to the DESTINATION chain's Entrypoint — that is the whole
       // reason this flow takes two sessions.

@@ -22,8 +22,6 @@ import {
   parseWithMaps,
 } from '@/services/sdk-storage';
 
-export { allowPaymentRequestWrites };
-
 import {
   type BackupFileTarget,
   type PickerHost,
@@ -32,6 +30,8 @@ import {
   saveWithProof,
   writeBackupFileTarget,
 } from '@/services/backup-file-proof';
+
+export { allowPaymentRequestWrites };
 
 function pickerHost(): PickerHost {
   return Platform.OS === 'web' && typeof window !== 'undefined' ? (window as PickerHost) : undefined;

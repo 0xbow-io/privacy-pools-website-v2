@@ -1,3 +1,5 @@
+import { join } from 'node:path';
+import { readFileSync } from 'node:fs';
 import { describe, expect, mock, test } from 'bun:test';
 
 // DEV-574 / DEV-575 / DEV-517: one row per user action, labelled by what
@@ -202,7 +204,7 @@ describe('DEV-574: account setup spends are named for what they were', () => {
 describe('DEV-575: the label table, one row shape each', () => {
   // [row fields, label, visual base type]. docs/activity-labels.md is the
   // human copy of this table.
-  const table: Array<[Record<string, unknown>, string, string]> = [
+  const table: [Record<string, unknown>, string, string][] = [
     [{ type: 'Deposit' }, 'Deposit', 'Deposit'],
     [{ type: 'Deposit', authored: true }, 'Deposit to recipient', 'Withdrawal'],
     [{ type: 'Deposit', swappedFrom: {} }, 'Deposit via swap', 'Deposit'],
@@ -229,12 +231,12 @@ describe('DEV-575: the label table, one row shape each', () => {
 
   test('every new label has its own glyph', () => {
     for (const label of ['Transfer In & registration', 'Gas for viewing key', 'Account setup', 'Sent to another account']) {
-      expect(transactionTypeGlyph(label, transactionBaseType(label))).not.toBe('ellipse-outline');
+      expect(transactionTypeGlyph(label, transactionBaseType(label))).not.toBe('circle');
     }
   });
 
   test('the doc carries every label of the table', () => {
-    const doc = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', '..', 'docs', 'activity-labels.md'), 'utf8') as string;
+    const doc = readFileSync(join(__dirname, '..', '..', 'docs', 'activity-labels.md'), 'utf8') as string;
     for (const [, label] of table) expect(doc).toContain(`| ${label} |`);
   });
 });
@@ -349,7 +351,7 @@ describe('DEV-517: the Relayer fee row in View details', () => {
   });
 
   test('the fee is stored at submit time on the claim and setup paths', () => {
-    const read = (rel: string) => require('node:fs').readFileSync(require('node:path').join(__dirname, '..', '..', rel), 'utf8') as string;
+    const read = (rel: string) => readFileSync(join(__dirname, '..', '..', rel), 'utf8') as string;
     const importHook = read('hooks/use-note-import.ts');
     expect(importHook).toContain("kind: 'claim'");
     expect(importHook).toContain('recordClaimInputs(');
@@ -361,7 +363,7 @@ describe('DEV-517: the Relayer fee row in View details', () => {
 });
 
 describe('review of #288', () => {
-  const read = (rel: string) => require('node:fs').readFileSync(require('node:path').join(__dirname, '..', '..', rel), 'utf8') as string;
+  const read = (rel: string) => readFileSync(join(__dirname, '..', '..', rel), 'utf8') as string;
 
   test('a claim records its inputs only after its relay succeeded, so a failed claim leaves no record', () => {
     const src = read('hooks/use-note-import.ts');
@@ -418,7 +420,7 @@ describe('cubic review of #288', () => {
   });
 
   test('a phone keeps the claim record small enough for SecureStore', () => {
-    const src = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'claim-records-store.ts'), 'utf8') as string;
+    const src = readFileSync(join(__dirname, '..', 'claim-records-store.ts'), 'utf8') as string;
     expect(src).toContain('next.slice(-NATIVE_MAX_RECORDS)');
     const twelve = upsertClaimRecords([], { chainId: 11155111, commitments: Array.from({ length: 12 }, (_, i) => H(i + 1)), withRegistration: false, now: 1_760_000_000_000 });
     expect(JSON.stringify(twelve).length).toBeLessThan(2048);

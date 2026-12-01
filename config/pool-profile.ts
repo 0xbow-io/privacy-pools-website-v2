@@ -12,7 +12,7 @@ import { INTERNAL_TOOLS_ENABLED } from '@/config/internal-tools';
  * fromBlock from the feed). Resolved ONCE at module load — config/env.ts and
  * config/relayer.ts bake the selected addresses into their exported
  * constants — so switching applies via a reload, the same pattern as the
- * design-variant switcher. No selection stored = the build's default
+ * environment switcher. No selection stored = the build's default
  * (current) pool. Native always uses the default.
  *
  * Data the feed does NOT carry (keystore address, relayer processor era) is

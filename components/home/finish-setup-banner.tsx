@@ -1,6 +1,8 @@
-import React, { useEffect, useRef } from 'react';
+import { NoticeSurface } from '@/components/ui/notice-surface';
+import { COMPACT_INK_BUTTON } from '@/components/ui/action-card-styles';
+import { AppIcon } from '@/components/ui/app-icon';
+import React, { useEffect, useRef, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
-import Ionicons from '@expo/vector-icons/Ionicons';
 
 import { useTheme } from '@/components/theme-provider';
 import { Colors } from '@/constants/theme';
@@ -36,11 +38,11 @@ export function FinishSetupBanner() {
   const target = chains[0];
 
   const identityKey = `${sessionAddress?.toLowerCase() ?? ''}:${activeChainId}`;
-  const firstSeen = useRef<{ key: string; state: string } | null>(null);
-  if (activeState !== 'unknown' && firstSeen.current?.key !== identityKey) {
-    firstSeen.current = { key: identityKey, state: activeState };
+  const [firstSeen, setFirstSeen] = useState<{ key: string; state: string } | null>(null);
+  if (activeState !== 'unknown' && firstSeen?.key !== identityKey) {
+    setFirstSeen({ key: identityKey, state: activeState });
   }
-  const arrivedPartial = firstSeen.current?.key === identityKey && firstSeen.current.state === 'partial';
+  const arrivedPartial = firstSeen?.key === identityKey && firstSeen.state === 'partial';
 
   const autoOpenedFor = useRef<string | null>(null);
   useEffect(() => {
@@ -54,13 +56,13 @@ export function FinishSetupBanner() {
   const names = chains.map((id) => getChainConfig(id)?.displayName ?? `chain ${id}`);
 
   return (
-    <View
+    <NoticeSurface
       testID="finish-setup-banner"
       accessibilityRole="alert"
-      className="flex-row items-center gap-[10px] rounded-inner border border-warning bg-warning-bg px-[12px] py-[10px]"
+      tone="warning" inset className="flex-row items-center gap-[10px] px-[12px] py-[10px]"
     >
-      {/* nw-keep(data-color): warning glyph color is a theme token into the @expo/vector-icons sink (no className path) */}
-      <Ionicons name="alert-circle-outline" size={16} color={colors.warning} />
+      {/* nw-keep(data-color): warning glyph color is a theme token into the AppIcon sink (no className path) */}
+      <AppIcon name="alert-circle" size={16} color={colors.warning} />
       <View className="min-w-0 flex-1 gap-[2px]">
         <Text className="font-pp-regular text-[12px] leading-[17px] text-text">{FINISH_SETUP_BANNER}</Text>
         {chains.length > 1 ? (
@@ -70,7 +72,7 @@ export function FinishSetupBanner() {
         ) : null}
       </View>
       <Pressable
-        className="rounded-control bg-button-primary px-[14px] py-[6px]"
+        className={COMPACT_INK_BUTTON}
         accessibilityRole="button"
         accessibilityLabel={`Finish setup on ${names[0]}`}
         testID="finish-setup-banner-cta"
@@ -78,6 +80,6 @@ export function FinishSetupBanner() {
       >
         <Text className="font-pp-semi-bold text-[12px] text-button-primary-text">{FINISH_SETUP_PRIMARY}</Text>
       </Pressable>
-    </View>
+    </NoticeSurface>
   );
 }

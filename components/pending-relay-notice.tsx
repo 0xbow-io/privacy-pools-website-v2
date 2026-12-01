@@ -1,3 +1,4 @@
+import { NoticeSurface } from '@/components/ui/notice-surface';
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { Platform, Pressable, Text, View } from 'react-native';
 import { getChainConfig } from '@/config/chains';
@@ -97,7 +98,7 @@ export function PendingRelayNotice({ chainId, owner }: { chainId: number; owner:
         const slow = ageMs >= SLOW_AFTER_MS;
         const overridable = canOverride(record, now);
         return (
-          <View key={record.id} className="w-full border rounded-control p-[12px] gap-[8px] border-warning bg-warning-bg">
+          <NoticeSurface key={record.id} tone="warning" className="w-full p-[12px] gap-[8px]">
             <Text className="text-[13px] leading-[19px] font-pp-bold text-warning">
               A {label} is still pending ({minutes} min)
             </Text>
@@ -115,14 +116,14 @@ export function PendingRelayNotice({ chainId, owner }: { chainId: number; owner:
             )}
             <View className="flex-row flex-wrap gap-[8px]">
               <Pressable
-                className="border rounded-control px-[12px] py-[6px] border-warning"
+                className="interaction-feedback border rounded-control px-[12px] py-[6px] border-warning"
                 onPress={() => { void copyReport(record); }}
               >
                 <Text className="text-[12px] font-pp-medium text-warning">Copy report details</Text>
               </Pressable>
               {overridable && (
                 <Pressable
-                  className="border rounded-control px-[12px] py-[6px] border-warning"
+                  className="interaction-feedback border rounded-control px-[12px] py-[6px] border-warning"
                   onPress={() => overridePendingRelay(record.id)}
                 >
                   <Text className="text-[12px] font-pp-medium text-warning">Send anyway</Text>
@@ -135,7 +136,7 @@ export function PendingRelayNotice({ chainId, owner }: { chainId: number; owner:
                 and nothing is spent twice.
               </Text>
             )}
-          </View>
+          </NoticeSurface>
         );
       })}
     </View>

@@ -55,7 +55,7 @@ export type PaymentRequestPayloadV3 = {
   version: 1;
   chainId: number;
   /**
-   * OPTIONAL, and absent from every unsigned share link since 2026-08-31.
+   * Optional. Shared only by explicit choice or when required to verify a signature.
    *
    * The SDK's public PaymentRequest deliberately has no recipient address:
    * fulfilment needs only noteAddressHashes, paymentPubKey and tag, and the
@@ -63,10 +63,8 @@ export type PaymentRequestPayloadV3 = {
    * noteSecret), which a payer cannot invert. ppv2's own envelope was adding
    * it back and undoing that, so the sanitizer now strips it.
    *
-   * It survives in exactly one case: a SIGNED request, where it is a field of
-   * the EIP-712 message and the payer needs it to verify. Signing identifies
-   * the seller anyway (the signature reveals the signer), so a signed request
-   * is a deliberate opt-out of blindness rather than a leak.
+   * Address-bearing SDK requests use the JSON envelope. The compact unsigned
+   * encoding contains only the fields needed to fulfill a blind request.
    */
   recipientAddress?: Address;
   paymentId: Hex;
@@ -946,6 +944,7 @@ export function parsePaymentRequestPayload(raw: string): PaymentRequestPayload {
 
   const normalized = {
     ...base,
+    createdAt: typeof base.createdAt === 'string' ? base.createdAt : '',
     recipientAddress: (base.recipientAddress as string).toLowerCase() as Hex,
     tokenId: (base.tokenId as string).toLowerCase() as Hex,
   };
@@ -999,7 +998,7 @@ export const SHARED_NOTE_SECRET_PLACEHOLDER: Secret = `0x${'00'.repeat(32)}` as 
  * links), the signature no longer matches the sanitized bytes, so it is
  * dropped rather than shipping the secrets to keep it verifiable.
  */
-export function sanitizePaymentRequestPayloadForSharing(payload: PaymentRequestPayload): PaymentRequestPayload {
+export function sanitizePaymentRequestPayloadForSharing(payload: PaymentRequestPayload, { includeWalletAddress = false } = {}): PaymentRequestPayload {
   if (payload.kind !== 'ppv2-sdk-payment-request') return payload;
   const { paymentPrivKey: _omitted, recipientAddress, ...rest } = payload;
   const secretsChanged = payload.noteSecretsMap.some(([, secret]) => secret !== SHARED_NOTE_SECRET_PLACEHOLDER);
@@ -1010,10 +1009,8 @@ export function sanitizePaymentRequestPayloadForSharing(payload: PaymentRequestP
   const signature = secretsChanged ? undefined : rest.signature;
   // recipientAddress is a field of the EIP-712 message, so a request that
   // KEEPS its signature has to keep the address or the payer cannot verify.
-  // Everything else drops it: the SDK's public request has no such field,
-  // fulfilment never reads one, and leaving it in undid the blindness the
-  // note-address hashes were built to give (2026-08-31).
-  const keepAddress = !!signature && recipientAddress !== undefined;
+  // The stored owner is private unless the creator explicitly includes it.
+  const keepAddress = (includeWalletAddress || !!signature) && recipientAddress !== undefined;
   // Idempotence by IDENTITY: an already-clean payload comes back as the same
   // reference, which callers rely on. Only rebuild when something must change.
   const mustDropAddress = recipientAddress !== undefined && !keepAddress;
@@ -1028,18 +1025,41 @@ export function sanitizePaymentRequestPayloadForSharing(payload: PaymentRequestP
   };
 }
 
-export function encodePaymentRequestPayloadForUrl(payload: PaymentRequestPayload): string {
+// Address-bearing and signed links use JSON. Pick wire fields explicitly:
+// a local SDK record can carry tracking metadata beyond its TypeScript type.
+function encodePublicRequestJson(payload: PaymentRequestPayloadV2 | PaymentRequestPayloadV3): string {
+  const { signature } = payload;
+  const publicFields = {
+    chainId: payload.chainId,
+    recipientAddress: payload.recipientAddress,
+    tokenId: payload.tokenId,
+    amount: payload.amount,
+    createdAt: payload.createdAt,
+    signature: signature && {
+      signer: signature.signer, signature: signature.signature,
+      signedAt: signature.signedAt, sellerName: signature.sellerName,
+    },
+  };
+  const fields = payload.kind === 'ppv2-sdk-payment-request'
+    ? { paymentId: payload.paymentId, tag: payload.tag, paymentPubKey: payload.paymentPubKey,
+        noteSecretsMap: payload.noteSecretsMap.map(([hash]) => [hash, SHARED_NOTE_SECRET_PLACEHOLDER]),
+        expiresAt: payload.expiresAt }
+    : { requestId: payload.requestId, recipientViewingPubKey: payload.recipientViewingPubKey };
+  return toBase64Url(JSON.stringify({ kind: payload.kind, version: payload.version, ...publicFields, ...fields }));
+}
+
+export function encodePaymentRequestPayloadForUrl(payload: PaymentRequestPayload, { includeWalletAddress = false } = {}): string {
   if (payload.kind === 'ppv2-sdk-payment-request') {
     // Choke point: no matter what a caller passes, the encoded link carries
     // neither the per-request private key nor any recipient noteSecret.
-    const shareable = sanitizePaymentRequestPayloadForSharing(payload) as PaymentRequestPayloadV3;
-    if (shareable.signature) {
-      return toBase64Url(JSON.stringify(shareable));
+    const shareable = sanitizePaymentRequestPayloadForSharing(payload, { includeWalletAddress }) as PaymentRequestPayloadV3;
+    if (shareable.signature || shareable.recipientAddress) {
+      return encodePublicRequestJson(shareable);
     }
     return bytesToBase64Url(packPaymentRequestV3(shareable));
   }
   if (payload.version === 2 && payload.signature) {
-    return toBase64Url(JSON.stringify(payload));
+    return encodePublicRequestJson(payload);
   }
   return bytesToBase64Url(packPaymentRequest(payload));
 }

@@ -135,7 +135,7 @@ test('production Send and Withdraw gates reach live quotes when cached pricing i
       altScale: 10000000, altSymbol: 'XLM', WITHDRAW_MAX_INPUTS: 5 })).toBeNull();
     const transferCapacity = transfer('transferCapacity', { ...shared, stellarActiveNotes: notes, suiMaxLineageTotal: 0n });
     expect(transferCapacity).toBe(32000000n);
-    expect(transfer('amountError', { amount: '1', enteredAmount: 1, enteredAmountWei: 10000000n,
+    expect(transfer('amountError', { notesPending: false, amount: '1', enteredAmount: 1, enteredAmountWei: 10000000n,
       isStellar: true, stellarConnected: true, stellarLocked: false, isSui: true,
       suiActiveTotal: 32000000n, suiMaxLineageTotal: 0n, transferCapacity })).toBeNull();
   }

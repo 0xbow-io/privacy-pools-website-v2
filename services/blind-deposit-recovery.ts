@@ -19,11 +19,9 @@
  * for a deposit it made, even though the request names nothing. The optional
  * `txHash` narrowing happens client-side over what is held.
  *
- * THIN BY DESIGN. Every decision lives in the pure module and its tests; this
- * file only reaches the SDK runtime, which pulls in React Native and so cannot
- * be exercised under bun. Keep it that way.
+ * The caller supplies the crypto service from its committed session runtime.
+ * Rendering history therefore loads neither the SDK nor proving libraries.
  */
-import { createCryptoService } from '@/services/sdk-setup';
 import { decryptBlindDepositBackup, type BackupCryptoLike, type HexString } from '@/services/blind-deposit-backup';
 import { allNoteCiphertexts, noteCiphertextsFor } from '@/services/note-ciphertexts';
 import { loadPoolEventSnapshot } from '@/services/snapshot-source';
@@ -50,7 +48,7 @@ export async function recoverBlindDepositClaims(input: {
   viewingPrivateKey: string;
   /** Narrow to one deposit, client-side. Omit to recover every backup. */
   txHash?: string | null;
-}): Promise<RecoveredBlindClaim[]> {
+}, crypto: BackupCryptoLike): Promise<RecoveredBlindClaim[]> {
   // Reading the held snapshot records its Note section; a read never fetches.
   let loadError: unknown = null;
   try {
@@ -65,7 +63,6 @@ export async function recoverBlindDepositClaims(input: {
   // Nothing held and the snapshot unreadable: say so rather than "no backup".
   if (events.length === 0 && loadError) throw loadError;
 
-  const crypto = createCryptoService() as unknown as BackupCryptoLike;
   const out: RecoveredBlindClaim[] = [];
   for (const event of events) {
     const payload = decryptBlindDepositBackup({

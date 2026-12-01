@@ -1,3 +1,4 @@
+import { NO_SWAP_ROUTE } from '../services/widget-chain-lists';
 // Intent conversions use the configured chain and final-leg capabilities.
 //
 // THE SURFACE SHIPS DARK. EXPO_PUBLIC_INTENT_LOCKDOWN defaults to locked since
@@ -602,13 +603,13 @@ export function swapChainUnavailableReason(
   sourceChainId?: number,
 ): string | undefined {
   if (!buildServesChain(chainId)) return undefined;
-  if (!lifiServesChain(chainId)) return 'No swap route yet';
+  if (!lifiServesChain(chainId)) return NO_SWAP_ROUTE;
   if (role === 'source') {
-    return getSwapProcessorAddress(chainId) && intentSwapsEnabledForChain(chainId) ? undefined : 'No swaps yet';
+    return getSwapProcessorAddress(chainId) && intentSwapsEnabledForChain(chainId) ? undefined : NO_SWAP_ROUTE;
   }
-  if (!destinationCallsSupported(chainId)) return 'Swaps cannot land here yet';
+  if (!destinationCallsSupported(chainId)) return NO_SWAP_ROUTE;
   if (sourceChainId !== undefined && sourceChainId !== chainId && !crossChainReshieldSupported(sourceChainId, chainId)) {
-    return 'No route from this chain yet';
+    return NO_SWAP_ROUTE;
   }
   return undefined;
 }

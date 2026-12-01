@@ -1,23 +1,20 @@
+import { useTheme } from '@/components/theme-provider';
+import { WalletChoice } from '@/components/ui/wallet-choice';
 /** Varial inside the existing wallet picker, with local branding. */
 import React, { useEffect, useRef, useState } from 'react';
-import { Image, Linking, Platform, Pressable, Text, View } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import { Linking, Platform } from 'react-native';
 
 import { useStellarWallet } from '@/components/stellar-wallet-provider';
 import { useDebug } from '@/components/debug-provider';
 import { isChainSelectable, STELLAR_TESTNET_ID, supportedChainIds } from '@/config/chains';
 import { useChainRouter } from '@/hooks/use-chain-router';
-import { ChainLogo } from '@/components/ui/chain-logo';
-import { Colors } from '@/constants/theme';
-import { useTheme } from '@/components/theme-provider';
 
-export function StellarWalletOption({ className, onConnected }: { className: string; onConnected?: () => void }) {
+export function StellarWalletOption({ onConnected }: { onConnected?: () => void }) {
+  const { colorScheme } = useTheme();
   const { isDebugEnabled } = useDebug();
   const enabled = supportedChainIds.includes(STELLAR_TESTNET_ID) && isChainSelectable(STELLAR_TESTNET_ID, isDebugEnabled);
   const wallet = useStellarWallet();
   const { selectChain } = useChainRouter();
-  const { colorScheme } = useTheme();
-  const colors = Colors[colorScheme];
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const { cancelConnect, isDevBurner } = wallet;
@@ -61,40 +58,10 @@ export function StellarWalletOption({ className, onConnected }: { className: str
   };
 
   return (
-    <Pressable
-      onPress={() => { void onPress(); }}
-      disabled={pending || wallet.status === 'connecting'}
-      accessibilityRole="button"
-      accessibilityState={{ disabled: pending || wallet.status === 'connecting', busy: pending }}
-      className={`${className} ${pending ? 'opacity-50' : 'opacity-100'}`}
-    >
-      <View className="h-[36px] w-[36px] items-center justify-center overflow-hidden rounded-[10px] bg-card-background">
-        {!isDevBurner ? (
-          <Image
-            source={colorScheme === 'dark'
-              ? require('@/assets/images/wallets/varial-dark.png')
-              : require('@/assets/images/wallets/varial.png')}
-            // nw-keep(third-party-style-api): React Native Web Image's intrinsic 128px size overrides class dimensions; explicit style prevents clipping.
-            style={{ width: 28, height: 28 }}
-            resizeMode="contain"
-            accessibilityElementsHidden
-          />
-        ) : <ChainLogo chain="stellar-testnet" size={24} />}
-      </View>
-      <View className="min-w-0 flex-1 gap-[2px]">
-        <Text className="font-pp-medium text-[14px] text-text" numberOfLines={1}>{wallet.isDevBurner ? 'Stellar test key' : 'Varial'}</Text>
-        <Text className="font-pp-regular text-[12px] text-text-secondary" numberOfLines={1}>
-          {pending ? 'Connecting…' : isDevBurner ? 'Stellar Testnet' : available === false ? 'Get Varial for Stellar Testnet' : 'Browser extension · Stellar Testnet'}
-        </Text>
-        {error ? <Text className="font-pp-regular text-[12px] text-[#E11D48]">{error}</Text> : null}
-      </View>
-      {available === true && !isDevBurner && !pending && wallet.status !== 'connecting' && (
-        <View className="rounded-control bg-background-secondary px-[7px] py-[4px]">
-          <Text className="font-pp-medium text-[10px] text-text-secondary">Installed</Text>
-        </View>
-      )}
-      {/* nw-keep(data-color): glyph color is a theme token into the vector-icon sink */}
-      <Ionicons name="chevron-forward" size={15} color={colors.textMuted} />
-    </Pressable>
+    <WalletChoice onPress={() => { void onPress(); }} busy={pending || wallet.status === 'connecting'} disabled={pending || wallet.status === 'connecting'}
+      installed={available === true && !isDevBurner}
+      localIcon={isDevBurner ? undefined : colorScheme === 'dark' ? require('@/assets/images/wallets/varial-dark.png') : require('@/assets/images/wallets/varial.png')}
+      label={isDevBurner ? 'Stellar test key' : 'Varial'} error={error}
+      detail={pending ? 'Connecting…' : isDevBurner ? 'Stellar Testnet' : available === false ? 'Get Varial for Stellar Testnet' : 'Browser extension · Stellar Testnet'} />
   );
 }

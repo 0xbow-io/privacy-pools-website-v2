@@ -36,7 +36,7 @@ const walletConnectEnabled =
 // without the require. wagmi's lazy import path handles WC at runtime
 // in prod the way it normally would.
 if (__DEV__ && walletConnectEnabled) {
-  // eslint-disable-next-line @typescript-eslint/no-require-imports, global-require
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
   require('@walletconnect/ethereum-provider');
 }
 

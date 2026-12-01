@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, test } from 'bun:test';
 import { resolveStellarOptIn, stellarRequestedInUrl, STELLAR_OPT_IN_STORAGE_KEY, type StellarOptInStorage } from '../stellar-opt-in';
 
@@ -50,7 +51,7 @@ test('?stellar=true stays on when storage throws', () => {
 // evaluated from source: staging enables Stellar, while an opt-in never
 // adds a chain that the environment does not include.
 describe('Stellar availability follows the environment', () => {
-  const { readFileSync } = require('node:fs') as typeof import('node:fs');
+
   const source = readFileSync(require.resolve('../../config/chains.ts'), 'utf8');
 
   test('staging enables Stellar without flags; production retains explicit opt-in', () => {
@@ -78,7 +79,7 @@ describe('?stellar=true selects Stellar on that load only', () => {
   });
 
   test('the selector starts on Stellar only when it is served (source pin)', () => {
-    const { readFileSync } = require('node:fs') as typeof import('node:fs');
+
     const chains = readFileSync(require.resolve('../../config/chains.ts'), 'utf8');
     const provider = readFileSync(require.resolve('../../components/chain-provider.tsx'), 'utf8');
     expect(chains).toMatch(/export const STELLAR_SELECTED_BY_URL: boolean = STELLAR_OPT_IN && runtimeStellarRequestedInUrl\(\);/);

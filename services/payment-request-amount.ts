@@ -45,7 +45,7 @@ export function requestAmountInPoolUnits(args: {
   return shares ? { ok: true, units: shares } : { ok: false, reason: 'invalid' };
 }
 
-/** True while a share request's field cannot convert yet (no rate): the field waits. */
+/** Creating a share request must wait for its conversion rate. */
 export function requestRateMissing(symbol: string, rate: ShareRate | undefined): boolean {
   return isShareSymbol(symbol) && (!rate || rate.assetsPerShare <= 0n);
 }

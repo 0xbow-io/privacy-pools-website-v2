@@ -19,27 +19,24 @@ describe('widget chain lists', () => {
   });
 
   test('Swap receive: undeliverable served chains are listed greyed out, with a reason', () => {
-    const reasons: Record<number, string> = { 10: 'No swaps yet', 4663: 'Swaps cannot land here yet' };
-    const list = swapDestinationNetworks([1, 56], served, 1, (id) => reasons[id], name);
+    const list = swapDestinationNetworks([1, 56], served, name);
     expect(list.map((n) => n.id)).toEqual([1, 56, ...served.filter((id) => id !== 1 && id !== 56)]);
     expect(list.slice(0, 2).every((n) => !n.unavailableReason)).toBe(true);
     for (const id of NEW_CHAINS) {
       const row = list.find((n) => n.id === id);
-      expect(row?.unavailableReason).toBeTruthy();
-      expect(row?.unavailableReason).not.toContain('—');
+      expect(row?.unavailableReason).toBe('No swap route yet');
     }
-    expect(list.find((n) => n.id === 4663)?.unavailableReason).toBe('Swaps cannot land here yet');
     expect(list.find((n) => n.id === 8453)?.unavailableReason).toBe('No swap route yet');
   });
 
   test('Swap receive: the source chain with nothing to receive says so', () => {
-    const list = swapDestinationNetworks([56], [1, 56], 1, () => undefined, name);
-    expect(list).toEqual([{ id: 56, name: 'chain 56' }, { id: 1, name: 'chain 1', unavailableReason: 'Nothing to receive here' }]);
+    const list = swapDestinationNetworks([56], [1, 56], name);
+    expect(list).toEqual([{ id: 56, name: 'chain 56' }, { id: 1, name: 'chain 1', unavailableReason: 'No swap route yet' }]);
   });
 
   test('Swap from pool: a pool swaps cannot run from keeps a reason', () => {
     expect(swapSourcePoolReason(true, undefined)).toBeUndefined();
-    expect(swapSourcePoolReason(false, 'No swaps yet')).toBe('No swaps yet');
+    expect(swapSourcePoolReason(false, 'No swap route yet')).toBe('No swap route yet');
     expect(swapSourcePoolReason(false, undefined)).toBe('Not swappable yet');
   });
 

@@ -23,9 +23,9 @@ import { loadPoseidon } from '@/services/crypto-runtime';
 
 import { SNARK_SCALAR_FIELD } from './constants';
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
+
 type Poseidon = any;
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
+
 type BabyJub = any;
 
 let poseidon: Poseidon | null = null;

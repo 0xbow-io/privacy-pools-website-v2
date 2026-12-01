@@ -2,7 +2,7 @@ import { sameSymbol } from '@/services/symbol-match';
 import { getChainConfig } from '@/config/chains';
 import { ACTIVE_ENVIRONMENT, NATIVE_ASSET_ADDRESS, type TokenMetadata } from '@/config/environments';
 import { isConfiguredYieldUnderlying } from '@/config/yield';
-import { STELLAR_TESTNET_CONTRACTS } from '@/config/stellar-deployment';
+import { STELLAR_TESTNET_CONTRACTS, STELLAR_TESTNET_ID, STELLAR_XLM } from '@/config/stellar-deployment';
 
 // The token registry and the native sentinel live with the environment
 // records (config/environments.ts): prod and staging each carry their own
@@ -186,6 +186,9 @@ export function getDepositableTokens(chainId?: number): TokenMetadata[] {
 
 export function getTokenMetadataBySymbol(symbol: string, chainId?: number): TokenMetadata | undefined {
   const normalizedSymbol = symbol.toUpperCase();
+  if (chainId === STELLAR_TESTNET_ID && normalizedSymbol === STELLAR_XLM.symbol) {
+    return stellarAssetMetadata(STELLAR_TESTNET_CONTRACTS.nativeAssetContractId);
+  }
   const chainTokens = chainId ? KNOWN_TOKENS_BY_CHAIN[chainId] : FALLBACK_TOKENS;
   // Case-insensitive on BOTH sides: mixed-case symbols (Citrea's native
   // "cBTC") must still match, or the native asset falls through to the

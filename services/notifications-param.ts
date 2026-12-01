@@ -1,3 +1,5 @@
+export const NOTIFICATIONS_SHEET_MAX_WIDTH = 768;
+
 /**
  * What `?notifications=1` should do (DEV-454).
  *

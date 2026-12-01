@@ -123,6 +123,10 @@ describe('projectDepositFunds matrix', () => {
     });
   });
 
+  test('pending review cannot advertise a claim on an active note', () => {
+    expect(projectDepositFunds({ ...base, reviewStatus: 'pending', registration: 'unregistered' })).toBeNull();
+  });
+
   test('ACTIVE + leaf confirmed + unregistered wallet is Claim', () => {
     expect(projectDepositFunds({ ...base, registration: 'unregistered' })).toEqual({
       state: 'claim',
@@ -174,9 +178,9 @@ describe('projectReceivedFunds', () => {
 
 describe('presentation helpers', () => {
   test('chip text names the reason when it adds information', () => {
-    expect(fundsChipText({ state: 'at_risk', reason: 'poi_required' })).toBe('At risk · Proof required');
-    expect(fundsChipText({ state: 'at_risk', reason: 'asp_declined' })).toBe('At risk · Declined');
-    expect(fundsChipText({ state: 'claim', reason: 'registration_required' })).toBe('Claim');
+    expect(fundsChipText({ state: 'at_risk', reason: 'poi_required' })).toBe('Proof required');
+    expect(fundsChipText({ state: 'at_risk', reason: 'asp_declined' })).toBe('Rejected');
+    expect(fundsChipText({ state: 'claim', reason: 'registration_required' })).toBe('Register to spend');
     expect(fundsChipText({ state: 'invisible', reason: 'note_not_discovered' })).toBe('Syncing');
   });
 
@@ -190,15 +194,15 @@ describe('presentation helpers', () => {
 describe('matchesStatusFilter', () => {
   const dep = (status: string, fundsState?: 'ready' | 'claim' | 'at_risk' | 'invisible') => ({ status, type: 'Deposit', fundsState });
 
-  test('offers the four-state options alongside the outcomes', () => {
-    expect([...STATUS_FILTER_OPTIONS]).toEqual(['All', 'Completed', 'Pending', 'At risk', 'Claim', 'Failed', 'Exit']);
+  test('offers the approved status vocabulary', () => {
+    expect([...STATUS_FILTER_OPTIONS]).toEqual(['All', 'Approved', 'Completed', 'Pending', 'Fully spent', 'Rejected', 'Proof required', 'Register to spend', 'Exited']);
   });
 
   test('the two options that are app vocabulary carry an explanation, and the plain ones do not', () => {
     // A reviewer who knows the product still had to ask what these two were.
-    expect(STATUS_FILTER_HINTS['At risk']).toBe('Flagged by the ASP. You can still exit these funds.');
-    expect(STATUS_FILTER_HINTS.Claim).toBe('Register this wallet to spend these funds.');
-    for (const plain of ['All', 'Completed', 'Pending', 'Failed', 'Exit'] as const) {
+    expect(STATUS_FILTER_HINTS.Rejected).toBe('Rejected by the ASP. You can still exit these funds.');
+    expect(STATUS_FILTER_HINTS['Register to spend']).toBe('Register this wallet to spend these funds.');
+    for (const plain of ['All', 'Completed', 'Pending', 'Exited'] as const) {
       expect(STATUS_FILTER_HINTS[plain]).toBeUndefined();
     }
   });
@@ -210,18 +214,29 @@ describe('matchesStatusFilter', () => {
     }
   });
 
-  test('Exit matches real on-chain Exit rows by type, and fully spent deposits', () => {
-    expect(matchesStatusFilter('Exit', { status: 'completed', type: 'Exit' }, false)).toBe(true);
-    expect(matchesStatusFilter('Exit', dep('completed'), true)).toBe(true);
-    expect(matchesStatusFilter('Exit', dep('completed'), false)).toBe(false);
+  test('approval filters require an observed pool entry verdict', () => {
+    const approved = { ...dep('completed'), reviewStatus: 'approved' };
+    expect(matchesStatusFilter('Approved', approved)).toBe(true);
+    expect(matchesStatusFilter('Pending', { ...approved, reviewStatus: 'pending' })).toBe(true);
+    expect(matchesStatusFilter('Approved', { ...approved, type: 'Transfer' })).toBe(false);
+    expect(matchesStatusFilter('Approved', { ...approved, isOptimistic: true })).toBe(false);
+    expect(matchesStatusFilter('Pending', { ...approved, type: 'Swap', reviewStatus: 'pending', swapOut: { delivering: true } })).toBe(true);
+    expect(matchesStatusFilter('Fully spent', approved, true)).toBe(true);
   });
 
-  test('At risk / Claim read the projection; outcomes read status', () => {
-    expect(matchesStatusFilter('At risk', dep('completed', 'at_risk'), false)).toBe(true);
-    expect(matchesStatusFilter('At risk', dep('failed'), false)).toBe(false);
-    expect(matchesStatusFilter('Claim', dep('completed', 'claim'), false)).toBe(true);
+  test('Exited matches confirmed exits, not arbitrary fully spent deposits', () => {
+    expect(matchesStatusFilter('Exited', { status: 'completed', type: 'Exit' }, false)).toBe(true);
+    expect(matchesStatusFilter('Exited', dep('completed'), true)).toBe(false);
+    expect(matchesStatusFilter('Exited', dep('completed'), false)).toBe(false);
+  });
+
+  test('Rejected / Claim read the projection; outcomes read status', () => {
+    expect(matchesStatusFilter('Rejected', { ...dep('completed', 'at_risk'), fundsReason: 'note_rejected' }, false)).toBe(true);
+    expect(matchesStatusFilter('Rejected', dep('failed'), false)).toBe(false);
+    expect(matchesStatusFilter('Register to spend', dep('completed', 'claim'), false)).toBe(true);
     expect(matchesStatusFilter('Completed', dep('completed', 'claim'), false)).toBe(true);
-    expect(matchesStatusFilter('Failed', dep('failed'), false)).toBe(true);
+    expect(matchesStatusFilter('Failed', dep('failed'), false)).toBe(false);
+    expect(matchesStatusFilter('Pending', { type: 'Transfer', status: 'pending' })).toBe(true);
     expect(matchesStatusFilter('Pending', dep('completed'), false)).toBe(false);
     expect(matchesStatusFilter('All', dep('failed'), false)).toBe(true);
   });
@@ -234,4 +249,13 @@ describe('claimCalloutVisible', () => {
     expect(claimCalloutVisible('registered', true)).toBe(false);
     expect(claimCalloutVisible('unknown', true)).toBe(false);
   });
+});
+
+test('proof required and rejected filters stay distinct; spent is not exited', () => {
+  const proof = { type: 'Deposit', status: 'pending', fundsReason: 'poi_required' as const };
+  expect(matchesStatusFilter('Proof required', proof)).toBe(true);
+  expect(matchesStatusFilter('Rejected', proof)).toBe(false);
+  expect(matchesStatusFilter('Exited', { type: 'Deposit', status: 'completed', noteStatus: 'SPENT' }, true)).toBe(false);
+  expect(matchesStatusFilter('Exited', { type: 'Deposit', status: 'completed', noteStatus: 'EXITED' })).toBe(true);
+  expect(matchesStatusFilter('Exited', { type: 'Exit', status: 'pending' })).toBe(false);
 });

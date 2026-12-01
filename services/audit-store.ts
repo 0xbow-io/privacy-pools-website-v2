@@ -12,7 +12,7 @@ import { Platform } from 'react-native';
 import { envScopedStorageKey } from '@/config/app-environment';
 import * as SecureStore from 'expo-secure-store';
 import type { SentNoteDisclosure } from '@/services/audit-receipt';
-import { disclosureMatchesTx, mergeSentAudits, readStoredAudits, rekeyBridgedAudits, sentAuditsForRow, type StoredAuditsResult } from '@/services/audit-store-core';
+import { provisionalPayeeForOutputs, disclosureMatchesTx, mergeSentAudits, readStoredAudits, rekeyBridgedAudits, sentAuditsForRow, type PayeeEvidence, type StoredAuditsResult } from '@/services/audit-store-core';
 
 // Environment-scoped (config/app-environment.ts): prod and staging deploy on the
 // same chain ids, so a chain-keyed record must not cross between worlds.
@@ -188,4 +188,23 @@ export function findSentAuditsForRow(
   rowNoteCommitments: readonly string[],
 ): SentNoteDisclosure[] {
   return sentAuditsForRow(txHash, rowNoteCommitments, findSentAudits);
+}
+
+/** Search projection only: keep note secrets inside the disclosure store. */
+export function readSentAuditPayees(): { txHash: string; recipient: string }[] {
+  return readAll().flatMap(({ txHash, sourceTxHash, ownerAddress }) => {
+    const destination = { txHash: txHash.toLowerCase(), recipient: ownerAddress };
+    return sourceTxHash ? [destination, { txHash: sourceTxHash.toLowerCase(), recipient: ownerAddress }] : [destination];
+  });
+}
+
+/** One local read per list render, only when a confirmed outgoing row lacks its payee. */
+export function createProvisionalPayeeLookup() {
+  let held: PayeeEvidence[] | undefined;
+  return (chainId: number, token: string, outputs?: readonly string[]) => {
+    if (!outputs?.length) return null;
+    held ??= readAll().filter(row => row.txHash?.startsWith('pending:'))
+      .map(({ txHash, commitment, chainId, tokenId, ownerAddress }) => ({ txHash, commitment, chainId, tokenId, ownerAddress }));
+    return provisionalPayeeForOutputs(held, chainId, token, outputs);
+  };
 }

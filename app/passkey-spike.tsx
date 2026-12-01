@@ -1,5 +1,9 @@
-import React, { useEffect, useState } from 'react';
-import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { buttonSurface, buttonInk } from '@/components/ui/action-card-styles';
+import { BaseTextInput } from '@/components/ui/form-controls';
+import { SupportingText } from '@/components/ui/typography';
+import { Redirect } from 'expo-router';
+import React, { useEffect, useState, useSyncExternalStore } from 'react';
+import { Pressable, ScrollView, Text, View } from 'react-native';
 
 import { useTheme } from '@/components/theme-provider';
 import { Colors } from '@/constants/theme';
@@ -34,35 +38,38 @@ function flagsLine(f: BackupFlags): string {
 }
 
 function backupVerdict(f: BackupFlags): string {
-  if (!f.backupEligible) return 'Device-bound — NOT syncable. A download backup would be mandatory.';
+  if (!f.backupEligible) return 'Device-bound. Cannot sync. A download backup would be mandatory.';
   if (f.backupState) return 'Backed up to the provider (synced). Download backup optional for device loss, still needed for domain loss.';
   return 'Syncable but NOT yet backed up. Recommend a download backup.';
 }
 
-export default function PasskeySpikeScreen() {
+const subscribeBrowserCapabilities = () => () => {};
+const readRpId = () => typeof window === 'undefined' ? '' : window.location?.hostname ?? '';
+
+export default function PasskeySpikeRoute() {
+  return __DEV__ ? <PasskeySpikeScreen /> : <Redirect href="/" />;
+}
+
+function PasskeySpikeScreen() {
   const { colorScheme } = useTheme();
   const colors = Colors[colorScheme];
 
-  const [rpId, setRpId] = useState('');
-  const [available, setAvailable] = useState(false);
+  const rpId = useSyncExternalStore(subscribeBrowserCapabilities, readRpId, () => '');
+  const available = useSyncExternalStore(subscribeBrowserCapabilities, isWebAuthnAvailable, () => false);
   const [likely, setLikely] = useState<boolean | null>(null);
   const [log, setLog] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [restoreInput, setRestoreInput] = useState('');
 
   useEffect(() => {
-    setAvailable(isWebAuthnAvailable());
     void isPasskeyPrfLikelySupported().then(setLikely);
-    if (typeof window !== 'undefined' && window.location?.hostname) {
-      setRpId(window.location.hostname);
-    }
   }, []);
 
   const append = (line: string) => setLog((prev) => [...prev, line]);
 
   const runCreate = async () => {
     setBusy(true);
-    append('— create passkey —');
+    append('Create passkey');
     try {
       const res = await createPasskey({
         rpId,
@@ -90,7 +97,7 @@ export default function PasskeySpikeScreen() {
 
   const runGet = async () => {
     setBusy(true);
-    append('— get PRF (unlock) —');
+    append('Get PRF (unlock)');
     try {
       const res = await getPasskeyPrf({ rpId, challenge: randomBytes(32) });
       append(`credentialId: ${res.credentialId}`);
@@ -118,7 +125,7 @@ export default function PasskeySpikeScreen() {
   // point — a background script can't silently export without the biometric.
   const runBackup = async () => {
     setBusy(true);
-    append('— download backup (re-auth) —');
+    append('Download backup (re-authenticate)');
     try {
       const res = await getPasskeyPrf({ rpId, challenge: randomBytes(32) });
       const encoded = encodePasskeyBackup({ root: res.prf.first });
@@ -135,7 +142,7 @@ export default function PasskeySpikeScreen() {
   // Restore: decode a pasted backup and rebuild the account WITHOUT a passkey —
   // proves the downloaded root is the real cross-device / domain-loss lifeboat.
   const runRestore = async () => {
-    append('— restore from backup —');
+    append('Restore from backup');
     const backup = decodePasskeyBackup(restoreInput);
     if (!backup) {
       append('ERROR: not a valid passkey backup.');
@@ -159,9 +166,9 @@ export default function PasskeySpikeScreen() {
       contentContainerClassName="w-full max-w-[720px] self-center gap-[12px] px-[20px] py-[28px]"
     >
       <Text className="font-pp-bold text-[20px] text-text">Passkey foundation spike</Text>
-      <Text className="font-pp-regular text-[12px] leading-[18px] text-text-secondary">
+      <SupportingText size="small">
         Not real auth. No protocol keys, nothing stored. Exercises WebAuthn PRF + backup-state flags.
-      </Text>
+      </SupportingText>
 
       <View className="gap-[6px] rounded-control border border-border-light bg-card-background p-[14px]">
         <Text className="font-pp-regular text-[12px] text-text-secondary">rpId: {rpId || '(unknown)'}</Text>
@@ -170,28 +177,28 @@ export default function PasskeySpikeScreen() {
       </View>
 
       <Pressable
-        className={`items-center justify-center rounded-control bg-button-primary py-[13px] ${busy || !available ? 'opacity-50' : 'opacity-100'}`}
+        className={`items-center justify-center rounded-control py-[13px] ${buttonSurface('ink', busy || !available)}`}
         onPress={runCreate}
         disabled={busy || !available}
       >
-        <Text className="font-pp-semi-bold text-[14px] text-button-primary-text">Create passkey</Text>
+        <Text className={`font-pp-semi-bold text-[14px] ${buttonInk('ink', busy || !available)}`}>Create passkey</Text>
       </Pressable>
       <Pressable
-        className={`items-center justify-center rounded-control bg-button-primary py-[13px] ${busy || !available ? 'opacity-50' : 'opacity-100'}`}
+        className={`items-center justify-center rounded-control py-[13px] ${buttonSurface('ink', busy || !available)}`}
         onPress={runGet}
         disabled={busy || !available}
       >
-        <Text className="font-pp-semi-bold text-[14px] text-button-primary-text">Get PRF (unlock)</Text>
+        <Text className={`font-pp-semi-bold text-[14px] ${buttonInk('ink', busy || !available)}`}>Get PRF (unlock)</Text>
       </Pressable>
       <Pressable
-        className={`items-center justify-center rounded-control bg-button-primary py-[13px] ${busy || !available ? 'opacity-50' : 'opacity-100'}`}
+        className={`items-center justify-center rounded-control py-[13px] ${buttonSurface('ink', busy || !available)}`}
         onPress={runBackup}
         disabled={busy || !available}
       >
-        <Text className="font-pp-semi-bold text-[14px] text-button-primary-text">Download backup (re-auth)</Text>
+        <Text className={`font-pp-semi-bold text-[14px] ${buttonInk('ink', busy || !available)}`}>Download backup (re-auth)</Text>
       </Pressable>
 
-      <TextInput
+      <BaseTextInput
         multiline
         autoCapitalize="none"
         autoCorrect={false}
@@ -201,19 +208,19 @@ export default function PasskeySpikeScreen() {
         placeholder="Paste a backup payload to restore (no passkey needed)…"
         // nw-keep(data-color): muted placeholder color into the TextInput sink (theme token, no className path)
         placeholderTextColor={colors.textMuted}
-        className="min-h-[64px] rounded-control border border-border-light bg-[#FAFAFA] px-[12px] py-[10px] font-pp-regular text-[11px] text-text dark:bg-[#121314]"
+        className="min-h-[64px] rounded-control border border-control-border bg-background-secondary px-[12px] py-[10px] font-pp-regular text-[11px] text-text"
         // nw-keep(platform-css): native-only TextInput vertical text alignment (Android multiline top-align) — no NativeWind utility
         style={{ textAlignVertical: 'top' }}
       />
       <Pressable
-        className={`items-center justify-center rounded-control border border-border-light py-[11px] ${restoreInput.trim() ? 'opacity-100' : 'opacity-50'}`}
+        className={`items-center justify-center rounded-control py-[11px] ${buttonSurface('secondary', !restoreInput.trim())}`}
         onPress={runRestore}
         disabled={!restoreInput.trim()}
       >
-        <Text className="font-pp-medium text-[13px] text-text">Restore from backup</Text>
+        <Text className={`font-pp-medium text-[13px] ${buttonInk('secondary', !restoreInput.trim())}`}>Restore from backup</Text>
       </Pressable>
 
-      <Pressable className="items-center justify-center rounded-control border border-border-light py-[11px]" onPress={() => setLog([])}>
+      <Pressable className="interaction-feedback items-center justify-center rounded-control border border-border-light py-[11px]" onPress={() => setLog([])}>
         <Text className="font-pp-medium text-[13px] text-text">Clear</Text>
       </Pressable>
 

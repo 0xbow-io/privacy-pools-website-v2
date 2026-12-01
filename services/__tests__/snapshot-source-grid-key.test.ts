@@ -51,7 +51,7 @@ afterEach(() => {
 });
 
 test('a failed entrypoint lookup fails that refresh, and the next one looks the pool up again', async () => {
-  const requested: Array<string | undefined> = [];
+  const requested: (string | undefined)[] = [];
   let lookups = 0;
   let lookupFails = true;
   const source = loadSource({
@@ -83,7 +83,7 @@ test('a failed entrypoint lookup fails that refresh, and the next one looks the 
 });
 
 test('a pool the feed does not list is an answer, and stays the chain-only key', async () => {
-  const requested: Array<string | undefined> = [];
+  const requested: (string | undefined)[] = [];
   let lookups = 0;
   const source = loadSource({
     getEventSnapshotPayload: async (chainId, _include, _since, entrypoint) => {
@@ -103,7 +103,7 @@ test('a pool the feed does not list is an answer, and stays the chain-only key',
 });
 
 test('the leaves feed pins its pool the same way', async () => {
-  const requested: Array<string | undefined> = [];
+  const requested: (string | undefined)[] = [];
   let lookupFails = true;
   const source = loadSource({
     getEventSnapshotPayload: async (chainId, _include, _since, entrypoint) => {

@@ -2,7 +2,7 @@ import { createPortal } from 'react-dom';
 import type { ReactNode } from 'react';
 
 /**
- * Web-only escape hatch for hover bubbles: renders `children` directly into
+ * Web-only viewport portal for hover bubbles and topmost confirmations: renders `children` directly into
  * <body>, outside every ancestor stacking context and overflow box.
  *
  * Why a portal and not a z-index. React-Native-Web gives EVERY <View> a base

@@ -48,10 +48,6 @@ not copy production values, and nothing below claims what production sets.
   `services/egress-policy.ts` refuses an undeclared request instead of reporting
   it. `scripts/release/static-files.test.mjs` fails if this key is missing or has
   any other value.
-- `EXPO_PUBLIC_MAX_DEPOSIT_USD` is not set. The deposit cap shown and checked in
-  the UI is the prod default of $100 (`config/environments.ts`). If production sets
-  another cap, the bundle shows $100 anyway. The ASP enforces its own cap
-  separately.
 - `EXPO_PUBLIC_YIELD_DEPOSITS_PAUSED` is not set, so no yield vault deposit is
   paused in the bundle. A pause set on Vercel does not reach the bundle. It is a
   build-time value, so a pause only applies to a bundle built with it.
@@ -66,13 +62,10 @@ not copy production values, and nothing below claims what production sets.
 
 ### Chains in the keyless bundle
 
-Ethereum, Citrea, Optimism, Base, Arbitrum and Robinhood run on their public RPC
-endpoints, with the log windows probed for those endpoints. The public Base
-endpoint rate-limits, so scans there can be slow. BNB Chain does not work: `bsc-dataseed.binance.org` does not serve
-`eth_getLogs` at any range (comment in `config/prod-deployments.ts`), so pool
-history and balances cannot load there. BNB Chain needs a build with
-`EXPO_PUBLIC_ALCHEMY_KEY` or `EXPO_PUBLIC_PROD_BSC_RPC_URL` pointing at an
-endpoint that serves logs.
+Ethereum, Citrea, BNB Chain, Optimism, Base, Arbitrum and Robinhood use public
+RPC endpoints. BNB Chain reads pool logs through viem's public BSC endpoint
+in windows of up to 1,000 blocks. The public Base endpoint rate-limits, so
+scans there can be slow.
 
 The script uses at most 8 GiB memory and 1.8 CPUs per container and serializes both
 builds. `--sudo` is available locally if Docker requires it. `--host-network` is available for hosts whose Docker bridge cannot reach npm;

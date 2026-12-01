@@ -31,9 +31,9 @@ function evaluate(root: ts.SourceFile, name: string, context: Record<string, unk
   return new Function(...Object.keys(context), `${js}\nreturn expression;`)(...Object.values(context));
 }
 /** The page as a visitor sees it, with only the typing state varying. */
-function page({ inputFocused = false, hasAccount = false, splitMounted = false, os = 'web' } = {}) {
+function page({ inputFocused = false, hasAccount = false, splitMounted = false, restoring = false, directAction = false, os = 'web' } = {}) {
   const Platform = { OS: os };
-  const hideHero = evaluate(home, 'hideHero', { hasAccount, splitMounted, inputFocused }) as boolean;
+  const hideHero = evaluate(home, 'hideHero', { hasAccount, splitMounted, inputFocused, restoring, directAction }) as boolean;
   const marketingSlot = evaluate(home, 'marketingSlot', { Platform, hideHero }) as boolean;
   const landingHero = evaluate(home, 'landingHero', { marketingSlot }) as boolean;
   const showPoolSummaries = evaluate(home, 'showPoolSummaries', { Platform, splitMounted, marketingSlot, hasAccount, inputFocused }) as boolean;
@@ -58,6 +58,12 @@ function element(root: ts.SourceFile, tag: string, match?: (attributes: Attribut
 describe('the marketing page steps aside while the visitor types', () => {
   test('a resting visitor gets the story, not the classic below-fold', () => {
     expect(page()).toMatchObject({ marketingSlot: true, landingHero: true, showPoolSummaries: false });
+  });
+
+  test('a restore or a direct action opens the working surface', () => {
+    for (const entry of [{ restoring: true }, { directAction: true }]) {
+      expect(page(entry)).toMatchObject({ hideHero: true, marketingSlot: false, showPoolSummaries: false });
+    }
   });
 
   test('focusing the amount hides the headline, the story AND the scroll hint', () => {
@@ -120,8 +126,13 @@ describe('the marketing page steps aside while the visitor types', () => {
   // CSS value React Native cannot represent, so it must not ride a flag that is
   // true on native.
   test('the row floor stays landing-only', () => {
-    const src = readFileSync('components/home/home-screen.tsx', 'utf8');
-    expect(src).toMatch(/minHeight: landingHero \? 'calc\(100dvh - 95px\)'/);
+    const floor = (landingHero: boolean, showTabBar: boolean) =>
+      evaluate(home, 'landingMinHeight', { landingHero, showTabBar, tabClearance: 98 });
+    expect(floor(page().landingHero, false)).toBe('calc(100dvh - 95px)');
+    expect(floor(page().landingHero, true)).toBe('calc(100dvh - 177px)');
+    expect(floor(page({ os: 'ios' }).landingHero, true)).toBeUndefined();
+    expect(floor(page({ hasAccount: true }).landingHero, false)).toBeUndefined();
+    expect(home.text).toContain('minHeight: landingMinHeight');
   });
 
   test('blurring restores every part of it', () => {
@@ -156,7 +167,7 @@ describe('the wiring that drives it', () => {
   });
 
   test('the hub reports the amount field focus and blur', () => {
-    const input = element(hub, 'TextInput', (attrs) => attrs.some((a) => a.name === 'testID' && a.value.includes('hub-amount-input')));
+    const input = element(hub, 'AmountInput', (attrs) => attrs.some((a) => a.name === 'testID' && a.value.includes('hub-amount-input')));
     const onFocus = input.find((a) => a.name === 'onFocus')?.value ?? '';
     expect(onFocus).toContain('onInputFocus');
     // onEngage still fires: it is what clears a forced intro.
@@ -168,7 +179,7 @@ describe('the wiring that drives it', () => {
   // (a deposit-success swap, a resize that drops a page). Without a lifecycle
   // reporter the page stays in typing mode for the rest of the visit.
   test('an amount field that dies focused still reports its blur', () => {
-    const input = element(hub, 'TextInput', (attrs) => attrs.some((a) => a.name === 'testID' && a.value.includes('hub-amount-input')));
+    const input = element(hub, 'AmountInput', (attrs) => attrs.some((a) => a.name === 'testID' && a.value.includes('hub-amount-input')));
     expect(input.find((a) => a.name === 'ref')?.value ?? '').toContain('amountFieldRef');
     const reporter = find(hub, (node) => ts.isVariableDeclaration(node) && node.name.getText(hub) === 'amountFieldRef') as ts.VariableDeclaration;
     const body = reporter.initializer!.getText(hub);
@@ -232,7 +243,7 @@ describe('the wiring that drives it', () => {
       && ts.isVariableDeclaration(node.parent) === false);
     expect(effect).toBeDefined();
     const src = readFileSync('components/home/home-screen.tsx', 'utf8');
-    expect(src).toMatch(/if \(focused\) return;[\s\S]{0,160}setInputFocused\(false\)/);
+    expect(src).toMatch(/if \(\(!focused \|\| hasAccount\) && \(inputFocused \|\| focusFloorPx !== 0\)\) \{\s*setInputFocused\(false\)/);
   });
 
   // The story's own preview widgets are a demo. Wiring them to the page's focus
@@ -258,7 +269,7 @@ describe('the components those booleans actually own', () => {
   });
 
   test('the story and the scroll hint are gated on the marketing slot', () => {
-    expect(src).toMatch(/marketingSlot && \([\s\S]{0,400}<FrontPage/);
+    expect(src).toMatch(/\(marketingSlot \|\| focusedLanding\) && \(\s*<div hidden=\{!marketingSlot\}>[\s\S]{0,200}<FrontPage/);
     expect(src).toMatch(/landingHero && \([\s\S]{0,300}front-scroll-hint/);
   });
 

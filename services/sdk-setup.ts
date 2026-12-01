@@ -1,3 +1,4 @@
+import * as sdkRuntime from '@privacy-pools-v2/sdk';
 import {
   CryptoService,
   PoseidonHashService,
@@ -18,7 +19,7 @@ import {
   createEvmKeystoreInteractor,
   RelayerInteractor,
   AddressSchema,
-} from '@privacy-pools-v2/sdk';
+ APP_IDENTIFIER } from '@privacy-pools-v2/sdk';
 import { WorkerGroth16Prover } from './worker-groth16-prover';
 import { WorkerWitnessPreparationService } from './worker-witness-preparation';
 import type {
@@ -48,12 +49,11 @@ import type {
   PublicKey,
   HTTPRequestOptions,
 } from '@privacy-pools-v2/sdk';
-import { createPublicClient, isAddress, keccak256, toBytes, toHex, bytesToHex } from 'viem';
+import { createPublicClient, fallback, isAddress, keccak256, toBytes, toHex, bytesToHex } from 'viem';
 import { VIEM_CHAIN_BY_ID } from '@/config/wagmi-chain-map';
 import { policedHttp } from '@/services/egress-transport';
 import { x25519 } from '@noble/curves/ed25519.js';
 import { derivePasskeyKeysFromHex } from './passkey-derivation';
-import { APP_IDENTIFIER } from '@privacy-pools-v2/sdk';
 import { createOnChainNoteIndex, type OnChainNoteIndex } from '@/services/onchain-note-index';
 import { classifyPoolRead, routePoolRead } from '@/services/pool-read-router';
 import { isRelayedTxHash, recordRelayedHashes, relayedTxSentAt, waitForRelayedReceipt, type RawLogClient, type RelayHooks } from '@/services/relayed-receipt';
@@ -80,13 +80,13 @@ import { createLogCoalescer, type LogCoalescer } from '@/services/log-coalescer'
 import { createBlockNumberMemo } from '@/services/block-number-memo';
 import { blockTimeMs } from '@/services/chain-block-time';
 import { approvedLabelCache, bulkApprovedLabels, getPoolLabelDecisions, heldAspPublicKey, normalizeHashString } from '@/services/public-asp-cache';
-export { getPoolAssociationSetLeaves, getPoolBlockedLabelHashes } from '@/services/public-asp-cache';
 import { resolveConfiguredEntrypoint } from '@/services/pool-entrypoint';
 import { emitTransactProofGenerated } from '@/services/proof-progress';
 import { recordAspBlockTimestamps } from '@/services/asp-block-timestamps';
 import { FetchHTTPClient } from '@/services/egress-http-client';
 import { ARTIFACTS_VERSION } from '@/config/artifacts';
 import { isStaleAssetResponse, reportStaleAssets, STALE_ASSETS_ERROR } from '@/services/stale-assets';
+export { getPoolAssociationSetLeaves, getPoolBlockedLabelHashes } from '@/services/public-asp-cache';
 
 // ---------------------------------------------------------------------------
 // Primitive / stateless services
@@ -393,9 +393,7 @@ function createEntrypointScopedHttpClient(
   };
 }
 
-function isCompressedSecp256k1PublicKey(value: string | undefined): value is PublicKey {
-  return typeof value === 'string' && /^0x(?:02|03)[0-9a-fA-F]{64}$/.test(value);
-}
+
 
 // ---------------------------------------------------------------------------
 // Circuit artifacts fetched over HTTP (browser/RN compatible)
@@ -1192,7 +1190,7 @@ class ChunkedRPCInteractor implements IRPCInteractor {
       const lastBlock = coveredTo < fromBlock ? fromBlock - 1n : coveredTo < toBlock ? coveredTo : toBlock;
       return { logs, lastBlock };
     } catch (err) {
-      // eslint-disable-next-line no-console
+
       console.warn('[ASP] held leaves unavailable; falling back to RPC', err);
       return null;
     }
@@ -1322,7 +1320,11 @@ export function createRPCInteractor(chainId: number, deploymentBlock = 0): IRPCI
   // able to talk to an RPC provider unchecked.
   const publicClient = createPublicClient({
     chain: VIEM_CHAIN_BY_ID[chainId],
-    transport: policedHttp(chain.rpcUrl),
+    // A throttled head or log read must be able to use the same configured
+    // standbys as other public reads. A user-supplied RPC has a single URL.
+    transport: chain.rpcUrls.length > 1
+      ? fallback(chain.rpcUrls.map(url => policedHttp(url, { retryCount: 0 })), { retryCount: 0 })
+      : policedHttp(chain.rpcUrl),
     // viem caches getBlockNumber per client for cacheTime (default: its
     // polling interval, 4s). One block time is the longest a head can be
     // reused without missing a block; watchers (receipt waits) bypass it.
@@ -1457,7 +1459,7 @@ export async function healNoteTimestamps(
 ): Promise<{ healed: number; removed: number }> {
   const BLOCK_VS_TIMESTAMP_THRESHOLD = 1_000_000_000n;
   const stored = noteManager.exportState() as unknown as {
-    notes: Array<{ commitment: Hash; createdAtBlock: Hex; txHash?: Hex; [k: string]: unknown }>;
+    notes: { commitment: Hash; createdAtBlock: Hex; txHash?: Hex; [k: string]: unknown }[];
     syncCursor?: Hex;
     [k: string]: unknown;
   };
@@ -1583,7 +1585,7 @@ export async function readKeystoreAddress(
  */
 export async function sdkAllowsUnconfirmedExit(): Promise<boolean> {
   try {
-    const sdk = (await import('@privacy-pools-v2/sdk')) as unknown as {
+    const sdk = sdkRuntime as unknown as {
       SDK_FEATURES?: { allowUnconfirmedExit?: boolean };
     };
     return sdk.SDK_FEATURES?.allowUnconfirmedExit === true;
@@ -1606,7 +1608,7 @@ export async function sdkAllowsUnconfirmedExit(): Promise<boolean> {
  */
 export async function sdkSupportsProvisionalExit(): Promise<boolean> {
   try {
-    const sdk = (await import('@privacy-pools-v2/sdk')) as unknown as {
+    const sdk = sdkRuntime as unknown as {
       SDK_FEATURES?: { provisionalExitStatus?: boolean };
     };
     return sdk.SDK_FEATURES?.provisionalExitStatus === true;

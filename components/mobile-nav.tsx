@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Platform, useWindowDimensions } from 'react-native';
 import { usePathname, useRouter } from 'expo-router';
 import { useMultiChainWallet } from '@/hooks/use-multi-chain-wallet';
@@ -38,14 +38,6 @@ export function MobileNav() {
   const nonEvm = chainRouter.isSui || chainRouter.isStellar;
   const [moreOpen, setMoreOpen] = useState(false);
   const [panel, setPanel] = useState<string | null>(null);
-  // On a real touchscreen, one tap on the jelly bar produces the RNGH gesture
-  // (drawer opens on touchend) AND the browser's synthesized `click` ~300ms
-  // later at the same spot — which by then lands on the freshly-opened
-  // drawer's backdrop and closes it again: "nothing happens". Guard both
-  // directions: swallow a second toggle AND a close that arrives within the
-  // synthesized-click window of the open.
-  const lastMoreToggleRef = useRef(0);
-
   // Track `?panel=` so the bar can step aside while a legacy data sheet is
   // open (deep links / home doors still use the drawer) — the sheet covers
   // the bottom ~78% and would strand the bar behind it. Reading the URL
@@ -55,7 +47,12 @@ export function MobileNav() {
     installUiUrlGuard();
     // Parsed, not raw: an unrecognised value is NOT an open sheet, so a link
     // like /?panel=bogus can never hide the bar and strand navigation.
-    const sync = () => setPanel(parsePanelParam(getUiParam('panel')) ? getUiParam('panel') : null);
+    const sync = () => {
+      // Home displays permanent cards. A legacy home query must not redirect
+      // the next route while Expo and browser history synchronize.
+      const value = window.location.pathname === '/' ? null : getUiParam('panel');
+      setPanel(parsePanelParam(value) ? value : null);
+    };
     sync();
     return subscribeUiUrl(sync);
   }, []);
@@ -63,10 +60,7 @@ export function MobileNav() {
   const onSelect = useCallback(
     (tab: MobileNavTab) => {
       if (tab === 'more') {
-        const now = Date.now();
-        if (now - lastMoreToggleRef.current < 400) return;
-        lastMoreToggleRef.current = now;
-        setMoreOpen((open) => !open);
+        setMoreOpen(true);
         return;
       }
       setMoreOpen(false);
@@ -101,6 +95,8 @@ export function MobileNav() {
     [navigateTo, nonEvm],
   );
 
+  // Off-home legacy sheets retain their phone redirect. Home now owns permanent
+  // account cards and must stay on Home even when opened with an old panel URL.
   // On a phone the balances and activity sheets are gone from the bar, so a
   // `?panel=balances|activity` deep link lands on Portfolio, which carries
   // both (positions plus the collapsible "My transactions"). redirectPhonePanel
@@ -109,14 +105,14 @@ export function MobileNav() {
   // Shield and Back both reach home instead of bouncing here again.
   const bottomNav = showBottomNav(width);
   useEffect(() => {
-    if (!bottomNav) return;
+    if (!bottomNav || pathname === '/' || pathname === '') return;
     // `panel` is only ever a parsed value (see the sync above).
     const target = redirectPhonePanel(panel as 'balances' | 'activity' | null, {
       nonEvm,
       signedIn: hasAccount,
     });
     if (target) router.replace(target);
-  }, [bottomNav, panel, nonEvm, hasAccount, router]);
+  }, [bottomNav, panel, nonEvm, hasAccount, router, pathname]);
 
   if (!bottomNav) return null;
 
@@ -132,7 +128,7 @@ export function MobileNav() {
   const active: MobileNavTab | null = moreOpen ? 'more' : routeTab;
 
   // A legacy data sheet is open: hand the bottom of the screen over to it.
-  const sheetOpen = !!panel;
+  const sheetOpen = !!panel && pathname !== '/' && pathname !== '';
 
   return (
     <>
@@ -141,12 +137,7 @@ export function MobileNav() {
       )}
       <MobileMoreDrawer
         visible={moreOpen}
-        onClose={() => {
-          // The tap that OPENED the drawer must not also close it via its
-          // synthesized click on the backdrop.
-          if (Date.now() - lastMoreToggleRef.current < 500) return;
-          setMoreOpen(false);
-        }}
+        onClose={() => setMoreOpen(false)}
       />
     </>
   );

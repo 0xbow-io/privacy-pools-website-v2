@@ -1,5 +1,10 @@
-import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import { optionLabelColor } from '@/components/ui/menu-controls';
+import { DialogActions } from '@/components/ui/utility-dialog';
+import { DialogButton } from '@/components/ui/dialog-button';
+import { DialogText, DialogTitle } from '@/components/ui/dialog-typography';
+import { InlineFigureSkeleton } from '@/components/ui/share-figure';
+import { useCallback, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Pressable, Text, View } from 'react-native';
 import { loadStoredAccountExport } from '@/components/sdk-provider';
 import type { TransferPrefill } from '@/components/transfer-modal-provider';
 import { useSeedDerivationModal } from '@/components/seed-derivation-modal-provider';
@@ -85,56 +90,46 @@ export function ConsolidationAssetList({ onStart, onClose }: {
   }, [only, sessionAddress, start, onlyFeeFor]);
 
   const loading = supported && keysReady && !error && (isLoading || isInitializing || !isInitialized || sessionChainId !== activeChainId);
-  return (
-    <View className="w-full gap-[16px] shrink" testID="consolidation-entry">
-      <Text className="font-pp-bold text-[22px] leading-[28px] text-text pr-[30px]">Consolidate notes</Text>
-      {ready && !loading && !error && !pending && rows.length > 0 && (
-        <Text className="font-pp-regular text-[13px] leading-[19px] text-text-secondary">
-          Choose an asset to combine its notes in your private balance.
-        </Text>
-      )}
-      {!supported ? (
-        <Text className="font-pp-regular text-[14px] text-text-secondary">Note consolidation is available on EVM networks. Choose an EVM network from the network menu.</Text>
-      ) : !keysReady ? (
-        <>
-          <Text className="font-pp-regular text-[14px] text-text-secondary">Unlock your private account to check which notes can be consolidated.</Text>
-          <Pressable accessibilityRole="button" onPress={() => openSeedDerivationModal({ onSigned: () => {} })}
-            className="h-[46px] rounded-control bg-button-primary items-center justify-center">
-            <Text className="font-pp-medium text-[14px] text-button-primary-text">Unlock private account</Text>
-          </Pressable>
-        </>
-      ) : error ? (
-        <Text accessibilityRole="alert" className="font-pp-regular text-[14px] text-warning">Your private account could not be loaded. Check your connection and try again.</Text>
-      ) : pending ? (
-        <Text className="font-pp-regular text-[14px] text-text-secondary">
-          Switching to {chainName(pending.chainId)} and loading your notes there. Approve the network switch in your wallet if asked.
-        </Text>
-      ) : loading ? (
-        <Text className="font-pp-regular text-[14px] text-text-secondary">Loading your private notes…</Text>
-      ) : rows.length === 0 ? (
-        <View className="gap-[8px] py-[8px]" testID="consolidation-empty">
-          <Text className="font-pp-medium text-[16px] leading-[22px] text-text">No notes to consolidate</Text>
-          <Text className="font-pp-regular text-[13px] leading-[19px] text-text-secondary">
-            You need at least two notes from the same original deposit. You can consolidate up to five notes across two groups of the same asset, with one group covering the relayer fee.
-          </Text>
-        </View>
-      ) : (
-        <ScrollView className="max-h-[320px] shrink" contentContainerClassName="gap-[10px]">
-          {supportedEvmChainIds.map((chainId) => {
-            const chainRows = rows.filter((row) => row.chainId === chainId);
-            return chainRows.length > 0 && sessionAddress
-              ? <ChainAssetRows key={chainId} chainId={chainId} rows={chainRows} recipient={sessionAddress}
-                // Back only when there is a list to go back to.
-                onStart={(chainId, prefill) => start(chainId, { ...prefill, fromAssetList: rows.length > 1 })} />
-              : null;
-          })}
-        </ScrollView>
-      )}
-      <Pressable accessibilityRole="button" onPress={onClose} className="self-start h-[46px] px-[18px] rounded-control border border-border items-center justify-center">
-        <Text className="font-pp-medium text-[14px] text-text">Close</Text>
-      </Pressable>
-    </View>
-  );
+  const state = !supported ? 'unsupported' : !keysReady ? 'locked' : error ? 'error' : pending ? 'pending' : loading ? 'loading' : rows.length === 0 ? 'empty' : 'ready';
+  return <ConsolidationEntry state={state} pendingNetwork={pending ? chainName(pending.chainId) : undefined}
+    onUnlock={() => openSeedDerivationModal({ onSigned: () => {} })} onClose={onClose}>
+    {state === 'ready' && supportedEvmChainIds.map(chainId => {
+      const chainRows = rows.filter(row => row.chainId === chainId);
+      return chainRows.length > 0 && sessionAddress
+        ? <ChainAssetRows key={chainId} chainId={chainId} rows={chainRows} recipient={sessionAddress}
+          onStart={(chainId, prefill) => start(chainId, { ...prefill, fromAssetList: rows.length > 1 })} />
+        : null;
+    })}
+  </ConsolidationEntry>;
+}
+
+/** Presentation only; account discovery, network switching and fee checks stay above. */
+export function ConsolidationEntry({ state, pendingNetwork, onUnlock, onClose, children }: {
+  state: 'unsupported' | 'locked' | 'error' | 'pending' | 'loading' | 'empty' | 'ready';
+  pendingNetwork?: string; onUnlock: () => void; onClose: () => void; children?: ReactNode;
+}) {
+  return <View className="w-full gap-[16px] shrink" testID="consolidation-entry">
+    <DialogTitle className="pr-[40px]">Consolidate notes</DialogTitle>
+    {state === 'unsupported' && <DialogText>Note consolidation is available on EVM networks. Choose an EVM network from the network menu.</DialogText>}
+    {state === 'locked' && <>
+      <DialogText>Unlock your private account to check which notes can be consolidated.</DialogText>
+    </>}
+    {state === 'error' && <DialogText tone="warning" accessibilityRole="alert">Your private account could not be loaded. Check your connection and try again.</DialogText>}
+    {state === 'pending' && <DialogText>Switching to {pendingNetwork} and loading your notes there. Approve the network switch in your wallet if asked.</DialogText>}
+    {state === 'loading' && <DialogText accessibilityLabel="Loading your private notes"><InlineFigureSkeleton width={144} label="Loading your private notes" /></DialogText>}
+    {state === 'empty' && <View className="gap-[8px] py-[8px]" testID="consolidation-empty">
+      <Text className="font-pp-medium text-[16px] leading-[22px] text-text">No notes to consolidate</Text>
+      <DialogText>You need at least two notes from the same original deposit. You can consolidate up to five notes across two groups of the same asset, with one group covering the relayer fee.</DialogText>
+    </View>}
+    {state === 'ready' && <>
+      <DialogText>Choose an asset to combine its notes in your private balance.</DialogText>
+      <View className="gap-[10px]">{children}</View>
+    </>}
+    <DialogActions>
+      <DialogButton onPress={onClose}>Close</DialogButton>
+      {state === 'locked' && <DialogButton variant="primary" onPress={onUnlock}>Unlock private account</DialogButton>}
+    </DialogActions>
+  </View>;
 }
 
 /** One network's assets, checked against that network's cached fee estimate. */
@@ -152,8 +147,8 @@ function ChainAssetRows({ chainId, rows, recipient, onStart }: {
         onPress={() => {
           if (pick) onStart(chainId, { recipient, tokenSymbol: token.symbol, inputCommitments: pick.notes.map((note) => note.commitment) });
         }}
-        className={`rounded-control border border-border-light bg-background-secondary p-[14px] gap-[6px] ${pick ? '' : 'opacity-50'}`}>
-        <Text className="font-pp-medium text-[14px] text-text">{displayTokenSymbol(token.symbol)} on {chainName(chainId)}</Text>
+        className="interaction-feedback rounded-control border border-border-light bg-background-secondary p-[14px] gap-[6px]">
+        <Text className={`font-pp-medium text-[14px] ${optionLabelColor(!pick)}`}>{displayTokenSymbol(token.symbol)} on {chainName(chainId)}</Text>
         <Text className="font-pp-regular text-[12px] text-text-secondary">
           {noteCount} notes from {depositCount === 1 ? 'one deposit' : `${depositCount} separate deposits`} can be combined
         </Text>

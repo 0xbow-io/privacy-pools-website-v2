@@ -52,6 +52,8 @@ interface UseNotesResult {
 }
 
 export function useNotes(filters?: NoteFilters): UseNotesResult {
+  const statusFilter = filters?.status;
+  const tokenFilter = filters?.tokenId;
   const { noteManager, isInitialized, notesRevision, refreshNotes, sessionAddress, sessionTarget } = useSdkContext();
   const { address: walletAddress } = useAccount();
   // The SESSION's chain (connector -> app selection -> store) — the stored
@@ -82,27 +84,29 @@ export function useNotes(filters?: NoteFilters): UseNotesResult {
   const stellarNotes = useMemo(() => {
     if (!isStellar) return [] as Note[];
     return (stellar.notes as unknown as Note[]).filter((note) => {
-      if (filters?.status !== undefined && note.status !== filters.status) return false;
-      if (filters?.tokenId !== undefined && note.tokenId !== filters.tokenId) return false;
+      if (statusFilter !== undefined && note.status !== statusFilter) return false;
+      if (tokenFilter !== undefined && note.tokenId !== tokenFilter) return false;
       return true;
     });
-  }, [isStellar, stellar.notes, filters?.status, filters?.tokenId]);
+  }, [isStellar, stellar.notes, statusFilter, tokenFilter]);
 
   const suiMappedNotes = useMemo(() => {
     if (!isSui) return [] as Note[];
     return suiNotes.notes
       .map(suiNoteToNote)
       .filter((note) => {
-        if (filters?.status !== undefined && note.status !== filters.status) return false;
-        if (filters?.tokenId !== undefined && note.tokenId !== filters.tokenId) return false;
+        if (statusFilter !== undefined && note.status !== statusFilter) return false;
+        if (tokenFilter !== undefined && note.tokenId !== tokenFilter) return false;
         return true;
       });
-  }, [isSui, suiNotes.notes, filters?.status, filters?.tokenId]);
+  }, [isSui, suiNotes.notes, statusFilter, tokenFilter]);
 
   const storedNotes = useMemo(() => {
     if (!accountAddress) return [];
     const stored = loadStoredAccountExport(accountAddress, chainId);
     return stored?.notes ?? [];
+    // Account exports mutate in place. The SDK revision invalidates this stored snapshot.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [accountAddress, chainId, notesRevision]);
 
   const notes = useMemo(() => {
@@ -122,11 +126,13 @@ export function useNotes(filters?: NoteFilters): UseNotesResult {
     const sourceNotes = liveNotes.length > 0 || storedNotes.length === 0 ? liveNotes : storedNotes;
 
     return sourceNotes.filter((note) => {
-      if (filters?.status !== undefined && note.status !== filters.status) return false;
-      if (filters?.tokenId !== undefined && note.tokenId !== filters.tokenId) return false;
+      if (statusFilter !== undefined && note.status !== statusFilter) return false;
+      if (tokenFilter !== undefined && note.tokenId !== tokenFilter) return false;
       return true;
     });
-  }, [isSui, isStellar, stellarNotes, suiMappedNotes, noteManager, isInitialized, accountAddress, sessionTarget, filters?.status, filters?.tokenId, notesRevision, storedNotes]);
+    // The manager identity is stable while its notes mutate on each SDK revision.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isSui, isStellar, stellarNotes, suiMappedNotes, noteManager, isInitialized, accountAddress, sessionTarget, statusFilter, tokenFilter, notesRevision, storedNotes]);
 
   const { totalValue, activeCount } = useMemo(() => {
     let total = 0n;
@@ -152,8 +158,8 @@ export function useNotes(filters?: NoteFilters): UseNotesResult {
       storedNotesCount: storedNotes.length,
       returnedNotesCount: notes.length,
       filters: {
-        status: filters?.status ?? null,
-        tokenId: filters?.tokenId ?? null,
+        status: statusFilter ?? null,
+        tokenId: tokenFilter ?? null,
       },
       notes: notes.map((note) => ({
         commitment: note.commitment,
@@ -163,7 +169,7 @@ export function useNotes(filters?: NoteFilters): UseNotesResult {
         txHash: note.txHash,
       })),
     });
-  }, [accountAddress, chainId, filters?.status, filters?.tokenId, isInitialized, log, noteManager, notes, storedNotes]);
+  }, [accountAddress, chainId, statusFilter, tokenFilter, isInitialized, log, noteManager, notes, storedNotes]);
 
   return {
     notes,

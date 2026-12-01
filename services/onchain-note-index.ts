@@ -28,15 +28,15 @@ type PoolVaultLike = {
   getDepositedEvents: (
     fromBlock?: Hex,
     toBlock?: Hex,
-  ) => Promise<Array<BlockScoped & { outputCommitment: Hex }>>;
+  ) => Promise<(BlockScoped & { outputCommitment: Hex })[]>;
   getTransactedEvents: (
     fromBlock?: Hex,
     toBlock?: Hex,
-  ) => Promise<Array<BlockScoped & { outputCommitments: Hex[]; nullifierHashes: Hex[] }>>;
+  ) => Promise<(BlockScoped & { outputCommitments: Hex[]; nullifierHashes: Hex[] })[]>;
   getRagequitEvents: (
     fromBlock?: Hex,
     toBlock?: Hex,
-  ) => Promise<Array<BlockScoped & { commitment: Hex; nullifierHash: Hex }>>;
+  ) => Promise<(BlockScoped & { commitment: Hex; nullifierHash: Hex })[]>;
 };
 
 /**
@@ -173,15 +173,15 @@ export type OnChainNoteIndexParams = {
 /** The subset of the ASP event snapshot this index consumes. */
 export type EventSnapshotLike = {
   snapshotBlockNumber: string;
-  deposits?: Array<{ outputCommitment: string; blockTimestamp: string; blockNumber?: string; txHash?: string }>;
-  transacts?: Array<{
+  deposits?: { outputCommitment: string; blockTimestamp: string; blockNumber?: string; txHash?: string }[];
+  transacts?: {
     outputCommitments?: string[];
     nullifierHashes?: string[];
     blockTimestamp: string;
     blockNumber?: string;
     txHash?: string;
-  }>;
-  ragequits?: Array<{ commitment: string; nullifierHash: string; blockTimestamp: string; blockNumber?: string }>;
+  }[];
+  ragequits?: { commitment: string; nullifierHash: string; blockTimestamp: string; blockNumber?: string }[];
 };
 
 /** One observed Transacted event, enough to match a relayed spend exactly. */
@@ -910,19 +910,13 @@ export class OnChainNoteIndex {
       }
       lastTailHintByChain.set(this.params.chainId, { since, at: now });
       const payload = await this.params.loadEventSnapshotDelta(since);
-      const rows: Array<{ blockNumber?: unknown; blockTimestamp?: unknown }> = [];
+      const rows: { blockNumber?: unknown; blockTimestamp?: unknown }[] = [];
       for (const section of ['deposits', 'transacts', 'privateTransfers', 'ragequits'] as const) {
         const list = (payload as Record<string, unknown> | null)?.[section];
         if (Array.isArray(list)) rows.push(...(list as typeof rows));
       }
       const { recordAspBlockTimestamps } = await import('@/services/asp-block-timestamps');
-      const added = rows.length > 0 ? recordAspBlockTimestamps(this.params.chainId, rows) : 0;
-      try {
-        console.log(
-          `[perf] · tail-hints since=${since} rows=${rows.length} recorded=${added}`
-          + ` sample=${rows.length > 0 ? JSON.stringify({ b: rows[0]?.blockNumber, t: rows[0]?.blockTimestamp }) : 'none'}`,
-        );
-      } catch { /* ignore */ }
+      if (rows.length > 0) recordAspBlockTimestamps(this.params.chainId, rows);
       if (rows.length === 0) return;
     } catch {
       // No hints: fetchBlockTimestamps falls back to the chain, as before.
@@ -988,25 +982,17 @@ export class OnChainNoteIndex {
     // must stay purely chain-derived, or a later session would trust a claim as
     // a chain read.
     const stillMissing: string[] = [];
-    let hintCovered = 0;
     for (const b of missing) {
       const hint = chainOnly ? null : getAspBlockTimestamp(this.params.chainId, b);
       if (hint && /^0x[0-9a-fA-F]+$/.test(hint)) {
         out.set(b, hint as Hex);
         this.aspSourcedBlocks.add(String(b));
-        hintCovered += 1;
         continue;
       }
       stillMissing.push(b);
     }
     missing = stillMissing;
 
-    try {
-      const nums = blockNumbers.map((b) => { try { return BigInt(b); } catch { return 0n; } }).filter((v) => v > 0n);
-      const lo = nums.length ? nums.reduce((a, b) => (b < a ? b : a)) : 0n;
-      const hi = nums.length ? nums.reduce((a, b) => (b > a ? b : a)) : 0n;
-      console.log(`[perf] · block-ts asked=${blockNumbers.length} span=${lo}..${hi} cached=${blockNumbers.length - missing.length} hinted=${hintCovered} toFetch=${missing.length}`);
-    } catch { /* ignore */ }
     if (missing.length === 0) return out;
     let fetchedAny = false;
 
@@ -1125,7 +1111,7 @@ export function parseEventSnapshot(raw: unknown): EventSnapshotLike {
 
   const optBlock = (v: unknown, where: string): string | undefined => {
     if (v === undefined || v === null) return undefined;
-    if (!isBig(typeof v === 'number' ? String(v) : v)) throw new Error(`snapshot: .blockNumber malformed`);
+    if (!isBig(typeof v === 'number' ? String(v) : v)) throw new Error(`snapshot: ${where}.blockNumber malformed`);
     return String(v);
   };
   const deposits = arr(s.deposits, 'deposits').map((d, i) => {
@@ -1199,7 +1185,7 @@ export function eventSnapshotRowsFrom(payload: unknown, sinceBlock: bigint): Rec
   };
   return Object.fromEntries((['deposits', 'transacts', 'ragequits'] as const).map((section) => {
     const rows = held[section];
-    return [section, Array.isArray(rows) ? (rows as Array<{ blockNumber?: unknown } | null>).filter(inTail) : []];
+    return [section, Array.isArray(rows) ? (rows as ({ blockNumber?: unknown } | null)[]).filter(inTail) : []];
   }));
 }
 

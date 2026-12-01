@@ -3,7 +3,7 @@ import { createPublicClient, createWalletClient, encodeFunctionResult, erc20Abi,
 import { privateKeyToAccount } from 'viem/accounts';
 import { sepolia } from 'viem/chains';
 import { FetchHTTPClient } from '@/services/egress-http-client';
-import { policedFetch } from '@/services/egress-fetch';
+import { createEgressFetch, policedFetch } from '@/services/egress-fetch';
 import { policedHttp } from '@/services/egress-transport';
 import { EgressRefusedError, setEgressMode } from '@/services/egress-policy';
 
@@ -48,6 +48,22 @@ describe('egress transport boundaries', () => {
       expect(actual?.redirect).toBe('error');
       expect(actual?.credentials).toBe('omit');
       expect(actual?.referrerPolicy).toBe('no-referrer');
+    } finally { globalThis.fetch = original; }
+  });
+
+  test('native signals without throwIfAborted dispatch normally and still cancel before sending', async () => {
+    const original = globalThis.fetch;
+    let sent = 0;
+    globalThis.fetch = (async () => { sent++; return Response.json({}); }) as typeof fetch;
+    try {
+      const controller = new AbortController();
+      Object.defineProperty(controller.signal, 'throwIfAborted', { value: undefined });
+      const transport = createEgressFetch();
+      await transport.policedFetch('asp', 'https://asp.example', 'https://asp.example/public-key', { signal: controller.signal });
+      expect(sent).toBe(1);
+      controller.abort();
+      await expect(transport.policedFetch('asp', 'https://asp.example', 'https://asp.example/public-key', { signal: controller.signal })).rejects.toThrow();
+      expect(sent).toBe(1);
     } finally { globalThis.fetch = original; }
   });
 

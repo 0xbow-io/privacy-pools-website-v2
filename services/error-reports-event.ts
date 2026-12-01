@@ -77,10 +77,10 @@ export type OutgoingEvent = {
   tags?: Partial<Record<(typeof FAILURE_TAG_KEYS)[number], string>>;
   /** The exception TYPE and scrubbed frames. Never a message, never variables. */
   exception?: {
-    values: Array<{
+    values: {
       type: string;
       stacktrace?: { frames: ErrorReportFrame[] };
-    }>;
+    }[];
   };
   /**
    * Which uploaded source map belongs to which frame file, so Sentry can

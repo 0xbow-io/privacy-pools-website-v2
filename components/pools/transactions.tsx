@@ -1,3 +1,26 @@
+import { FilterIndicator } from '@/components/ui/selector-trigger';
+import { useMeasuredWidth } from '@/hooks/use-measured-width';
+import { COMPACT_INK_BUTTON } from '@/components/ui/action-card-styles';
+import { useTabSummary } from '@/hooks/use-tab-summary';
+import { SupportingText, transactionValueType } from '@/components/ui/typography';
+import { AssetValue, LedgerAmount, LedgerSwapPair } from '@/components/ui/asset-ledger';
+import { REGISTER_TO_SPEND_OPTIONS, useKeystoreRegistrationModal } from '@/components/keystore-registration-modal-provider';
+import { DialogButton } from '@/components/ui/dialog-button';
+import { UtilityDialog } from '@/components/ui/utility-dialog';
+import { EMPTY_STATE_COPY } from '@/constants/empty-state-copy';
+import { useActivityPending } from '@/hooks/use-activity-pending';
+import { ActionTabButton, CardSignInButton, SegmentedTabGroup } from '@/components/ui/action-controls';
+import { NavigationAction } from '@/components/ui/navigation-action';
+import { PageControls } from '@/components/ui/page-controls';
+import { MenuSurface } from '@/components/ui/menu-controls';
+import { ClearFiltersButton } from '@/components/ui/clear-filters-button';
+import { AppIcon } from '@/components/ui/app-icon';
+import { MY_POOLS_PAGE_SIZE, transactionPage } from '@/services/my-pools-pagination';
+import { LedgerFilterButton } from '@/components/ui/ledger-header';
+import { MY_POOLS_SUMMARY_WIDTH } from '@/services/my-pools-layout';
+import { PoolAssetLink } from './pool-asset-link';
+import { myPoolsCardPadding, MyPoolsSwapAmounts, MyPoolsColumnFilters, MyPoolsTransactionRow } from '@/components/pools/my-pools-card-layout';
+import { cardAmount, myPoolsTransactionTitle, receiptClaimAvailable, transactionFundsStatus, transactionLedgerStatus, transactionParty, transactionPrivacyRoute } from '@/services/my-pools-display';
 import { formatUnits } from 'viem';
 // RULE (Pat 2026-10-21): underlying is DISPLAY ONLY. All maths, MAX,
 // amounts, validation, quotes, relayer and on-chain values stay in shares
@@ -10,66 +33,57 @@ import { formatUnits } from 'viem';
 // MAX retains the original exact shares. USD edits use an exact decimal price
 // in that same boundary. No other operation converts display back.
 import { useBalanceDisplay } from '@/hooks/use-balance-display';
-import { ShareCountHint } from '@/components/pools/share-count-hint';
 import React, { useState, useEffect, useCallback, useMemo, useRef, useId } from 'react';
-import { DROPDOWN_SHADOW, WEB_FIXED_POSITION } from '@/components/ui/web-style-shims';
-import { View, Text, Pressable, Platform, Linking, Animated, Easing, Alert, useWindowDimensions } from 'react-native';
-import { Modal } from '@/components/ui/modal';
+import { WEB_FIXED_POSITION } from '@/components/ui/web-style-shims';
+import { View, Text, Pressable, Platform, Linking, Alert, useWindowDimensions } from 'react-native';
 import { useLayoutWidth } from '@/components/home/explore-panel-context';
 import { formatShortDate, formatShortTime } from '@/services/display-date';
-import {
-  transactionBaseType,
-  transactionTypeColor,
-  transactionTypeGlyph,
-} from '@/services/transaction-visuals';
 import type { ViewStyle } from 'react-native';
 import { HoverHint } from '@/components/ui/hover-hint';
-import Ionicons from '@expo/vector-icons/Ionicons';
-import { useRouter } from 'expo-router';
+import { useIsFocused, useRouter } from 'expo-router';
 
 // Web-only style: position 'fixed' is valid in react-native-web but not in RN types.
-import Svg, { Path, Circle } from 'react-native-svg';
-import { ScrollView } from 'react-native';
+import Svg, { Path } from 'react-native-svg';
+import { Skeleton } from '@/components/ui/skeleton';
 import { usePoolSession } from '@/hooks/use-pool-session';
 import { useWalletUnlockGate } from '@/hooks/use-wallet-unlock-gate';
 import { useStellarWallet } from '@/components/stellar-wallet-provider';
 import { findStellarSentClaim } from '@/services/stellar/stellar-account';
 import { findBySpelling, stellarClaimDisclosures } from '@/services/stellar/stellar-audit';
 import { useSeedDerivationModal } from '@/components/seed-derivation-modal-provider';
-import { Card } from '@/components/ui/card';
-import { TooltipPortal } from '@/components/ui/tooltip-portal';
+import { Card, CardTitle, CardCount, LedgerHeadingRow, CARD_TOOLBAR_ROW, CARD_TOOLBAR_GAP } from '@/components/ui/card';
+import { TransactionStatusMark } from './transaction-status-mark';
 import { AddressWithExplorer, CopyIconButton } from '@/components/ui/copy-address';
 import { BlockchainFilter, type ChainFilterOption } from '@/components/pools/blockchain-filter';
-import { Colors, Fonts, FontWeights } from '@/constants/theme';
+import { Colors } from '@/constants/theme';
 import { useTheme } from '@/components/theme-provider';
 import { useDrawerHost, launchFromDrawer } from '@/components/home/drawer-host';
 import { getUiParam, pushUiParamEntry, retireUiParamEntry, rebaseUiParamEntry, subscribeUiUrl } from '@/components/ui-url-events';
 import { usePools, type Transaction } from '@/components/pools-provider';
 import { useRagequitModal } from '@/components/ragequit-modal-provider';
 import { stellarIncomingActions } from '@/services/stellar-activity';
-import { useWithdrawModal } from '@/components/withdraw-modal-provider';
+import { useOpenWithdrawModal } from '@/components/withdraw-modal-provider';
 import { useAccountRecoveryModal } from '@/components/account-recovery-modal-provider';
 import { useNotes } from '@/hooks/use-notes';
 import { registerDebugSnapshot } from '@/services/debug-snapshots';
-import { NoteStatus } from '@/services/sdk-types';
 import { exitableNotes } from '@/services/exit-eligibility';
-import { FUNDS_REASON_COPY, FUNDS_STATE_LABEL, STATUS_FILTER_HINTS, STATUS_FILTER_OPTIONS, fundsChipText, isLiveNoteStatus, matchesStatusFilter } from '@/services/funds-state';
+import { FUNDS_REASON_COPY, STATUS_FILTER_HINTS, STATUS_FILTER_OPTIONS, isLiveNoteStatus, matchesStatusFilter } from '@/services/funds-state';
 import { fullySpentDepositTxHashesByChain, type SpendableNoteLike } from '@/services/fully-spent';
 import { rowTypeLabel } from '@/services/row-type-label';
-import { withPublicSwapRows } from '@/services/swap-route-evidence';
-import { anyLeg, debugSafeRow, fundedBySwap, hexKey, isSwapRow, rowLegs, swapLegTexts, swapOutputDepositView, swapPendingLabel, viaSwapRoute, type RowLeg, type SwapLeg } from '@/services/swap-rows';
+import { swapRouteLabel, withPublicSwapRows } from '@/services/swap-route-evidence';
+import { anyLeg, debugSafeRow, fundedBySwap, hexKey, isSwapRow, rowLegs, swapLegTexts, swapOutputDepositView, viaSwapRoute, type RowLeg, type SwapLeg } from '@/services/swap-rows';
 import { lifiScanUrl } from '@/services/lifi-scan';
 import { showMoreLabel } from '@/services/explore-pools';
-import { recordedTransferPayee } from '@/services/transfer-payee';
-import { PairArrow } from '@/components/ui/pair-arrow';
-import { Pill } from '@/components/ui/pill';
+import { findWithdrawRecipient, readAllWithdrawRecipients } from '@/services/withdraw-recipients-store';
+import { findWithdrawRecipientIn } from '@/services/withdraw-recipients-core';
+import { createRecordedTransferPayeeLookup, recordedTransferPayee } from '@/services/transfer-payee';
 import { getExplorerTxUrl, getExplorerAddressUrl, getExplorerName, getChainConfig, isTestnetChain, STELLAR_TESTNET_ID, SUI_TESTNET_ID } from '@/config/chains';
 import { useMyTransactionOwnership } from '@/hooks/use-my-transaction-ownership';
 import { useSdkContext } from '@/components/sdk-provider';
 import { useChainRouter } from '@/hooks/use-chain-router';
 import { useSessionChainId } from '@/hooks/use-session-chain-id';
 import { pendingRowActionStep, type PendingRowAction } from '@/services/row-chain-action';
-import { ChainBadge, TokenNetworkIcon, hasTokenMark } from '@/components/ui/token-network-icon';
+import { TokenNetworkIcon } from '@/components/ui/token-network-icon';
 import { tokenAmountLabel, displayTokenSymbol, isShareSymbol} from '@/services/share-display';
 import { stableRowKeys } from '@/services/row-keys';
 import { shareNumberAsUnderlying, underlyingPriceFor } from '@/services/share-rates';
@@ -84,23 +98,14 @@ import { priceFromMap } from '@/services/price-map-merge';
 import { phoneTransactionRows } from '@/services/header-nav';
 import { findWithdrawFee } from '@/services/withdraw-fees-store';
 import { relayerFeeFor, relayerFeeUsdNote } from '@/services/relayer-fee-row';
-import { findWithdrawRecipient } from '@/services/withdraw-recipients-store';
 import { formatFeeUnits } from '@/services/relay-fee-split';
 import { detailAmountDigits, isStablecoin, LOADING_FIGURE } from '@/services/token-format';
 import { FigureText } from '@/components/ui/share-figure';
 import { encodePaymentReceiptPayloadForUrl, type PaymentReceiptPayload } from '@/services/payment-request-codec';
 import { PAY_URL_BASE } from '@/config/env';
 import { SUPPORT_TELEGRAM_URL } from '@/config/support';
-
-// Same base the payment-request modal uses for its share links: the brand
-// domain when configured, else this session's own origin.
-function receiptLinkBase(): string {
-  if (PAY_URL_BASE) return PAY_URL_BASE;
-  if (typeof window !== 'undefined' && window.location?.origin) return window.location.origin;
-  return '';
-}
 import { buildSentTxHashSet, findSentTransfer } from '@/services/sent-transfers-store';
-import { findSentAuditsForRow } from '@/services/audit-store';
+import { createProvisionalPayeeLookup, findSentAuditsForRow } from '@/services/audit-store';
 import { buildRecoveredClaimUrl, buildSentReceiptUrl } from '@/services/note-receipt';
 import { recoverBlindDepositClaims } from '@/services/blind-deposit-recovery';
 import { findSealedClaimsForTx } from '@/services/swap-send-claim-store';
@@ -115,9 +120,17 @@ import { useOriginProof } from '@/components/origin-proof-modal-provider';
 import { getTokenMetadata, formatTokenBalance } from '@/config/tokens';
 import { consolidationHeadline, isFeeAmountRow } from '@/services/self-transfer-row';
 
+// Same base the payment-request modal uses for its share links: the brand
+// domain when configured, else this session's own origin.
+function receiptLinkBase(): string {
+  if (PAY_URL_BASE) return PAY_URL_BASE;
+  if (typeof window !== 'undefined' && window.location?.origin) return window.location.origin;
+  return '';
+}
+
 /** Where a Transfer's amount goes while my spends on its chain are still being
  *  classified: the row may yet be mine, so it is not "Private" yet. */
-const TRANSFER_RESOLVING_COPY = 'Loading';
+const TRANSFER_RESOLVING_COPY = LOADING_FIGURE;
 
 // nw-keep(svg-or-canvas): every fill/stroke below is SVG artwork — brand/status
 // literals and the caller `color` prop feed the react-native-svg paths (no className path).
@@ -145,22 +158,6 @@ function rawWei(raw: string | undefined): bigint {
   }
 }
 
-function ChevronDownIcon({ color = '#282828' }: { color?: string }) {
-  return (
-    <Svg width={20} height={20} viewBox="0 0 20 20" fill="none">
-      <Path d="M6.17917 7.15411L10 10.9749L13.8208 7.15411L15 8.33328L10 13.3333L5 8.33328L6.17917 7.15411Z" fill={color} />
-    </Svg>
-  );
-}
-
-function CheckmarkIcon({ color = '#00ACC4' }: { color?: string }) {
-  return (
-    <Svg width={16} height={16} viewBox="0 0 16 16" fill="none">
-      <Path fillRule="evenodd" clipRule="evenodd" d="M8.00003 1C9.85655 1 11.6375 1.73705 12.9502 3.0498C14.263 4.36256 15 6.14348 15 8C15 9.38438 14.5894 10.7376 13.8203 11.8887C13.0512 13.0398 11.9578 13.937 10.6787 14.4668C9.39976 14.9966 7.99256 15.1352 6.6348 14.8652C5.27693 14.5951 4.0288 13.9292 3.04984 12.9502C2.07087 11.9712 1.40489 10.7231 1.1348 9.36523C0.86479 8.00747 1.00347 6.60027 1.53324 5.32129C2.06305 4.04223 2.96024 2.94884 4.11136 2.17969C5.26245 1.41062 6.61566 1 8.00003 1ZM10.2959 2.45703C9.19959 2.00293 7.993 1.88373 6.82913 2.11523C5.66538 2.34679 4.59688 2.91878 3.75784 3.75781C2.91881 4.59685 2.34682 5.66535 2.11527 6.8291C1.88376 7.99296 2.00296 9.19956 2.45706 10.2959C2.91119 11.3923 3.68033 12.33 4.66702 12.9893C5.65361 13.6483 6.81354 14 8.00003 14C9.59133 14 11.117 13.3674 12.2422 12.2422C13.3674 11.117 14 9.5913 14 8C14 6.81351 13.6484 5.65358 12.9893 4.66699C12.33 3.6803 11.3923 2.91116 10.2959 2.45703ZM11.5 6.20703L7.00003 10.707L4.50003 8.20605L5.20609 7.5L7.00003 9.29297L10.793 5.5L11.5 6.20703Z" fill={color} />
-    </Svg>
-  );
-}
-
 function RagequitIcon({ color = '#BA6B5D' }: { color?: string }) {
   return (
     <Svg width={16} height={16} viewBox="0 0 16 16" fill="none">
@@ -169,152 +166,6 @@ function RagequitIcon({ color = '#BA6B5D' }: { color?: string }) {
   );
 }
 
-function ExitIcon({ color = '#4D4D4D' }: { color?: string }) {
-  return (
-    <Svg width={14} height={14} viewBox="0 0 14 14" fill="none">
-      <Path fillRule="evenodd" clipRule="evenodd" d="M4.85059 0.350582L5.15059 1.30058C5.74665 1.0999 6.37165 0.998553 7.00059 1.00058V0.000582048C6.26896 -0.00939926 5.54127 0.109063 4.85059 0.350582ZM1.35059 2.90059C1.77164 2.31297 2.27708 1.79068 2.85059 1.35059L3.45059 2.15059C2.95551 2.53676 2.51781 2.9913 2.15059 3.50059L1.35059 2.90059ZM0.350582 4.85059L1.30058 5.15059C1.0999 5.74665 0.998553 6.37165 1.00058 7.00059H0.000582048C-0.00939926 6.26896 0.109063 5.54127 0.350582 4.85059ZM0.350586 9.20057C0.582467 9.89779 0.919706 10.5554 1.35059 11.1506L2.15059 10.5506C1.78913 10.0445 1.50282 9.4887 1.30059 8.90057L0.350586 9.20057ZM4.85057 13.6506C4.15336 13.4187 3.49574 13.0815 2.90057 12.6506L3.50057 11.8506C4.00668 12.212 4.56244 12.4983 5.15057 12.7006L4.85057 13.6506ZM12.6506 11.1006C12.2116 11.6895 11.6895 12.2116 11.1006 12.6506L10.5006 11.8506C11.0225 11.4787 11.4787 11.0225 11.8506 10.5006L12.6506 11.1006ZM12.7006 8.85058L13.6506 9.15058C13.8681 8.45401 13.9859 7.73017 14.0006 7.00058H13.0006C13.0026 7.62952 12.9013 8.25451 12.7006 8.85058ZM12.6006 2.85059C13.0315 3.44575 13.3687 4.10337 13.6006 4.80059L12.6506 5.10059C12.4483 4.51246 12.162 3.95669 11.8006 3.45059L12.6006 2.85059ZM11.0506 1.30058C10.4554 0.869703 9.7978 0.532464 9.10058 0.300583L8.80058 1.25058C9.38871 1.45282 9.94448 1.73912 10.4506 2.10058L11.0506 1.30058ZM8.85058 12.7006L9.15058 13.6506C8.44767 13.84 7.72728 13.9573 7.00058 14.0006V13.0006C7.62952 13.0026 8.25451 12.9013 8.85058 12.7006Z" fill={color} />
-    </Svg>
-  );
-}
-
-function PendingIcon({ color = '#F4B740' }: { color?: string }) {
-  return (
-    <Svg width={16} height={16} viewBox="0 0 16 16" fill="none">
-      <Circle cx={8} cy={8} r={7} stroke={color} strokeWidth={1.5} fill="none" />
-      <Path d="M8 4V8.5L10.5 10" stroke={color} strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" />
-    </Svg>
-  );
-}
-
-function FailedIcon({ color = '#BA6B5D' }: { color?: string }) {
-  return (
-    <Svg width={16} height={16} viewBox="0 0 16 16" fill="none">
-      <Path d="M12 4.7L11.3 4L8 7.3L4.7 4L4 4.7L7.3 8L4 11.3L4.7 12L8 8.7L11.3 12L12 11.3L8.7 8L12 4.7Z" fill={color} />
-    </Svg>
-  );
-}
-
-// Asset icons
-function DaiIcon({ size = 20 }: { size?: number }) {
-  return (
-    <Svg width={size} height={size} viewBox="0 0 20 20" fill="none">
-      <Circle cx={10} cy={10} r={10} fill="#F5AC37" />
-      <Path d="M6 10H14M6 8H14M10 4L6 10L10 16L14 10L10 4Z" stroke="white" strokeWidth={1} />
-    </Svg>
-  );
-}
-
-function WethIcon({ size = 20 }: { size?: number }) {
-  return (
-    <Svg width={size} height={size} viewBox="0 0 20 20" fill="none">
-      <Circle cx={10} cy={10} r={10} fill="#EC1C79" />
-      <Path d="M10 4L10 8.5L13.5 10L10 4Z" fill="#F8A4CC" />
-      <Path d="M10 4L6.5 10L10 8.5L10 4Z" fill="white" />
-      <Path d="M10 12.5L10 16L13.5 10.75L10 12.5Z" fill="#F8A4CC" />
-      <Path d="M10 16L10 12.5L6.5 10.75L10 16Z" fill="white" />
-    </Svg>
-  );
-}
-
-const ASSET_ICONS: Record<string, (props: { size?: number }) => React.JSX.Element> = {
-  DAI: DaiIcon,
-  WETH: WethIcon,
-};
-
-// Theme-keyed like TokenHues in constants/theme.ts: translucent tints over
-// the scheme's surfaces, pastel borders/text on dark glass, deep ones on the
-// light canvas.
-const TYPE_STYLES: Record<'light' | 'dark', Record<string, { bg: string; border: string }>> = {
-  dark: {
-    Withdrawal: { bg: 'rgba(0,218,248,0.16)', border: '#7BE8FA' },
-    Deposit: { bg: 'rgba(112,0,255,0.18)', border: '#d1bcff' },
-    Exit: { bg: 'rgba(255,255,255,0.08)', border: '#A6B2B5' },
-    Transfer: { bg: 'rgba(98,126,234,0.20)', border: '#9DB1F5' },
-    Fee: { bg: 'rgba(255,255,255,0.08)', border: '#A6B2B5' },
-    // In/Out share the Transfer hue so the column stays visually
-    // consistent — only the label changes. Slightly tinted to make
-    // direction scannable without screaming.
-    'Transfer In': { bg: 'rgba(38,161,123,0.18)', border: '#4FD1A5' },
-    'Transfer In & registration': { bg: 'rgba(38,161,123,0.18)', border: '#4FD1A5' },
-    // Account setup paid from the balance (DEV-574): a cost, like a fee.
-    'Gas for viewing key': { bg: 'rgba(255,255,255,0.08)', border: '#A6B2B5' },
-    'Account setup': { bg: 'rgba(255,255,255,0.08)', border: '#A6B2B5' },
-    'Transfer Out': { bg: 'rgba(232,163,61,0.16)', border: '#E8A33D' },
-    Swap: { bg: 'rgba(167,139,250,0.18)', border: '#A78BFA' },
-  },
-  light: {
-    Withdrawal: { bg: 'rgba(0,218,248,0.12)', border: '#006877' },
-    Deposit: { bg: 'rgba(112,0,255,0.08)', border: '#5700C9' },
-    Exit: { bg: 'rgba(16,23,24,0.06)', border: '#526164' },
-    Transfer: { bg: 'rgba(39,117,202,0.10)', border: '#2D5DA8' },
-    Fee: { bg: 'rgba(16,23,24,0.06)', border: '#526164' },
-    'Transfer In': { bg: 'rgba(38,161,123,0.12)', border: '#1B7A5E' },
-    'Transfer In & registration': { bg: 'rgba(38,161,123,0.12)', border: '#1B7A5E' },
-    'Gas for viewing key': { bg: 'rgba(16,23,24,0.06)', border: '#526164' },
-    'Account setup': { bg: 'rgba(16,23,24,0.06)', border: '#526164' },
-    'Transfer Out': { bg: 'rgba(245,172,55,0.16)', border: '#9A6A0B' },
-    Swap: { bg: 'rgba(124,58,237,0.10)', border: '#7C3AED' },
-  },
-};
-
-// `fg` is the icon stroke/fill on the tinted badge — pastel on dark, deep on
-// light, mirroring the TYPE_STYLES border convention. Completed and claim read
-// the theme's success colour, so the checkmark and every success pill match.
-const STATUS_CONFIG: Record<'light' | 'dark', Record<string, { icon: (props: { color?: string }) => React.JSX.Element; bg: string; fg: string; border: boolean }>> = {
-  dark: {
-    completed: { icon: CheckmarkIcon, bg: Colors.dark.successBg, fg: Colors.dark.success, border: false },
-    pending: { icon: PendingIcon, bg: 'rgba(232,163,61,0.16)', fg: '#E8A33D', border: false },
-    exit: { icon: ExitIcon, bg: 'transparent', fg: '#A6B2B5', border: true },
-    failed: { icon: FailedIcon, bg: 'rgba(255,180,171,0.16)', fg: '#FFB4AB', border: false },
-    // Fund states (services/funds-state.ts): at risk reads amber with the
-    // alert glyph (pending is amber with the clock); claim is the accent, ringed.
-    at_risk: { icon: FailedIcon, bg: 'rgba(232,163,61,0.16)', fg: '#E8A33D', border: false },
-    claim: { icon: CheckmarkIcon, bg: Colors.dark.successBg, fg: Colors.dark.success, border: true },
-  },
-  light: {
-    completed: { icon: CheckmarkIcon, bg: Colors.light.successBg, fg: Colors.light.success, border: false },
-    pending: { icon: PendingIcon, bg: 'rgba(245,172,55,0.16)', fg: '#9A6A0B', border: false },
-    exit: { icon: ExitIcon, bg: 'transparent', fg: '#526164', border: true },
-    failed: { icon: FailedIcon, bg: 'rgba(186,26,26,0.10)', fg: '#BA1A1A', border: false },
-    at_risk: { icon: FailedIcon, bg: 'rgba(245,172,55,0.16)', fg: '#9A6A0B', border: false },
-    claim: { icon: CheckmarkIcon, bg: Colors.light.successBg, fg: Colors.light.success, border: true },
-  },
-};
-
-// Pulse runs for at most `PULSE_DURATION_MS` once `active` becomes true,
-// then stops regardless. Keeps the "fresh submission" feel from turning into
-// a persistent distraction for any pending deposit in the list.
-const PULSE_DURATION_MS = 6000;
-
-function PulseRow({ children, active }: { children: React.ReactNode; active: boolean }) {
-  const opacity = useRef(new Animated.Value(1)).current;
-  useEffect(() => {
-    if (!active) { opacity.setValue(1); return; }
-    const loop = Animated.loop(
-      Animated.sequence([
-        Animated.timing(opacity, { toValue: 0.4, duration: 800, easing: Easing.inOut(Easing.ease), useNativeDriver: Platform.OS !== 'web' }),
-        Animated.timing(opacity, { toValue: 1, duration: 800, easing: Easing.inOut(Easing.ease), useNativeDriver: Platform.OS !== 'web' }),
-      ])
-    );
-    loop.start();
-    const stopTimer = setTimeout(() => {
-      loop.stop();
-      opacity.setValue(1);
-    }, PULSE_DURATION_MS);
-    return () => { loop.stop(); clearTimeout(stopTimer); };
-  }, [active, opacity]);
-  // Always the same wrapper: swapping between a fragment and an Animated.View
-  // when the pulse ended changed the element type above the row, so React
-  // unmounted and remounted the whole row, a visible flash. At rest the
-  // opacity is 1 and the wrapper is inert.
-  // nw-keep(animated): looped Animated.Value opacity pulse (no className path)
-  return <Animated.View style={{ opacity }}>{children}</Animated.View>;
-}
-
-// Web-only status-icon tooltip. Renders raw <div>/<span> elements so we get
-// real DOM hover semantics with CSS-driven fade — react-native-web's hover
-// abstractions can't position absolutely above an icon without leaking layout
-// to the cell. Native still uses accessibilityLabel for VoiceOver/TalkBack.
 /**
  * Token icon with the network it lives on badged onto its bottom-right corner.
  *
@@ -325,21 +176,6 @@ function PulseRow({ children, active }: { children: React.ReactNode; active: boo
  */
 function AssetChainMark({ asset, chain, chainId, size = 22 }: { asset: string; chain: string; chainId?: number; size?: number }) {
   const testnet = chainId !== undefined && isTestnetChain(chainId);
-  // The chain badge is driven by chainId through the SHARED mark, not by a
-  // display-name lookup: CHAIN_ICONS only knew 'ETH'/'Sui', so every EVM row
-  // (Ethereum, Sepolia AND Optimism) fell back to the Ethereum glyph — an OP
-  // deposit was indistinguishable from a mainnet one (QA 2026-08-18).
-  // TokenNetworkIcon also carries USDT, which ASSET_ICONS never had.
-  // A yield share draws its underlying's mark (ppUSDC → USDC): the share IS
-  // that asset held in the vault, and every ppUSDC / ppUSDT row read as
-  // Ethereum because neither lookup knew the share symbol (Pat, 2026-09-05).
-  const mark = displayTokenSymbol(asset).toUpperCase();
-  // The shared marks first, then this file's few extra (DAI, WETH). Anything
-  // else takes the shared letter mark: the old ETH-glyph fallback drew the
-  // Ethereum logo on BNB, FDUSD and cBTC rows.
-  const AssetIcon = hasTokenMark(mark) ? undefined : ASSET_ICONS[mark];
-  const SharedAsset = !AssetIcon;
-  const badge = Math.round(size * 0.46) + 2;
   return (
     <View
       className="relative shrink-0"
@@ -347,175 +183,8 @@ function AssetChainMark({ asset, chain, chainId, size = 22 }: { asset: string; c
       style={{ width: size, height: size }}
       accessibilityLabel={`${displayTokenSymbol(asset)} on ${chain}${testnet ? ' (testnet)' : ''}`}
     >
-      {SharedAsset ? (
-        <TokenNetworkIcon symbol={mark} size={size} badgeSize={badge} chainId={chainId} />
-      ) : (
-        <>
-          <AssetIcon size={size} />
-          <ChainBadge size={badge} chainId={chainId} symbol={mark} />
-        </>
-      )}
+      <TokenNetworkIcon symbol={asset} size={size} chainId={chainId} />
     </View>
-  );
-}
-
-function StatusBadgeWebTooltip({
-  label,
-  bg,
-  iconColor,
-  bordered,
-  borderColor,
-  Icon,
-  width = 52,
-}: {
-  label: string;
-  bg: string;
-  iconColor: string;
-  bordered: boolean;
-  borderColor: string;
-  Icon: (props: { color?: string }) => React.JSX.Element;
-  /** Column width. Consolidated tables pass the tight icon-sized value. */
-  width?: number;
-}) {
-  // Viewport coordinates of the badge, captured on hover; null = not hovered.
-  // The bubble is PORTALED to <body> (see components/ui/tooltip-portal.web.tsx)
-  // because it cannot win a z-index fight from inside the row: react-native-web
-  // stamps `position: relative; z-index: 0` on every View, so each row and cell
-  // is its own stacking context, and the filter header above the table carries
-  // `z-[99999]` so its dropdowns can escape the card. The first row's tooltip
-  // reached up into that header and the header's background + bottom border
-  // painted straight over it — the reported "tooltip shows below the border".
-  const [anchor, setAnchor] = useState<{ x: number; top: number; bottom: number } | null>(null);
-  const [shown, setShown] = useState(false);
-  // The hovered badge element, retained so the bubble can FOLLOW it: ancestor
-  // animations (e.g. the home split-panel's translateX) move the badge without
-  // any scroll/resize event firing (codex).
-  const anchorElRef = useRef<HTMLElement | null>(null);
-  const hovering = anchor !== null;
-
-  // A fixed bubble does not follow its anchor on scroll/resize — dismiss there
-  // (the pointer has left the badge in every case that matters). For layout
-  // animation, remeasure per frame and move with the badge instead. The rAF
-  // flip drives the fade — the portal mounts at opacity 0, then transitions in.
-  useEffect(() => {
-    if (!hovering) return;
-    const raf = requestAnimationFrame(() => setShown(true));
-    const hide = () => { anchorElRef.current = null; setAnchor(null); setShown(false); };
-    window.addEventListener('scroll', hide, true); // capture: inner scrollers too
-    window.addEventListener('resize', hide);
-    let followRaf = 0;
-    const follow = () => {
-      const el = anchorElRef.current;
-      if (el) {
-        if (!el.isConnected) { hide(); return; } // row unmounted/virtualized away
-        const r = el.getBoundingClientRect();
-        setAnchor((prev) => {
-          if (!prev) return prev;
-          const next = { x: r.left + r.width / 2, top: r.top, bottom: r.bottom };
-          return Math.abs(prev.x - next.x) > 0.5 || Math.abs(prev.top - next.top) > 0.5 ? next : prev;
-        });
-      }
-      followRaf = requestAnimationFrame(follow);
-    };
-    followRaf = requestAnimationFrame(follow);
-    return () => {
-      cancelAnimationFrame(raf);
-      cancelAnimationFrame(followRaf);
-      window.removeEventListener('scroll', hide, true);
-      window.removeEventListener('resize', hide);
-    };
-  }, [hovering]);
-
-  // Flip below the badge when there is no room above (first row of a table that
-  // starts near the top of the viewport), so the bubble never leaves the screen.
-  const openAbove = anchor === null || anchor.top > 44;
-
-  // nw-keep(platform-css): web-only raw-DOM (createElement) hover-tooltip island — the whole
-  // subtree renders via React.createElement to raw <div>/<span> so it uses real DOM CSS
-  // (cursor, transition, calc/transform positioning, pointer-events); no className path here.
-  const wrap: React.CSSProperties = {
-    position: 'relative',
-    width,
-    padding: 8,
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    cursor: 'default',
-  };
-  // nw-keep(data-color): badge background + optional border read the runtime status palette props
-  const badge: React.CSSProperties = {
-    width: 24,
-    height: 24,
-    borderRadius: 12,
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: bg,
-    border: bordered ? `1px solid ${borderColor}` : 'none',
-  };
-  // nw-keep(platform-css): web-only tooltip bubble — viewport-fixed anchoring off the badge's
-  // measured rect, opacity transition, pointer-events, box-shadow; all runtime values, and the
-  // node lives in <body> (portal) where no className path reaches it anyway.
-  const tooltip: React.CSSProperties = {
-    position: 'fixed',
-    left: anchor?.x ?? 0,
-    top: openAbove ? (anchor?.top ?? 0) - 4 : (anchor?.bottom ?? 0) + 4,
-    transform: openAbove ? 'translate(-50%, -100%)' : 'translate(-50%, 0)',
-    background: '#1A1B1D',
-    color: '#fff',
-    padding: '6px 10px',
-    borderRadius: 4,
-    fontFamily: Fonts.medium,
-    fontWeight: FontWeights.medium,
-    fontSize: 11,
-    lineHeight: '14px',
-    whiteSpace: 'nowrap',
-    pointerEvents: 'none',
-    opacity: shown ? 1 : 0,
-    transition: 'opacity 120ms ease',
-    zIndex: 100000,
-    boxShadow: '0 4px 12px rgba(0,0,0,0.18)',
-  };
-  // nw-keep(platform-css): web-only CSS-triangle tooltip arrow (border trick) in the DOM island
-  const arrow: React.CSSProperties = {
-    position: 'absolute',
-    ...(openAbove
-      ? { top: '100%', borderTop: '5px solid #1A1B1D' }
-      : { bottom: '100%', borderBottom: '5px solid #1A1B1D' }),
-    left: '50%',
-    transform: 'translateX(-50%)',
-    width: 0,
-    height: 0,
-    borderLeft: '5px solid transparent',
-    borderRight: '5px solid transparent',
-  };
-  return React.createElement(
-    'div',
-    {
-      style: wrap,
-      // Measure from the event target: no ref, so nothing to read during render.
-      onMouseEnter: (e: React.MouseEvent<HTMLDivElement>) => {
-        anchorElRef.current = e.currentTarget;
-        const r = e.currentTarget.getBoundingClientRect();
-        setAnchor({ x: r.left + r.width / 2, top: r.top, bottom: r.bottom });
-      },
-      onMouseLeave: () => { anchorElRef.current = null; setAnchor(null); setShown(false); },
-      'aria-label': label,
-      'data-testid': 'tx-status-badge',
-    },
-    React.createElement('div', { style: badge }, React.createElement(Icon, { color: iconColor })),
-    anchor === null
-      ? null
-      : React.createElement(
-          TooltipPortal,
-          null,
-          React.createElement(
-            'span',
-            { style: tooltip, role: 'tooltip' },
-            label,
-            React.createElement('span', { style: arrow }),
-          ),
-        ),
   );
 }
 
@@ -529,7 +198,7 @@ function StatusBadgeWebTooltip({
  * reshield tx holds the source side's change next to the new deposit's note,
  * and only the new deposit's lineage speaks for that row (Mike, 2026-09-24).
  */
-function computeFullySpentDepositTxs(notesByChain: ReadonlyMap<number, readonly unknown[]>): Map<number, Set<string>> {
+export function computeFullySpentDepositTxs(notesByChain: ReadonlyMap<number, readonly unknown[]>): Map<number, Set<string>> {
   return fullySpentDepositTxHashesByChain(notesByChain as ReadonlyMap<number, readonly SpendableNoteLike[]>, isLiveNoteStatus);
 }
 
@@ -544,41 +213,23 @@ function transferRowDecimals(tx: Pick<Transaction, 'tokenAddress' | 'chainId'>):
   return getTokenMetadata(tx.tokenAddress, tx.chainId).decimals ?? 18;
 }
 
-function isDepositFullySpentByTxHash(tx: Pick<Transaction, 'type' | 'txHash' | 'chainId'>, fullySpentTxs: ReadonlyMap<number, Set<string>>): boolean {
+export function isDepositFullySpentByTxHash(tx: Pick<Transaction, 'type' | 'txHash' | 'chainId'>, fullySpentTxs: ReadonlyMap<number, Set<string>>): boolean {
   if (tx.type !== 'Deposit') return false;
   if (!tx.txHash) return false;
   return fullySpentTxs.get(tx.chainId)?.has(tx.txHash.toLowerCase()) ?? false;
 }
 
-function getTransactionTypeStyle(tx: Pick<Transaction, 'type' | 'status'>, scheme: 'light' | 'dark') {
-  const normalizedType = tx.type.charAt(0).toUpperCase() + tx.type.slice(1);
-
-  // Deposits wear their status hue (completed cyan / pending amber / failed
-  // red) so in-flight rows read at a glance — route through STATUS_CONFIG so
-  // the pill and status icon always agree.
-  if (normalizedType === 'Deposit') {
-    const statusCfg = STATUS_CONFIG[scheme][tx.status];
-    if (statusCfg && tx.status !== 'exit') {
-      return { bg: statusCfg.bg, border: statusCfg.fg, text: statusCfg.fg };
-    }
-  }
-
-  const typeStyles = TYPE_STYLES[scheme];
-  const baseStyle = typeStyles[normalizedType] || typeStyles[tx.type] || typeStyles.Exit;
-  return { ...baseStyle, text: baseStyle.border };
-}
-
 // Detail rows in the activity-card idiom: muted label left, emphasised
-// value right, hairline between rows. A transaction is a link out to its
+// value right. A transaction is a link out to its
 // explorer (the arrow says it leaves the app); an address is something people
 // paste, so it carries the copy control instead of a link.
-function DetailRow({ label, value, mono, href, explorerName, copy, singleLine, last }: { label: string; value: string; mono?: boolean; href?: string; explorerName?: string; copy?: boolean; singleLine?: boolean; last?: boolean }) {
+function DetailRow({ label, value, mono, href, explorerName, copy, singleLine }: { label: string; value: string; mono?: boolean; href?: string; explorerName?: string; copy?: boolean; singleLine?: boolean }) {
   const { colorScheme } = useTheme();
   const display = singleLine && value.length > 20 ? `${value.slice(0, 8)}…${value.slice(-6)}` : value;
-  const valueClass = `min-w-0 shrink text-right text-[12.5px] text-text ${mono ? 'font-pp-mono' : 'font-pp-sans-medium'}`;
+  const valueClass = `min-w-0 shrink text-right ${transactionValueType} ${mono ? 'tabular-nums' : ''}`;
   return (
-    <View className={`flex-row items-center justify-between gap-[14px] px-[14px] py-[10px]${last ? '' : ' border-b border-b-border-light'}`}>
-      <Text className="shrink-0 font-pp-sans text-[12px] text-text-muted">{label}</Text>
+    <View className="flex-row items-center justify-between gap-[14px] py-[5px]">
+      <SupportingText muted className="shrink-0">{label}</SupportingText>
       {href ? (
         <View className="min-w-0 shrink flex-row items-center justify-end gap-[6px]">
         {explorerName ? <ExplorerPrivacyHint explorerName={explorerName} size={12} /> : null}
@@ -589,13 +240,13 @@ function DetailRow({ label, value, mono, href, explorerName, copy, singleLine, l
           numberOfLines={1}
         >
           {display}
-          {/* The arrow is decoration: hidden, the icon font's private-use
-              glyph stays out of the link's accessible name, which is the
+          {/* The arrow is decoration: the SVG stays out of the link's
+              accessible name, which is the
               hash and nothing else. */}
           <Text aria-hidden>
             {' '}
             {/* nw-keep(data-color): icon color is a theme token into the vector-icon sink */}
-            <Ionicons name="open-outline" size={12} color={Colors[colorScheme].textMuted} />
+            <AppIcon name="external-link" size={12} color={Colors[colorScheme].textMuted} />
           </Text>
         </Text>
         </View>
@@ -618,28 +269,20 @@ function DetailRow({ label, value, mono, href, explorerName, copy, singleLine, l
   );
 }
 
-/** One leg of a two-leg hero (a swap): token mark with its chain badge, a
- *  caption, the amount, and the network with the leg's value. On a narrow
- *  card the network and value drop under the amount as one line. */
-function DetailLeg({ leg, caption, amount, usd, narrow }: { leg: RowLeg & { chain: string }; caption: string; amount: string; usd: string; narrow: boolean }) {
-  const network = getChainConfig(leg.chainId)?.displayName ?? leg.chain;
-  const side = [network, usd].filter(Boolean).join(' · ');
-  return (
-    <View className="flex-row items-center gap-[12px] rounded-inner border border-border-light bg-card-background px-[14px] py-[12px]">
-      <AssetChainMark asset={leg.asset} chain={leg.chain} chainId={leg.chainId} size={28} />
-      <View className="min-w-0 flex-1 gap-[1px]">
-        <Text numberOfLines={1} className="font-pp-sans text-[11.5px] text-text-muted">{caption}</Text>
-        <Text numberOfLines={1} className="font-pp-bold text-[17px] text-text"><FigureText text={amount} /></Text>
-        {narrow && side ? <Text numberOfLines={1} className="font-pp-sans text-[11.5px] text-text-muted"><FigureText text={side} /></Text> : null}
-      </View>
-      {!narrow && side ? (
-        <Text numberOfLines={1} className="shrink-0 font-pp-sans text-[12px] text-text-muted"><FigureText text={side} /></Text>
-      ) : null}
+function DetailLeg({ leg, caption, amount, usd, walletLeg, beforeNavigate }: { leg: RowLeg & { chain: string }; caption: string; amount: string; usd: string; walletLeg: boolean; beforeNavigate: () => void }) {
+  return <View className="min-w-0 gap-[4px]">
+    <Text className="font-pp-sans-semi-bold text-[13px] leading-[18px] text-text">{caption}</Text>
+    <View className="min-w-0 flex-row items-center gap-[10px]">
+      <PoolAssetLink asset={leg.asset} chainId={leg.chainId} walletTokenAddress={walletLeg ? leg.tokenAddress : undefined} beforeNavigate={beforeNavigate}>
+        <AssetChainMark asset={leg.asset} chain={leg.chain} chainId={leg.chainId} size={48} />
+      </PoolAssetLink>
+      <AssetValue align="left" quantity={amount} value={usd} />
     </View>
-  );
+  </View>;
 }
 
-export function TransactionDetailModal({ tx, onClose, onCloseForAction, actions }: {
+export function TransactionDetailModal({ tx, onClose, onCloseForAction, actions, scope = 'mine' }: {
+  scope?: 'mine' | 'all';
   tx: Transaction;
   onClose: () => void;
   /** Close before an action runs: drops the URL entry synchronously (see ui-entry-retire). */
@@ -652,7 +295,7 @@ export function TransactionDetailModal({ tx, onClose, onCloseForAction, actions 
 }) {
   const { colorScheme } = useTheme();
   const colors = Colors[colorScheme];
-  const isDark = colorScheme === 'dark';
+
 
   // Web: Escape closes the detail modal. Capture phase + stopPropagation so
   // the hosting activity drawer's own Escape listener (bubble phase) doesn't
@@ -669,7 +312,7 @@ export function TransactionDetailModal({ tx, onClose, onCloseForAction, actions 
     return () => window.removeEventListener('keydown', onKeyDown, true);
   }, [onClose]);
   const date = new Date(tx.timestamp);
-  const fullDate = date.toLocaleString('en-US', { dateStyle: 'full', timeStyle: 'medium' });
+  const fullDate = date.toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'medium' });
 
   // Decode Transfer direction from owned notes for the detail header.
   // Falls back to plain "Transfer" when the user has no relevant notes.
@@ -702,9 +345,7 @@ export function TransactionDetailModal({ tx, onClose, onCloseForAction, actions 
   // paid-requests, not sent-transfers, and the row builder mirrors both onto
   // fullAddress. Without this the detail panel said "Private" about a payee the
   // user themselves had chosen.
-  const detailPayee = tx.type === 'Transfer'
-    ? (recordedTransferPayee(tx.txHash) ?? (tx.fullAddress || null))
-    : null;
+  const recordedTransferPayeeForRow = scope === 'mine' && tx.type === 'Transfer' ? recordedTransferPayee(tx.txHash) : null;
   // Prefer an explicit direction set on lineage-synthesized rows (#215); fall
   // back to the sender-stamp/notes heuristic for real event rows. Audit logic
   // is unchanged — this only resolves in/out.
@@ -721,21 +362,41 @@ export function TransactionDetailModal({ tx, onClose, onCloseForAction, actions 
     && poolsData.ownTransfersPendingChainIds.includes(tx.chainId);
   // Per-note state is read from the row's own chain's notes.
   const { isDepositMine: isDepositMineForDetail, isDepositAuthoredByMe, notesByChain, ownAddress } = useMyTransactionOwnership();
+  const { keysReady, identityMode } = usePoolSession();
+  const party = transactionParty(tx, direction, tx.type === 'Withdrawal' && scope === 'mine' ? findWithdrawRecipient(tx.txHash, tx.chainId) : recordedTransferPayeeForRow ?? (scope === 'mine' && keysReady && direction === 'out' && tx.type === 'Transfer'
+    ? createProvisionalPayeeLookup()(tx.chainId, tx.tokenAddress, poolsData.transactOutputsByTx?.get(tx.txHash.toLowerCase())) : null), scope, ownAddress, poolsData.ownTransfersPendingChainIds.includes(tx.chainId));
   // Named as its list row is (services/row-type-label.ts).
   const displayType = rowTypeLabel({ ...tx, direction: direction ?? undefined, authored: isDepositAuthoredByMe(tx) });
   const feeAmountRow = isFeeAmountRow(tx);
   // A Swap row's output is a deposit of its own: fully spent once its lineage is.
   const swap = isSwapRow(tx) ? tx : null;
-  const { width: windowWidth } = useWindowDimensions();
+  const compactPair = useWindowDimensions().width < 480;
   const fullySpentTxs = useMemo(() => computeFullySpentDepositTxs(notesByChain), [notesByChain]);
   const isFullySpent = isDepositFullySpentByTxHash(swap ? swapOutputDepositView(swap) : tx, fullySpentTxs);
-  const schemeTypeStyles = TYPE_STYLES[colorScheme];
-  const typeStyle = direction
-    ? { ...(schemeTypeStyles[displayType] || schemeTypeStyles.Transfer), text: (schemeTypeStyles[displayType] || schemeTypeStyles.Transfer).border }
-    : isFullySpent
-      ? { ...schemeTypeStyles.Exit, text: schemeTypeStyles.Exit.border }
-      : getTransactionTypeStyle(tx, colorScheme);
-  const typeColor = typeStyle.text || colors.text;
+
+
+
+  // Notification and pool receipts can retain a snapshot. Authorize the CTA
+  // from the current account's projection on this exact chain and row.
+  const { openKeystoreRegistrationModal, isOpen: registrationOpen, status: registrationStatus } = useKeystoreRegistrationModal();
+  const claimChain = swap?.swapOut.chainId ?? tx.chainId;
+  const matchesReceipt = (row: Transaction) => row.id === tx.id && row.chainId === tx.chainId
+    && row.txHash === tx.txHash && row.tokenAddress === tx.tokenAddress && row.type === tx.type;
+  const liveRow = tx.fundsState
+    ? poolsData.lineageRows.find(matchesReceipt) ?? poolsData.transactions.find(matchesReceipt)
+    : undefined;
+  const claimAvailable = receiptClaimAvailable(liveRow, direction, isFullySpent, !!liveRow && isDepositAuthoredByMe(liveRow))
+    && registrationStatus !== 'registered' && claimChain === poolsData.defaultChainId;
+  const canClaim = claimAvailable && keysReady && identityMode === 'wallet';
+  const [dismissForRegistration, setDismissForRegistration] = useState(false);
+  const openRegistration = () => {
+    // On iOS a notification sheet can be underneath the receipt. Leave it
+    // presented so registration has a stable presenter after dismissal.
+    if (Platform.OS === 'ios') onClose();
+    else (onCloseForAction ?? onClose)();
+    if (canClaim) openKeystoreRegistrationModal({ ...REGISTER_TO_SPEND_OPTIONS, targetChainId: claimChain });
+  };
+
   // For the user's own transfers, decode the actual amount from
   // local notes; for everyone else's the on-chain `tokenAmount`
   // is just the public relayer fee, which would mislead.
@@ -894,26 +555,21 @@ export function TransactionDetailModal({ tx, onClose, onCloseForAction, actions 
 
   // Two legs (a swap, a receive-as withdrawal, a Shield swap), each in the
   // units its own row would use: a share prints the underlying it is worth.
-  // A leg that is only a quote is marked ≈.
+  // Quote-only wallet legs identify their source in the caption.
   const legs = rowLegs(tx);
   const legUnits = (leg: SwapLeg) => {
     const rate = isShareSymbol(leg.asset) ? rateForDetail(leg.chainId, leg.tokenAddress) : undefined;
     return { rate, amount: rate ? shareNumberAsUnderlying(leg.tokenAmount, rate) : leg.tokenAmount };
   };
-  const legAmount = (leg: SwapLeg, approx = false) => {
-    const view = balanceDisplay(leg.tokenAmount, leg.asset, leg.chainId, leg.tokenAddress);
-    const text = view.text;
-    if (view.loading) return text;
-    // A quote is an estimate: "~", as the list row marks it (swapLegTexts).
-    return approx && !/^[~\u2248]/.test(text) ? `~${text}` : text;
-  };
+  const legAmount = (leg: SwapLeg) =>
+    cardAmount(balanceDisplay(leg.tokenAmount, leg.asset, leg.chainId, leg.tokenAddress).text);
   const legUsd = (leg: SwapLeg) => {
     const { rate, amount } = legUnits(leg);
     // A share leg's dollar figure waits for its rate (DEV-621).
     if (isShareSymbol(leg.asset) && !rate) return LOADING_FIGURE;
     const price = rate ? underlyingPriceFor(rate, poolsData.priceMap) : 0;
     const usd = rate && price > 0 ? amount * price : leg.usdValue;
-    return usd > 0 ? `\u2248 ${usd < 0.01 ? '<$0.01' : formatUsdPrecise(usd)}` : '';
+    return usd > 0 ? (usd < 0.01 ? '<$0.01' : formatUsdPrecise(usd)) : '';
   };
   // Effective rate: what one unit of the source bought, both legs in the
   // underlying a share stands for. Only once a swap's output is known.
@@ -931,39 +587,40 @@ export function TransactionDetailModal({ tx, onClose, onCloseForAction, actions 
   // A receive-as payout is in another token, so a net in the input token says
   // nothing; a bridge that did not deposit is described by its delivery.
   const showReconciled = !tx.receivedAs && !tx.delivery;
-  const deliveryText = tx.delivery === 'failed' ? "Didn't arrive" : tx.delivery ? 'Recovered to your wallet' : null;
+  const row = liveRow ?? tx;
+  const ledgerStatus = transactionFundsStatus(row, isFullySpent);
+  const deliveryText = row.delivery === 'failed' ? "Didn't arrive" : row.delivery ? 'Recovered to your wallet' : null;
   // My own deposit the ASP tags as funded out of a pool on another network: a
   // swap made elsewhere arrived here. Strangers' rows stay as published, and a
   // device with the Shield record already shows what paid for it.
   const fundedBySwapRow = fundedBySwap(tx, isDepositMineForDetail(tx));
 
-  type DetailRowProps = Omit<Parameters<typeof DetailRow>[0], 'last'>;
-  const detailRows: DetailRowProps[] = [];
+  type DetailRowProps = Parameters<typeof DetailRow>[0];
+  const detailRows: DetailRowProps[] = [{ label: 'Date and time', value: fullDate }];
+  if (legs) {
+    const networkName = (leg: RowLeg & { chain: string }) => getChainConfig(leg.chainId)?.displayName ?? leg.chain;
+    const crossChain = legs.from.chainId !== legs.to.chainId;
+    detailRows.push({ label: crossChain ? 'Networks' : 'Network', value: crossChain
+      ? `${networkName(legs.from)} → ${networkName(legs.to)}` : networkName(legs.from) });
+  }
   // Facts first, then the transaction links. A swap names no recipient (its
   // row carries no address): the output is a note in a pool, which the card
   // already shows.
   if (deliveryText) detailRows.push({ label: 'Delivery', value: deliveryText });
   if (fundedBySwapRow) detailRows.push({ label: 'Funded by', value: 'A swap from another network' });
-  if (direction === 'self') {
+  if (party) {
+    if (party.address) detailRows.push({ label: party.label, value: party.address, mono: true, singleLine: true, copy: true });
+    else detailRows.push({ label: party.label, value: party.value });
+  } else if (direction === 'self') {
     // Every output is my own note: the recipient is this account, named by its
     // address like a Deposit's.
     if (ownAddress) detailRows.push({ label: 'Recipient', value: ownAddress, mono: true, singleLine: true, copy: true });
-  } else if (tx.type === 'Transfer') {
-    // The chain names no counterparty of a private transfer, not even to its
-    // sender; only the sending device's records do (recordedTransferPayee).
-    // "Private" is for a stranger's transfer, whose counterparty nobody can
-    // know. My own transfer is not private to me, so without a record here it
-    // has no counterparty row rather than a placeholder.
-    if (detailPayee) detailRows.push({ label: 'Recipient', value: detailPayee, mono: true, singleLine: true, copy: true });
-    else if (!direction && !transferResolving) detailRows.push({ label: 'Address', value: 'Private' });
   } else if (tx.fullAddress && !fundedBySwapRow) {
-    // A bridged arrival's depositor is the bridge's executor, not a party. My
-    // own withdrawal names the recipient this device recorded when it sent
-    // it; a receive-as one names the wallet its payout went to.
-    const ownRecipient = tx.type === 'Withdrawal' && !tx.receivedAs
-      && findWithdrawRecipient(tx.txHash, tx.chainId) === tx.fullAddress.toLowerCase();
-    detailRows.push({ label: ownRecipient ? 'Recipient' : 'Address', value: tx.fullAddress, mono: true, singleLine: true, copy: true });
+    detailRows.push({ label: tx.type === 'Deposit' ? 'From' : 'Address', value: tx.fullAddress, mono: true, singleLine: true, copy: true });
   }
+  const routeLabel = swap && swapRouteLabel(swap, poolsData.swapRouteKinds);
+  const linkedRoute = routeLabel === 'LI.FI' && lifiUrl;
+  if (routeLabel) detailRows.push({ label: routeLabel === 'RelaySwaps' ? 'Processor' : 'Route', value: routeLabel, ...(linkedRoute ? { href: linkedRoute, explorerName: 'LI.FI Scan' } : {}) });
   if (effectiveRate) detailRows.push({ label: 'Effective rate', value: effectiveRate });
   if (consolidationText) detailRows.push({ label: 'Notes', value: consolidationText });
   if (direction === 'self' && tx.movedAmountRaw) {
@@ -987,121 +644,66 @@ export function TransactionDetailModal({ tx, onClose, onCloseForAction, actions 
   if (swap && receiveTx) {
     detailRows.push({ label: 'Receive transaction', value: receiveTx, mono: true, singleLine: true, href: getExplorerTxUrl(swap.swapOut.chainId, receiveTx), explorerName: getExplorerName(swap.swapOut.chainId) });
   }
-  if (lifiUrl) detailRows.push({ label: 'Swap route', value: 'LI.FI Scan', href: lifiUrl, explorerName: 'LI.FI Scan' });
+  if (lifiUrl && !swap) detailRows.push({ label: 'Swap route', value: 'LI.FI Scan', href: lifiUrl, explorerName: 'LI.FI Scan' });
 
-  // Hero visuals — the same glyph + hue language as the list rows.
-  const heroSource = feeAmountRow ? tx.type : displayType;
-  const heroBase = isFullySpent ? 'Exit' : transactionBaseType(heroSource);
-  const heroGlyph = transactionTypeGlyph(heroSource, heroBase);
-  const heroGlyphColor = transactionTypeColor(heroBase, colors, colorScheme);
-  const statusPending = tx.status === 'pending';
-  const statusFailed = tx.status === 'failed';
+  if (!deliveryText) {
+    // A cached receipt alone cannot establish that this account needs registration.
+    const label = ledgerStatus && (ledgerStatus.tone !== 'claim' || claimAvailable)
+      ? ledgerStatus.label : row.status.charAt(0).toUpperCase() + row.status.slice(1);
+    if (swap) {
+      // These rows pair a mined spend with its output, or an outstanding delivery.
+      const execution = transactionLedgerStatus(swap, isFullySpent)!.label;
+      if (!swap.swapOut.delivering && ledgerStatus && label !== execution && (ledgerStatus.tone !== 'claim' || claimAvailable)) {
+        detailRows.unshift({ label: 'Received funds', value: label });
+      }
+      detailRows.unshift({ label: 'Status', value: execution });
+    } else {
+      detailRows.unshift({ label: 'Status', value: label });
+    }
+  }
 
   // Use React Native's Modal so the overlay portals to document.body on web
   // and covers the whole viewport regardless of the parent's stacking context
   // or overflow:hidden (the previous absolute backdrop was getting clipped by
   // the <Card> wrapping the transactions list).
   return (
-    <Modal visible transparent animationType="fade" onRequestClose={onClose}>
-      <Pressable className="absolute inset-0 bg-[rgba(0,0,0,0.6)]" onPress={onClose} />
-      <View className="absolute inset-0 z-[999999] items-center justify-center p-[20px]" pointerEvents="box-none">
-      <View className="max-h-[85%] w-full max-w-[560px] overflow-hidden rounded-card border border-border bg-card-background">
-        {/* Top strip: full date left, close right — the type now reads from
-            the hero card below instead of a pill. */}
-        <View className="flex-row items-center justify-between px-[18px] pb-[4px] pt-[14px]">
-          <Text className="font-pp-sans text-[12px] text-text-muted">{fullDate}</Text>
-          <Pressable accessibilityRole="button" accessibilityLabel="Close transaction details" onPress={onClose} hitSlop={8} className="h-[28px] w-[28px] items-center justify-center">
-            <Text className="font-pp-regular text-[18px] text-text-muted">✕</Text>
-          </Pressable>
-        </View>
-
-        {/* Hero, the same for every row type: the type on the left and its
-            status pills on the right (they wrap under on a phone rather than
-            truncate the type), then the asset and the amount, in the same
-            figures as the row that opened it. */}
-        <View className="mx-[16px] mt-[6px] gap-[12px] rounded-inner bg-background-secondary px-[16px] py-[14px]">
-          <View className="flex-row flex-wrap items-center justify-between gap-x-[12px] gap-y-[8px]">
-            <View className="shrink flex-row items-center gap-[6px]">
-              {/* nw-keep(data-color): per-type glyph hue (theme token / bespoke transfer purple) into the vector-icon sink */}
-              <Ionicons name={heroGlyph} size={16} color={heroGlyphColor} />
-              <Text numberOfLines={1} className="shrink font-pp-semi-bold text-[15px] text-text">{displayType}</Text>
-            </View>
-            <View className="flex-row flex-wrap items-center gap-[6px]">
-              {/* "Pending" next to "ASP pending" said the same thing twice (Pat,
-                  2026-09-02): a deposit is pending BECAUSE the ASP has not ruled
-                  yet. When both would read pending, the ASP pill carries the
-                  information and the generic status pill yields. Any other
-                  combination (completed + ASP approved, failed, declined) stays
-                  two facts and keeps two pills. */}
-              {/* A cross-chain swap the bridge did not deposit left the pool but
-                  did not complete: the pill says how it ended instead. */}
-              {deliveryText ? (
-                <Pill tone="warning" label={tx.delivery === 'failed' ? "Didn't arrive" : 'Recovered'} />
-              ) : statusPending && tx.reviewStatus === 'pending' ? null : (
-                <Pill
-                  tone={statusPending ? 'warning' : statusFailed ? 'danger' : 'success'}
-                  label={tx.status.charAt(0).toUpperCase() + tx.status.slice(1)}
-                />
-              )}
-              {swap?.swapOut.delivering ? (
-                <Pill tone="warning" label="Delivering" />
-              ) : null}
-              {tx.fundsState && tx.fundsReason && tx.fundsState !== 'ready' ? (
-                <Pill
-                  tone={tx.fundsState === 'at_risk' ? 'danger' : 'warning'}
-                  label={fundsChipText({ state: tx.fundsState, reason: tx.fundsReason })}
-                />
-              ) : null}
-              {/* A withdrawal through a swap route is described by its route;
-                  an ASP verdict on the spend adds nothing there. */}
-              {tx.reviewStatus && !(tx.type === 'Withdrawal' && viaSwapRoute(tx)) ? (
-                <Pill
-                  tone={tx.reviewStatus === 'approved' ? 'success' : tx.reviewStatus === 'declined' ? 'danger' : 'warning'}
-                  label={tx.reviewStatus === 'poi_required' ? 'Proof required' : `0xbow ASP ${tx.reviewStatus}`}
-                />
-              ) : null}
-              {isFullySpent ? (
-                <Pill tone="neutral-inset" label="Fully spent" />
-              ) : null}
-            </View>
-          </View>
-          {/* The badge on the mark names the network, so no chain line. A
-              swap shows both legs joined by the arrow chip, as the action
-              widget does. */}
+    <UtilityDialog footer={canClaim ? (
+      <DialogButton variant="primary" testID="transaction-detail-register" disabled={registrationOpen} onPress={() => {
+        if (Platform.OS === 'ios') setDismissForRegistration(true);
+        else openRegistration();
+      }}>{REGISTER_TO_SPEND_OPTIONS.primaryLabel}</DialogButton>
+    ) : (row.delivery ? row.delivery === 'failed' : ledgerStatus?.tone === 'attention') ? (
+      <DialogButton onPress={() => Linking.openURL(SUPPORT_TELEGRAM_URL)}>Contact support</DialogButton>
+    ) : undefined} visible={!dismissForRegistration} onDismiss={dismissForRegistration ? openRegistration : undefined} onClose={onClose} title={myPoolsTransactionTitle(displayType)} dismissOnBackdrop closeLabel="Close transaction details" closeTestID="transaction-detail-close">
+        <View>
+          {/* Each leg retains its source network, exact display units and quote semantics. */}
           {legs ? (
-            <View>
-              <DetailLeg leg={legs.from} caption={legs.fromCaption} amount={legAmount(legs.from, legs.fromApprox)} usd={legUsd(legs.from)} narrow={windowWidth < 440} />
-              <View className="z-[1] items-center">
-                <PairArrow color={colors.text} marginTop={-10} marginBottom={-10} />
-              </View>
-              <DetailLeg leg={legs.to} caption={legs.toCaption} amount={legAmount(legs.to, legs.toApprox)} usd={legUsd(legs.to)} narrow={windowWidth < 440} />
-            </View>
+            <LedgerSwapPair stacked={compactPair} captioned
+              from={<DetailLeg leg={legs.from} walletLeg={legs.fromApprox} beforeNavigate={onCloseForAction ?? onClose} caption={legs.fromApprox ? 'Estimated input' : legs.fromCaption} amount={legAmount(legs.from)} usd={legUsd(legs.from)} />}
+              to={<DetailLeg leg={legs.to} walletLeg={!!tx.receivedAs} beforeNavigate={onCloseForAction ?? onClose} caption={legs.toApprox ? 'Quoted output' : legs.toCaption} amount={legAmount(legs.to)} usd={legUsd(legs.to)} />} />
           ) : (
           <View className="flex-row items-center gap-[12px]">
-            <AssetChainMark asset={tx.asset} chain={tx.chain} chainId={tx.chainId} size={40} />
-            <View className="min-w-0 flex-1 gap-[2px]">
-              <Text numberOfLines={1} className="font-pp-bold text-[20px] text-text"><FigureText text={headerAmount} /></Text>
-              <ShareCountHint hint={balanceDisplay(transferTokenAmount ?? tx.tokenAmount, tx.asset, tx.chainId, tx.tokenAddress).hint} />
-              {headerUsd ? <Text numberOfLines={1} className="font-pp-sans text-[12px] text-text-muted"><FigureText text={headerUsd} /></Text> : null}
-            </View>
+            <PoolAssetLink asset={tx.asset} chainId={tx.chainId} beforeNavigate={onCloseForAction ?? onClose}>
+              <AssetChainMark asset={tx.asset} chain={tx.chain} chainId={tx.chainId} size={compactPair ? 32 : 48} />
+            </PoolAssetLink>
+            <AssetValue align="left" quantity={cardAmount(headerAmount)} value={cardAmount(headerUsd || '')} />
           </View>
           )}
         </View>
 
-        {/* Details — one bordered card, hairline rows. Only rows with a value
-            render, so the card never shows an empty Address or a lone border. */}
+        {/* Flat metadata rows only render when their values are known. */}
         {(detailRows.length > 0 || (actions && actions.length > 0)) && (
-          <ScrollView className="px-[16px] py-[12px]">
+          <View>
             {detailRows.length > 0 && (
-            <View className="overflow-hidden rounded-inner border border-border-light">
-              {detailRows.map((row, i) => (
-                <DetailRow key={row.label} {...row} last={i === detailRows.length - 1} />
+            <View>
+              {detailRows.map((row) => (
+                <DetailRow key={row.label} {...row} />
               ))}
             </View>
             )}
             {actions && actions.length > 0 && (
-              <View className={`overflow-hidden rounded-inner border border-border-light ${detailRows.length > 0 ? 'mt-[12px]' : ''}`} testID="transaction-detail-actions">
-                {actions.map((item, i) => (
+              <View className={detailRows.length > 0 ? 'mt-[12px]' : undefined} testID="transaction-detail-actions">
+                {actions.map((item) => (
                   <Pressable
                     key={item.key}
                     accessibilityRole="button"
@@ -1110,7 +712,7 @@ export function TransactionDetailModal({ tx, onClose, onCloseForAction, actions 
                     // Close first, synchronously: the action opens its own modal
                     // (which pushes its own URL entry) or leaves the page.
                     onPress={() => { (onCloseForAction ?? onClose)(); item.onPress(); }}
-                    className={`flex-row items-center gap-[10px] px-[14px] py-[12px] active:bg-background-secondary ${i < actions.length - 1 ? 'border-b border-b-border-light' : ''}`}
+                    className="flex-row items-center gap-[10px] px-[14px] py-[12px] interaction-surface active:bg-control-pressed"
                   >
                     {item.icon}
                     <View className="min-w-0 flex-1">
@@ -1119,33 +721,15 @@ export function TransactionDetailModal({ tx, onClose, onCloseForAction, actions 
                       {item.warning ? <Text className="font-pp-sans text-[11.5px] text-danger">{item.warning}</Text> : null}
                     </View>
                     {/* nw-keep(data-color): chevron glyph is a theme token into the vector-icon sink */}
-                    <Ionicons name="chevron-forward" size={16} color={colors.textMuted} />
+                    <AppIcon name="chevron-right" size={16} color={colors.textMuted} />
                   </Pressable>
                 ))}
               </View>
             )}
-          </ScrollView>
+          </View>
         )}
 
-        {/* Footer: Contact, only while something needs attention. The
-            explorer link is the Transaction row itself. */}
-        {tx.status === 'pending' || tx.status === 'failed' || tx.fundsState === 'at_risk' ? (
-        <View className="flex-row items-center justify-center gap-[10px] px-[16px] pb-[16px] pt-[2px]">
-            <Pressable
-              className="flex-row items-center gap-[6px] rounded-pill border border-border px-[16px] py-[8px] active:bg-background-secondary"
-              onPress={() => Linking.openURL(SUPPORT_TELEGRAM_URL)}
-            >
-              {/* nw-keep(data-color): icon color is a theme token into the @expo/vector-icons sink (no className path) */}
-              <Ionicons name="chatbubble-ellipses-outline" size={14} color={colors.text} />
-              <Text className="font-pp-sans-medium text-[12.5px] text-text">
-                Contact
-              </Text>
-            </Pressable>
-        </View>
-        ) : <View className="h-[4px]" />}
-      </View>
-      </View>
-    </Modal>
+    </UtilityDialog>
   );
 }
 
@@ -1160,6 +744,90 @@ const EMBEDDED_LOAD_STEP = 50;
 const EMBEDDED_PAGED_THRESHOLD = 100;
 const EMBEDDED_PAGE_SIZE = 100;
 
+type TransactionDetailsHandle = { open: (tx: Transaction, rowKey?: string) => void };
+
+// Keep opening a receipt independent of rendering the underlying page of rows.
+function TransactionDetailsHost({ ref, data, phoneRows, rowActions, scope }: {
+  scope: 'mine' | 'all';
+  ref: React.Ref<TransactionDetailsHandle>;
+  data: ReturnType<typeof usePools>['data'];
+  phoneRows: boolean;
+  rowActions: ReadonlyMap<string, () => TransactionRowMenuItem[]>;
+}) {
+  const focused = useIsFocused();
+  const inDrawer = !!useDrawerHost();
+  const active = focused || inDrawer;
+  const [detailTx, setDetailTx] = useState<Transaction | null>(null);
+  // DEV-553: which row a phone tap opened, so its own actions ride along.
+  const [detailRowKey, setDetailRowKey] = useState<string | null>(null);
+  // Tx detail deep linking: the open detail modal lives in the URL as
+  // `#tx=<hash>` (a marked history entry), so it's shareable, browser
+  // back/forward open and close it, and Escape pops the entry.
+  // The link names only a hash, so a swap's legs must already be one row here
+  // or the link opens whichever leg comes first.
+  const detailTransactions = useMemo(() => {
+    const source = scope === 'all' ? data.recentPublicTransactions ?? data.transactions : data.transactions;
+    const rows = withPublicSwapRows(source, data.swapRouteKinds);
+    return [...mergeMyTransactions(rows, data.lineageRows, data.anchorTxHashes), ...rows];
+  }, [scope, data.transactions, data.recentPublicTransactions, data.lineageRows, data.anchorTxHashes, data.swapRouteKinds]);
+  React.useImperativeHandle(ref, () => ({
+    open(tx: Transaction, rowKey?: string) {
+      setDetailRowKey(rowKey ?? null);
+      setDetailTx(tx);
+      if (tx.txHash) pushUiParamEntry('tx', tx.txHash);
+    },
+  }), []);
+  // `followedByAction`: a detail action is about to open something (the
+  // withdraw modal pushes its own URL entry), so drop the receipt fragment synchronously
+  // rather than with an async back that would close that modal again.
+  const closeDetail = useCallback((opts?: { followedByAction?: boolean }) => {
+    setDetailTx(null);
+    setDetailRowKey(null);
+    retireUiParamEntry('tx', opts);
+  }, []);
+
+  // A retained route and a drawer can both have the same transaction in memory.
+  // Only the foreground ledger owns the shareable receipt and browser history.
+  useEffect(() => {
+    if (Platform.OS !== 'web' || !active) return;
+    const sync = () => {
+      const panel = getUiParam('panel');
+      const drawerOpen = window.location.pathname !== '/' && (panel === 'activity' || panel === 'balances');
+      const hash = !inDrawer && drawerOpen ? null : getUiParam('tx')?.toLowerCase();
+      if (!hash) {
+        setDetailTx(null);
+        setDetailRowKey(null);
+        return;
+      }
+      rebaseUiParamEntry('tx');
+      const found = detailTransactions.find(tx => tx.txHash?.toLowerCase() === hash);
+      if (found) setDetailTx(found);
+    };
+    sync();
+    return subscribeUiUrl(sync);
+  }, [active, inDrawer, detailTransactions]);
+
+  return active && detailTx && (
+    <TransactionDetailModal
+      tx={detailTx} scope={scope}
+      onClose={() => closeDetail()}
+      onCloseForAction={() => closeDetail({ followedByAction: true })}
+      actions={phoneRows
+        ? ((detailRowKey ? rowActions.get(`row:${detailRowKey}`) : undefined)
+          ?? (detailTx.txHash ? rowActions.get(`tx:${detailTx.txHash.toLowerCase()}`) : undefined))?.()
+        : undefined}
+    />
+  );
+}
+
+function TransactionCount({ count, unavailable }: { count: number | null; unavailable: boolean }) {
+  const [lastSettled, setLastSettled] = useState<number | null>(null);
+  if (count !== null && count !== lastSettled) setLastSettled(count);
+  const displayed = count ?? lastSettled;
+  if (displayed !== null) return <CardCount>{displayed}</CardCount>;
+  return unavailable ? null : <Skeleton width={24} height={20} accessibilityLabel="Loading transaction count" />;
+}
+
 export type TransactionsMode = 'compact' | 'full';
 
 export function Transactions({
@@ -1167,13 +835,26 @@ export function Transactions({
   assetFilter,
   chainFilter: chainScope,
   defaultScope,
+  fixedScope,
+  activityCard = false,
   embedded = false,
   initialRows,
   onMyCountChange,
   collapsed: collapsedProp,
   hideScopeToggle = false,
+  compactMyPools = false,
+  layoutWidth,
+  heading,
 }: {
   mode?: TransactionsMode;
+  /** Use the polished ledger without changing feed ownership or scope. */
+  activityCard?: boolean;
+  fixedScope?: 'all' | 'mine';
+  /** Optional host title, sharing the row with filter reset. */
+  heading?: React.ReactNode;
+  compactMyPools?: boolean;
+  /** Actual outer width supplied by a personal card host. */
+  layoutWidth?: number;
   /**
    * Drop the "Mine | All" scope toggle and pin the table to the user's own
    * rows. For a host whose own title already fixes the scope: the My balances
@@ -1235,16 +916,26 @@ export function Transactions({
    */
   onMyCountChange?: (count: number) => void;
 } = {}) {
+  const personalLedger = compactMyPools && embedded && hideScopeToggle;
+  const ledgerCard = activityCard || !embedded;
+  const myPoolsLayout = ledgerCard || personalLedger;
   const isFull = mode === 'full';
   const assetFilterUpper = assetFilter?.toUpperCase();
   const router = useRouter();
   const { colorScheme } = useTheme();
   const colors = Colors[colorScheme];
-  const isDark = colorScheme === 'dark';
+
   // Column decisions follow the CONTAINER, not the window: in the desktop
   // split screen this component renders into ~55% of the viewport. Falls back
   // to the window width outside a panel shell (Classic pools page).
-  const width = useLayoutWidth();
+  const availableWidth = useLayoutWidth();
+  const { width: measuredCardWidth, ref: cardRef, onLayout: measureCard } = useMeasuredWidth(layoutWidth || availableWidth);
+  const cardPadding = measuredCardWidth < MY_POOLS_SUMMARY_WIDTH
+    ? myPoolsCardPadding(measuredCardWidth)
+    : { pixels: 24, className: 'px-[24px]' };
+  const parentWidth = layoutWidth ?? availableWidth;
+  const width = ledgerCard ? measuredCardWidth - 2 * cardPadding.pixels
+    : personalLedger ? parentWidth - 2 * myPoolsCardPadding(parentWidth).pixels : parentWidth;
   const { data, activityUnavailable } = usePools();
   // Live USDC-per-ppUSDC: a share row prints the USDC it is worth, share named in a hint.
   const { rateFor } = useShareRates();
@@ -1256,11 +947,12 @@ export function Transactions({
   // table produced once its container got narrow (the split panel, the sheet).
   // `width` still drives the filter row, which genuinely needs the room.
   const showFilters = width >= 550;
+  const [filtersExpanded, setFiltersExpanded] = useState(false);
   const [openFilter, setOpenFilter] = useState<string | null>(null);
+  const [detailsSearch, setDetailsSearch] = useState('');
 
-  const [detailTx, setDetailTx] = useState<Transaction | null>(null);
-  // DEV-553: which row a phone tap opened, so its own actions ride along.
-  const [detailRowKey, setDetailRowKey] = useState<string | null>(null);
+  const detailHost = useRef<TransactionDetailsHandle>(null);
+  const openDetail = useCallback((tx: Transaction, rowKey?: string) => detailHost.current?.open(tx, rowKey), []);
   // Row budget + page, keyed by the view they were set on (see the derivation
   // below). Keeping them together is what lets a filter change fall back to
   // the first short page without a reset effect.
@@ -1270,65 +962,9 @@ export function Transactions({
     page: 1,
   });
 
-  // Tx detail deep linking: the open detail modal lives in the URL as
-  // `?tx=<hash>` (a marked history entry), so it's shareable, browser
-  // back/forward open and close it, and Escape pops the entry.
-  // The link names only a hash, so a swap's legs must already be one row here
-  // or the link opens whichever leg comes first.
-  const detailTransactions = useMemo(() => {
-    const rows = withPublicSwapRows(data.transactions, data.swapRouteKinds);
-    return [...mergeMyTransactions(rows, data.lineageRows, data.anchorTxHashes), ...rows];
-  }, [data.transactions, data.lineageRows, data.anchorTxHashes, data.swapRouteKinds]);
-  const allTxRef = useRef(detailTransactions);
-  allTxRef.current = detailTransactions;
-  const findTxByHash = (hash: string) =>
-    allTxRef.current.find((t) => t.txHash?.toLowerCase() === hash.toLowerCase()) ?? null;
-
-  const openDetail = useCallback((tx: Transaction) => {
-    setDetailTx(tx);
-    if (tx.txHash) pushUiParamEntry('tx', tx.txHash);
-  }, []);
-  // `followedByAction`: a detail action is about to open something (the
-  // withdraw modal pushes its own URL entry), so drop `?tx=` synchronously
-  // rather than with an async back that would close that modal again.
-  const closeDetail = useCallback((opts?: { followedByAction?: boolean }) => {
-    setDetailTx(null);
-    setDetailRowKey(null);
-    retireUiParamEntry('tx', opts);
-  }, []);
-
-  // URL → state: deep links (re-based so back stays in the app) and
-  // back/forward transitions.
-  useEffect(() => {
-    if (Platform.OS !== 'web') return;
-    rebaseUiParamEntry('tx');
-    const sync = () => {
-      const hash = getUiParam('tx');
-      if (!hash) {
-        setDetailTx(null);
-        return;
-      }
-      const found = findTxByHash(hash);
-      if (found) setDetailTx(found);
-    };
-    sync();
-    return subscribeUiUrl(sync);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  // Resolve late arrivals and replace raw feed rows when signed history loads.
-  useEffect(() => {
-    if (Platform.OS !== 'web') return;
-    const hash = getUiParam('tx');
-    if (!hash) return;
-    const found = findTxByHash(hash);
-    if (found) setDetailTx(found);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [detailTransactions]);
-
   const drawerHost = useDrawerHost();
   const { openRagequitModal } = useRagequitModal();
-  const { openWithdrawModal } = useWithdrawModal();
+  const openWithdrawModal = useOpenWithdrawModal();
   const { openExportNotesModal } = useAccountRecoveryModal();
   const { openAuditExport } = useAuditExport();
   const { openOriginProof } = useOriginProof();
@@ -1408,7 +1044,7 @@ export function Transactions({
     });
   }, [selectedChainId, sessionChainId, openRowAction, selectChain, tryPendingRowAction, toast]);
 
-  const { getCommittedManagers } = usePoolSession();
+  const { getCommittedManagers, keysReady, keyFingerprint, isSyncing } = usePoolSession();
   // Ownership of a row (notes on every chain by tx hash or label, deposits by
   // the identity's address, deposits made FOR someone else excluded) comes
   // from the hook every mine-scoped surface shares, so the home preview and
@@ -1438,7 +1074,8 @@ export function Transactions({
   const [typeFilter, setTypeFilter] = useState('All');
   // Chain filter (Mike): empty set = All chains. Only shown with 2+ chains.
   const [chainFilter, setChainFilter] = useState<Set<number>>(new Set());
-  const [scopeTab, setScopeTab] = useState<'all' | 'mine'>('all');
+  const [selectedScope, setScopeTab] = useState<'all' | 'mine'>(() => hideScopeToggle ? 'mine' : defaultScope ?? (ownAddress ? 'mine' : 'all'));
+  const scopeTab = fixedScope ?? selectedScope;
   // A row narrower than this cannot fit the type, the amount, the status column
   // and the menu: "Withdrawal" was cut to "With…" on a phone. There the status
   // moves to the start of the date line, shown only when it is not plain
@@ -1446,6 +1083,7 @@ export function Transactions({
   // narrow embed on a wide screen gets the same treatment.
   // Until the first row reports its width, a phone-width window decides, so the
   // first paint is already right.
+  const personalHeader = useRef<View>(null);
   const [rowWidth, setRowWidth] = useState(0);
   const { width: windowWidth } = useWindowDimensions();
   const compactRows = rowWidth > 0 ? rowWidth < 360 : windowWidth < 480;
@@ -1456,26 +1094,14 @@ export function Transactions({
   // a page's own Transactions card is always open, like its other cards.
   const collapsed = collapsedProp ?? false;
 
-  // Default to My Transactions when a wallet is connected — most users come
-  // here for their own activity. Reset back to All when they disconnect so
-  // stale scope state doesn't hide the feed. A caller can pin the scope
-  // instead (/explore is protocol-wide, so it opens on All while connected);
-  // the user can still switch tabs, this only sets where it starts.
-  useEffect(() => {
-    // No toggle on screen means no way back from 'all', so the pin has to be
-    // absolute — it outranks defaultScope and the disconnect reset alike.
-    if (hideScopeToggle) {
-      setScopeTab('mine');
-      return;
-    }
-    if (defaultScope) {
-      setScopeTab(defaultScope);
-      return;
-    }
-    setScopeTab(ownAddress ? 'mine' : 'all');
-  }, [ownAddress, defaultScope, hideScopeToggle]);
+  const [scopeOwner, setScopeOwner] = useState({ ownAddress, defaultScope, hideScopeToggle });
+  if (scopeOwner.ownAddress !== ownAddress || scopeOwner.defaultScope !== defaultScope || scopeOwner.hideScopeToggle !== hideScopeToggle) {
+    setScopeOwner({ ownAddress, defaultScope, hideScopeToggle });
+    setScopeTab(hideScopeToggle ? 'mine' : defaultScope ?? (ownAddress ? 'mine' : 'all'));
+  }
   // A Swap row is listed under either of its legs, so scoping runs on the
   // merged rows, after each swap has folded in the rows it explains.
+  /* eslint-disable react-hooks/preserve-manual-memoization -- chainScope is an immutable number prop. Keep the explicitly keyed row memoization to avoid feed flicker. */
   const inScope = useCallback(
     (tx: Transaction) => anyLeg(tx, (leg) =>
       (!assetFilterUpper || leg.asset.toUpperCase() === assetFilterUpper)
@@ -1487,6 +1113,7 @@ export function Transactions({
     [assetFilterUpper, chainScope, inScope],
   );
   const allTransactions = useMemo(() => scoped(data.transactions), [data.transactions, scoped]);
+  /* eslint-enable react-hooks/preserve-manual-memoization */
 
   // Deposits whose entire lineage has no ACTIVE value left (fully withdrawn
   // or exited). Partial withdrawals leave a non-zero ACTIVE change note
@@ -1529,13 +1156,14 @@ export function Transactions({
     return scoped(mergeMyTransactions(mineEvents, data.lineageRows, data.anchorTxHashes));
   }, [data.transactions, filterMineEvents, data.lineageRows, data.anchorTxHashes, data.internalTxHashes, data.spendClassificationPending, scoped]);
 
-  const scopedTransactions = useMemo(
+  const publicTransactions = useMemo(
     // The "all" feed is ASP-event-only: lineage rows (#215) add nothing to it,
     // but one of mine stands in for its own feed Transfer or swap rows there
     // too, and anyone else's same-chain swap is one Swap row like mine.
-    () => (scopeTab === 'all' ? scoped(withPublicSwapRows(withLineageTransfers(data.transactions, data.lineageRows), data.swapRouteKinds)) : myTransactions),
-    [scopeTab, data.transactions, data.lineageRows, data.swapRouteKinds, myTransactions, scoped],
+    () => scoped(withPublicSwapRows(withLineageTransfers(data.recentPublicTransactions ?? data.transactions, data.lineageRows), data.swapRouteKinds)),
+    [data.transactions, data.recentPublicTransactions, data.lineageRows, data.swapRouteKinds, scoped],
   );
+  const scopedTransactions = scopeTab === 'all' ? publicTransactions : myTransactions;
 
   useEffect(() => {
     onMyCountChange?.(myTransactions.length);
@@ -1600,24 +1228,29 @@ export function Transactions({
   // Prune selections for chains that leave the feed (e.g. a refresh drops a
   // chain, or debug is turned off). Otherwise a stale selected id keeps hiding
   // every remaining row while the Chain control is gated out of view.
-  useEffect(() => {
-    const available = new Set(chainFilterOptions.map((o) => o.id));
-    setChainFilter((prev) => {
-      if (prev.size === 0) return prev;
-      const next = new Set([...prev].filter((id) => available.has(id)));
-      return next.size === prev.size ? prev : next;
-    });
-  }, [chainFilterOptions]);
+  if (chainFilter.size > 0) {
+    const available = new Set(chainFilterOptions.map((option) => option.id));
+    const next = new Set([...chainFilter].filter((id) => available.has(id)));
+    if (next.size !== chainFilter.size) setChainFilter(next);
+  }
 
+  const searchQuery = myPoolsLayout ? detailsSearch.trim().toLowerCase() : '';
+  // Scope the lazy local indexes to this render so new stamps are never stale.
+  const rowPayee = createRecordedTransferPayeeLookup();
+  const provisionalPayee = createProvisionalPayeeLookup();
+  const payouts = scopeTab === 'mine' ? readAllWithdrawRecipients() : [];
   const filteredTransactions = scopedTransactions.filter((tx) => {
+    if (searchQuery) {
+      const searchable = scopeTab === 'all' && tx.type === 'Transfer' ? 'private'
+        : [tx.address, tx.fullAddress, tx.recipient, tx.type === 'Transfer' ? rowPayee(tx.txHash) : null].join(' ').toLowerCase();
+      if (!searchable.includes(searchQuery)) return false;
+    }
     // Chain filter (empty = all chains)
     if (chainFilter.size > 0 && !anyLeg(tx, (leg) => chainFilter.has(leg.chainId))) return false;
     // Type filter (Deposit / Withdrawal / Transfer / Exit)
     if (typeFilter !== 'All' && tx.type !== typeFilter) return false;
-    // Status filter. "Exit" matches on-chain Exit rows OR deposits whose
-    // entire lineage has been fully spent (rendered with the Exit badge).
-    // A Swap row's fully-spent state is its output's, as on the row itself.
-    if (!matchesStatusFilter(statusFilter, tx, isDepositFullySpent(isSwapRow(tx) ? swapOutputDepositView(tx) : tx))) return false;
+    // Status filters distinguish confirmed exits from other spent funds.
+    if (statusFilter !== 'All' && !matchesStatusFilter(statusFilter, tx, statusFilter === 'Fully spent' && isDepositFullySpent(isSwapRow(tx) ? swapOutputDepositView(tx) : tx))) return false;
     // Amount filter
     if (amountFilter !== 'All') {
       const usd = tx.usdValue;
@@ -1648,23 +1281,27 @@ export function Transactions({
   // new scope tab or filter falls back to the first short page by derivation.
   // A carried-over expansion contradicted the short-by-default contract, and
   // in pager mode could leave the page past the end of a shorter result set.
-  const viewKey = `${scopeTab}|${typeFilter}|${statusFilter}|${amountFilter}|${dateFilter}|${[...chainFilter].sort().join(',')}|${assetFilter ?? ''}`;
+  const viewKey = `${ownAddress ?? ''}|${chainScope ?? ''}|${scopeTab}|${typeFilter}|${statusFilter}|${amountFilter}|${dateFilter}|${[...chainFilter].sort().join(',')}|${assetFilter ?? ''}|${myPoolsLayout ? detailsSearch : ''}`;
   const rowBudget = initialRows ?? TRANSACTIONS_PAGE_SIZE;
   const onCurrentView = pager.viewKey === viewKey;
+  // Commit a new view's reset, so clearing filters cannot resurrect the
+  // page stored for an earlier view with the same key.
+  if (!onCurrentView) setPager({ viewKey, count: rowBudget, page: 1 });
   const visibleCount = onCurrentView ? pager.count : rowBudget;
   // Embedded hosts (initialRows set) flip to page-at-a-time once "Show more"
   // has grown the list to the threshold — pages of EMBEDDED_PAGE_SIZE replace
   // the list in place rather than growing it forever. The full /transactions
   // page is paged from the start at its own smaller size.
   const embeddedPaged = initialRows !== undefined && isFull && visibleCount >= EMBEDDED_PAGED_THRESHOLD;
-  const paged = (initialRows === undefined && isFull) || embeddedPaged;
-  const pageSize = embeddedPaged ? EMBEDDED_PAGE_SIZE : TRANSACTIONS_FULL_PAGE_SIZE;
-  const totalPages = Math.max(1, Math.ceil(filteredTransactions.length / pageSize));
+  const paged = personalLedger || activityCard || (initialRows === undefined && isFull) || embeddedPaged;
+  const pageSize = (personalLedger || activityCard) ? MY_POOLS_PAGE_SIZE : embeddedPaged ? EMBEDDED_PAGE_SIZE : TRANSACTIONS_FULL_PAGE_SIZE;
+  const pageBounds = transactionPage(filteredTransactions.length, onCurrentView ? pager.page : 1, pageSize);
+  const totalPages = pageBounds.pages;
   // Clamped on read as well as on the buttons: the page survives a refetch
   // that shrinks the list within the SAME view (a tx dropping out of a live
   // feed), where the view key cannot reset it.
-  const currentPage = Math.min(onCurrentView ? pager.page : 1, totalPages);
-  const pageStart = (currentPage - 1) * pageSize;
+  const currentPage = pageBounds.page;
+  const pageStart = pageBounds.start;
 
   const transactions = paged
     ? filteredTransactions.slice(pageStart, pageStart + pageSize)
@@ -1678,24 +1315,40 @@ export function Transactions({
   const rowActions = new Map<string, () => TransactionRowMenuItem[]>();
   const hasMore = !paged && visibleCount < filteredTransactions.length;
   const remainingRows = filteredTransactions.length - transactions.length;
+  const historyPending = useActivityPending({ personal: scopeTab === 'mine', chainIds: chainFilter });
+  const previewing = scopeTab === 'all' && data.recentPublicTransactions !== undefined;
+  const emptyFeedLoading = (scopedTransactions.length === 0 && historyPending) || (previewing && !filteredTransactions.length);
+  const personalCount = scopeTab === 'mine';
+  const countChains = heading ? undefined : chainFilter;
+  const privateCountPending = personalCount && (sessionLocked || sdkInitializing || sdkResuming || !data.holdingsReady
+    || (keysReady && (isSyncing || !data.portfolioHoldingsReady || data.portfolioClassification === 'loading'
+      || data.ownTransfersPendingChainIds.some(cid => !countChains?.size || countChains.has(cid)))));
   const headerCount = activityHeaderCount({
     scopeTab,
     scoped: chainScope !== undefined || assetFilterUpper !== undefined,
-    rowCount: filteredTransactions.length,
+    rowCount: heading ? myTransactions.length : filteredTransactions.length,
     totals: data.publicEventTotalsByChain,
     chainFilter,
-    otherFilters: typeFilter !== 'All' || statusFilter !== 'All' || dateFilter !== 'All' || amountFilter !== 'All',
-    // Only the chains in view: a pending chain outside the Chain filter does
-    // not make the selected chains' totals incomplete.
-    incomplete: chainFilter.size > 0
-      ? [...chainFilter].some((cid) => data.historyPendingChainIds.includes(cid))
-      : data.historyPendingChainIds.length > 0,
+    otherFilters: !!detailsSearch.trim() || typeFilter !== 'All' || statusFilter !== 'All' || dateFilter !== 'All' || amountFilter !== 'All',
+    incomplete: previewing || privateCountPending || historyPending || (!!heading && data.historyPendingChainIds.length > 0),
   });
+
+  const cachePersonalCount = personalCount && !chainScope && !assetFilter && (heading || (!detailsSearch.trim()
+    && !chainFilter.size && [typeFilter, statusFilter, dateFilter, amountFilter].every(filter => filter === 'All')));
+  const savedCount = useTabSummary(cachePersonalCount ? ownAddress : null, 'my-transactions', headerCount);
 
   // No clamp effect needed: `currentPage` resets with the view (derived
   // above) and both pager buttons clamp at the ends, so it can never point
   // past a shrunken result set.
   const closeFilter = () => setOpenFilter(null);
+  const changePersonalPage = (page: number) => {
+    setPager({ viewKey, count: visibleCount, page });
+    if (Platform.OS === 'web') requestAnimationFrame(() => {
+      const header = personalHeader.current as unknown as HTMLElement | null;
+      header?.scrollIntoView({ block: 'start' });
+      header?.focus({ preventScroll: true });
+    });
+  };
 
   useEffect(() => {
     if (Platform.OS !== 'web') return;
@@ -1708,12 +1361,26 @@ export function Transactions({
 
   // Mounted but silent: every hook above has run (so the host has its count),
   // and there is nothing to draw under a collapsed host header.
-  if (embedded && collapsed) return null;
+  // React retries this render before committing the pager reset. Build rows
+  // once for the new view, after its scope and pagination agree.
+  if (!onCurrentView || (embedded && collapsed)) return null;
 
+  const signInAction = scopeTab === 'mine' && sessionLocked && (
+    <CardSignInButton retry={keyInitFailed} onPress={() => keyInitFailed ? retryKeyInit() : openSeedDerivationModal()} />
+  );
+  const lockedEmpty = scopeTab === 'mine' && sessionLocked && scopedTransactions.length === 0;
+  const countBadge = <TransactionCount key={`${viewKey}|${personalCount ? keyFingerprint ?? '' : ''}`}
+    count={headerCount ?? savedCount} unavailable={activityUnavailable || (personalCount && sessionLocked)} />;
+  const compactFilters = myPoolsLayout && width < MY_POOLS_SUMMARY_WIDTH;
+  const filterButton = !lockedEmpty && compactFilters && <LedgerFilterButton label="Transaction filters" expanded={filtersExpanded}
+    activeCount={[dateFilter !== 'All', statusFilter !== 'All', typeFilter !== 'All', amountFilter !== 'All', chainFilter.size > 0 || !!detailsSearch.trim()].filter(Boolean).length}
+    onPress={() => setFiltersExpanded(value => !value)} />;
   return (<>
     <Card
       noPadding
-      className="z-[80]"
+      className={ledgerCard ? `z-[80] ${cardPadding.className} pt-[14px] pb-[8px]` : "z-[80]"}
+      ref={ledgerCard ? cardRef : undefined}
+      onLayout={ledgerCard ? measureCard : undefined}
       // nw-keep(forwarded-style-contract): caller-last overflow:visible must beat Card's base
       // overflow-hidden so the dropdown/backdrop layers escape the card (DROPDOWN_ZINDEX_PATTERN.md);
       // className overflow can't reliably win the web cascade against Card's own class.
@@ -1722,64 +1389,84 @@ export function Transactions({
       // panel is meant to avoid.
       style={{
         overflow: 'visible',
-        ...(embedded ? { borderWidth: 0, backgroundColor: 'transparent', borderRadius: 0 } : null),
+        ...(embedded ? { borderWidth: 0, backgroundColor: 'transparent', borderRadius: 0, boxShadow: 'none' } : null),
       }}
     >
       {/* Header. Embedded: no divider and no horizontal padding, so the scope
           toggle and filters line up with the host's own header text. */}
-      <View
-        className={`z-[99999] gap-[16px] overflow-visible ${
+      <View ref={personalHeader} tabIndex={-1} style={/* nw-keep(platform-css): Web focus scrolling clears the fixed header. */ Platform.OS === 'web' ? { scrollMarginTop: 88 } as ViewStyle : undefined}
+        className={`z-[99999] ${ledgerCard ? CARD_TOOLBAR_GAP : myPoolsLayout ? '' : 'gap-[16px]'} overflow-visible ${
           embedded
-            ? 'pb-[12px]'
-            : `border-b p-[16px] ${collapsed ? 'border-b-transparent' : 'border-b-border-light'}`
+            ? (myPoolsLayout ? 'pb-0' : 'pb-[12px]')
+            : ledgerCard ? 'pb-0' : `border-b p-[16px] ${collapsed ? 'border-b-transparent' : 'border-b-border-light'}`
         }`}
       >
         {/* Skipped entirely when it would be empty (embedded host, toggle
             hidden): an empty row still costs the header's 16px gap above the
             filters. */}
-        {(!embedded || (ownAddress && !collapsed && !hideScopeToggle)) && (
-        <View className="flex-row items-center gap-[8px]">
+        {(!embedded || (ledgerCard && compactFilters) || (ownAddress && !collapsed && !hideScopeToggle && !fixedScope)) && (
+        <View className={`${ledgerCard ? CARD_TOOLBAR_ROW : 'flex-row flex-wrap items-center'} gap-[8px]`}>
           {!embedded && (
-            <View className="flex-row items-baseline gap-[6px]">
-              <Text className="font-pp-bold text-[16px] leading-[16px] text-text">
-                Transactions
-              </Text>
-              <Text className="font-pp-bold text-[12px] leading-[12px] text-text">
-                ({headerCount})
-              </Text>
+            <View className="flex-row items-center gap-[6px]">
+              <CardTitle>{fixedScope === 'all' ? 'All transactions' : 'Transactions'}</CardTitle>
+              {countBadge}
             </View>
           )}
-          {ownAddress && !collapsed && !hideScopeToggle && (
+          <View className="ml-auto max-w-full flex-row flex-wrap items-center justify-end gap-[8px]">
+          {ledgerCard && filterButton}
+          {ledgerCard && (detailsSearch || dateFilter !== 'All' || typeFilter !== 'All' || statusFilter !== 'All' || amountFilter !== 'All' || chainFilter.size > 0) &&
+            <View><ClearFiltersButton testID="my-pools-clear-filters" onPress={() => { setDetailsSearch(''); setDateFilter('All'); setTypeFilter('All'); setStatusFilter('All'); setAmountFilter('All'); setChainFilter(new Set()); }} /></View>}
+          {ownAddress && !collapsed && !hideScopeToggle && !fixedScope && (
             // "All | Mine" rather than "All | My Transactions": the word is
             // already in the heading above these tabs, and a tab pair reads as
             // one choice — the shorter label makes the contrast the point.
             // Mine sits first (DEV-350): it is the default and the reason most
             // users open the table, so it takes the reading-order lead.
-            <View className={`flex-row items-center gap-[10px] ${embedded ? '' : 'ml-[16px]'}`}>
-              <Pressable onPress={() => setScopeTab('mine')}>
-                <Text
-                  className={`font-pp-bold text-[12px] ${scopeTab === 'mine' ? 'text-text' : 'text-[#B8BBBF]'}`}
-                >
-                  Mine
-                </Text>
-              </Pressable>
-              <Text className="text-[12px] text-text-muted">|</Text>
-              <Pressable onPress={() => setScopeTab('all')}>
-                <Text
-                  className={`font-pp-bold text-[12px] ${scopeTab === 'all' ? 'text-text' : 'text-[#B8BBBF]'}`}
-                >
-                  All
-                </Text>
-              </Pressable>
-            </View>
+            <SegmentedTabGroup accessibilityLabel="Transaction scope">
+              {(['mine', 'all'] as const).map(scope => <ActionTabButton key={scope} staticThumb dense compact={false} narrow={false} selected={scopeTab === scope}
+                onPress={() => setScopeTab(scope)} accessibilityLabel={scope === 'mine' ? 'My transactions' : 'All transactions'}>
+                {scope === 'mine' ? 'Mine' : 'All'}
+              </ActionTabButton>)}
+            </SegmentedTabGroup>
           )}
+          {(!embedded || ledgerCard) && signInAction}
+          </View>
         </View>
         )}
-        {showFilters && !collapsed && (
+        {myPoolsLayout && !ledgerCard && <LedgerHeadingRow>
+          {heading && <View className="flex-row items-center gap-[8px]">{heading}{countBadge}</View>}
+          <View className="ml-auto flex-row items-center gap-[6px]">
+          {filterButton}
+          {(detailsSearch || dateFilter !== 'All' || typeFilter !== 'All' || statusFilter !== 'All' || amountFilter !== 'All' || chainFilter.size > 0) &&
+            <ClearFiltersButton testID="my-pools-clear-filters" onPress={() => { setDetailsSearch(''); setDateFilter('All'); setTypeFilter('All'); setStatusFilter('All'); setAmountFilter('All'); setChainFilter(new Set()); }} />}
+          {embedded && signInAction}
+          </View>
+        </LedgerHeadingRow>}
+        {myPoolsLayout && !lockedEmpty && (!compactFilters || filtersExpanded) && <MyPoolsColumnFilters width={width} search={detailsSearch} onSearch={setDetailsSearch}
+          groups={[
+            { label: 'Time', active: dateFilter !== 'All', groups: [{ label: 'Period', value: dateFilter, options: ['All', 'Today', 'This Week', 'This Month', 'This Year'], onChange: setDateFilter }] },
+            { label: 'Status', active: statusFilter !== 'All', groups: [{ label: 'Status', value: statusFilter, options: STATUS_FILTER_OPTIONS, onChange: setStatusFilter }] },
+            { label: 'Transaction', active: typeFilter !== 'All', groups: [
+              { label: 'Type', value: typeFilter, options: ['All', 'Deposit', 'Withdrawal', 'Transfer', 'Swap', 'Exit'], onChange: setTypeFilter },
+            ] },
+            { label: 'Amount', active: amountFilter !== 'All', groups: [{ label: 'Value in USD', value: amountFilter, options: ['All', '< $100', '$100 - $1K', '$1K - $10K', '> $10K'], onChange: setAmountFilter }] },
+            { label: 'Details', active: chainFilter.size > 0 || !!detailsSearch.trim(), groups: [{ label: 'Network',
+              value: chainFilterOptions.find(option => chainFilter.has(option.id))?.label ?? 'All',
+              options: ['All', ...chainFilterOptions.map(option => option.label)],
+              selected: chainFilter.size ? chainFilterOptions.filter(option => chainFilter.has(option.id)).map(option => option.label) : ['All'],
+              onChange: label => {
+                if (label === 'All') { setChainFilter(new Set()); return; }
+                const id = chainFilterOptions.find(option => option.label === label)?.id;
+                if (id === undefined) return;
+                setChainFilter(previous => { const next = new Set(previous); if (next.has(id)) next.delete(id); else next.add(id); return next; });
+              },
+            }] },
+          ]} />}
+        {!myPoolsLayout && showFilters && !collapsed && (
           /* The filter GROUP owns the row's slack and wraps inside itself, so a
               fifth filter (Chain) or a long selected label ("Chain: Ethereum,
               Optimism") pushes a filter onto a second line instead of pushing
-              Reset Filters out of the card. RN flex children are flexShrink:0
+              Reset filters out of the card. RN flex children are flexShrink:0
               (react-native-web's View base style), so without `flex-1` the group
               keeps its one-line max-content width (472px at "All", 750px with real
               selections) and overflow-visible lets the excess spill: 71px past the
@@ -1803,112 +1490,112 @@ export function Transactions({
                   lands on the second line would paint over — and swallow the taps meant
                   for — an open first-line menu. */}
               <View className={`relative overflow-visible ${openFilter === 'date' ? 'z-[99999]' : 'z-[1]'}`}>
-                <Pressable className="-mx-[6px] flex-row items-center gap-[4px] rounded-control px-[6px]" onPress={() => setOpenFilter(openFilter === 'date' ? null : 'date')}>
+                <Pressable className="interaction-feedback -mx-[6px] flex-row items-center gap-[4px] rounded-control px-[6px]" onPress={() => setOpenFilter(openFilter === 'date' ? null : 'date')}>
                   <Text className="font-pp-regular text-[12px] text-text-secondary">Date: {dateFilter}</Text>
                   {/* nw-keep(data-color): chevron glyph color is a theme token into the SVG-icon color prop (no className path) */}
-                  <ChevronDownIcon color={colors.textSecondary} />
+                  <FilterIndicator color={colors.textSecondary} />
                 </Pressable>
                 {openFilter === 'date' && (
                   <>
                     {/* nw-keep(platform-css): web-only position:fixed full-viewport tap-catcher (RN-Web only) */}
                     <Pressable className="bottom-0 left-0 right-0 top-0 z-[9998]" style={WEB_FIXED_POSITION} onPress={closeFilter} />
-                    <View
-                      className="absolute left-0 top-[28px] z-[99999] min-w-[160px] rounded-card border border-border-light bg-menu-background p-[6px]"
+                    <MenuSurface
+                      className="absolute left-0 top-[28px] z-[99999] min-w-[160px]  p-[6px]"
                       // nw-keep(platform-css): the shared dropdown shadow (web box-shadow, native elevation)
-                      style={DROPDOWN_SHADOW}
+
                     >
                       {['All', 'Today', 'This Week', 'This Month', 'This Year'].map((opt) => (
-                        <Pressable key={opt} className="flex-row items-center rounded-pill px-[12px] py-[10px] hover:bg-background-secondary" onPress={() => { setDateFilter(opt); closeFilter(); }}>
+                        <Pressable key={opt} className="flex-row items-center rounded-control px-[12px] py-[10px] interaction-surface" onPress={() => { setDateFilter(opt); closeFilter(); }}>
                           <Text className="font-pp-regular text-[14px] text-text">{opt}</Text>
                         </Pressable>
                       ))}
-                    </View>
+                    </MenuSurface>
                   </>
                 )}
               </View>
               {/* Type Filter */}
               <View className={`relative overflow-visible ${openFilter === 'type' ? 'z-[99999]' : 'z-[1]'}`}>
-                <Pressable className="-mx-[6px] flex-row items-center gap-[4px] rounded-control px-[6px]" onPress={() => setOpenFilter(openFilter === 'type' ? null : 'type')}>
+                <Pressable className="interaction-feedback -mx-[6px] flex-row items-center gap-[4px] rounded-control px-[6px]" onPress={() => setOpenFilter(openFilter === 'type' ? null : 'type')}>
                   <Text className="font-pp-regular text-[12px] text-text-secondary">Type: {typeFilter}</Text>
                   {/* nw-keep(data-color): chevron glyph color is a theme token into the SVG-icon color prop (no className path) */}
-                  <ChevronDownIcon color={colors.textSecondary} />
+                  <FilterIndicator color={colors.textSecondary} />
                 </Pressable>
                 {openFilter === 'type' && (
                   <>
                     {/* nw-keep(platform-css): web-only position:fixed full-viewport tap-catcher (RN-Web only) */}
                     <Pressable className="bottom-0 left-0 right-0 top-0 z-[9998]" style={WEB_FIXED_POSITION} onPress={closeFilter} />
-                    <View
-                      className="absolute left-0 top-[28px] z-[99999] min-w-[160px] rounded-card border border-border-light bg-menu-background p-[6px]"
+                    <MenuSurface
+                      className="absolute left-0 top-[28px] z-[99999] min-w-[160px]  p-[6px]"
                       // nw-keep(platform-css): the shared dropdown shadow (web box-shadow, native elevation)
-                      style={DROPDOWN_SHADOW}
+
                     >
                       {['All', 'Deposit', 'Withdrawal', 'Transfer', 'Swap', 'Exit'].map((opt) => (
-                        <Pressable key={opt} className="flex-row items-center rounded-pill px-[12px] py-[10px] hover:bg-background-secondary" onPress={() => { setTypeFilter(opt); closeFilter(); }}>
+                        <Pressable key={opt} className="flex-row items-center rounded-control px-[12px] py-[10px] interaction-surface" onPress={() => { setTypeFilter(opt); closeFilter(); }}>
                           <Text className="font-pp-regular text-[14px] text-text">{opt}</Text>
                         </Pressable>
                       ))}
-                    </View>
+                    </MenuSurface>
                   </>
                 )}
               </View>
               {/* Amount Filter */}
               <View className={`relative overflow-visible ${openFilter === 'amount' ? 'z-[99999]' : 'z-[1]'}`}>
-                <Pressable className="-mx-[6px] flex-row items-center gap-[4px] rounded-control px-[6px]" onPress={() => setOpenFilter(openFilter === 'amount' ? null : 'amount')}>
+                <Pressable className="interaction-feedback -mx-[6px] flex-row items-center gap-[4px] rounded-control px-[6px]" onPress={() => setOpenFilter(openFilter === 'amount' ? null : 'amount')}>
                   <Text className="font-pp-regular text-[12px] text-text-secondary">Amount: {amountFilter}</Text>
                   {/* nw-keep(data-color): chevron glyph color is a theme token into the SVG-icon color prop (no className path) */}
-                  <ChevronDownIcon color={colors.textSecondary} />
+                  <FilterIndicator color={colors.textSecondary} />
                 </Pressable>
                 {openFilter === 'amount' && (
                   <>
                     {/* nw-keep(platform-css): web-only position:fixed full-viewport tap-catcher (RN-Web only) */}
                     <Pressable className="bottom-0 left-0 right-0 top-0 z-[9998]" style={WEB_FIXED_POSITION} onPress={closeFilter} />
-                    <View
-                      className="absolute left-0 top-[28px] z-[99999] min-w-[160px] rounded-card border border-border-light bg-menu-background p-[6px]"
+                    <MenuSurface
+                      className="absolute left-0 top-[28px] z-[99999] min-w-[160px]  p-[6px]"
                       // nw-keep(platform-css): the shared dropdown shadow (web box-shadow, native elevation)
-                      style={DROPDOWN_SHADOW}
+
                     >
                       {['All', '< $100', '$100 - $1K', '$1K - $10K', '> $10K'].map((opt) => (
-                        <Pressable key={opt} className="flex-row items-center rounded-pill px-[12px] py-[10px] hover:bg-background-secondary" onPress={() => { setAmountFilter(opt); closeFilter(); }}>
+                        <Pressable key={opt} className="flex-row items-center rounded-control px-[12px] py-[10px] interaction-surface" onPress={() => { setAmountFilter(opt); closeFilter(); }}>
                           <Text className="font-pp-regular text-[14px] text-text">{opt}</Text>
                         </Pressable>
                       ))}
-                    </View>
+                    </MenuSurface>
                   </>
                 )}
               </View>
               {/* Status Filter */}
               <View className={`relative overflow-visible ${openFilter === 'status' ? 'z-[99999]' : 'z-[1]'}`}>
-                <Pressable className="-mx-[6px] flex-row items-center gap-[4px] rounded-control px-[6px]" onPress={() => setOpenFilter(openFilter === 'status' ? null : 'status')}>
+                <Pressable className="interaction-feedback -mx-[6px] flex-row items-center gap-[4px] rounded-control px-[6px]" onPress={() => setOpenFilter(openFilter === 'status' ? null : 'status')}>
                   <Text className="font-pp-regular text-[12px] text-text-secondary">Status: {statusFilter}</Text>
                   {/* nw-keep(data-color): chevron glyph color is a theme token into the SVG-icon color prop (no className path) */}
-                  <ChevronDownIcon color={colors.textSecondary} />
+                  <FilterIndicator color={colors.textSecondary} />
                 </Pressable>
                 {openFilter === 'status' && (
                   <>
                     {/* nw-keep(platform-css): web-only position:fixed full-viewport tap-catcher (RN-Web only) */}
                     <Pressable className="bottom-0 left-0 right-0 top-0 z-[9998]" style={WEB_FIXED_POSITION} onPress={closeFilter} />
-                    <View
-                      className="absolute left-0 top-[28px] z-[99999] min-w-[160px] rounded-card border border-border-light bg-menu-background p-[6px]"
+                    <MenuSurface
+                      className="absolute left-0 top-[28px] z-[99999] min-w-[160px]  p-[6px]"
                       // nw-keep(platform-css): the shared dropdown shadow (web box-shadow, native elevation)
-                      style={DROPDOWN_SHADOW}
+
                     >
                       {/* The (i) is a SIBLING of the option, not a child of
                           it: nested inside, reading the hint on a touch device
                           would also apply the filter and close the menu. */}
                       {STATUS_FILTER_OPTIONS.map((opt) => (
-                        <View key={opt} className="flex-row items-center justify-between gap-[8px] rounded-pill px-[12px] hover:bg-background-secondary">
+                        <View key={opt} className="flex-row items-center justify-between gap-[8px] rounded-control px-[12px] interaction-surface">
                           <Pressable className="flex-1 flex-row items-center py-[10px]" onPress={() => { setStatusFilter(opt); closeFilter(); }}>
                             <Text className="font-pp-regular text-[14px] text-text">{opt}</Text>
                           </Pressable>
                           {STATUS_FILTER_HINTS[opt] ? (
                             <HoverHint hint={STATUS_FILTER_HINTS[opt]} testID={`status-filter-hint-${opt}`}>
                               {/* nw-keep(data-color): glyph colour is a runtime theme token (vector-icon sink) */}
-                              <Ionicons name="information-circle-outline" size={13} color={colors.textMuted} />
+                              <AppIcon name="info-circle" size={13} color={colors.textMuted} />
                             </HoverHint>
                           ) : null}
                         </View>
                       ))}
-                    </View>
+                    </MenuSurface>
                   </>
                 )}
               </View>
@@ -1924,9 +1611,9 @@ export function Transactions({
                 />
               )}
             </View>
-            <Pressable className="h-[20px] shrink-0 justify-center" onPress={() => { setStatusFilter('All'); setAmountFilter('All'); setDateFilter('All'); setTypeFilter('All'); setChainFilter(new Set()); }}>
+            <Pressable className="h-[20px] shrink-0 justify-center" onPress={() => { setDetailsSearch(''); setStatusFilter('All'); setAmountFilter('All'); setDateFilter('All'); setTypeFilter('All'); setChainFilter(new Set()); }}>
               <Text className="font-pp-regular text-[14px] text-text-muted underline">
-                Reset Filters
+                Reset filters
               </Text>
             </Pressable>
           </View>
@@ -1935,33 +1622,10 @@ export function Transactions({
 
       {/* Table */}
       {collapsed ? null : (
-      <View className="z-[1] overflow-visible px-[16px] py-[8px]">
+      <View className={`z-[1] overflow-visible ${myPoolsLayout ? (width < MY_POOLS_SUMMARY_WIDTH ? 'py-0' : 'pt-[6px] pb-0') : 'py-[8px]'} ${myPoolsLayout ? 'px-0' : 'px-[16px]'}`}>
         {/* No column headers: the activity feed is a LIST, not a table — each
             row is self-describing (type + direction glyph, asset mark, amount),
             which is what removes the wrapping problem a dense grid created. */}
-
-        {/* Cached-but-locked session (see sessionLocked above): the rows
-            below can only show wallet-matched deposits; transfers and
-            withdrawals stay unclassified until the keystore is rebuilt. */}
-        {scopeTab === 'mine' && sessionLocked && (
-          <View className="flex-row items-center gap-[8px] border-b border-b-border-light px-[8px] py-[10px]">
-            {/* nw-keep(data-color): lock glyph color is a theme token into the @expo/vector-icons sink (no className path) */}
-            <Ionicons name="lock-closed-outline" size={14} color={colors.textSecondary} />
-            <Text className="flex-1 font-pp-regular text-[12px] text-text-secondary">
-              Sign in to sync your full activity
-            </Text>
-            <Pressable
-              className="rounded-control bg-button-primary px-[14px] py-[6px]"
-              accessibilityRole="button"
-              accessibilityLabel="Sync full activity"
-              onPress={() => (keyInitFailed ? retryKeyInit() : openSeedDerivationModal())}
-            >
-              <Text className="font-pp-medium text-[12px] text-button-primary-text">
-                {keyInitFailed ? 'Retry' : 'Sign in'}
-              </Text>
-            </Pressable>
-          </View>
-        )}
 
         {/* Activity feeds down (DEV-808): exit still works from chain data. */}
         {scopeTab === 'mine' && activityUnavailable && hasExitableNote && (
@@ -1970,7 +1634,7 @@ export function Transactions({
               Activity is unavailable right now. You can still exit your notes to this wallet.
             </Text>
             <Pressable
-              className="rounded-control bg-button-primary px-[14px] py-[6px]"
+              className={COMPACT_INK_BUTTON}
               accessibilityRole="button"
               accessibilityLabel="Exit a note"
               onPress={openExitWithoutActivity}
@@ -1986,20 +1650,28 @@ export function Transactions({
             scope). Filter-empty is distinguished from scope-empty: filters
             apply AFTER scoping, so "no transactions for this wallet" would be
             wrong when the wallet has history the filters exclude. */}
-        {transactions.length === 0 && (
-          <View className="items-center gap-[8px] py-[28px]">
-            {scopedTransactions.length === 0 ? (
+        {transactions.length === 0 && !(scopeTab === 'mine' && sessionLocked) && (
+          <View className="min-h-[88px] items-center justify-center gap-[8px] py-[28px]">
+            {emptyFeedLoading ? (
+              <View accessible accessibilityRole="progressbar" accessibilityLabel="Loading transaction history" className="w-full">
+                <View aria-hidden importantForAccessibility="no-hide-descendants" className="flex-row items-center gap-[12px]">
+                  <View aria-hidden className="h-[32px] w-[32px] shrink-0" />
+                  <View className="flex-1 gap-[8px]"><Skeleton width={80} height={12} /><Skeleton width={56} height={8} /></View>
+                  <View className="items-end gap-[8px]"><Skeleton width={72} height={12} /><Skeleton width={48} height={8} /></View>
+                </View>
+              </View>
+            ) : scopedTransactions.length === 0 ? (
               <Text className="font-pp-regular text-[13px] text-text-muted">
-                {scopeTab === 'mine' ? 'No transactions for this account yet.' : 'No transactions found.'}
+                {EMPTY_STATE_COPY.transactions}
               </Text>
             ) : (
               <>
                 <Text className="font-pp-regular text-[13px] text-text-muted">
-                  No transactions match the filters.
+                  {EMPTY_STATE_COPY.filteredTransactions}
                 </Text>
-                <Pressable onPress={() => { setStatusFilter('All'); setAmountFilter('All'); setDateFilter('All'); setTypeFilter('All'); setChainFilter(new Set()); }}>
+                <Pressable onPress={() => { setDetailsSearch(''); setStatusFilter('All'); setAmountFilter('All'); setDateFilter('All'); setTypeFilter('All'); setChainFilter(new Set()); }}>
                   <Text className="font-pp-medium text-[13px] text-text underline">
-                    Reset Filters
+                    Reset filters
                   </Text>
                 </Pressable>
               </>
@@ -2007,9 +1679,7 @@ export function Transactions({
           </View>
         )}
 
-        {/* Table Rows. Keyed by the row's own identity, not its position: an
-            index suffix remounted every row below a newly arrived one, which
-            restarted pending rows' pulse and read as the table refreshing. */}
+        {/* Stable keys preserve each row when another transaction arrives. */}
         {transactions.map((tx, index) => {
           const rowKey = rowKeys[index];
           const baseNormalizedType = tx.type.charAt(0).toUpperCase() + tx.type.slice(1);
@@ -2041,12 +1711,8 @@ export function Transactions({
           // and use the neutral Exit grey to match the status icon.
           // Without this the pending-orange pill lingers next to the
           // exit icon and reads as "still in flight".
-          const schemeTypeStyles = TYPE_STYLES[colorScheme];
-          const typeStyle = direction
-            ? { ...(schemeTypeStyles[normalizedType] || schemeTypeStyles.Transfer), text: (schemeTypeStyles[normalizedType] || schemeTypeStyles.Transfer).border }
-            : isFullySpent
-              ? { ...schemeTypeStyles.Exit, text: schemeTypeStyles.Exit.border }
-              : getTransactionTypeStyle(tx, colorScheme);
+
+
           // For the user's own transfers we can decode the actual
           // amount from local notes (recipient: their note value;
           // sender: spent inputs − their change). A stranger's transfer
@@ -2075,56 +1741,10 @@ export function Transactions({
             const price = priceFromMap(data.priceMap ?? {}, { chainId: tx.chainId, address: tx.tokenAddress, symbol: tx.asset }) ?? 0;
             transferUsd = price > 0 ? transferTokenAmount * price : null;
           }
-          // Fund state overlays the outcome badge: At risk and Claim get their own
-          // glyph; Syncing (approved, not on this device) keeps the pending glyph
-          // and explains itself in the tooltip.
-          const overlayState = !isFullySpent && (tx.fundsState === 'at_risk' || tx.fundsState === 'claim') ? tx.fundsState : null;
-          const statusCfg = isFullySpent
-            ? STATUS_CONFIG[colorScheme].exit
-            : overlayState
-              ? STATUS_CONFIG[colorScheme][overlayState]
-              : (STATUS_CONFIG[colorScheme][tx.status] || STATUS_CONFIG[colorScheme].pending);
-          const StatusIcon = statusCfg.icon;
-          const statusLabel = isFullySpent
-            ? 'Fully spent. Deposit has been withdrawn or exited'
-            : tx.fundsState && tx.fundsReason && tx.fundsState !== 'ready'
-              ? `${FUNDS_STATE_LABEL[tx.fundsState]}. ${FUNDS_REASON_COPY[tx.fundsReason]}`
-            : tx.status === 'pending' ? (swapPendingLabel(tx) ?? 'Pending')
-            : tx.status === 'completed' ? 'Completed'
-            : tx.status === 'failed' ? 'Failed'
-            : tx.status === 'exit' ? 'Exit'
-            : tx.status.charAt(0).toUpperCase() + tx.status.slice(1);
-          // A cross-chain output still delivering is only a prepared note: not
-          // in the destination pool yet, so nothing can act on it.
-          const ownsOutput = isDepositMine(depositTx);
-          // A pool page pins the selection to its pool's chain, so it cannot
-          // switch to act on a swap output that lives on another chain.
-          const isMine = ownsOutput && !swapRow?.swapOut.delivering
-            && (chainScope === undefined || depositTx.chainId === chainScope);
-          // At risk disables Withdraw (the ASP set will not prove it) but keeps
-          // Exit: ragequit is the escape hatch for exactly these deposits.
-          const incoming = stellarIncomingActions(tx, notesByChain.get(tx.chainId) ?? [], stellarWalletAddress);
-          const incomingInScope = chainScope === undefined || tx.chainId === chainScope;
-          const canWithdraw = (incomingInScope && incoming.canWithdraw) || depositTx.status === 'completed' && depositTx.fundsState !== 'at_risk' && !isFullySpent && isMine;
-          const canExit = (incomingInScope && incoming.canExit) || (depositTx.status === 'completed' || depositTx.status === 'pending' || depositTx.fundsState === 'at_risk') && !isFullySpent && isMine;
-          // The note backup is the EVM account export; a Stellar note is not in it.
-          const canExportNote = isMine && depositTx.type === 'Deposit' && depositTx.chainId !== STELLAR_TESTNET_ID;
-          // Only pulse for the current user's own pending deposits (a swap's
-          // output included). Strangers' pending rows stay static.
-          const isPending = depositTx.status === 'pending' && depositTx.type === 'Deposit' && ownsOutput;
-
-          // --- list-row presentation ---------------------------------------
-          // Direction and action read from a glyph + hue rather than a Type
-          // column. Colours come from OUR theme tokens, so they track whichever
-          // design variant and scheme is active.
-          const baseType = feeAmountRow ? transactionBaseType(tx.type) : transactionBaseType(normalizedType);
-          // The glyph follows the label, as in the detail modal: a deposit to a
-          // recipient leaves the payer, so it points out.
-          const typeGlyph = transactionTypeGlyph(normalizedType, baseType);
-          const typeGlyphColor = transactionTypeColor(baseType, colors, colorScheme);
-
-          // Counterparty · date · time on one subdued line, dot-separated.
-          //
+          const ledgerStatus = transactionLedgerStatus(tx, isFullySpent);
+          const statusDescription = !swapRow && !isFullySpent && tx.fundsState && tx.fundsReason && tx.fundsState !== 'ready'
+            ? `${ledgerStatus?.label}. ${FUNDS_REASON_COPY[tx.fundsReason]}`
+            : ledgerStatus?.label;
           // A transfer WE sent has its payee written down locally, in one of two
           // places: the Send flow stamps sent-transfers, and paying a payment
           // request stamps paid-requests. Reading only the first showed "?" on
@@ -2133,13 +1753,13 @@ export function Transactions({
           // 2026-08-26). tx.address is the last resort: the row builder fills it
           // from the same stores, and a stranger's transfer legitimately has no
           // recipient we can know.
-          const shortAddr = (a: string) => (a.length >= 10 ? `${a.slice(0, 6)}...${a.slice(-4)}` : a);
+          const shortAddr = (a: string) => (a.length >= 10 ? `${a.slice(0, 6)}…${a.slice(-4)}` : a);
           // A self-transfer paid this account: its address, as a Deposit shows.
-          const transferPayee = tx.type !== 'Transfer'
+          const transferPayee = scopeTab === 'all' || tx.type !== 'Transfer'
             ? null
             : direction === 'self'
               ? (ownAddress ?? null)
-              : (recordedTransferPayee(tx.txHash) ?? (tx.fullAddress || null));
+              : (rowPayee(tx.txHash) ?? (tx.fullAddress || null));
           // Someone else's transfer has a counterparty nobody can know: it is
           // PRIVATE, not unknown, so it wears the shield the rest of the app
           // uses for privacy rather than a bare "?" that reads like missing
@@ -2150,14 +1770,14 @@ export function Transactions({
           // no direction may still be mine: it is not known to be private yet.
           const transferResolving = tx.type === 'Transfer' && !direction
             && data.ownTransfersPendingChainIds.includes(tx.chainId);
-          const counterpartyPrivate = tx.type === 'Transfer' && !transferPayee && !direction && !transferResolving;
+          const counterpartyPrivate = tx.type === 'Transfer' && (scopeTab === 'all' || (!transferPayee && !direction && !transferResolving));
           const counterparty = tx.type === 'Transfer'
             ? (transferPayee ? shortAddr(transferPayee) : '')
-            : tx.address;
-          // Formatted from the raw time, like Payment Requests: "Oct 6 · 00:16".
+            : tx.fullAddress ? shortAddr(tx.fullAddress) : tx.address;
           const rowDate = tx.timestamp > 0 ? formatShortDate(tx.timestamp) : '';
           const rowTime = formatShortTime(tx.timestamp);
-          const metaLine = [counterparty, rowDate, rowTime].filter(Boolean).join(' \u00B7 ');
+          const dateTime = [rowDate, rowTime].filter(Boolean).join(' ');
+          const metaLine = [counterparty, dateTime].filter(Boolean).join(' \u00B7 ');
 
           // Token amount leads, fiat sits underneath it.
           //
@@ -2197,8 +1817,8 @@ export function Transactions({
           const legText = (leg: SwapLeg) => {
             return balanceDisplay(leg.tokenAmount, leg.asset, leg.chainId, leg.tokenAddress).text;
           };
-          const legs = swapLegTexts(tx, legText);
-          const legsText = legs && (compactRows ? `${legs.from} \u2192` : `${legs.from} \u2192 ${legs.to}`);
+          const legs = myPoolsLayout ? null : swapLegTexts(tx, legText);
+          const legsText = legs && (compactRows ? legs.from : `${legs.from} \u2192 ${legs.to}`);
           const stackedLegs = !!legs && compactRows;
           const rowTokenText = feeAmountRow
             ? consolidationText ?? exactFeeText
@@ -2231,42 +1851,80 @@ export function Transactions({
             // A real amount priced at $0 means no price feed (testnet XLM), not a worthless deposit.
             : (shareRate ? (shareUsd(tx.tokenAmount) ?? '') : (tx.usdValue === 0 && tx.tokenAmount > 0 ? '' : tx.value));
 
-          const rowMenuItems = () => buildMenuItems(tx, { canWithdraw, canExit, canExportNote }, depositTx);
+          const rowMenuItems = () => {
+            // A cross-chain output still delivering is only a prepared note: not
+            // in the destination pool yet, so nothing can act on it.
+            const ownsOutput = isDepositMine(depositTx);
+            // A pool page pins the selection to its pool's chain, so it cannot
+            // switch to act on a swap output that lives on another chain.
+            const isMine = ownsOutput && !swapRow?.swapOut.delivering
+              && (chainScope === undefined || depositTx.chainId === chainScope);
+            // At risk disables Withdraw (the ASP set will not prove it) but keeps
+            // Exit: ragequit is the escape hatch for exactly these deposits.
+            const incoming = stellarIncomingActions(tx, notesByChain.get(tx.chainId) ?? [], stellarWalletAddress);
+            const incomingInScope = chainScope === undefined || tx.chainId === chainScope;
+            const canWithdraw = (incomingInScope && incoming.canWithdraw) || depositTx.status === 'completed' && depositTx.fundsState !== 'at_risk' && !isFullySpent && isMine;
+            const canExit = (incomingInScope && incoming.canExit) || (depositTx.status === 'completed' || depositTx.status === 'pending' || depositTx.fundsState === 'at_risk') && !isFullySpent && isMine;
+            // The note backup is the EVM account export; a Stellar note is not in it.
+            const canExportNote = isMine && depositTx.type === 'Deposit' && depositTx.chainId !== STELLAR_TESTNET_ID;
+            return buildMenuItems(tx, { canWithdraw, canExit, canExportNote }, depositTx, rowKey);
+          };
           if (phoneRows) {
-            const detailActions = () => rowMenuItems().filter((item) => item.key !== 'view');
+            const detailActions = () => rowMenuItems().filter((item) => item.key !== 'view' && item.key !== 'explorer' && !(myPoolsLayout && item.key === 'origin'));
             rowActions.set(`row:${rowKey}`, detailActions);
             if (tx.txHash && !rowActions.has(`tx:${tx.txHash.toLowerCase()}`)) rowActions.set(`tx:${tx.txHash.toLowerCase()}`, detailActions);
+          }
+          if (myPoolsLayout) {
+            const pair = rowLegs(tx);
+            const leg = (value: SwapLeg, walletLeg: boolean) => {
+              const view = balanceDisplay(value.tokenAmount, value.asset, value.chainId, value.tokenAddress);
+              const usd = isShareSymbol(value.asset) ? view.usd : value.usdValue;
+              return {
+                walletTokenAddress: walletLeg ? value.tokenAddress : undefined,
+                asset: value.asset, chainId: value.chainId,
+                amount: cardAmount(view.text),
+                usd: cardAmount(view.loading ? LOADING_FIGURE : usd > 0 || value.tokenAmount === 0 ? formatUsd(usd) : ''),
+              };
+            };
+            const legs = pair && { from: leg(pair.from, pair.fromApprox), to: leg(pair.to, !!tx.receivedAs) };
+            const summary = width < MY_POOLS_SUMMARY_WIDTH;
+            const amount = legs ? <MyPoolsSwapAmounts width={width} {...legs} /> : <LedgerAmount summaryColumn={summary} intrinsic={summary} compact={summary} icon={summary
+              ? <TokenNetworkIcon symbol={tx.asset} chainId={tx.chainId} size={24} />
+              : <PoolAssetLink asset={tx.asset} chainId={tx.chainId} />} amount={cardAmount(rowTokenText)} usd={cardAmount(rowUsdText)} />;
+            const route = transactionPrivacyRoute(tx);
+            const localPayee = scopeTab === 'mine' && tx.type === 'Transfer' ? rowPayee(tx.txHash) ?? (keysReady && direction === 'out' ? provisionalPayee(tx.chainId, tx.tokenAddress, data.transactOutputsByTx?.get(tx.txHash.toLowerCase())) : null)
+              : tx.type === 'Withdrawal' ? findWithdrawRecipientIn(payouts, tx.txHash, tx.chainId) : null;
+            const party = transactionParty(tx, direction, localPayee, scopeTab, ownAddress, data.ownTransfersPendingChainIds.includes(tx.chainId));
+            const detailsLabel = swapRow ? 'Route' : party?.label ?? (tx.type === 'Deposit' ? 'From' : 'Address');
+            const detailsAddress = swapRow ? undefined : party ? party.address : (counterparty ? transferPayee || tx.fullAddress || undefined : undefined);
+            const details = swapRow ? swapRouteLabel(swapRow, data.swapRouteKinds)
+              : detailsAddress ? shortAddr(detailsAddress)
+              : party?.value || counterparty || (tx.type === 'Transfer' ? transferResolving ? LOADING_FIGURE : 'Private transfer' : 'Address unknown');
+            return <MyPoolsTransactionRow key={rowKey} width={width} date={rowDate} time={rowTime} onOpen={() => openDetail(tx, rowKey)}
+              title={myPoolsTransactionTitle(normalizedType)} route={route} status={ledgerStatus} amount={amount} pair={!!legs}
+              network={pair && pair.from.chainId !== pair.to.chainId
+                ? [pair.from, pair.to].map(leg => getChainConfig(leg.chainId)?.displayName ?? String(leg.chainId)).join(' → ')
+                : getChainConfig(tx.chainId)?.displayName ?? tx.chain}
+              detailsLabel={detailsLabel} details={details} detailsAddress={detailsAddress}
+              menu={<TransactionRowMenu getItems={rowMenuItems} />} />;
           }
           const rowContent = (
             <>
                 {/* Left: asset mark, then type over the counterparty/date line.
                     min-w-0 on both this and the inner column is what lets the
                     meta line ellipsize instead of pushing the amount off. */}
-                <View className="min-w-0 flex-1 flex-row items-center gap-[10px]">
-                  <AssetChainMark asset={tx.asset} chain={tx.chain} chainId={tx.chainId} size={28} />
+                <View className="min-w-0 flex-1 flex-row items-center gap-[12px]">
+                  <PoolAssetLink asset={tx.asset} chainId={tx.chainId}><AssetChainMark asset={tx.asset} chain={tx.chain} chainId={tx.chainId} size={28} /></PoolAssetLink>
+                  <TransactionStatusMark status={ledgerStatus} description={statusDescription} inline={phoneRows} />
                   <View className="min-w-0 flex-1 gap-[3px]">
                     <View className="flex-row items-start gap-[5px]">
-                      {/* nw-keep(data-color): direction glyph color is per-type (theme token, or the bespoke transfer hue) into the vector-icon sink */}
-                      <View className="mt-[2px]"><Ionicons name={typeGlyph} size={15} color={typeGlyphColor} /></View>
                       {/* A phone row wraps a long type rather than cut it. */}
                       <Text numberOfLines={compactRows ? 2 : 1} className="shrink font-pp-semi-bold text-[14px] leading-[19px] text-text">
                         {normalizedType}
                       </Text>
-                      {phoneRows && statusCfg !== STATUS_CONFIG[colorScheme].completed ? (
-                        <View accessibilityLabel={statusLabel} className="mt-[2px] h-[14px] w-[14px] items-center justify-center">
-                          {/* nw-keep(data-color): status glyph color from the STATUS_CONFIG palette into the SVG-icon color prop */}
-                          <View className="scale-[0.8]"><StatusIcon color={statusCfg.fg} /></View>
-                        </View>
-                      ) : null}
                     </View>
                     {phoneRows ? null : (
                     <View className="flex-row items-center gap-[4px]">
-                    {compactRows && statusCfg !== STATUS_CONFIG[colorScheme].completed ? (
-                      <View accessibilityLabel={statusLabel} className="h-[14px] w-[14px] items-center justify-center">
-                        {/* nw-keep(data-color): status glyph color from the STATUS_CONFIG palette into the SVG-icon color prop */}
-                        <View className="scale-[0.8]"><StatusIcon color={statusCfg.fg} /></View>
-                      </View>
-                    ) : null}
                     <Text numberOfLines={1} className="min-w-0 shrink font-pp-regular text-[12px] leading-[17px] text-text-muted">
                       {(() => {
                         // Copy control right after the counterparty address —
@@ -2274,11 +1932,10 @@ export function Transactions({
                         // Private counterparty: the shield stands in for the
                         // address, followed by the date/time as usual.
                         if (counterpartyPrivate) {
-                          const rest = [rowDate, rowTime].filter(Boolean).join(' · ');
                           return (
                             <>
-                              <Ionicons name="shield-checkmark-outline" size={11} color={colors.textMuted} />
-                              {rest ? ` · ${rest}` : ''}
+                              <AppIcon name="shield-check" size={11} color={colors.textMuted} />
+                              {dateTime ? ` · ${dateTime}` : ''}
                             </>
                           );
                         }
@@ -2286,7 +1943,6 @@ export function Transactions({
                           ? (transferPayee ?? null)
                           : (tx.fullAddress || null);
                         if (!counterpartyFull || !counterparty) return metaLine;
-                        const rest = [rowDate, rowTime].filter(Boolean).join(' · ');
                         return (
                           <>
                             <AddressWithExplorer
@@ -2294,7 +1950,7 @@ export function Transactions({
                               full={counterpartyFull}
                               href={getExplorerAddressUrl(tx.chainId, counterpartyFull)}
                             />
-                            {rest ? ` · ${rest}` : ''}
+                            {dateTime ? ` · ${dateTime}` : ''}
                           </>
                         );
                       })()}
@@ -2305,41 +1961,23 @@ export function Transactions({
                 </View>
 
                 {/* Right: token amount over its fiat value, then status + menu. */}
-                <View className="shrink-0 flex-row items-center gap-[4px] overflow-visible">
-                  <View className="min-w-[76px] items-end gap-[2px]">
-                    <Text numberOfLines={1} className="font-pp-semi-bold text-[13.5px] leading-[18px] text-text">
-                      <FigureText text={rowTokenText} />
-                    </Text>
-                    <ShareCountHint hint={balanceDisplay(transferTokenAmount ?? tx.tokenAmount, tx.asset, tx.chainId, tx.tokenAddress).hint} />
-                    <Text numberOfLines={1} className={stackedLegs ? 'font-pp-semi-bold text-[13.5px] leading-[18px] text-text' : 'font-pp-regular text-[11.5px] leading-[16px] text-text-muted'}>
-                      <FigureText text={rowUsdText} />
-                    </Text>
+                <View className={`shrink-0 flex-row items-center gap-[4px] overflow-visible ${legs && !feeAmountRow ? 'w-1/2 max-w-[300px]' : ''}`}>
+                  <View className={`gap-[2px] ${legs && !feeAmountRow ? 'min-w-0 flex-1 items-start' : 'min-w-[76px] items-end'}`}>
+                    {legs && !feeAmountRow ? (
+                      <LedgerSwapPair aligned stacked={stackedLegs} compact
+                        from={<Text numberOfLines={1} className="font-pp-semi-bold text-[13.5px] leading-[18px] text-text"><FigureText text={legs.from} /></Text>}
+                        to={<Text numberOfLines={1} className="font-pp-semi-bold text-[13.5px] leading-[18px] text-text"><FigureText text={legs.to} /></Text>} />
+                    ) : (
+                      <Text numberOfLines={1} className="font-pp-semi-bold text-[13.5px] leading-[18px] text-text"><FigureText text={rowTokenText} /></Text>
+                    )}
+
+                    {(!stackedLegs || feeAmountRow) && (
+                      <Text numberOfLines={1} className="font-pp-regular text-[11.5px] leading-[16px] text-text-muted"><FigureText text={rowUsdText} /></Text>
+                    )}
                   </View>
-                  {compactRows ? null : Platform.OS === 'web' ? (
-                    <StatusBadgeWebTooltip
-                      label={statusLabel}
-                      bg={statusCfg.bg}
-                      iconColor={statusCfg.fg}
-                      bordered={statusCfg.border}
-                      borderColor={colors.border}
-                      Icon={StatusIcon}
-                      width={34}
-                    />
-                  ) : (
-                    <View className="w-[34px] items-center p-[5px]" accessibilityLabel={statusLabel}>
-                      <View
-                        className={`h-[24px] w-[24px] items-center justify-center rounded-full border-border ${statusCfg.border ? 'border' : 'border-0'}`}
-                        // nw-keep(data-color): status-badge tint from the STATUS_CONFIG palette (runtime, not a class token)
-                        style={{ backgroundColor: statusCfg.bg }}
-                      >
-                        {/* nw-keep(data-color): status glyph color from the STATUS_CONFIG palette into the SVG-icon color prop */}
-                        <StatusIcon color={statusCfg.fg} />
-                      </View>
-                    </View>
-                  )}
                   {phoneRows ? null : (
                   <View className={`relative z-[99999] ${compactRows ? 'w-[32px]' : 'w-[40px]'} items-center justify-center overflow-visible`}>
-                    <TransactionRowMenu items={rowMenuItems()} />
+                    <TransactionRowMenu getItems={rowMenuItems} />
                   </View>
                   )}
                 </View>
@@ -2350,14 +1988,13 @@ export function Transactions({
             <View key={rowKey} className="relative z-[1] overflow-visible"
               onLayout={index === 0 ? (e) => { const w = Math.round(e.nativeEvent.layout.width); setRowWidth((prev) => (prev === w ? prev : w)); } : undefined}
             >
-              <PulseRow active={isPending}>
               {phoneRows ? (
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel={`${normalizedType} details`}
+                  accessibilityLabel={`${normalizedType} details${ledgerStatus ? `, ${ledgerStatus.label}` : ''}`}
                   testID="transaction-row"
-                  onPress={() => { setDetailRowKey(rowKey); openDetail(tx); }}
-                  className="flex-row items-center gap-[8px] overflow-visible py-[12px] active:opacity-70"
+                  onPress={() => openDetail(tx, rowKey)}
+                  className="interaction-control flex-row items-center gap-[8px] overflow-visible py-[12px]"
                 >
                   {rowContent}
                 </Pressable>
@@ -2366,70 +2003,41 @@ export function Transactions({
                   {rowContent}
                 </View>
               )}
-              </PulseRow>
               {index < transactions.length - 1 && (
                 <View className="relative z-[-1] h-[1px] self-stretch bg-border-light" />
               )}
             </View>
           );
         })}
-        {hasMore && (
-          <Pressable
-            className="items-center justify-center border-t border-t-border-light py-[12px]"
-            onPress={
-              initialRows === undefined
-                ? () => router.push('/transactions')
-                // Grow by the fixed step, capped at the paged threshold — the
-                // cap is what flips the table into page-at-a-time mode.
-                : () => setPager({ viewKey, count: Math.min(visibleCount + EMBEDDED_LOAD_STEP, EMBEDDED_PAGED_THRESHOLD), page: 1 })
-            }
-            accessibilityRole="button"
-            testID="transactions-load-more"
-          >
-            <Text className="font-pp-medium text-[13px] text-text-secondary">
-              {initialRows === undefined ? 'View All' : showMoreLabel(Math.min(remainingRows, EMBEDDED_LOAD_STEP), remainingRows)}
-            </Text>
-          </Pressable>
+        {myPoolsLayout && paged && !previewing && totalPages > 1 && <View className="flex-row items-center justify-end">
+          <PageControls page={currentPage} pages={totalPages} label="transactions" indicatorTestID="my-pools-page-indicator"
+            onPrevious={() => changePersonalPage(currentPage - 1)} onNext={() => changePersonalPage(currentPage + 1)} />
+        </View>}
+        {hasMore && !previewing && (
+          <View className="items-end px-[24px] py-[8px]">
+            <NavigationAction alignEnd expanded={initialRows === undefined ? undefined : false}
+              label={initialRows === undefined ? 'View all' : showMoreLabel(Math.min(remainingRows, EMBEDDED_LOAD_STEP), remainingRows)}
+              onPress={
+                initialRows === undefined
+                  ? () => router.push('/transactions')
+                  // Grow by the fixed step, capped at the paged threshold — the
+                  // cap is what flips the table into page-at-a-time mode.
+                  : () => setPager({ viewKey, count: Math.min(visibleCount + EMBEDDED_LOAD_STEP, EMBEDDED_PAGED_THRESHOLD), page: 1 })
+              }
+              testID="transactions-load-more" />
+          </View>
         )}
-        {paged && totalPages > 1 && (
-          <View className="flex-row items-center justify-between border-t border-t-border-light px-[16px] py-[12px]">
-            <Pressable
-              className={`flex-row items-center gap-[4px] ${currentPage <= 1 ? 'opacity-40' : 'opacity-100'}`}
-              onPress={() => setPager({ viewKey, count: visibleCount, page: Math.max(1, currentPage - 1) })}
-              disabled={currentPage <= 1}
-            >
-              {/* nw-keep(data-color): chevron glyph color is a theme token into the @expo/vector-icons sink (no className path) */}
-              <Ionicons name="chevron-back" size={16} color={colors.text} />
-              <Text className="font-pp-medium text-[13px] text-text">Prev</Text>
-            </Pressable>
-            <Text className="font-pp-regular text-[12px] text-text-secondary">
-              Page {currentPage} / {totalPages}
-            </Text>
-            <Pressable
-              className={`flex-row items-center gap-[4px] ${currentPage >= totalPages ? 'opacity-40' : 'opacity-100'}`}
-              onPress={() => setPager({ viewKey, count: visibleCount, page: Math.min(totalPages, currentPage + 1) })}
-              disabled={currentPage >= totalPages}
-            >
-              <Text className="font-pp-medium text-[13px] text-text">Next</Text>
-              {/* nw-keep(data-color): chevron glyph color is a theme token into the @expo/vector-icons sink (no className path) */}
-              <Ionicons name="chevron-forward" size={16} color={colors.text} />
-            </Pressable>
+        {!myPoolsLayout && paged && !previewing && totalPages > 1 && (
+          <View className="flex-row justify-end px-[16px] py-[8px]">
+            <PageControls page={currentPage} pages={totalPages} label="transactions"
+              onPrevious={() => setPager({ viewKey, count: visibleCount, page: Math.max(1, currentPage - 1) })}
+              onNext={() => setPager({ viewKey, count: visibleCount, page: Math.min(totalPages, currentPage + 1) })} />
           </View>
         )}
       </View>
       )}
     </Card>
-    {detailTx && (
-      <TransactionDetailModal
-        tx={detailTx}
-        onClose={() => closeDetail()}
-        onCloseForAction={() => closeDetail({ followedByAction: true })}
-        actions={phoneRows
-          ? ((detailRowKey ? rowActions.get(`row:${detailRowKey}`) : undefined)
-            ?? (detailTx.txHash ? rowActions.get(`tx:${detailTx.txHash.toLowerCase()}`) : undefined))?.()
-          : undefined}
-      />
-    )}
+    <TransactionDetailsHost scope={scopeTab} ref={detailHost} data={data} phoneRows={phoneRows} rowActions={rowActions} />
   </>
   );
 
@@ -2437,22 +2045,23 @@ export function Transactions({
     tx: Transaction,
     flags: { canWithdraw: boolean; canExit: boolean; canExportNote: boolean },
     /** The deposit the fund actions act on: the row itself, or a swap's output. */
-    depositTx: Transaction = tx,
+    depositTx: Transaction,
+    rowKey: string,
   ): TransactionRowMenuItem[] {
     // nw-keep(data-color): every menu-item `icon` below feeds a theme token (or the fixed exit-red
-    // literal) into an @expo/vector-icons / SVG color prop — non-class sinks, no className path.
+    // literal) into an AppIcon / SVG color prop — non-class sinks, no className path.
     const items: TransactionRowMenuItem[] = [
       {
         key: 'view',
         label: 'View Details',
-        icon: <Ionicons name="eye-outline" size={16} color={colors.text} />,
-        onPress: () => openDetail(tx),
+        icon: <AppIcon name="eye" size={16} color={colors.text} />,
+        onPress: () => openDetail(tx, rowKey),
       },
       {
         key: 'explorer',
         label: `View on ${getExplorerName(tx.chainId)}`,
         // DEV-573: red triangle + what opening the explorer gives away.
-        icon: <Ionicons name="warning" size={16} color="#E11D48" />,
+        icon: <AppIcon name="alert-triangle-filled" size={16} color="#E11D48" />,
         warning: explorerPrivacyText(getExplorerName(tx.chainId)),
         onPress: () => {
           if (tx.txHash) Linking.openURL(getExplorerTxUrl(tx.chainId, tx.txHash));
@@ -2463,7 +2072,7 @@ export function Transactions({
       items.push({
         key: 'withdraw',
         label: 'Withdraw',
-        icon: <Ionicons name="arrow-up-outline" size={16} color={colors.text} />,
+        icon: <AppIcon name="arrow-up" size={16} color={colors.text} />,
         onPress: () => runOnRowChain('withdraw', depositTx),
       });
     }
@@ -2480,7 +2089,7 @@ export function Transactions({
       items.push({
         key: 'export',
         label: 'Export Note',
-        icon: <Ionicons name="download-outline" size={16} color={colors.text} />,
+        icon: <AppIcon name="download" size={16} color={colors.text} />,
         onPress: () => runOnRowChain('export', depositTx),
       });
     }
@@ -2529,7 +2138,7 @@ export function Transactions({
       items.push({
         key: 'stellar-claim-link',
         label: tx.type === 'Deposit' ? 'Recover claim link' : 'Copy payment link',
-        icon: <Ionicons name="link-outline" size={16} color={colors.text} />,
+        icon: <AppIcon name="link" size={16} color={colors.text} />,
         onPress: () => {
           void (async () => {
             const { buildStellarClaimUrl } = await import('@/services/stellar/stellar-claim-url');
@@ -2553,7 +2162,7 @@ export function Transactions({
       items.push({
         key: 'recover-swap-claim-link',
         label: 'Recover claim link',
-        icon: <Ionicons name="cloud-download-outline" size={16} color={colors.text} />,
+        icon: <AppIcon name="cloud-download" size={16} color={colors.text} />,
         onPress: () => {
           void (async () => {
             const km = getCommittedManagers().keystoreManager;
@@ -2623,7 +2232,7 @@ export function Transactions({
       if (!stellarRow) items.push({
         key: 'receipt-link',
         label: 'Copy payment link',
-        icon: <Ionicons name="link-outline" size={16} color={colors.text} />,
+        icon: <AppIcon name="link" size={16} color={colors.text} />,
         onPress: () => {
           void (async () => {
             // Deliberately keep the rebuilt link's createdAtBlock as the 0x0
@@ -2652,7 +2261,7 @@ export function Transactions({
       items.push({
         key: 'audit-key',
         label: 'Export transaction proof',
-        icon: <Ionicons name="shield-checkmark-outline" size={16} color={colors.text} />,
+        icon: <AppIcon name="shield-check" size={16} color={colors.text} />,
         // One key per recipient note — a multi-lineage send disclosed several.
         onPress: () => launchFromDrawer(drawerHost, () => openAuditExport(proofAudits.map((d) => buildSentPaymentKey(d)))),
       });
@@ -2668,7 +2277,7 @@ export function Transactions({
       items.push({
         key: 'recover-claim-link',
         label: 'Recover claim link',
-        icon: <Ionicons name="cloud-download-outline" size={16} color={colors.text} />,
+        icon: <AppIcon name="cloud-download" size={16} color={colors.text} />,
         onPress: () => {
           void (async () => {
             const km = getCommittedManagers().keystoreManager;
@@ -2677,11 +2286,13 @@ export function Transactions({
               return;
             }
             try {
+              // Committing this keystore already loaded the same session runtime.
+              const { createCryptoService } = await import('@/services/sdk-runtime');
               const claims = await recoverBlindDepositClaims({
                 chainId: tx.chainId,
                 viewingPrivateKey: String(km.getViewingKeyPair().privateKey),
                 txHash: tx.txHash,
-              });
+              }, createCryptoService() as unknown as BackupCryptoLike);
               const url = buildRecoveredClaimUrl(claims);
               if (!url) {
                 toast({ title: 'No claim backup found on chain for this deposit.', variant: 'destructive' });
@@ -2720,7 +2331,7 @@ export function Transactions({
       items.push({
         key: 'audit-key',
         label: 'Export transaction proof',
-        icon: <Ionicons name="shield-checkmark-outline" size={16} color={colors.text} />,
+        icon: <AppIcon name="shield-check" size={16} color={colors.text} />,
         // The note's own chain: a swap's output is the deposit row's.
         onPress: () => launchFromDrawer(drawerHost, () => openAuditExport(buildOwnedNoteKey(ownedNote as never, depositTx.chainId))),
       });
@@ -2735,7 +2346,7 @@ export function Transactions({
       items.push({
         key: 'paid-receipt-link',
         label: 'Copy receipt link',
-        icon: <Ionicons name="link-outline" size={16} color={colors.text} />,
+        icon: <AppIcon name="link" size={16} color={colors.text} />,
         onPress: () => {
           const receipt: PaymentReceiptPayload = {
             kind: 'ppv2-payment-receipt',
@@ -2775,7 +2386,7 @@ export function Transactions({
       items.push({
         key: 'origin',
         label: provable ? 'Prove origin' : 'Prove origin. Unavailable',
-        icon: <Ionicons name="ribbon-outline" size={16} color={provable ? colors.text : colors.textMuted} />,
+        icon: <AppIcon name="award" size={16} color={provable ? colors.text : colors.textMuted} />,
         color: provable ? undefined : colors.textMuted,
         onPress: () => {
           if (!provable) {

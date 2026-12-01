@@ -1,6 +1,12 @@
+import { InlineFigureSkeleton } from '@/components/ui/share-figure';
+import { DisclosureBody } from '@/components/ui/disclosure-body';
+import { Card, CardDisclosureHeader } from '@/components/ui/card';
+import { ActionButton, SecondaryButton } from '@/components/ui/action-controls';
+import { TransactionStatusMark } from '@/components/pools/transaction-status-mark';
+import { ACTION_CARD_LABEL_TYPE, NEUTRAL_CONTROL_FACE } from '@/components/ui/action-card-styles';
+import { AppIcon } from '@/components/ui/app-icon';
 import React from 'react';
-import { ActivityIndicator, Pressable, Text, View } from 'react-native';
-import Ionicons from '@expo/vector-icons/Ionicons';
+import { Pressable, Text, View } from 'react-native';
 import { useTheme } from '@/components/theme-provider';
 import { Colors } from '@/constants/theme';
 import { ChainLogo, chainLogoChainFor } from '@/components/ui/chain-logo';
@@ -18,50 +24,27 @@ export function RegistrationCardFrame({ expanded, onToggle, summary, partialCoun
   notice?: React.ReactNode;
   children: React.ReactNode;
 }) {
-  const { colorScheme } = useTheme();
-  const colors = Colors[colorScheme];
+  const status = partial ? (partialCount ? `Setup incomplete on ${partialCount}` : 'Setup incomplete')
+    : summary ? `Registered on ${summary}` : null;
   return (
-    <View testID="registration-status-card" className={`w-full overflow-hidden rounded-card border bg-background-secondary ${warning ? 'border-warning' : 'border-border-light'}`}>
+    <Card noPadding testID="registration-status-card" className={warning ? '!border-warning' : undefined}>
       {notice}
-      <Pressable
-        onPress={onToggle}
-        accessibilityRole="button"
-        accessibilityState={{ expanded }}
-        accessibilityLabel={`Chain registration${summary ? `, registered on ${summary} chains` : ''}`}
-        testID="registration-status-toggle"
-        className="flex-row items-center gap-[10px] px-[16px] py-[12px]"
-      >
-        {/* nw-keep(data-color): header glyph colour is a theme token into the vector-icon sink */}
-        <Ionicons
-          name={partial ? 'alert-circle-outline' : 'key-outline'}
-          size={16}
-          color={partial ? colors.warning : colors.textSecondary}
-        />
-        <Text className="min-w-0 flex-1 font-pp-sans-medium text-[14px] text-text">Chain registration</Text>
-        {partialCount > 0 ? (
-          <Text className="font-pp-sans-medium text-[12px] text-warning">
-            Setup incomplete on {partialCount}
-          </Text>
-        ) : summary ? (
-          <Text className="font-pp-sans text-[12px] text-text-muted">Registered on {summary}</Text>
-        ) : null}
-        {/* nw-keep(data-color): chevron colour is a theme token into the vector-icon sink */}
-        <Ionicons name={expanded ? 'chevron-up' : 'chevron-down'} size={16} color={colors.textSecondary} />
-      </Pressable>
-
-      {expanded ? (
-        <View className="gap-[4px] border-t border-border-light px-[16px] pb-[14px] pt-[12px]">
-          <Text className="pb-[6px] font-pp-sans text-[12px] leading-[17px] text-text-secondary">
-            You register once per chain. Until you do, you can receive there but can&apos;t spend or exit.
+      <CardDisclosureHeader title="Chain registration" expanded={expanded} onPress={onToggle}
+        testID="registration-status-toggle" label={['Chain registration', status].filter(Boolean).join(', ')}
+        detail={status && <Text className={`shrink font-pp-sans-medium text-[13px] leading-[18px] ${partial ? 'text-warning' : 'text-text-secondary'}`}>{status}</Text>} />
+      <DisclosureBody expanded={expanded}>
+        <View className="px-[20px] pb-[4px]">
+          <Text className="pb-[6px] font-pp-sans text-[14px] leading-[20px] text-text-secondary">
+            You can receive funds before registering. Register once per chain to spend or exit.
           </Text>
           {children}
         </View>
-      ) : null}
-    </View>
+      </DisclosureBody>
+    </Card>
   );
 }
 
-export function ChainRow({
+export const ChainRow = React.memo(function ChainRow({
   chainId,
   state,
   loading,
@@ -82,8 +65,8 @@ export function ChainRow({
   const colors = Colors[colorScheme];
   const name = getChainConfig(chainId)?.displayName ?? `Chain ${chainId}`;
   return (
-    <View testID={`registration-row-${chainId}`} className="flex-row items-center gap-[10px] py-[8px]">
-      <ChainLogo chain={chainLogoChainFor(chainId)} size={22} />
+    <View testID={`registration-row-${chainId}`} className="min-h-[44px] flex-row items-center gap-[10px] border-t border-border-light py-[3px]">
+      <ChainLogo chain={chainLogoChainFor(chainId)} size={24} />
       <View className="min-w-0 flex-1">
         <Text numberOfLines={1} className="font-pp-sans-medium text-[14px] text-text">{name}</Text>
         {state === 'incompatible' ? (
@@ -97,73 +80,54 @@ export function ChainRow({
         ) : null}
       </View>
       {loading ? (
-        <ActivityIndicator size="small" />
+        <Text className="font-pp-sans-medium text-[13px] leading-[18px] text-text-secondary"><InlineFigureSkeleton width={68} label={`Checking registration on ${name}`} /></Text>
       ) : state === undefined ? (
         // Unread: a read names this address to that chain's RPC.
-        <Pressable
-          onPress={() => onRetry(chainId)}
-          accessibilityRole="button"
-          accessibilityLabel={`Check registration on ${name}`}
-          testID={`registration-check-${chainId}`}
-          className="flex-row items-center gap-[4px] rounded-pill border border-border px-[12px] py-[5px]"
-        >
-          <Text className="font-pp-sans text-[13px] text-text-secondary">Check</Text>
-        </Pressable>
+        <SecondaryButton compact onPress={() => onRetry(chainId)}
+          accessibilityLabel={`Check registration on ${name}`} testID={`registration-check-${chainId}`}>
+          Check
+        </SecondaryButton>
       ) : state === 'compatible' ? (
         <View className="flex-row items-center gap-[4px]">
-          {/* nw-keep(data-color): status glyph uses the success theme token */}
-          <Ionicons name="checkmark-circle" size={15} color={colors.success} />
+          <View aria-hidden importantForAccessibility="no-hide-descendants">
+            <TransactionStatusMark inline status={{ tone: 'positive', label: 'Registered' }} />
+          </View>
           <Text className="font-pp-sans-medium text-[13px] text-success">Registered</Text>
         </View>
       ) : state === 'partial' ? (
         canRegister ? (
-          <Pressable
-            onPress={() => onFinish(chainId)}
-            accessibilityRole="button"
-            accessibilityLabel={`Finish setup on ${name}`}
-            testID={`registration-finish-${chainId}`}
-            className="rounded-pill bg-button-primary px-[14px] py-[6px] active:bg-button-primary-pressed"
-          >
-            <Text className="font-pp-sans-semi-bold text-[13px] text-button-primary-text">{FINISH_SETUP_PRIMARY}</Text>
-          </Pressable>
+          <ActionButton compact onPress={() => onFinish(chainId)}
+            accessibilityLabel={`Finish setup on ${name}`} testID={`registration-finish-${chainId}`}>
+            {FINISH_SETUP_PRIMARY}
+          </ActionButton>
         ) : (
           <View className="flex-row items-center gap-[4px]">
             {/* nw-keep(data-color): status glyph uses the warning theme token */}
-            <Ionicons name="alert-circle" size={15} color={colors.warning} />
+            <AppIcon name="alert-circle-filled" size={15} color={colors.warning} />
             <Text className="font-pp-sans-medium text-[13px] text-warning">Setup incomplete</Text>
           </View>
         )
       ) : state === 'incompatible' ? (
         <View className="flex-row items-center gap-[4px]">
           {/* nw-keep(data-color): status glyph uses the warning theme token */}
-          <Ionicons name="alert-circle" size={15} color={colors.warning} />
+          <AppIcon name="alert-circle-filled" size={15} color={colors.warning} />
           <Text className="font-pp-sans-medium text-[13px] text-warning">Different unlock</Text>
         </View>
       ) : state === 'unregistered' ? (
         <View className="flex-row items-center gap-[10px]">
-          <Text className="font-pp-sans text-[13px] text-text-muted">Not registered</Text>
+          {!canRegister && <Text className="font-pp-sans text-[13px] text-text-muted">Not registered</Text>}
           {canRegister ? (
-            <Pressable
-              onPress={() => onRegister(chainId)}
-              accessibilityRole="button"
-              accessibilityLabel={`Register on ${name}`}
-              testID={`registration-register-${chainId}`}
-              className="rounded-pill bg-button-primary px-[14px] py-[6px] active:bg-button-primary-pressed"
-            >
-              <Text className="font-pp-sans-semi-bold text-[13px] text-button-primary-text">Register</Text>
+            <Pressable accessibilityRole="button" className={NEUTRAL_CONTROL_FACE} onPress={() => onRegister(chainId)}
+              accessibilityLabel={`Register on ${name}`} testID={`registration-register-${chainId}`}>
+              <Text className={`${ACTION_CARD_LABEL_TYPE} text-text`}>Register</Text>
             </Pressable>
           ) : null}
         </View>
       ) : (
-        <Pressable
-          onPress={() => onRetry(chainId)}
-          accessibilityRole="button"
-          accessibilityLabel={`Check ${name} again`}
-          className="flex-row items-center gap-[4px] rounded-pill border border-border px-[12px] py-[5px]"
-        >
-          <Text className="font-pp-sans text-[13px] text-text-secondary">Couldn&apos;t check · Retry</Text>
-        </Pressable>
+        <SecondaryButton compact onPress={() => onRetry(chainId)} accessibilityLabel={`Check ${name} again`}>
+          Couldn&apos;t check · Retry
+        </SecondaryButton>
       )}
     </View>
   );
-}
+});

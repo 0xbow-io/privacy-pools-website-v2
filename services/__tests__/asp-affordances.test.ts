@@ -137,7 +137,7 @@ test('raw and mapped prices share pending requests, isolate chains and retry fai
   const calls: string[] = [];
   let fail = false;
   const { getTokenPrices, getAllPrices } = evaluate(`${code}; return { getTokenPrices, getAllPrices };`, {
-    ScopedTtlCache, applySharePriceFallback, sharePriceKeys, getConfiguredYieldDeployments: () => [], ALCHEMY_KEY: '', ACTIVE_ENVIRONMENT: { tokensByChain: {} },
+    ScopedTtlCache, applySharePriceFallback, sharePriceKeys, getPinnedYieldDeployments: () => [], ALCHEMY_KEY: '', ACTIVE_ENVIRONMENT: { tokensByChain: {} },
     resolveTokenMetadata: (symbol: string) => ({ symbol, address: '' }),
     apiClient: { getTokenPrices: async (chain: string) => {
       calls.push(chain);
@@ -171,7 +171,7 @@ test('the shared native sentinel is only written for a chain whose native is eth
     `${code}; return getAllPrices;`,
     {
       ScopedTtlCache,
-      applySharePriceFallback, sharePriceKeys, getConfiguredYieldDeployments: () => [],
+      applySharePriceFallback, sharePriceKeys, getPinnedYieldDeployments: () => [],
       ALCHEMY_KEY: 'key',
       ACTIVE_ENVIRONMENT: {
         tokensByChain: { [Number(chainId)]: { native: { symbol: nativeSymbol, address: NATIVE, decimals: 18 } } },
@@ -210,7 +210,7 @@ test('public price and gas price feeds register every build-supported EVM chain 
     fetchSwapPreviewConfigs: (chain: number) => `swap-preview-config-fetch:${chain}`,
     BULK_REGISTRY_INTERVAL_MS: 30_000,
     refreshBulkKeystoreRegistry: async () => 'test',
-    publicFeeds: { register: (feed: typeof registrations[number]) => target.push(feed), start() {} },
+    publicFeeds: { registered: () => target.map(feed => feed.key), register: (feed: typeof registrations[number]) => target.push(feed), start() {} },
     getTokenPrices: (chain: string) => `raw:${chain}`, getAllPrices: (chain: string) => `map:${chain}`,
     feedLabelDecisions: (chain: number | string) => `label-decisions:${chain}`,
     LABEL_DECISIONS_INTERVAL_MS, LABEL_DECISIONS_MAX_AGE_MS,
@@ -261,6 +261,8 @@ test('public price and gas price feeds register every build-supported EVM chain 
     fetchLifiVerifiedTokens: (chain: number) => `lifi-verified-fetch:${chain}`,
     LIFI_VERIFIED_TOKENS_INTERVAL_MS: 21_600_000,
     WALLET_TOKEN_MAINNET_IDS: [1, 56],
+    FEED_PORTFOLIO_PRICES: 'public-portfolio-price-history', fetchRecentPortfolioPrices: () => 'archive-prices-fetch',
+    mainnetChainIds: [1, 10], FEED_PROTOCOL_TVL: 'protocol-tvl-history', loadProtocolTvlPages: () => 'protocol-history-fetch',
     FEED_SHARE_RATE_BOOK: 'share-rate-book', FEED_SHARE_RATES: 'share-rates', SHARE_RATE_INTERVAL_MS: 60_000,
     fetchShareRateBook: () => 'share-rate-book-fetch', fetchShareRates: () => 'share-rates-fetch',
     POINTS_ENABLED: pointsEnabled,
@@ -270,15 +272,18 @@ test('public price and gas price feeds register every build-supported EVM chain 
     fetchPointsFeed: (chain: number) => `points-fetch:${chain}`,
     POINTS_FEED_INTERVAL_MS: 1_800_000,
     // Build config: two shares on mainnet, none elsewhere.
-    getConfiguredYieldDeployments: (chain: number) => (chain === 1
+    getPinnedYieldDeployments: (chain: number) => (chain === 1
       ? [{ ppUSDC: '0xAAAA000000000000000000000000000000000001' }, { ppUSDC: '0xBBBB000000000000000000000000000000000002' }]
       : []),
   });
-  const start = evaluate(`${code}; return startPublicFeeds;`, env(true, registrations));
+  const bindings = env(true, registrations);
+  const start = evaluate(`${code}; return startPublicFeeds;`, bindings);
   start(); start();
+  // Fast Refresh replaces the declaring module while reusing its scheduler.
+  evaluate(`${code}; return startPublicFeeds;`, bindings)();
   // The deposit ciphertext's key: one global feed, so preparing a deposit
   // reads it instead of fetching it.
-  for (const [key, result] of [['share-rate-book', 'share-rate-book-fetch'], ['share-rates', 'share-rates-fetch'],
+  for (const [key, result] of [['public-portfolio-price-history', 'archive-prices-fetch'], ['share-rate-book', 'share-rate-book-fetch'], ['share-rates', 'share-rates-fetch'],
     ['asp-public-key', 'asp-public-key-fetch']]) {
     expect(registrations.filter((f) => f.key === key).map((f) => f.fetch())).toEqual([result]);
   }

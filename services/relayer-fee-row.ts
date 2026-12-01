@@ -1,3 +1,4 @@
+import { formatUsdPrecise } from './format-fiat';
 // The "Relayer fee" row of a transaction's View details (DEV-517).
 //
 // The fee shown is the one RECORDED for the operation: the quote this device
@@ -101,7 +102,7 @@ export function relayerFeeUsdNote(
   const unit = price.stamped ?? (price.now && price.now > 0 ? price.now : price.stablecoin ? 1 : 0);
   if (!(unit > 0) || !(tokenAmount > 0)) return '';
   const usd = tokenAmount * unit;
-  const text = usd < 0.01 ? '<$0.01' : `$${usd.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  const text = usd < 0.01 ? '<$0.01' : formatUsdPrecise(usd);
   const live = price.stamped === undefined && !price.stablecoin;
   return ` (~${text}${live ? ' now' : ''})`;
 }

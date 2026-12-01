@@ -1,7 +1,11 @@
+import { InlineAction } from '@/components/ui/inline-action';
+import { DialogNotice } from '@/components/ui/dialog-notice';
+import { DialogText } from '@/components/ui/dialog-typography';
+import { AppIcon } from '@/components/ui/app-icon';
 import { useCallback, useEffect, useState } from 'react';
-import { Platform, Pressable, Text, View } from 'react-native';
-import { Modal } from '@/components/ui/modal';
-import Ionicons from '@expo/vector-icons/Ionicons';
+import { Platform, View } from 'react-native';
+import { UtilityDialog } from '@/components/ui/utility-dialog';
+import { DialogButton } from '@/components/ui/dialog-button';
 import { Colors } from '@/constants/theme';
 import { useTheme } from '@/components/theme-provider';
 import { usePoolSession } from '@/hooks/use-pool-session';
@@ -24,8 +28,6 @@ export function AccountKeyExportModal({
   visible: boolean;
   onClose: () => void;
 }) {
-  const { colorScheme } = useTheme();
-  const colors = Colors[colorScheme];
   const { exportAccountKey } = usePoolSession();
   const [result, setResult] = useState<{ source: typeof exportAccountKey; key: string } | null>(null);
   const accountKey = visible && result?.source === exportAccountKey ? result.key : null;
@@ -35,11 +37,16 @@ export function AccountKeyExportModal({
   // Re-masks when the modal closes so the next open starts hidden.
   const [revealed, setRevealed] = useState(false);
 
-  useEffect(() => {
+  const [scope, setScope] = useState({ visible, source: exportAccountKey });
+  if (scope.visible !== visible || scope.source !== exportAccountKey) {
+    setScope({ visible, source: exportAccountKey });
     setResult(null);
     setError(null);
     setCopied(false);
     setRevealed(false);
+  }
+
+  useEffect(() => {
     if (!visible) return;
     let cancelled = false;
     exportAccountKey()
@@ -64,66 +71,50 @@ export function AccountKeyExportModal({
     }
   }, [accountKey]);
 
+  return <AccountKeyExportDialog visible={visible} onClose={onClose} accountKey={accountKey} error={error} copied={copied} revealed={revealed} onReveal={() => setRevealed(v => !v)} onCopy={copy} />;
+}
+
+/** Keeps masking and display separate from key derivation and source ownership. */
+export function AccountKeyExportDialog({ visible, onClose, accountKey, error, copied, revealed, onReveal, onCopy }: {
+  visible: boolean; onClose: () => void; accountKey: string | null; error: string | null; copied: boolean; revealed: boolean; onReveal: () => void; onCopy: () => void;
+}) {
+  const { colorScheme } = useTheme();
+  const colors = Colors[colorScheme];
   return (
-    <Modal animationType="fade" transparent visible={visible} onRequestClose={onClose}>
-      <View className="flex-1 items-center justify-center bg-[rgba(0,0,0,0.5)] p-[20px]">
-        <View className="w-full max-w-[460px] gap-[14px] rounded-card border border-border bg-card-background p-[24px]">
-          <Text className="font-pp-bold text-[20px] leading-[24px] text-text">Export account key</Text>
-          <Text className="font-pp-regular text-[13px] leading-[19px] text-text-secondary">
-            This key rebuilds your account anywhere. Paste it into “Sign in with an
-            account key” on another browser to see balances and withdraw or transfer
-            without connecting a wallet.
-          </Text>
-          <View className="rounded-control border border-danger px-[12px] py-[10px]">
-            <Text className="font-pp-medium text-[12px] leading-[17px] text-danger">
-              Anyone holding this key can spend your shielded balance and read every note,
-              past and future. Treat it like a seed phrase. Never share it or paste it
-              anywhere you don’t trust.
-            </Text>
-          </View>
+    <UtilityDialog footer={<>
+            <DialogButton onPress={onClose}>Cancel</DialogButton>
+            <DialogButton variant="primary" onPress={onCopy}
+              disabled={!accountKey}>{copied ? 'Copied' : 'Copy key'}</DialogButton>
+           </>} visible={visible} onClose={onClose} title="Export account key">
+          <DialogText >
+            Use this key to sign in on another device without a wallet.
+          </DialogText>
+          <DialogNotice tone="danger" title="Keep this key private">
+            <DialogText>
+              Anyone with it can spend your balance and read all past and future notes.
+            </DialogText>
+          </DialogNotice>
           {error ? (
-            <Text className="font-pp-regular text-[12px] text-danger">{error}</Text>
+            <DialogText tone="danger">{error}</DialogText>
           ) : (
             <View className="gap-[6px]">
               {accountKey ? (
-                <Pressable
-                  onPress={() => setRevealed((v) => !v)}
-                  accessibilityRole="button"
-                  accessibilityLabel={revealed ? 'Hide account key' : 'Reveal account key'}
-                  className="flex-row items-center gap-[4px] self-end py-[2px]"
-                >
-                  {/* nw-keep(data-color): reveal-toggle icon color (theme token) into the vector-icon sink */}
-                  <Ionicons name={revealed ? 'eye-off-outline' : 'eye-outline'} size={14} color={colors.textSecondary} />
-                  <Text className="font-pp-medium text-[12px] text-text-secondary">
-                    {revealed ? 'Hide' : 'Reveal'}
-                  </Text>
-                </Pressable>
+                <View className="self-end"><InlineAction onPress={onReveal} accessibilityLabel={revealed ? 'Hide account key' : 'Reveal account key'} trailing={
+                  /* nw-keep(data-color): reveal icon uses the secondary theme token. */
+                  <AppIcon name={revealed ? 'eye-off' : 'eye'} size={16} color={colors.textSecondary} />
+                }>{revealed ? 'Hide' : 'Reveal'}</InlineAction></View>
               ) : null}
-              <Text
+              <DialogText
                 selectable={revealed}
                 numberOfLines={4}
-                className={`rounded-control border border-border-light px-[10px] py-[8px] font-pp-mono text-[11px] ${revealed ? 'text-text' : 'text-text-muted'}`}
+                tone={revealed ? 'default' : 'muted'}
+                className="rounded-control border border-border-light px-[12px] py-[12px] font-pp-mono"
               >
                 {accountKey ? (revealed ? accountKey : MASKED_KEY) : 'Unlocking…'}
-              </Text>
+              </DialogText>
             </View>
           )}
-          <View className="flex-row justify-end gap-[10px]">
-            <Pressable onPress={onClose} className="items-center rounded-control border border-border-light px-[14px] py-[10px]">
-              <Text className="font-pp-medium text-[13px] text-text">Close</Text>
-            </Pressable>
-            <Pressable
-              onPress={copy}
-              disabled={!accountKey}
-              className={`items-center rounded-control bg-button-primary px-[18px] py-[10px] ${accountKey ? 'opacity-100' : 'opacity-50'}`}
-            >
-              <Text className="font-pp-semi-bold text-[13px] text-button-primary-text">
-                {copied ? 'Copied!' : 'Copy key'}
-              </Text>
-            </Pressable>
-          </View>
-        </View>
-      </View>
-    </Modal>
+
+    </UtilityDialog>
   );
 }

@@ -301,12 +301,7 @@ export function describeFinishSetupGas(input: { estimate: string; chainName: str
 export const CLAIM_ONE_STEP_LEFT = 'Payment claimed · 1 step left';
 
 export const CLAIM_FINISH_SETUP_BODY =
-  'You can spend this payment. To receive future payments privately, finish setup. '
-  + 'It takes one wallet confirmation, and the gas is already in your wallet.';
-
-export const CLAIM_FINISH_SETUP_BODY_NO_GAS =
-  'You can spend this payment. To receive future payments privately, finish setup. '
-  + 'It takes one wallet confirmation.';
+  'Confirm once in your wallet to receive future private payments directly.';
 
 export const RECEIVE_WARNING =
   "You can't receive privately yet. Payments to this address arrive as one-time links until you finish setup.";

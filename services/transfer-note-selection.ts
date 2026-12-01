@@ -80,7 +80,7 @@ function topNNotes(notes: readonly Note[], maxInputs: number): Note[] {
 function lineagePrefixes(
   groups: readonly Note[][],
   maxInputs: number,
-): Array<{ sorted: Note[]; prefix: bigint[] }> {
+): { sorted: Note[]; prefix: bigint[] }[] {
   return groups.map((group) => {
     const sorted = [...group].sort(compareNoteValueDesc).slice(0, maxInputs);
     const prefix: bigint[] = [0n];
@@ -100,7 +100,7 @@ type DpCell = { sum: bigint; group: number; take: number; prev: DpCell | null } 
  * subset enumeration whenever choose(L, k) would exceed the combos guard.
  */
 function boundedDp(
-  lineages: ReadonlyArray<{ sorted: Note[]; prefix: bigint[] }>,
+  lineages: readonly { sorted: Note[]; prefix: bigint[] }[],
   maxInputs: number,
   maxLabels: number,
 ): DpCell[][] {
@@ -134,7 +134,7 @@ function boundedDp(
 /** Walk a DP cell's parent chain back into the concrete note selection. */
 function dpNotes(
   cell: NonNullable<DpCell>,
-  lineages: ReadonlyArray<{ sorted: Note[]; prefix: bigint[] }>,
+  lineages: readonly { sorted: Note[]; prefix: bigint[] }[],
 ): Note[] {
   const picked: Note[] = [];
   for (let cur: DpCell = cell; cur && cur.group >= 0; cur = cur.prev) {

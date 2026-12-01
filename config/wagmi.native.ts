@@ -8,7 +8,10 @@ import { makeEmbeddedConnector } from '@/config/embedded';
 import { passkeyEoaConnector } from '@/services/passkey-eoa/connector';
 import { requestPasskeyEoaPrf } from '@/services/passkey-eoa/prf-source';
 
-// Web supplies the persisted account; native retains its existing startup.
+import type { Chain } from 'viem';
+import { blockTimeByChain } from '@/services/chain-block-time';
+
+// Native starts without a preloaded account.
 export const initialState: State | undefined = undefined;
 
 const projectId = process.env.EXPO_PUBLIC_WALLETCONNECT_PROJECT_ID ?? '';
@@ -27,9 +30,6 @@ const passkeyConnector = passkeyEoaConnector({
 const connectors = smartWalletActive()
   ? [passkeyConnector, makeEmbeddedConnector(), ...externalConnectors]
   : [passkeyConnector, ...externalConnectors];
-
-import type { Chain } from 'viem';
-import { blockTimeByChain } from '@/services/chain-block-time';
 
 const defaultChain = getDefaultChainConfig();
 
@@ -56,6 +56,9 @@ export const config = createConfig({
   chains,
   connectors,
   transports,
+  // Wagmi’s deferred hydration path reconnects after commit. Eager hydration
+  // writes wallet status during render, including when Fast Refresh re-renders the provider.
+  ssr: true,
   // No browser extensions on a phone: EIP-6963 discovery only probes window events.
   multiInjectedProviderDiscovery: false,
   // getBlockNumber reuse window = one block per chain (viem default: 4s).

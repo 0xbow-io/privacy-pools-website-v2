@@ -15,6 +15,7 @@ describe('social meta injection', () => {
   test('the served shell gets the title, description, canonical, every og image with its size, and the twitter card', () => {
     const out = injectSocialMeta(SHELL);
     expect(out).toContain('<title>Privacy Pools</title>');
+    expect(out).toContain('<meta name="color-scheme" content="light dark" />');
     expect(out).not.toContain('<title>privacy-pools</title>');
     expect(out).toContain(`<meta property="og:image" content="${BASE}/og-image.png" />`);
     expect(out).toContain('<meta property="og:image:width" content="1200" />');
@@ -33,6 +34,7 @@ describe('social meta injection', () => {
     const twice = injectSocialMeta(once);
     expect(twice.split('og:title').length).toBe(2);
     expect(twice.split('<title>').length).toBe(2);
+    expect(twice.split('name="color-scheme"').length).toBe(2);
   });
   test('a description with quotes and ampersands is escaped', () => {
     const tags = socialMetaTags({ ...META, description: 'A "quoted" & <tagged> line' });

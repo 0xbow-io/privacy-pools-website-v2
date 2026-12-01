@@ -4,15 +4,14 @@
 
 /* @generated theme-vars start — bun scripts/generate-theme-vars.ts; DO NOT EDIT this region by hand */
 /*
- * Per-variant token vars. The scheme authority (components/theme-provider.tsx
- * + the app/+html.tsx pre-paint bootstrap) puts exactly one `pp-v{N}` class
- * (plus `dark` when applicable) on <html>; RN-Web Modals portal to
+ * Shared tokens on :root; the theme provider and pre-paint bootstrap
+ * set the dark class on <html>. RN-Web Modals portal to
  * document.body, which is why the classes live on the root element.
  * Base block = scheme-invariant vars + light colors; the .dark block only
  * carries values that differ from light (the base still applies to the
  * same element, so identical values are inherited, not repeated).
  */
-.pp-v1 {
+:root {
   --pp-font-bold: Geist_700Bold;
   --pp-fontw-bold: normal;
   --pp-font-medium: Geist_500Medium;
@@ -31,421 +30,120 @@
   --pp-fontw-sans-semi-bold: normal;
   --pp-font-semi-bold: Geist_600SemiBold;
   --pp-fontw-semi-bold: normal;
-  --pp-radius-card: 24px;
-  --pp-radius-control: 12px;
-  --pp-radius-inner: 16px;
+  --pp-radius-card: 16px;
+  --pp-radius-control: 8px;
+  --pp-radius-inner: 12px;
   --pp-radius-pill: 999px;
-  --pp-cr-6-4: 6px;
-  --pp-cr-8-4: 8px;
-  --pp-cr-12-4: 12px;
-  --pp-cr-14-0: 14px;
-  --pp-cr-14-4: 14px;
-  --pp-cr-16-4: 16px;
-  --pp-cr-20-4: 20px;
-  --pp-cr-999-4: 999px;
-  --pp-accent: #E8A33D;
-  --pp-accent-soft: #FAEDD7;
-  --pp-background: #FAF7F1;
-  --pp-background-secondary: #F1EDE4;
-  --pp-border: #E5DFD2;
-  --pp-border-light: #EEE9DE;
-  --pp-button-primary: #19B091;
-  --pp-button-primary-pressed: #13937A;
-  --pp-button-primary-text: #0C1F19;
-  --pp-card-background: #FFFFFF;
-  --pp-danger: #B3402F;
-  --pp-danger-bg: #F9E7E2;
-  --pp-icon: #6E685D;
-  --pp-menu-background: #FFFFFF;
-  --pp-overlay: rgba(28, 26, 22, 0.45);
-  --pp-primary: #0E6B5C;
-  --pp-primary-pressed: #0A5447;
-  --pp-primary-soft: #E3F0EB;
-  --pp-success: #1E7F4F;
-  --pp-success-bg: #E2F2E7;
-  --pp-surface-raised: #FFFDF9;
-  --pp-tab-icon-default: #8E887C;
-  --pp-tab-icon-selected: #0E6B5C;
-  --pp-text: #1C1A16;
-  --pp-text-light: #6E685D;
-  --pp-text-muted: #8E887C;
-  --pp-text-secondary: #57534B;
-  --pp-tint: #0E6B5C;
-  --pp-warning: #A8650E;
-  --pp-warning-bg: #FAEDD7;
-  --pp-hue-dai-fg: #C8901A;
-  --pp-hue-dai-bg: rgba(245, 172, 55, 0.14);
-  --pp-hue-eth-fg: #4E6FB0;
-  --pp-hue-eth-bg: rgba(98, 126, 234, 0.12);
-  --pp-hue-usdc-fg: #2775CA;
-  --pp-hue-usdc-bg: rgba(39, 117, 202, 0.12);
-  --pp-hue-usdt-fg: #26A17B;
-  --pp-hue-usdt-bg: rgba(38, 161, 123, 0.12);
-  --pp-glow: #0E6B5C;
-}
-.pp-v1.dark {
-  --pp-accent-soft: #33270F;
-  --pp-background: #16140F;
-  --pp-background-secondary: #221F18;
-  --pp-border: #2E2A21;
-  --pp-border-light: #262218;
-  --pp-card-background: #1E1B14;
-  --pp-danger: #E06A52;
-  --pp-danger-bg: #371E17;
-  --pp-icon: #B5AFA3;
-  --pp-menu-background: #28241B;
-  --pp-overlay: rgba(8, 7, 5, 0.6);
-  --pp-primary: #19B091;
-  --pp-primary-pressed: #13937A;
-  --pp-primary-soft: #15302A;
-  --pp-success: #3FBF7F;
-  --pp-success-bg: #15302A;
-  --pp-surface-raised: #262218;
-  --pp-tab-icon-default: #857F73;
-  --pp-tab-icon-selected: #19B091;
-  --pp-text: #F0EDE6;
-  --pp-text-light: #A39D90;
-  --pp-text-muted: #857F73;
-  --pp-text-secondary: #B5AFA3;
-  --pp-tint: #19B091;
-  --pp-warning: #E8A33D;
-  --pp-warning-bg: #33270F;
-  --pp-glow: #19B091;
-}
-.pp-v2 {
-  --pp-font-bold: Geist_700Bold;
-  --pp-fontw-bold: normal;
-  --pp-font-medium: Geist_500Medium;
-  --pp-fontw-medium: normal;
-  --pp-font-mono: Geist_500Medium;
-  --pp-fontw-mono: normal;
-  --pp-font-regular: Geist_400Regular;
-  --pp-fontw-regular: normal;
-  --pp-font-sans: Geist_400Regular;
-  --pp-fontw-sans: normal;
-  --pp-font-sans-bold: Geist_700Bold;
-  --pp-fontw-sans-bold: normal;
-  --pp-font-sans-medium: Geist_500Medium;
-  --pp-fontw-sans-medium: normal;
-  --pp-font-sans-semi-bold: Geist_600SemiBold;
-  --pp-fontw-sans-semi-bold: normal;
-  --pp-font-semi-bold: Geist_600SemiBold;
-  --pp-fontw-semi-bold: normal;
-  --pp-radius-card: 24px;
-  --pp-radius-control: 12px;
-  --pp-radius-inner: 16px;
-  --pp-radius-pill: 999px;
-  --pp-cr-6-4: 6px;
-  --pp-cr-8-4: 8px;
-  --pp-cr-12-4: 12px;
-  --pp-cr-14-0: 14px;
-  --pp-cr-14-4: 14px;
-  --pp-cr-16-4: 16px;
-  --pp-cr-20-4: 20px;
-  --pp-cr-999-4: 999px;
-  --pp-accent: #5700C9;
-  --pp-accent-soft: #EDE2FF;
-  --pp-background: #F4F8F9;
-  --pp-background-secondary: #E9EFF0;
-  --pp-border: #DCE4E6;
-  --pp-border-light: #E8EEEF;
-  --pp-button-primary: #00daf8;
-  --pp-button-primary-pressed: #00B7D0;
-  --pp-button-primary-text: #001f25;
-  --pp-card-background: #FFFFFF;
-  --pp-danger: #BA1A1A;
-  --pp-danger-bg: #FFDAD6;
-  --pp-icon: #56605F;
-  --pp-menu-background: #FFFFFF;
-  --pp-overlay: rgba(13, 17, 18, 0.45);
-  --pp-primary: #006877;
-  --pp-primary-pressed: #00525E;
-  --pp-primary-soft: #D6F6FF;
-  --pp-success: #007D8C;
-  --pp-success-bg: #D6F6FF;
-  --pp-surface-raised: #FDFEFE;
-  --pp-tab-icon-default: #6F797B;
-  --pp-tab-icon-selected: #006877;
-  --pp-text: #171C1D;
-  --pp-text-light: #56605F;
-  --pp-text-muted: #6F797B;
-  --pp-text-secondary: #3F484A;
-  --pp-tint: #006877;
-  --pp-warning: #A8650E;
-  --pp-warning-bg: #FAEDD7;
-  --pp-hue-dai-fg: #F5C36B;
-  --pp-hue-dai-bg: rgba(245, 172, 55, 0.18);
-  --pp-hue-eth-fg: #d1bcff;
-  --pp-hue-eth-bg: rgba(112, 0, 255, 0.18);
-  --pp-hue-usdc-fg: #6FB3F2;
-  --pp-hue-usdc-bg: rgba(39, 117, 202, 0.18);
-  --pp-hue-usdt-fg: #4FD1A5;
-  --pp-hue-usdt-bg: rgba(38, 161, 123, 0.18);
-  --pp-glow: #006877;
-}
-.pp-v2.dark {
-  --pp-accent: #d1bcff;
-  --pp-accent-soft: rgba(112, 0, 255, 0.15);
-  --pp-background: #131313;
-  --pp-background-secondary: #1C1B1B;
-  --pp-border: rgba(255, 255, 255, 0.08);
-  --pp-border-light: rgba(255, 255, 255, 0.05);
-  --pp-card-background: #201F1F;
-  --pp-danger: #FFB4AB;
-  --pp-danger-bg: rgba(147, 0, 10, 0.30);
-  --pp-icon: #BAC9CD;
-  --pp-menu-background: #2A2929;
-  --pp-overlay: rgba(5, 5, 5, 0.70);
-  --pp-primary: #00daf8;
-  --pp-primary-pressed: #00B7D0;
-  --pp-primary-soft: rgba(0, 218, 248, 0.10);
-  --pp-success: #00e0ff;
-  --pp-success-bg: rgba(0, 224, 255, 0.10);
-  --pp-surface-raised: #2A2A2A;
-  --pp-tab-icon-default: #859397;
-  --pp-tab-icon-selected: #00daf8;
-  --pp-text: #E5E2E1;
-  --pp-text-light: #A6B2B5;
-  --pp-text-muted: #859397;
-  --pp-text-secondary: #BAC9CD;
-  --pp-tint: #00daf8;
-  --pp-warning: #E8A33D;
-  --pp-warning-bg: rgba(232, 163, 61, 0.14);
-  --pp-glow: #00daf8;
-}
-.pp-v3 {
-  --pp-font-bold: Geist_700Bold;
-  --pp-fontw-bold: normal;
-  --pp-font-medium: Geist_500Medium;
-  --pp-fontw-medium: normal;
-  --pp-font-mono: Geist_500Medium;
-  --pp-fontw-mono: normal;
-  --pp-font-regular: Geist_400Regular;
-  --pp-fontw-regular: normal;
-  --pp-font-sans: Geist_400Regular;
-  --pp-fontw-sans: normal;
-  --pp-font-sans-bold: Geist_700Bold;
-  --pp-fontw-sans-bold: normal;
-  --pp-font-sans-medium: Geist_500Medium;
-  --pp-fontw-sans-medium: normal;
-  --pp-font-sans-semi-bold: Geist_600SemiBold;
-  --pp-fontw-sans-semi-bold: normal;
-  --pp-font-semi-bold: Geist_600SemiBold;
-  --pp-fontw-semi-bold: normal;
-  --pp-radius-card: 24px;
-  --pp-radius-control: 12px;
-  --pp-radius-inner: 16px;
-  --pp-radius-pill: 999px;
-  --pp-cr-6-4: 6px;
-  --pp-cr-8-4: 8px;
-  --pp-cr-12-4: 12px;
-  --pp-cr-14-0: 14px;
-  --pp-cr-14-4: 14px;
-  --pp-cr-16-4: 16px;
-  --pp-cr-20-4: 20px;
-  --pp-cr-999-4: 999px;
-  --pp-accent: #5700C9;
-  --pp-accent-soft: #EFE6FF;
-  --pp-background: #F2F8FA;
-  --pp-background-secondary: #E4EEF1;
-  --pp-border: #D8E5E8;
-  --pp-border-light: #E6EFF1;
-  --pp-button-primary: #D2F4FB;
-  --pp-button-primary-pressed: #A5EEFF;
-  --pp-button-primary-text: #001f25;
-  --pp-card-background: #FFFFFF;
-  --pp-danger: #BA1A1A;
-  --pp-danger-bg: #FFDAD6;
-  --pp-icon: #526164;
-  --pp-menu-background: #FFFFFF;
-  --pp-overlay: rgba(9, 14, 15, 0.45);
-  --pp-primary: #006E80;
-  --pp-primary-pressed: #005662;
-  --pp-primary-soft: rgba(0, 110, 128, 0.12);
-  --pp-success: #006B78;
-  --pp-success-bg: rgba(0, 125, 140, 0.10);
-  --pp-surface-raised: #FBFEFF;
-  --pp-tab-icon-default: #69787C;
-  --pp-tab-icon-selected: #006E80;
-  --pp-text: #101718;
-  --pp-text-light: #526164;
-  --pp-text-muted: #69787C;
-  --pp-text-secondary: #3D4A4D;
-  --pp-tint: #006E80;
-  --pp-warning: #A8650E;
-  --pp-warning-bg: #FAEDD7;
-  --pp-hue-dai-fg: #9A6A0B;
-  --pp-hue-dai-bg: rgba(245, 172, 55, 0.16);
-  --pp-hue-eth-fg: #5700C9;
-  --pp-hue-eth-bg: rgba(112, 0, 255, 0.10);
-  --pp-hue-usdc-fg: #2775CA;
-  --pp-hue-usdc-bg: rgba(39, 117, 202, 0.10);
-  --pp-hue-usdt-fg: #1B7A5E;
-  --pp-hue-usdt-bg: rgba(38, 161, 123, 0.12);
-  --pp-glow: #006877;
-}
-.pp-v3.dark {
-  --pp-accent: #d1bcff;
-  --pp-accent-soft: rgba(112, 0, 255, 0.15);
-  --pp-background: #131313;
-  --pp-background-secondary: #1C1B1B;
-  --pp-border: rgba(255, 255, 255, 0.08);
-  --pp-border-light: rgba(255, 255, 255, 0.05);
-  --pp-card-background: #201F1F;
-  --pp-danger: #FFB4AB;
-  --pp-danger-bg: rgba(147, 0, 10, 0.30);
-  --pp-icon: #BAC9CD;
-  --pp-menu-background: #2A2929;
-  --pp-overlay: rgba(5, 5, 5, 0.70);
-  --pp-primary: #00daf8;
-  --pp-primary-pressed: #00B7D0;
-  --pp-primary-soft: rgba(0, 218, 248, 0.10);
-  --pp-success: #00e0ff;
-  --pp-success-bg: rgba(0, 224, 255, 0.10);
-  --pp-surface-raised: #2A2A2A;
-  --pp-tab-icon-default: #859397;
-  --pp-tab-icon-selected: #00daf8;
-  --pp-text: #E5E2E1;
-  --pp-text-light: #A6B2B5;
-  --pp-text-muted: #859397;
-  --pp-text-secondary: #BAC9CD;
-  --pp-tint: #00daf8;
-  --pp-warning: #E8A33D;
-  --pp-warning-bg: rgba(232, 163, 61, 0.14);
-  --pp-hue-dai-fg: #F5C36B;
-  --pp-hue-dai-bg: rgba(245, 172, 55, 0.18);
-  --pp-hue-eth-fg: #d1bcff;
-  --pp-hue-eth-bg: rgba(112, 0, 255, 0.18);
-  --pp-hue-usdc-fg: #6FB3F2;
-  --pp-hue-usdc-bg: rgba(39, 117, 202, 0.18);
-  --pp-hue-usdt-fg: #4FD1A5;
-  --pp-hue-usdt-bg: rgba(38, 161, 123, 0.18);
-  --pp-glow: #00daf8;
-}
-.pp-v4 {
-  --pp-font-bold: Geist_700Bold;
-  --pp-fontw-bold: normal;
-  --pp-font-medium: Geist_500Medium;
-  --pp-fontw-medium: normal;
-  --pp-font-mono: Geist_500Medium;
-  --pp-fontw-mono: normal;
-  --pp-font-regular: Geist_400Regular;
-  --pp-fontw-regular: normal;
-  --pp-font-sans: Geist_400Regular;
-  --pp-fontw-sans: normal;
-  --pp-font-sans-bold: Geist_700Bold;
-  --pp-fontw-sans-bold: normal;
-  --pp-font-sans-medium: Geist_500Medium;
-  --pp-fontw-sans-medium: normal;
-  --pp-font-sans-semi-bold: Geist_600SemiBold;
-  --pp-fontw-sans-semi-bold: normal;
-  --pp-font-semi-bold: Geist_600SemiBold;
-  --pp-fontw-semi-bold: normal;
-  --pp-radius-card: 24px;
-  --pp-radius-control: 12px;
-  --pp-radius-inner: 16px;
-  --pp-radius-pill: 999px;
-  --pp-cr-6-4: 6px;
-  --pp-cr-8-4: 8px;
-  --pp-cr-12-4: 12px;
-  --pp-cr-14-0: 14px;
-  --pp-cr-14-4: 14px;
-  --pp-cr-16-4: 16px;
-  --pp-cr-20-4: 20px;
-  --pp-cr-999-4: 999px;
-  --pp-accent: #8A7B63;
-  --pp-accent-soft: rgba(138, 123, 99, 0.10);
+  --pp-accent: #0074E8;
+  --pp-accent-soft: rgba(0, 116, 232, 0.10);
   --pp-background: #FAFAF9;
-  --pp-background-secondary: #F0F0EF;
+  --pp-background-secondary: #EDEDEB;
   --pp-border: #E4E4E2;
   --pp-border-light: #EEEEEC;
+  --pp-button-action: #0074E8;
+  --pp-button-action-pressed: #0064CC;
+  --pp-button-action-text: #FFFFFF;
+  --pp-button-disabled: #E4E4E2;
+  --pp-button-disabled-text: #62625F;
   --pp-button-primary: #161616;
   --pp-button-primary-pressed: #383838;
   --pp-button-primary-text: #FFFFFF;
   --pp-card-background: #FFFFFF;
+  --pp-control-border: #B8B8B3;
+  --pp-control-pressed: #CBCBC6;
+  --pp-control-surface: #FFFFFF;
   --pp-danger: #B3402F;
   --pp-danger-bg: #F9E7E2;
   --pp-icon: #6E6E6E;
   --pp-menu-background: #FFFFFF;
-  --pp-overlay: rgba(20, 20, 20, 0.40);
+  --pp-notice-danger-bg: rgba(179, 64, 47, 0.14);
+  --pp-notice-success-bg: rgba(45, 125, 32, 0.14);
+  --pp-notice-warning-bg: rgba(135, 113, 0, 0.14);
+  --pp-output-control-surface: #D5D5D0;
+  --pp-output-surface: #F5F5F2;
+  --pp-overlay: rgba(0, 0, 0, 0.60);
   --pp-primary: #161616;
   --pp-primary-pressed: #000000;
   --pp-primary-soft: rgba(0, 0, 0, 0.05);
-  --pp-success: #006877;
-  --pp-success-bg: rgba(0, 218, 248, 0.12);
-  --pp-surface-raised: #FCFCFB;
+  --pp-selection-surface: #DCDCD8;
+  --pp-success: #2D7D20;
+  --pp-success-bg: rgba(45, 125, 32, 0.10);
+  --pp-surface-raised: #F3F3F0;
   --pp-tab-icon-default: #8A8A8A;
   --pp-tab-icon-selected: #161616;
   --pp-text: #161616;
   --pp-text-light: #6E6E6E;
-  --pp-text-muted: #8A8A8A;
+  --pp-text-muted: #646460;
   --pp-text-secondary: #4A4A4A;
   --pp-tint: #161616;
-  --pp-warning: #9A6A0B;
-  --pp-warning-bg: #F7EFDD;
+  --pp-warning: #877100;
+  --pp-warning-bg: rgba(135, 113, 0, 0.10);
   --pp-hue-dai-fg: #8A6D2F;
   --pp-hue-dai-bg: rgba(138, 109, 47, 0.10);
   --pp-hue-eth-fg: #5A6B8C;
   --pp-hue-eth-bg: rgba(90, 107, 140, 0.08);
   --pp-hue-usdc-fg: #3A6EA5;
   --pp-hue-usdc-bg: rgba(58, 110, 165, 0.08);
-  --pp-hue-usdt-fg: #2E7D5B;
-  --pp-hue-usdt-bg: rgba(46, 125, 91, 0.08);
+  --pp-hue-usdt-fg: #47763F;
+  --pp-hue-usdt-bg: rgba(71, 118, 63, 0.08);
   --pp-glow: #9A9A96;
 }
-.pp-v4.dark {
-  --pp-accent: #D8CFC0;
-  --pp-accent-soft: rgba(216, 207, 192, 0.12);
-  --pp-background: #0E0E0E;
-  --pp-background-secondary: #161616;
+:root.dark {
+  --pp-accent: #4DA6FF;
+  --pp-accent-soft: rgba(77, 166, 255, 0.12);
+  --pp-background: #181818;
+  --pp-background-secondary: #181818;
   --pp-border: rgba(255, 255, 255, 0.07);
   --pp-border-light: rgba(255, 255, 255, 0.04);
-  --pp-button-primary: #F2F2F2;
+  --pp-button-action: #0072E5;
+  --pp-button-action-pressed: #0062C7;
+  --pp-button-disabled: #3A3A3A;
+  --pp-button-disabled-text: #A7A7A7;
+  --pp-button-primary: #FFFFFF;
   --pp-button-primary-pressed: #D9D9D9;
   --pp-button-primary-text: #111111;
-  --pp-card-background: #202020;
+  --pp-card-background: #212121;
+  --pp-control-border: #6D6D6D;
+  --pp-control-pressed: #494949;
+  --pp-control-surface: #3A3A3A;
   --pp-danger: #E08D85;
   --pp-danger-bg: rgba(224, 141, 133, 0.12);
-  --pp-icon: #B3B3B3;
-  --pp-menu-background: #2A2A2A;
-  --pp-overlay: rgba(0, 0, 0, 0.70);
-  --pp-primary: #EDEDED;
+  --pp-icon: #B8B8B8;
+  --pp-menu-background: #313131;
+  --pp-notice-danger-bg: rgba(224, 141, 133, 0.18);
+  --pp-notice-success-bg: rgba(101, 220, 69, 0.19);
+  --pp-notice-warning-bg: rgba(255, 214, 0, 0.17);
+  --pp-output-control-surface: #181818;
+  --pp-output-surface: #313131;
+  --pp-primary: #FFFFFF;
   --pp-primary-pressed: #CFCFCF;
   --pp-primary-soft: rgba(255, 255, 255, 0.08);
-  --pp-success: #7BE8FA;
-  --pp-success-bg: rgba(0, 218, 248, 0.16);
-  --pp-surface-raised: #222222;
-  --pp-tab-icon-default: #7A7A7A;
-  --pp-tab-icon-selected: #EDEDED;
-  --pp-text: #F2F2F2;
-  --pp-text-light: #999999;
-  --pp-text-muted: #7A7A7A;
-  --pp-text-secondary: #B3B3B3;
-  --pp-tint: #EDEDED;
-  --pp-warning: #D9B36A;
-  --pp-warning-bg: rgba(217, 179, 106, 0.12);
+  --pp-selection-surface: #373737;
+  --pp-success: #65DC45;
+  --pp-success-bg: rgba(101, 220, 69, 0.14);
+  --pp-surface-raised: #2A2A2A;
+  --pp-tab-icon-default: #979797;
+  --pp-tab-icon-selected: #FFFFFF;
+  --pp-text: #FFFFFF;
+  --pp-text-light: #A7A7A7;
+  --pp-text-muted: #979797;
+  --pp-text-secondary: #B8B8B8;
+  --pp-tint: #FFFFFF;
+  --pp-warning: #FFD600;
+  --pp-warning-bg: rgba(255, 214, 0, 0.12);
   --pp-hue-dai-fg: #D5BE93;
   --pp-hue-dai-bg: rgba(220, 180, 110, 0.10);
   --pp-hue-eth-fg: #A9B4C9;
   --pp-hue-eth-bg: rgba(140, 160, 200, 0.12);
   --pp-hue-usdc-fg: #9FBEDD;
   --pp-hue-usdc-bg: rgba(100, 150, 200, 0.10);
-  --pp-hue-usdt-fg: #9CCDB9;
-  --pp-hue-usdt-bg: rgba(80, 170, 140, 0.10);
+  --pp-hue-usdt-fg: #A8CBA4;
+  --pp-hue-usdt-bg: rgba(93, 155, 85, 0.10);
   --pp-glow: #FFFFFF;
 }
 
 /*
- * font-pp-* weight channel (IBM Plex Mono removal): the system stack has
- * no baked weight the way the retired per-weight faces did, so each alias
- * utility also carries its weight var. This CANNOT ride the Tailwind
- * fontFamily tuple: Tailwind 3.4 silently drops every second-element key
- * except fontFeatureSettings/fontVariationSettings (GLM review, critical
- * finding). The var fallback is the reference variant's weight, for
- * contexts where the variant vars are not applied (native pre-P1).
- * NOTE: these rules are emitted AFTER the core utilities, so on an
- * element combining font-pp-* with a core weight utility (font-bold)
- * the alias weight wins; no such combination exists in the app today.
+ * Geist aliases carry normal weight to avoid synthetic bold on weighted faces.
  */
 @layer utilities {
   .font-pp-bold { font-weight: var(--pp-fontw-bold, normal); }
@@ -471,25 +169,262 @@
   }
 }
 
-/* Ecosystem links and filters share the app's theme tokens. */
-.ecosystem-project:focus-visible,
-.ecosystem-control:focus-visible {
-  outline: 2px solid var(--pp-text);
+/* Keyboard focus uses a neutral cue that follows the active surface theme. */
+:root, :root.dark { --pp-focus-ring: color-mix(in srgb, var(--pp-text) 58%, transparent); }
+@media (forced-colors: active) {
+  :root, :root.dark { --pp-focus-ring: Highlight; }
+}
+/* css-interop drops :focus-visible on native, which would paint a permanent border. */
+html .interaction-focus-border:focus-visible { border-color: var(--pp-text-secondary); }
+@media (display-mode: native) {
+  .interaction-focus-border:focus { border-color: var(--pp-text-secondary); }
+}
+.interaction-focus:focus-visible {
+  outline: 2px solid var(--pp-focus-ring);
   outline-offset: 4px;
 }
-@media (hover: hover) and (pointer: fine) {
-  .ecosystem-project:hover > div { border-color: var(--pp-text-muted); }
+/* Native browser controls follow the explicit app theme, including OS overrides. */
+:root { color-scheme: light; }
+:root.dark { color-scheme: dark; }
+
+.my-pools-filter-control:focus-visible {
+  outline: 2px solid var(--pp-focus-ring);
+  outline-offset: 2px;
 }
 
-/* Match the landing page's external CTA arrow: 3px diagonal, 220ms ease-out.
-   Project cards remain still; this applies only to the action buttons. */
+/* Amount shortcuts are momentary actions, not persistent selections. */
+.amount-preset:focus { outline: none; }
+.amount-preset:focus-visible {
+  outline: 2px solid var(--pp-focus-ring);
+  outline-offset: 2px;
+}
 @media (prefers-reduced-motion: no-preference) {
-  .ecosystem-control .ecosystem-arrow {
-    transition: transform 220ms cubic-bezier(.22, 1, .36, 1);
+  .amount-preset { transition: transform 180ms cubic-bezier(.2, .8, .2, 1); }
+  .amount-preset:active { transform: scale(.90); transition-duration: 80ms; }
+}
+
+/* Keep focus inside scrollable menu rows so its corners cannot be clipped. */
+.my-pools-filter-option:focus, .menu-option-focus:focus { outline: none !important; }
+.my-pools-filter-option:focus-visible, .menu-option-focus:focus-visible {
+  outline: 2px solid var(--pp-focus-ring) !important;
+  outline-offset: -2px !important;
+}
+
+.my-pools-filter-divider, .menu-section-divider { border-top-color: color-mix(in srgb, var(--pp-control-border) 60%, transparent) !important; }
+
+/* ANIMATION STORYBOARD — dropdown state arrows
+ *   0ms: menu state changes immediately; arrow turns from its current angle.
+ * 160ms: half-turn settles, without bounce or movement of adjacent content.
+ * Reduced motion: state changes instantly.
+ */
+.menu-state-arrow { transform: rotate(0deg); transform-origin: center; }
+.menu-state-arrow-open { transform: rotate(180deg); }
+@media (prefers-reduced-motion: no-preference) {
+  .menu-state-arrow { transition: transform 160ms cubic-bezier(.2, .8, .2, 1); }
+}
+
+/* COPY FEEDBACK: keep both glyphs mounted. After the 1500ms confirmation,
+   crossfade back over 160ms rather than replacing the check in one frame. */
+.copy-feedback > span { grid-area: 1 / 1; display: flex; transform-origin: center; }
+.copy-feedback-original { opacity: 1; transform: scale(1); }
+.copy-feedback-check { opacity: 0; transform: scale(.88); }
+.copy-feedback-confirmed .copy-feedback-original { opacity: 0; transform: scale(.88); }
+.copy-feedback-confirmed .copy-feedback-check { opacity: 1; transform: scale(1); }
+@media (prefers-reduced-motion: no-preference) {
+  .copy-feedback > span { transition: opacity 160ms ease-out, transform 160ms cubic-bezier(.2, .8, .2, 1); }
+}
+
+/* Portaled tooltips use dropdown-like surfaces, independent of card fill. */
+:root { --pp-tooltip-surface: #FFFFFF; }
+:root.dark { --pp-tooltip-surface: #232323; }
+
+/* INTERACTION STORYBOARD
+ *   0ms: pointer enters/leaves an enabled, explicitly interactive surface.
+ * 120ms: theme-aware fill settles; no translation, scale or layout change.
+ * Touch: existing pressed feedback. Reduced motion: immediate fill change.
+ * Never apply these classes to static cards, scrims or disabled controls.
+ */
+:root {
+  --pp-interaction-hover: #DCDCD8;
+  --pp-interaction-control-hover: #CBCBC6;
+  --pp-interaction-duration: 120ms;
+}
+:root.dark {
+  --pp-interaction-hover: #454545;
+  --pp-interaction-control-hover: #555555;
+}
+@media (hover: hover) and (pointer: fine) {
+  .interaction-surface:not(:disabled):not([aria-disabled="true"]):hover {
+    background-color: var(--pp-interaction-hover);
+  }
+  :root:not(.dark) .interaction-surface.bg-output-control-surface:not(:disabled):not([aria-disabled="true"]):hover {
+    background-color: var(--pp-interaction-control-hover);
+  }
+  .interaction-control:not(:disabled):not([aria-disabled="true"]):hover {
+    background-color: var(--pp-interaction-control-hover);
+  }
+  .interaction-action:not(:disabled):not([aria-disabled="true"]):hover {
+    background-color: var(--pp-button-action-pressed);
   }
 }
-@media (hover: hover) and (prefers-reduced-motion: no-preference) {
-  .ecosystem-control:hover .ecosystem-arrow {
-    transform: translate(3px, -3px);
+@media (prefers-reduced-motion: no-preference) {
+  .hover-hint-surface { transition: opacity var(--pp-interaction-duration) ease; }
+  .interaction-surface, .interaction-control, .interaction-action {
+    transition: background-color var(--pp-interaction-duration) ease-out;
+  }
+  .amount-preset.interaction-control {
+    transition: background-color var(--pp-interaction-duration) ease-out, transform 180ms cubic-bezier(.2,.8,.2,1);
+  }
+  .amount-preset.interaction-control:active { transition-duration: 80ms; }
+}
+
+/* A pointer may hover and press simultaneously. Match the native touch-down fill. */
+.active\:bg-control-pressed:not(:disabled):not([aria-disabled="true"]):active {
+  background-color: var(--pp-control-pressed);
+}
+
+/* The 44px close target owns focus; its centered hover surface hugs the glyph. */
+.modal-close-feedback::before {
+  content: ''; position: absolute; inset: 6px; pointer-events: none;
+  border-radius: inherit; background: var(--pp-interaction-control-hover); opacity: 0;
+}
+@media (hover: hover) and (pointer: fine) {
+  .modal-close-feedback:not(:disabled):not([aria-disabled="true"]):hover::before { opacity: 1; }
+}
+.modal-close-feedback:not(:disabled):not([aria-disabled="true"]):active::before { opacity: 1; }
+.modal-close-feedback > svg { position: relative; }
+
+/* NativeWind observes simple :active rules on Pressable. Web uses the same
+   semantic colors, with the enabled hover/press precedence below. */
+.interaction-surface:active, .interaction-control:active { background-color: var(--pp-control-pressed); }
+.interaction-ink:active { background-color: var(--pp-button-primary-pressed); }
+.interaction-artwork:active { opacity: .82; }
+@media (hover: hover) and (pointer: fine) {
+  .interaction-artwork:not(:disabled):not([aria-disabled="true"]):hover { opacity: .82; }
+  .interaction-ink:not(:disabled):not([aria-disabled="true"]):hover { background-color: var(--pp-button-primary-pressed); }
+}
+.interaction-surface:not(:disabled):not([aria-disabled="true"]):active,
+.interaction-control:not(:disabled):not([aria-disabled="true"]):active { background-color: var(--pp-control-pressed); }
+
+/* Mixed-tone controls preserve their selected, destructive or primary fill.
+   A non-intercepting tint supplies feedback without replacing those colours. */
+:root { --pp-interaction-tint: rgba(23, 23, 20, .09); }
+:root.dark { --pp-interaction-tint: rgba(255, 255, 255, .08); }
+.interaction-feedback, .interaction-tab { isolation: isolate; }
+.interaction-feedback:not(.absolute):not(.fixed) { position: relative; }
+.interaction-feedback::after, .interaction-tab::after {
+  content: ''; position: absolute; inset: 0; border-radius: inherit;
+  pointer-events: none; background: var(--pp-interaction-tint); opacity: 0;
+}
+.interaction-tab::after { inset: 6px 2px; background: var(--pp-interaction-control-hover); z-index: -1; }
+.interaction-tab[aria-selected="true"]::after {
+  background: var(--pp-interaction-tint); z-index: 0;
+}
+.interaction-tab-dock::after { inset: 0; }
+.interaction-tab-dock { touch-action: manipulation; }
+@media (prefers-reduced-motion: no-preference) {
+  .dock-selection { transition: background-color var(--pp-interaction-duration) ease-out; }
+  .interaction-tab-dock:active .dock-selection { transition-duration: 0s; }
+}
+.interaction-tab-dock > svg { position: relative; }
+.interaction-tab-flush::after { inset: 0; }
+.pagination-arrow::before {
+  content: ''; position: absolute; inset: 7px 5px; border-radius: inherit;
+  pointer-events: none; background: var(--pp-interaction-tint); opacity: 0;
+}
+.pagination-arrow:not(:disabled):not([aria-disabled="true"]):active::before { opacity: 1; }
+@media (hover: hover) and (pointer: fine) {
+  .pagination-arrow:not(:disabled):not([aria-disabled="true"]):hover::before { opacity: 1; }
+  .interaction-feedback:not(:disabled):not([aria-disabled="true"]):hover::after,
+  .interaction-tab:not(:disabled):not([aria-disabled="true"]):hover::after { opacity: 1; }
+}
+.interaction-feedback:not(:disabled):not([aria-disabled="true"]):active::after,
+.interaction-tab:not(:disabled):not([aria-disabled="true"]):active::after { opacity: 1; }
+@media (prefers-reduced-motion: no-preference) {
+  .pagination-arrow::before, .interaction-feedback::after, .interaction-tab::after { transition: opacity var(--pp-interaction-duration) ease-out; }
+}
+/* Extend the touch area vertically without intercepting neighboring controls. */
+@media (pointer: coarse) {
+  .header-touch-target:not(:disabled):not([aria-disabled="true"])::before {
+    content: ''; position: absolute; left: 0; right: 0; top: 50%;
+    height: 44px; transform: translateY(-50%);
+  }
+}
+/* White controls need a quiet edge against the off-white light header. */
+:root:not(.dark) .navbar-control { box-shadow: inset 0 0 0 1px var(--pp-border); }
+
+/* Neutral control labels brighten without recoloring status text, logos or row metadata.
+   Nested labels opt in with interaction-label; AppIcon marks neutral token colors. */
+@media (hover: hover) and (pointer: fine) {
+:is(.interaction-surface, .interaction-control, .interaction-feedback, .interaction-tab):not(:disabled):not([aria-disabled="true"]):hover > :is(.text-text-secondary, .text-text-muted, .text-text-light, .text-icon, .interaction-label),
+:is(.interaction-surface, .interaction-control, .interaction-feedback, .interaction-tab):not(:disabled):not([aria-disabled="true"]):hover:is(.text-text-secondary, .text-text-muted, .text-text-light, .text-icon, .interaction-label),
+:is(.interaction-surface, .interaction-control, .interaction-feedback, .interaction-tab):not(:disabled):not([aria-disabled="true"]):hover .interaction-label,
+:is(.interaction-surface, .interaction-control, .interaction-feedback, .interaction-tab):not(:disabled):not([aria-disabled="true"]):hover [data-interaction-foreground="neutral"] { color: var(--pp-text) !important; }
+}
+:is(.interaction-surface, .interaction-control, .interaction-feedback, .interaction-tab):not(:disabled):not([aria-disabled="true"]):focus-visible > :is(.text-text-secondary, .text-text-muted, .text-text-light, .text-icon, .interaction-label),
+:is(.interaction-surface, .interaction-control, .interaction-feedback, .interaction-tab):not(:disabled):not([aria-disabled="true"]):focus-visible:is(.text-text-secondary, .text-text-muted, .text-text-light, .text-icon, .interaction-label),
+:is(.interaction-surface, .interaction-control, .interaction-feedback, .interaction-tab):not(:disabled):not([aria-disabled="true"]):focus-visible .interaction-label,
+:is(.interaction-surface, .interaction-control, .interaction-feedback, .interaction-tab):not(:disabled):not([aria-disabled="true"]):focus-visible [data-interaction-foreground="neutral"] { color: var(--pp-text) !important; }
+
+/* Card destinations share the landing CTA's 4px arrow travel and easing. */
+@media (prefers-reduced-motion: no-preference) {
+  .directional-action-arrow { transition: transform 220ms cubic-bezier(.22, 1, .36, 1); }
+}
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .external-action:hover .directional-action-arrow { transform: translate(2px, -2px); }
+  .directional-action:hover .directional-action-arrow { transform: translateX(4px); }
+}
+
+/* A ledger's sibling row target owns pointer navigation; inline hints remain independent. */
+.ledger-row-content, .ledger-row-content * { pointer-events: none; }
+.ledger-row-content [role="button"], .ledger-row-content [role="button"] * { pointer-events: auto; }
+
+/* Match menu focus: pointer interaction has no selector rectangle. Keyboard
+   navigation retains a neutral inset cue instead of the browser blue halo. */
+/* Browsers also make overflowing divs focusable without a tabindex. */
+:is(div, button, a, [role="button"], [role="link"], [role="tab"], [role="checkbox"], [role="menuitem"], [tabindex]):focus { outline: none; }
+:is(div:not([tabindex="-1"]), button, a, [role="button"], [role="link"], [role="tab"], [role="checkbox"], [role="menuitem"], [tabindex]:not([tabindex="-1"])):focus-visible:not(input):not(textarea) {
+  outline: 2px solid var(--pp-focus-ring);
+  outline-offset: -2px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .sheet-panel-enter { animation: sheet-panel-enter 300ms cubic-bezier(.2,.8,.2,1); }
+  .sheet-scrim-enter { animation: sheet-scrim-enter 300ms ease-out; }
+}
+@keyframes sheet-panel-enter { from { translate: 0 100%; } to { translate: 0 0; } }
+@keyframes sheet-scrim-enter { from { opacity: 0; } to { opacity: 1; } }
+
+.toast-motion { animation: toast-enter 400ms ease-out backwards; }
+.toast-leaving { animation: toast-leave 200ms ease-in forwards; }
+@keyframes toast-enter { from { opacity: 0; translate: 0 16px; } }
+@keyframes toast-leave { to { opacity: 0; translate: 0 8px; } }
+@media (prefers-reduced-motion: reduce) {
+  .toast-motion { animation-name: sheet-scrim-enter; }
+  .toast-leaving { animation-direction: reverse; }
+}
+
+@keyframes home-swap-enter {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .home-swap-enter { animation: home-swap-enter 280ms cubic-bezier(.32, 0, .2, 1); }
+}
+
+.card-disclosure-body[data-expanded="false"] { height: 0; overflow: hidden; visibility: hidden; }
+:root { --pp-dropdown-shadow: 0px 3px 12px rgba(0, 0, 0, 0.06); }
+:root.dark { --pp-dropdown-shadow: 0px 6px 18px rgba(0, 0, 0, 0.12); }
+
+/* The row action sits beneath selectable controls, like the private balance rows. */
+.transaction-ledger-row > :not([role="button"]),
+.transaction-ledger-row > :not([role="button"]) * { pointer-events: none; }
+.transaction-ledger-row :is(button, a, [role="button"], [role="link"], [tabindex="0"]) { pointer-events: auto !important; }
+
+/* RN Web owns focus and dismissal at animationend. Adjust its fade in place
+   so those callbacks track the same duration as the visible surface. */
+@media (prefers-reduced-motion: no-preference) {
+  div:has(> div > [aria-modal="true"] > div > .app-modal-surface) {
+    animation-duration: 140ms;
   }
 }

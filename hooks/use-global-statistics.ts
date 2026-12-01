@@ -20,22 +20,24 @@
  * cannot be resolved comes back as `null` and the UI OMITS it. Nothing here
  * ever substitutes a zero, a dash or a fabricated figure for an unknown.
  */
-import { isTestnetChain, mainnetChainIds, STELLAR_OPT_IN, supportedChainIds } from '@/config/chains';
+import { STELLAR_TESTNET_CONTRACTS, STELLAR_TESTNET_ID } from '@/config/stellar-deployment';
+import { getChainConfig, isTestnetChain, mainnetChainIds, STELLAR_OPT_IN, supportedChainIds } from '@/config/chains';
+import { isSupersededLegacyPool } from '@/config/pool-paths';
 import { useChainRouter } from '@/hooks/use-chain-router';
 import { useMemo } from 'react';
 import { usePublicFeed } from '@/hooks/use-public-feed';
 import { feedData } from '@/services/public-feed-scheduler';
-import { FEED_ASSETS_STATS_ALL } from '@/services/public-feeds';
+import { feedAssetStatistics, type AssetStatisticsByToken } from '@/services/asset-statistics-feed';
+import { FEED_ASSETS_STATS_ALL, FEED_ENTRYPOINTS, STELLAR_FEED_ENABLED } from '@/services/public-feeds';
 import { usePools } from '@/components/pools-provider';
 import { useDebug } from '@/components/debug-provider';
 
-import { getChainConfig } from '@/config/chains';
-import { getTokenMetadata, isStablecoin } from '@/config/tokens';
+import { getActionableTokens, getTokenMetadata, isStablecoin } from '@/config/tokens';
 import { displayTokenSymbol, isShareSymbol } from '@/services/share-display';
 import { shareExactAsUnderlying } from '@/services/share-rates';
 import { useShareRates } from '@/hooks/use-share-rates';
 import { formatUnits } from 'viem';
-import type { AssetStats, AssetsStatsResponse, GlobalStatistics } from '@/services/api-types';
+import type { AssetStats, AssetsStatsResponse, EntrypointsResponse, GlobalStatistics } from '@/services/api-types';
 import { finiteOrNull, foldRowsPerAsset } from '@/services/stats-asset-fold';
 import {
   filterRowsToChains,
@@ -61,8 +63,16 @@ export type StatsAssetRow = {
   /** Pool TVL token-denominated, e.g. "1.2345 ETH" — from the provider's
    *  already-formatted `allPools` entry (raw `totalInAssetValue` ÷ decimals). */
   tvlTokenText: string | null;
+  /** Raw balance and current unit valuation used to reconcile local history. */
+  tvlRaw?: string;
+  tvlDecimals?: number;
+  tvlUnitPrice?: number | null;
+  tokenLoading?: boolean;
+  avgDepositTokenText?: string | null;
+  medianDepositTokenText?: string | null;
   /** Cumulative deposits in USD (`totalDepositsValueUsd`). */
   depositsUsd: number | null;
+  totalDepositedTokenText?: string | null;
   /** All-time deposit count for this asset (`totalDepositsCount`). */
   depositsCount: number | null;
   /** All-time withdrawal count (`withdrawalsCount`). */
@@ -117,10 +127,12 @@ export type GlobalStatisticsView = {
   assets: StatsAssetRow[];
   /** Chains present in `assets`, for the pool table's own Chain control. */
   chainOptions: PoolChain[];
+  configuredPoolCount: number;
   /** True while the protocol aggregates are still in flight. */
   isLoading: boolean;
   /** True while the per-asset rows are still in flight. */
   isAssetsLoading: boolean;
+  pricesLoading: boolean;
   /** First failing upstream, message only; null when everything resolved. */
   error: string | null;
   /** The selected chain. The pool rows are no longer scoped to it. */
@@ -182,7 +194,7 @@ export function useGlobalStatistics(): GlobalStatisticsView {
   const { isDebugEnabled } = useDebug();
   // Share pools (ppUSDC / ppUSDT) are shown in their underlying: the rate is
   // the same one My balances converts with.
-  const { rateFor } = useShareRates();
+  const { rateFor, loading: ratesLoading } = useShareRates();
 
   // ONE assets-stats request for the whole page. /global/public/statistics has
   // no chain breakdown at all, and assets-stats is the only chain-attributable
@@ -197,12 +209,37 @@ export function useGlobalStatistics(): GlobalStatisticsView {
   // was not transaction-gated; the provider's per-chain query was. Every client
   // now fetches the all-chains feed on the grid and this page reads the cache.
   const assetsStatsFeed = usePublicFeed<AssetsStatsResponse>(FEED_ASSETS_STATS_ALL);
-  const allChainsStats = feedData(assetsStatsFeed);
+  const directory = feedData(assetsStatsFeed);
+  const entrypointsFeed = usePublicFeed<EntrypointsResponse>(FEED_ENTRYPOINTS);
+  const entrypoints = feedData(entrypointsFeed);
+  const sepoliaFeed = usePublicFeed<AssetStatisticsByToken>(feedAssetStatistics(11155111));
+  const stellarFeed = usePublicFeed<AssetStatisticsByToken>(feedAssetStatistics(STELLAR_TESTNET_ID));
+  const stellar = feedData(stellarFeed);
+  const sepolia = feedData(sepoliaFeed);
+  const vault = getChainConfig(11155111)?.contracts?.poolAddress?.toLowerCase();
+  const entrypoint = entrypoints?.pools.find(pool => pool.chainId === '11155111' && pool.poolVault?.toLowerCase() === vault)?.entrypoint.toLowerCase();
+  const allChainsStats = useMemo(() => {
+    if (!directory) return directory;
+    const assets = directory.assets.filter(row => Number(row.chainId) !== STELLAR_TESTNET_ID && Number(row.chainId) !== 11155111);
+    const xlm = stellar?.[STELLAR_TESTNET_CONTRACTS.nativeAssetContractId.toLowerCase()];
+    const scoped = Object.values(sepolia ?? {}).filter(row => entrypoint && row?.entrypoint?.toLowerCase() === entrypoint);
+    if (xlm?.entrypoint === STELLAR_TESTNET_CONTRACTS.poolContractId) scoped.push(xlm);
+    for (const row of scoped) {
+      if (!row) continue;
+      const t = row.allTime;
+      assets.push({ asset: row.asset, chainId: row.chainId, tokenAddress: row.tokenAddress, tokenSymbol: row.tokenSymbol,
+        totalInAssetValue: t.tvl, totalInAssetValueUsd: t.tvlUsd, totalDepositsCount: t.totalDepositsCount,
+        totalDepositsValue: t.totalDepositsValue, totalDepositsValueUsd: t.totalDepositsValueUsd,
+        withdrawalsCount: t.totalWithdrawalsCount, transfersCount: t.totalTransfersCount, growth24h: null });
+    }
+    return { ...directory, assets };
+  }, [directory, sepolia, stellar, entrypoint]);
   // "Loading" is now "the scheduler has not answered yet", and a failed
   // refresh that still has a last good value is NOT loading.
-  const isTotalsLoading = allChainsStats === undefined && assetsStatsFeed.status !== 'error';
+  const isTotalsLoading = (allChainsStats === undefined && assetsStatsFeed.status !== 'error') || (activeChainId === 11155111 && sepoliaFeed.status === 'empty') || (activeChainId === STELLAR_TESTNET_ID && stellarFeed.status === 'empty');
   const totalsError = assetsStatsFeed.status === 'error' ? assetsStatsFeed.error : null;
 
+  const sepoliaAt = sepoliaFeed.status === 'ready' ? sepoliaFeed.at : sepoliaFeed.status === 'error' ? sepoliaFeed.dataAt : undefined;
   const totals = useMemo<ScopedTotals>(() => {
     // Scope: a test network is only ever summed when the user is standing on
     // it — they picked it, so its numbers are the ones they asked to see.
@@ -246,9 +283,9 @@ export function useGlobalStatistics(): GlobalStatisticsView {
       isTestnetScope: onTestnet,
       // The stamp that belongs to THESE numbers. Labelling them with the
       // global query's timestamp dated one feed's figures by another's clock.
-      cacheTimestamp: allChainsStats?.cacheTimestamp ?? null,
+      cacheTimestamp: activeChainId === 11155111 && sepoliaAt ? new Date(sepoliaAt).toISOString() : allChainsStats?.cacheTimestamp ?? null,
     };
-  }, [allChainsStats?.assets, allChainsStats?.cacheTimestamp, data.priceMap, activeChainId]);
+  }, [allChainsStats?.assets, allChainsStats?.cacheTimestamp, sepoliaAt, data.priceMap, activeChainId]);
 
   // The chains the pool table covers: every chain THIS BUILD enables, with the
   // usual Sui gate. Not a hardcoded list, because a staging build serves
@@ -268,7 +305,19 @@ export function useGlobalStatistics(): GlobalStatisticsView {
     [activeChainId, isDebugEnabled],
   );
 
+  // Publish the directory together. A fast all-chain response omits the
+  // deployment-scoped rows until their independent public feeds settle.
+  const directoryLoading = assetsStatsFeed.status === 'empty' || poolChains.some(chain =>
+    (chain.id === 11155111 && (entrypointsFeed.status === 'empty' || sepoliaFeed.status === 'empty'))
+    || (chain.id === STELLAR_TESTNET_ID && STELLAR_FEED_ENABLED && stellarFeed.status === 'empty'));
+
+  // The directory can reserve its first page from public configuration while
+  // the feed determines the actual membership, order and figures.
+  const configuredPoolCount = useMemo(() => poolChains.reduce((count, chain) =>
+    count + (chain.id === STELLAR_TESTNET_ID ? 1 : getActionableTokens(chain.id).filter(token => !isSupersededLegacyPool(token.symbol, chain.id)).length), 0), [poolChains]);
+
   const assets = useMemo<StatsAssetRow[]>(() => {
+    if (directoryLoading) return [];
     // Scoped BEFORE anything is mapped: the ASP's `all` feed answers for chains
     // this build does not serve, and getTokenMetadata has nothing to say about
     // a token on one of them.
@@ -300,6 +349,12 @@ export function useGlobalStatistics(): GlobalStatisticsView {
       const chainId = finiteOrNull(stat.chainId) ?? activeChainId;
       const meta = getTokenMetadata(addressKey, chainId);
       mapped.push({
+        tvlRaw: stat.totalInAssetValue,
+        tvlDecimals: meta.decimals,
+        tvlUnitPrice: isStablecoin(displayTokenSymbol(meta.symbol)) ? 1 : data.priceMap[meta.symbol] ?? null,
+        tokenLoading: isShareSymbol(meta.symbol) && !rateFor(chainId, addressKey) && ratesLoading,
+        avgDepositTokenText: shareTvlText((stat as AssetStats & { avgDepositSize?: string }).avgDepositSize, meta.decimals, meta.symbol, rateFor(chainId, addressKey)),
+        medianDepositTokenText: shareTvlText((stat as AssetStats & { medianDepositSize?: string }).medianDepositSize, meta.decimals, meta.symbol, rateFor(chainId, addressKey)),
         key: `${chainId}:${addressKey}`,
         symbol: meta.symbol,
         tokenAddress: stat.tokenAddress,
@@ -325,6 +380,7 @@ export function useGlobalStatistics(): GlobalStatisticsView {
         // the token figure is omitted rather than shown in shares (Pat,
         // 2026-09-07, on Nat's Explore screenshot; codex on 28daca7).
         tvlTokenText: shareTvlText(stat.totalInAssetValue, meta.decimals, meta.symbol, isShareSymbol(meta.symbol) ? rateFor(chainId, addressKey) : undefined),
+        totalDepositedTokenText: shareTvlText(stat.totalDepositsValue, meta.decimals, meta.symbol, isShareSymbol(meta.symbol) ? rateFor(chainId, addressKey) : undefined),
         depositsUsd: resolveUsd(
           stat.totalDepositsValueUsd,
           stat.totalDepositsValue,
@@ -348,7 +404,7 @@ export function useGlobalStatistics(): GlobalStatisticsView {
       });
     }
     return sortPoolsByTvl(mapped);
-  }, [allChainsStats?.assets, data.priceMap, activeChainId, poolChains, rateFor]);
+  }, [directoryLoading, allChainsStats?.assets, data.priceMap, activeChainId, poolChains, rateFor, ratesLoading]);
 
   const chainOptions = useMemo(
     () => poolChainFilterOptions(assets, poolChains),
@@ -369,12 +425,13 @@ export function useGlobalStatistics(): GlobalStatisticsView {
     totals,
     assets,
     chainOptions,
+    configuredPoolCount,
     // The summary row reads `totals`, which comes from the all-chains query —
     // so "still loading" must include that query, or a cold visit renders
     // "unavailable" over figures that are merely in flight.
     isLoading: isLoading || isTotalsLoading,
-    // Same query now feeds the pool table, so the two share a loading flag.
-    isAssetsLoading: isTotalsLoading,
+    isAssetsLoading: directoryLoading,
+    pricesLoading: data.pricesLoading,
     error: combinedError,
     chainId: activeChainId,
   };
@@ -389,6 +446,7 @@ function shareTvlText(
   symbol: string,
   rate: ReturnType<ReturnType<typeof useShareRates>['rateFor']>,
 ): string | null {
+  if (rawBaseUnits === '0' || rawBaseUnits === 0 || rawBaseUnits === 0n) return formatCompactTokenAmount(0, displayTokenSymbol(symbol));
   if (!isShareSymbol(symbol)) return formatPoolTokenAmount(rawBaseUnits as string | number | undefined | null, decimals, symbol);
   if (!rate || rawBaseUnits === undefined || rawBaseUnits === null || rawBaseUnits === '') return null;
   let exact: string;

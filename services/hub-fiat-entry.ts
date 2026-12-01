@@ -1,26 +1,23 @@
+import { formatUsdPrecise } from './format-fiat';
 // Dollar entry on the action hub.
 //
-// A non-stablecoin asset (ETH, BNB, cBTC, ...) shows the typed amount's dollar
+// A priced asset shows the typed amount's dollar
 // value in grey under the figure on every tab; tapping that line swaps the
 // roles so the figure is typed in dollars and the token amount becomes the
 // grey line, and the recommended-amount chips read in dollars too. The TOKEN
 // amount stays each flow's source of truth throughout: dollar keystrokes are
 // converted into it at the current price, and every other writer of the
 // amount (a preset, tap-to-max, a token switch) re-derives the dollar text.
-// Stablecoins skip the whole thing, since their figure already reads as
-// dollars.
 //
 // Pure, so it is testable under the bun runner (see token-format.ts for why
 // anything that reaches react-native is not).
 
-import { compactAmountLabel, isStablecoin } from '@/services/token-format';
+import { compactAmountLabel } from '@/services/token-format';
 import { sanitizeAmountInput } from '@/services/token-amount';
-import { displayTokenSymbol } from '@/services/share-display';
 
 /** Whether the hub offers dollar entry for this asset. */
-export function fiatEntryAvailable(input: { symbol: string; priceUsd: number; isSui: boolean }): boolean {
+export function fiatEntryAvailable(input: { priceUsd: number; isSui: boolean }): boolean {
   if (input.isSui) return false;
-  if (isStablecoin(input.symbol)) return false;
   return Number.isFinite(input.priceUsd) && input.priceUsd > 0;
 }
 
@@ -41,11 +38,7 @@ export function usdToTokenAmount(usdText: string, priceUsd: number, decimals: nu
   const usd = parseFloat(usdText);
   if (!Number.isFinite(usd) || usd <= 0 || !(priceUsd > 0)) return '';
   const digits = Math.max(0, Math.min(decimals, MAX_DERIVED_FRACTION_DIGITS));
-  // FLOOR, never round to nearest. toFixed rounds up half the time, so "100"
-  // typed under a $100 cap derives a token amount worth $100.00002 and the cap
-  // kills the CTA with no way for the user to see why. Floored, the derived
-  // amount is always worth at most the dollars typed, which is also what
-  // deposit-cap.ts does on its own side (formatCapMaxTokens).
+  // Floor so the derived token amount never spends more than the dollars typed.
   const factor = 10 ** digits;
   return trimFractionZeros((Math.floor((usd / priceUsd) * factor) / factor).toFixed(digits));
 }
@@ -63,7 +56,7 @@ export function tokenToUsdText(amountText: string, priceUsd: number): string {
 /** "$1,234.50" for the grey line; an empty or unparsable text reads "$0.00". */
 export function formatUsdLabel(usdText: string): string {
   const usd = parseFloat(usdText) || 0;
-  return `$${usd.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  return formatUsdPrecise(usd);
 }
 
 /**
@@ -74,7 +67,7 @@ export function formatUsdLabel(usdText: string): string {
 export function usdChipLabel(preset: string, priceUsd: number): string {
   const usd = (parseFloat(preset) || 0) * priceUsd;
   if (!(usd > 0)) return preset;
-  if (usd < 1) return `$${usd.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  if (usd < 1) return formatUsdPrecise(usd);
   // Whole dollars, rounded BEFORE the cutoff ($9.99 of a floored $10 preset
   // reads $10), so $999.78 reads $1k, never a long "$1,000".
   const whole = Math.round(usd);
@@ -82,16 +75,9 @@ export function usdChipLabel(preset: string, priceUsd: number): string {
   return `$${whole.toLocaleString('en-US')}`;
 }
 
-/**
- * The destination card's caption: "Into the $ETH pool on Mainnet". Always the
- * ticker (a share reads as its coin) and the chain, so the line says what the
- * pool holds, not only where it lives. Ethereum reads as Mainnet here, the
- * way the team says it; the other chains keep their display names (Citrea,
- * BNB Chain).
- */
-export function shieldDestinationLabel(pool: { symbol: string; chainId: number; chainName: string }): string {
-  const chain = pool.chainId === 1 ? 'Mainnet' : pool.chainName;
-  return `Into the $${displayTokenSymbol(pool.symbol)} pool on ${chain}`;
+/** Describe who receives the deposit; asset/network are separate controls and metadata. */
+export function shieldDestinationLabel(forRecipient = false): string {
+  return forRecipient ? 'Recipient receives privately' : 'You receive privately';
 }
 
 function trimFractionZeros(fixed: string): string {

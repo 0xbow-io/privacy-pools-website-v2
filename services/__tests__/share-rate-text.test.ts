@@ -4,7 +4,6 @@ import { parseUnits } from 'viem';
 import { figureRounding, presetChipLabel, withoutShareNames } from '@/services/share-display';
 import { costShareText, feeShareText, shareRateOf, shareWeiText, type ShareRate } from '@/services/share-rates';
 import { formatRelayedPaymentShortfall } from '@/services/relayed-payment-shortfall';
-import { checkDepositCap } from '@/services/deposit-cap';
 
 /**
  * Pat on #324: a share figure under the underlying's name must be CONVERTED at
@@ -163,21 +162,6 @@ describe('relayed payment shortfall converts share figures', () => {
   });
 });
 
-describe('launch-limit figure for a share priced per share', () => {
-  test('with the rate, "about N" is in the underlying it names', () => {
-    // $100 cap, $1.05 per share, 1.05 USDC per share: about 100 USDC, not 95.23.
-    const v = checkDepositCap({ amount: 200, symbol: 'ppUSDC', priceUsd: 1.05, capUsd: 100, underlyingPerShare: 1.05 });
-    expect(v.ok).toBe(false);
-    expect(!v.ok && v.message).toBe('Launch limit is $100 per deposit (about 100.00 USDC).');
-  });
-
-  test('the verdict does not depend on the rate', () => {
-    const a = checkDepositCap({ amount: 90, symbol: 'ppUSDC', priceUsd: 1.05, capUsd: 100 });
-    const b = checkDepositCap({ amount: 90, symbol: 'ppUSDC', priceUsd: 1.05, capUsd: 100, underlyingPerShare: 1.05 });
-    expect(a.ok).toBe(b.ok);
-  });
-});
-
 describe('a Send fee never reads low', () => {
   test('a share fee converts rounding UP and is written rounding up', () => {
     // 0.0041 shares x 1.5 = 0.00615 ETH exactly: shown as at least that.
@@ -218,12 +202,13 @@ describe('a relayed shortfall "needs" figure never reads low', () => {
 });
 
 describe('preset chip label', () => {
-  test('with a rate: figure then unit', () => {
-    expect(presetChipLabel('0.1', 'ETH')).toBe('0.1 ETH');
+  test('with a rate the chip shows only the figure', () => {
+    expect(presetChipLabel('0.1', 'ETH')).toBe('0.1');
+    expect(presetChipLabel('1k', 'USDC')).toBe('1k');
   });
 
   test('without a rate the approximate mark goes before the number', () => {
-    expect(presetChipLabel('0.1', '≈ ETH')).toBe('≈ 0.1 ETH');
-    expect(presetChipLabel('1,000', '≈ USDC')).toBe('≈ 1,000 USDC');
+    expect(presetChipLabel('0.1', '≈ ETH')).toBe('≈ 0.1');
+    expect(presetChipLabel('1k', '≈ USDC')).toBe('≈ 1k');
   });
 });

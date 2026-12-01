@@ -1,6 +1,6 @@
-import { useCallback, useMemo, useRef } from 'react';
-import { Animated, Easing, Platform, Pressable } from 'react-native';
-import Ionicons from '@expo/vector-icons/Ionicons';
+import { AppIcon } from '@/components/ui/app-icon';
+import { useCallback, useMemo } from 'react';
+import { Platform, Pressable } from 'react-native';
 
 import { useTheme } from '@/components/theme-provider';
 import { Colors } from '@/constants/theme';
@@ -38,22 +38,11 @@ export function ActivityDrawer({
   // Hand-off: let the sheet settle before the next overlay mounts, so a Deposit
   // pressed inside it never opens underneath it. Only native needs the wait —
   // on web the provider modals stack above the sheet anyway.
-  const handoff = useRef(new Animated.Value(0)).current;
-  const runAndClose = useCallback(
-    (action: () => void) => {
-      Animated.timing(handoff, {
-        toValue: 1,
-        duration: 240,
-        easing: Easing.in(Easing.cubic),
-        useNativeDriver: Platform.OS !== 'web',
-      }).start(() => {
-        handoff.setValue(0);
-        onClose();
-        setTimeout(action, 30);
-      });
-    },
-    [handoff, onClose],
-  );
+  const runAndClose = useCallback((action: () => void) => {
+    onClose();
+    if (Platform.OS === 'web') action();
+    else setTimeout(action, 30);
+  }, [onClose]);
   const hostValue = useMemo(() => ({ runAndClose }), [runAndClose]);
   const { colorScheme } = useTheme();
   const colors = Colors[colorScheme];
@@ -82,10 +71,10 @@ export function ActivityDrawer({
           accessibilityLabel="Refresh balances and activity"
           testID="drawer-sync"
           hitSlop={8}
-          className={`h-[30px] w-[30px] items-center justify-center rounded-inner bg-background-secondary ${syncing ? 'opacity-50' : 'opacity-100'}`}
+          className="interaction-control h-[30px] w-[30px] items-center justify-center rounded-inner bg-background-secondary"
         >
           {/* nw-keep(data-color): glyph colour is the secondary theme token into the vector-icon sink */}
-          <Ionicons name="sync-outline" size={15} color={colors.textSecondary} />
+          <AppIcon name="refresh" size={15} color={colors.textSecondary} />
         </Pressable>
       )}
     >

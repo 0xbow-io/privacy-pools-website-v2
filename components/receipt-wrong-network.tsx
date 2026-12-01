@@ -82,7 +82,7 @@ export function ReceiptWrongNetworkCopy({ chain, textClassName, pasted = false, 
         testID="receipt-switch-environment"
         accessibilityRole="button"
         onPress={() => switchTo(other)}
-        className="self-start rounded-control border border-warning px-[10px] py-[6px]"
+        className="interaction-feedback self-start rounded-control border border-warning px-[10px] py-[6px]"
       >
         <Text className="font-pp-medium text-[12px] text-warning">Switch to {other.label}</Text>
       </Pressable>

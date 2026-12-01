@@ -7,7 +7,7 @@
 // share symbol, or while the rate is unknown.
 // Never print a share count under the underlying symbol.
 import { describe, expect, test } from 'bun:test';
-import { shareBalanceDisplay } from '@/services/share-balance-display';
+import { balanceNumberDecimal, shareBalanceDisplay } from '@/services/share-balance-display';
 import { parseTokenAmount } from '@/services/token-amount';
 import type { ShareRate } from '@/services/share-rates';
 
@@ -124,4 +124,13 @@ test('wallet unwrap row: a shimmer while the rate loads, then the coin figure', 
   // Nothing held and plain coins never shimmer.
   expect(shareBalanceDisplay({ sharesExact: '0', shareSymbol: 'ppUSDC', rate: undefined, priceMap: undefined, fallbackPrice: 0 }).loading).toBe(false);
   expect(shareBalanceDisplay({ sharesExact: '2', shareSymbol: 'USDC', rate: undefined, priceMap: undefined, fallbackPrice: 1 }).loading).toBe(false);
+});
+
+test('numeric display inputs expand without native Intl precision limits', () => {
+  expect(balanceNumberDecimal(1e-18)).toBe('0.000000000000000001');
+  expect(balanceNumberDecimal(1.234e-7)).toBe('0.0000001234');
+  expect(balanceNumberDecimal(1.234e21)).toBe('1234000000000000000000');
+  expect(balanceNumberDecimal(16.14)).toBe('16.14');
+  expect(balanceNumberDecimal(0)).toBe('0');
+  expect(balanceNumberDecimal(Infinity)).toBe('Infinity');
 });

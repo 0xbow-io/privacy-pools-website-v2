@@ -2,6 +2,8 @@
 // build serves". Pure, so the per-flow lists are testable without the config
 // graph (bun tests cannot load config/chains).
 
+export const NO_SWAP_ROUTE = 'No swap route yet';
+
 export interface WidgetNetwork {
   id: number;
   name: string;
@@ -16,14 +18,12 @@ export interface WidgetNetwork {
 export function swapDestinationNetworks(
   deliverable: readonly number[],
   servedEvmChainIds: readonly number[],
-  sourceChainId: number,
-  reasonFor: (chainId: number) => string | undefined,
   nameFor: (chainId: number) => string,
 ): WidgetNetwork[] {
   const live = deliverable.map((id) => ({ id, name: nameFor(id) }));
   const greyed = servedEvmChainIds
     .filter((id) => !deliverable.includes(id))
-    .map((id) => ({ id, name: nameFor(id), unavailableReason: id === sourceChainId ? 'Nothing to receive here' : (reasonFor(id) ?? 'No swap route yet') }));
+    .map((id) => ({ id, name: nameFor(id), unavailableReason: NO_SWAP_ROUTE }));
   return [...live, ...greyed];
 }
 

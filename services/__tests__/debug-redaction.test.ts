@@ -1,3 +1,5 @@
+import { join } from 'node:path';
+import { readFileSync } from 'node:fs';
 import { beforeAll, describe, expect, test } from 'bun:test';
 import { CryptoService, NoteComputationService, NoteManager, NoteStatus, PoseidonHashService, type AccountExport } from '@privacy-pools-v2/sdk';
 import { keccak256 } from 'viem';
@@ -449,7 +451,7 @@ describe('levels', () => {
   });
 });
 
-const read = (rel: string) => require('node:fs').readFileSync(require('node:path').join(__dirname, '..', '..', rel), 'utf8') as string;
+const read = (rel: string) => readFileSync(join(__dirname, '..', '..', rel), 'utf8') as string;
 
 describe('source guards', () => {
   test('the snapshot producers still use the field names these fixtures mirror', () => {

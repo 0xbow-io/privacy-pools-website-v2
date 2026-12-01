@@ -1,6 +1,10 @@
+import { OperationActions } from '@/components/ui/dialog-actions';
+import { DialogButton } from '@/components/ui/dialog-button';
+import { DialogText } from '@/components/ui/dialog-typography';
+import { TextField, FieldSurface } from '@/components/ui/form-controls';
+import { AppIcon } from '@/components/ui/app-icon';
 import { useState } from 'react';
-import { Platform, Pressable, Text, TextInput, View } from 'react-native';
-import Ionicons from '@expo/vector-icons/Ionicons';
+import { Platform, Pressable, View } from 'react-native';
 import { Colors } from '@/constants/theme';
 import { usePoolSession } from '@/hooks/use-pool-session';
 
@@ -19,9 +23,11 @@ import { usePoolSession } from '@/hooks/use-pool-session';
 export function AccountKeySignIn({
   colors,
   onDone,
+  onBack,
 }: {
   colors: typeof Colors.light;
   onDone: () => void;
+  onBack?: () => void;
 }) {
   const { signInWithAccountKey } = usePoolSession();
   const [value, setValue] = useState('');
@@ -47,15 +53,15 @@ export function AccountKeySignIn({
 
   return (
     <View className="gap-[10px]">
-      <Text className="font-pp-regular text-[12px] leading-[17px] text-text-secondary">
+      <DialogText >
         Paste the account key you exported earlier. It rebuilds your balance
         without connecting a wallet. Withdrawals and transfers go through the
         relayer.
-      </Text>
+      </DialogText>
       {/* The border sits on the wrapper so the blur only touches the text,
           and the eye can be pinned to the field's corner. */}
-      <View className="relative rounded-control border border-border">
-        <TextInput
+      <FieldSurface className="relative">
+        <TextField comfortable embedded
           value={value}
           onChangeText={(text) => { setValue(text); setError(null); }}
           placeholder="Paste account key…"
@@ -65,7 +71,7 @@ export function AccountKeySignIn({
           autoCapitalize="none"
           autoCorrect={false}
           testID="account-key-input"
-          className="min-h-[76px] px-[10px] py-[8px] pr-[36px] font-pp-mono text-[12px] text-text"
+          className="min-h-[96px] pr-[52px] font-pp-mono"
           // nw-keep(platform-css): textAlignVertical is not a css-interop-compatible property (the
           // [textAlignVertical:top] arbitrary class compiles to nothing on native); filter is a
           // web-only CSS property with no className path in react-native-web.
@@ -77,25 +83,22 @@ export function AccountKeySignIn({
             accessibilityRole="button"
             accessibilityLabel={revealed ? 'Hide account key' : 'Show account key'}
             testID="account-key-reveal"
-            className="absolute bottom-[6px] right-[6px] h-[24px] w-[24px] items-center justify-center"
+            className="interaction-surface rounded-control absolute bottom-[4px] right-[4px] h-[44px] w-[44px] items-center justify-center"
           >
             {/* nw-keep(data-color): icon color is a theme token into the vector-icon sink */}
-            <Ionicons name={revealed ? 'eye-off-outline' : 'eye-outline'} size={16} color={colors.textMuted} />
+            <AppIcon name={revealed ? "eye-off" : "eye"} size={16} color={colors.textMuted} />
           </Pressable>
         ) : null}
-      </View>
+      </FieldSurface>
       {error ? (
-        <Text className="font-pp-regular text-[12px] text-danger">{error}</Text>
+        <DialogText tone="danger">{error}</DialogText>
       ) : null}
-      <Pressable
-        onPress={submit}
-        disabled={busy || !value.trim()}
-        className={`items-center rounded-control bg-button-primary py-[12px] ${busy || !value.trim() ? 'opacity-60' : 'opacity-100'}`}
-      >
-        <Text className="font-pp-semi-bold text-[14px] text-button-primary-text">
+      <OperationActions inline={!onBack}>
+        {onBack && <DialogButton onPress={onBack}>Back to wallets</DialogButton>}
+        <DialogButton onPress={submit} disabled={busy || !value.trim()} variant="primary">
           {busy ? 'Unlocking…' : 'Sign in'}
-        </Text>
-      </Pressable>
+        </DialogButton>
+      </OperationActions>
     </View>
   );
 }

@@ -1,4 +1,4 @@
-import { createElement, useCallback, useEffect, useMemo, useRef } from 'react';
+import { createElement, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Animated, PanResponder, Platform, View, type PanResponderInstance } from 'react-native';
 
 /** Drag distance past which the sheet dismisses on release. */
@@ -44,30 +44,37 @@ export function useSheetDrag({
   height,
   onClose,
   enabled = true,
+  reducedMotion = false,
 }: {
   height: number;
   onClose: () => void;
   enabled?: boolean;
+  reducedMotion?: boolean;
 }): SheetDrag {
-  const dragY = useRef(new Animated.Value(0)).current;
+  const [dragY] = useState(() => new Animated.Value(0));
   // Refs so handlers built once always read current values — rebuilding them
   // mid-gesture would drop the drag.
   const heightRef = useRef(height);
-  heightRef.current = height;
   const onCloseRef = useRef(onClose);
-  onCloseRef.current = onClose;
   const enabledRef = useRef(enabled);
-  enabledRef.current = enabled;
+  useLayoutEffect(() => {
+    heightRef.current = height;
+    onCloseRef.current = onClose;
+    enabledRef.current = enabled;
+  }, [height, onClose, enabled]);
+
+  useEffect(() => () => dragY.stopAnimation(), [dragY]);
 
   const settleBack = useCallback(() => {
+    if (reducedMotion) { dragY.setValue(0); return; }
     Animated.spring(dragY, {
       toValue: 0,
       tension: 70,
       friction: 12,
-      // JS driver: composed with the sheet's own JS-driven slide.
-      useNativeDriver: false,
+      // Match BottomSheet: the composed slide/drag graph shares one driver.
+      useNativeDriver: Platform.OS !== 'web',
     }).start();
-  }, [dragY]);
+  }, [dragY, reducedMotion]);
 
   /** Shared release decision, so web and native dismiss on the same terms. */
   const release = useCallback(
@@ -76,22 +83,26 @@ export function useSheetDrag({
         settleBack();
         return;
       }
+      if (reducedMotion) { onCloseRef.current(); return; }
       const remaining = Math.max(0, heightRef.current - dy);
       Animated.timing(dragY, {
         toValue: heightRef.current,
         duration: Math.min(240, Math.max(90, remaining * 0.45)),
-        useNativeDriver: false,
-      }).start(() => {
+        useNativeDriver: Platform.OS !== 'web',
+      }).start(({ finished }) => {
+        if (!finished) return;
         onCloseRef.current();
         dragY.setValue(0);
       });
     },
-    [dragY, settleBack],
+    [dragY, reducedMotion, settleBack],
   );
 
   // ---- native ------------------------------------------------------------
   const panResponder = useMemo(
     () =>
+      // PanResponder registers these callbacks. It does not invoke them during render.
+      // eslint-disable-next-line react-hooks/refs
       PanResponder.create({
         onStartShouldSetPanResponder: () => enabledRef.current,
         onMoveShouldSetPanResponder: (_evt, g) =>

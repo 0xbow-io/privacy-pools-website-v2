@@ -338,3 +338,11 @@ remainder, so cross-chain route-output and destination-dust figures stay
 unpriced. The sized shielded note remains available and is shown in Review.
 Yield inputs route their redeemed ERC-20 underlying, including WETH for ppETH;
 the destination funding token can still be native ETH.
+
+### Receipt links and swap estimate reuse
+
+The web ledger stores the selected transaction identifier in the URL fragment. The browser can reload the receipt or traverse its history locally. A legacy query link still reaches its original host with the identifier on its first load. The app converts that link to the fragment form when it opens the detail.
+
+Shareable EVM payment-request JSON contains only the public protocol fields, including a wallet address when the creator selected disclosure or a signature requires it. An imported request link is rebuilt from those fields on the configured app origin. Private recovery records remain in the owner's backup.
+
+The shielded Send and Withdraw route previews require a configured public processor address. The active form keeps its estimate through Review/Back. Dismissing or completing the swap discards the estimate. Returning to the Swap tab starts with an empty amount and sends no preview request until a new amount is entered. The wallet-funded Shield conversion still quotes as the connected wallet because its result sizes the subsequent wallet-funded deposit. LI.FI can see that wallet address and the amount before Review.

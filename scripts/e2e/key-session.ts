@@ -54,32 +54,11 @@ try {
   await harness.page.close().catch(() => {});
   await app.page.goto(`${BASE}/?connect=1`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
   await sleep(6000);
-  const flipped = await waitForText(app.page, /Pick how you want to connect/i, 30_000);
-  if (!flipped) throw new Error('connect card never flipped');
-  // The key input sits behind a reveal link on the flipped face.
+  const picker = app.page.getByTestId('hub-card');
+  const keyOption = picker.getByRole('button', { name: 'Use an account key', exact: true });
+  await keyOption.waitFor({ state: 'visible', timeout: 30_000 });
   await app.shot('flipped-face');
-  const face = await bodyText(app.page);
-  console.log(`  flipped face excerpt: ${face.slice(face.indexOf('Connect a wallet'), face.indexOf('Connect a wallet') + 400).replace(/\n/g, ' | ')}`);
-  let revealed = await clickButton(app.page, 'Or sign in with an account key (no wallet)');
-  if (!revealed) {
-    // clickButton matches whole controls; the link is a Pressable around a
-    // Text, and a synthesized DOM click on the Text does not fire RNW's
-    // responder. Press it with the real mouse at its box instead.
-    const box = await app.page.evaluate(() => {
-      const el = Array.from(document.querySelectorAll('*')).find((n) => n.children.length === 0 && /sign in with an account key/i.test(n.textContent || ''));
-      if (!el) return null;
-      const r = (el as HTMLElement).getBoundingClientRect();
-      return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
-    });
-    if (box) {
-      await app.page.mouse.move(box.x, box.y);
-      await app.page.mouse.down();
-      await sleep(60);
-      await app.page.mouse.up();
-      revealed = true;
-    }
-  }
-  if (!revealed) throw new Error('account-key reveal link not found');
+  await keyOption.click();
   await sleep(1500);
   await app.shot('after-reveal');
   await sleep(1200);

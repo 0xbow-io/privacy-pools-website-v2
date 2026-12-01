@@ -77,7 +77,7 @@ function setup({ empty = false, headGate }: { empty?: boolean; headGate?: Promis
       supportedChainIds: empty ? [] : [1, 10, 999],
       getChainConfig: (chain: number) => ({ chainType: chain === 999 ? 'sui' : 'evm',
         rpcUrls: [`https://rpc-${chain}.invalid`], contracts: { fromBlock: 1_000n } }),
-      getConfiguredYieldDeployments: deployments,
+      getPinnedYieldDeployments: deployments,
       getKnownTokenMetadata: () => undefined,
       policedHttp: (url: string, options: { timeout: number }) => {
         expect(options.timeout).toBe(5_000);

@@ -1,4 +1,5 @@
 import React from 'react';
+import { SITE_BUILDER } from './site-urls';
 import { LANDING_HERO } from './landing-hero';
 
 export const STEPS = [
@@ -96,5 +97,5 @@ export const LANDING = {
   },
   faqTitle: 'Frequently asked questions.',
   cta: { title: 'Get privacy for your onchain assets.', body: 'Explore pools and get started.' },
-  builder: { name: '0xbow', url: 'https://0xbow.io' },
+  builder: SITE_BUILDER,
 };

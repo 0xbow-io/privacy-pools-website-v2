@@ -84,7 +84,7 @@ export class HubErrorBoundary extends React.Component<Props, State> {
               onPress={this.retry}
               accessibilityRole="button"
               testID="hub-error-boundary-retry"
-              className="mt-[4px] rounded-control bg-text px-[20px] py-[11px]"
+              className="interaction-feedback mt-[4px] rounded-control bg-text px-[20px] py-[11px]"
             >
               <Text className="font-pp-medium text-[14px] text-background">{this.props.retryLabel ?? 'Try again'}</Text>
             </Pressable>

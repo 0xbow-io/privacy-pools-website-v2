@@ -40,17 +40,50 @@ try {
   assert.equal(robots.status(), 200);
   assert.ok((await robots.text()).split(/\r?\n/).includes(`Sitemap: ${canonical}sitemap.xml`));
 
+  // The same HTML serves every SPA route. Any stored session or deep link
+  // must bypass the early hero, including when checking storage throws.
+  for (const [path, storage] of [
+    ['/?action=withdraw'], ['/#tx=fixture'], ['/ecosystem'],
+    ['/', 'localStorage'], ['/', 'sessionStorage'], ['/', 'blocked'],
+  ]) {
+    const page = await browser.newPage();
+    await page.addInitScript(storage => {
+      if (storage === 'blocked') Object.defineProperty(window, 'localStorage', {
+        get() { throw new Error('Storage blocked'); },
+      });
+      else if (storage) window[storage].setItem('fixture', '1');
+    }, storage);
+    await page.route('**/*.js', route => route.abort());
+    await page.goto(new URL(path, base).href);
+    assert.equal(await page.locator('#landing-document').isVisible(), false, path);
+    await page.close();
+  }
+
   const interactive = await browser.newPage({ reducedMotion: 'reduce' });
   const errors = [];
   interactive.on('pageerror', error => errors.push(error.message));
-  // Pause every application script: the fallback must not flash before mount.
+  // A first visit can read the hero before any application script runs.
   const release = Promise.withResolvers();
   await interactive.route('**/*.js', async route => { await release.promise; await route.continue(); });
+  const storyDownload = Promise.withResolvers();
+  await interactive.route('**/front-page-*.js', async route => {
+    await storyDownload.promise;
+    await route.continue();
+  });
   try {
     await interactive.goto(base, { waitUntil: 'commit' });
     await interactive.locator('#landing-document').waitFor({ state: 'attached' });
-    assert.equal(await interactive.locator('#landing-document').isVisible(), false);
+    await interactive.getByRole('heading', { level: 1 }).waitFor();
+    assert.equal(await interactive.locator('#landing-document section:visible').count(), 0);
   } finally { release.resolve(); }
+  try {
+    await interactive.getByTestId('front-scroll-hint').click();
+    assert.equal(await interactive.getByTestId('front-page').count(), 0);
+  } finally { storyDownload.resolve(); }
+  await interactive.waitForFunction(() => {
+    const section = document.querySelector('[data-testid="front-act-1"]');
+    return section && section.getBoundingClientRect().top < innerHeight / 2;
+  });
   await interactive.getByTestId('hub-shield-pay-token').waitFor();
   await interactive.getByTestId('front-page').waitFor();
   assert.equal(await interactive.locator('#landing-document').count(), 0);

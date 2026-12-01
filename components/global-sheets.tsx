@@ -4,7 +4,7 @@ import { usePathname } from 'expo-router';
 import { useAccount } from 'wagmi';
 import { useMultiChainWallet } from '@/hooks/use-multi-chain-wallet';
 import { usePoolSession } from '@/hooks/use-pool-session';
-import { notificationsParamAction } from '@/services/notifications-param';
+import { notificationsParamAction, NOTIFICATIONS_SHEET_MAX_WIDTH } from '@/services/notifications-param';
 import { ActivityDrawer } from '@/components/home/activity-drawer';
 import { TokenSelectSheet } from '@/components/ui/token-select-sheet';
 import { registerTokenSheetHost, type TokenSheetRequest } from '@/services/token-sheet-host';
@@ -18,8 +18,6 @@ import {
   subscribeUiUrl,
 } from '@/components/ui-url-events';
 
-/** Below this the notification bell opens a sheet rather than a dropdown. */
-const NOTIFICATIONS_SHEET_MAX_WIDTH = 768;
 /** How long "no session" must hold before ?notifications=1 is dropped. */
 const NOTIFICATIONS_STRIP_GRACE_MS = 5_000;
 

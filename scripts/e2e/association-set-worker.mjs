@@ -43,6 +43,7 @@ try {
     };
     const deployment = await client.deployment(11155111);
     const unknown = await client.deployment(123);
+    const computed = await Promise.all([client.computeRoot(leaves), client.computeRoot(changed)]);
     const values = await Promise.all([
       run(leaves, [root]),
       run(changed, [root, root]),
@@ -61,9 +62,10 @@ try {
     release(leaves);
     const restarted = await run(leaves, [root]);
     client.dispose();
-    return { deployment, unknown, values, disposed, restarted };
+    return { deployment, unknown, computed, values, disposed, restarted };
   }, { leaves, changed, root });
   assert.deepEqual(result.deployment, DEPLOYMENTS[11155111]);
+  assert.deepEqual(result.computed, [root, await merkle.computeRoot(changed)]);
   assert.equal(result.unknown, undefined);
   const [valid, tampered, advanced, offline, empty, legacy, malformed, oversized] = result.values;
   assert.deepEqual(valid, { value: leaves, calls: ['leaves', 'root'] });

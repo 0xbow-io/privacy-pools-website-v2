@@ -1,13 +1,11 @@
 // @ts-nocheck
 // Pack N-b (partial) + N-a + N-g(reduced-motion): themes and responsive render.
 // Pure UI verification - no wallet, no funds, no storage wipe.
-//   - dark mode + each live design variant (1..4) renders home and the pool
+//   - light and dark render home and the pool
 //     page with real text and no error overlay;
 //   - a stale ?theme=0 (retired Classic) falls back rather than blanking;
 //   - mobile width renders the pool page with the bottom bar;
 //   - prefers-reduced-motion loads cleanly.
-// Theme PRECEDENCE itself is unit-tested (services/theme-precedence-fixtures);
-// this leg proves the variants actually paint.
 //   SAFEWRAP_WHITELIST_PORTS=9999 safewrap env E2E_NO_DEBUG=1 bun scripts/e2e/responsive-themes.ts
 import { openApp, sleep } from './lib';
 import { accountFromKey } from './lib';
@@ -36,18 +34,14 @@ try {
   const errs: string[] = [];
   app.page.on('pageerror', (e) => errs.push(e.message));
 
-  for (const variant of ['1', '2', '3', '4']) {
+  for (const color of ['light', 'dark']) {
     for (const [where, path] of [['home', '/'], ['pool', '/chains/sepolia/eth']]) {
       const before = errs.length;
-      await app.page.goto(`${BASE}${path}?theme=${variant}&color=dark`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+      await app.page.goto(`${BASE}${path}?color=${color}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
       await sleep(5000);
       const h = await health(app.page);
-      const stored = await app.page.evaluate(() => ({
-        variant: localStorage.getItem('ppv2_theme_preference'),
-        scheme: (() => { try { return document.documentElement.getAttribute('data-theme') || getComputedStyle(document.body).colorScheme; } catch { return '?'; } })(),
-      }));
-      await app.shot(`v${variant}-${where}-dark`);
-      record(`N-b variant ${variant} renders ${where} in dark mode`, h.bodyLen > 200 && !h.err && errs.length === before,
+      await app.shot(`${color}-${where}`);
+      record(`N-b ${where} renders in ${color} mode`, h.bodyLen > 200 && !h.err && errs.length === before,
         `text ${h.bodyLen} chars, error overlay ${h.err}, new page errors ${errs.length - before}`);
     }
   }

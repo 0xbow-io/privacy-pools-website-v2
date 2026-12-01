@@ -5,6 +5,7 @@ import type { PpUsdcRateHistoryResponse, YieldDepositsResponse } from '@/service
 import {
   FIGURE_LOADING,
   feedValue,
+  memoizeYieldFeed,
   missingSectionDrops,
   pendingValueDisplay,
   yieldEarnedRow,
@@ -23,6 +24,17 @@ import {
   type SnapshotEventsReducer,
   type YieldEarnedEntry,
 } from '@/services/yield-earned';
+
+test('normalized public inputs follow the feed response and share across local ticks', () => {
+  const factsFor = memoizeYieldFeed(toYieldDepositFacts);
+  const response = depositsFeed();
+  const first = factsFor(response, SHARE);
+  expect(first).toHaveLength(1);
+  expect(factsFor(response, SHARE.toUpperCase())).toBe(first);
+  expect(factsFor(response, OTHER_SHARE)).not.toBe(first);
+  expect(factsFor({ ...response, deposits: [] }, SHARE)).toEqual([]);
+  expect(factsFor(null, SHARE)).toBeNull();
+});
 
 const SHARE = '0xc246afb23482ff9596e9cee5f1f678efe0eb1ad6';
 const OTHER_SHARE = '0xa4cf419558ef36cc6ffb666195684dc963910426';
@@ -187,7 +199,7 @@ describe('feed -> SDK input mapping', () => {
       1,
       yieldEarnedEventsFromSnapshot as unknown as SnapshotEventsReducer,
     );
-    const result = computeYieldEarned({
+    const compute = (history: typeof rateSeries) => computeYieldEarned({
       share: SHARE,
       shareDecimals: 18,
       notes: [{
@@ -199,11 +211,16 @@ describe('feed -> SDK input mapping', () => {
         originatedHere: true,
       }],
       depositFacts,
-      rateSeries,
+      rateSeries: history,
       events,
       exchangeRateNow: 1_010_000n,
       now: T0 + 7200,
     });
+    const result = compute(rateSeries);
+    const early = compute(toYieldRateSeries(rateHistory([[T0, '1000000']]), SHARE));
+    // The latest observed block advances, while every field consumed by the wallet stays identical.
+    expect(toYieldEarnedEntry(early, 6)).toEqual(toYieldEarnedEntry(result, 6));
+    expect(early.status === 'ok' && early.flows.every(flow => flow.basisSource === 'deposit-facts')).toBe(true);
     expect(result.status).toBe('ok');
     const entry = toYieldEarnedEntry(result, rateSeries!.assetDecimals);
     // 100 shares held at 1.01, bought for exactly 100 USDC.
@@ -249,6 +266,7 @@ describe('display threshold', () => {
     // Negative only within the bound: printed as zero, never red.
     expect(yieldEarnedDisplay(ok(-2n, 3n), 'USDC')).toEqual({ text: '0.00 USDC', amount: 0 });
     expect(yieldEarnedDisplay(ok(12_345_000_000_000_000n, 3n, 18), 'ETH')).toEqual({ text: '+0.01235 ETH', amount: 0.012345 });
+    expect(yieldEarnedDisplay(ok(4_200_000_000_000n, 0n, 18), 'ETH')).toEqual({ text: '<0.00001 ETH', amount: 0.0000042 });
     // A bound that shows at display precision: the floor of the range, marked as one.
     expect(yieldEarnedDisplay(ok(5_009_999n, 10_000n), 'USDC')).toEqual({ text: '+5.00+ USDC', amount: 5, lowerBound: true });
     expect(yieldEarnedDisplay(ok(1_239_999n, 7_048n), 'USDC')).toEqual({ text: '+1.23+ USDC', amount: 1.23, lowerBound: true });
@@ -409,13 +427,21 @@ describe('loading is not zero, and neither is unavailable', () => {
     expect(yieldEarnedTileDisplay(zero, usd)).toEqual({ text: '$0.00', loading: false });
   });
 
+  test('a confirmed zero row cannot make an unfinished earned total look like zero', () => {
+    const total = totalYieldEarnedUsd([
+      { earned: { state: 'ok', display: { text: '0 USDC', amount: 0 } }, underlyingPriceUsd: 1 },
+      { earned: { state: 'loading' }, underlyingPriceUsd: 1 },
+    ]);
+    expect(yieldEarnedTileDisplay(total, usd)).toEqual({ text: null, loading: true });
+  });
+
   test('pending: a shimmer while loading or syncing, a real 0 once synced', () => {
     const base = { pageLoading: false, accountSyncing: false, ratesLoading: false, value: 0, valueUnavailable: false, formatUsd: usd };
     expect(pendingValueDisplay({ ...base, pageLoading: true })).toEqual({ text: null, loading: true });
     // Mid-sync a 0 is "none found yet".
     expect(pendingValueDisplay({ ...base, accountSyncing: true })).toEqual({ text: null, loading: true });
     // Mid-sync a figure found so far shows, syncing.
-    expect(pendingValueDisplay({ ...base, accountSyncing: true, value: 12 })).toEqual({ text: '$12.00', loading: true });
+    expect(pendingValueDisplay({ ...base, accountSyncing: true, value: 12 })).toEqual({ text: '$12.00', loading: false });
     // Pending shares waiting on the share rate: loading. A failed rate: unavailable, no animation.
     expect(pendingValueDisplay({ ...base, valueUnavailable: true, ratesLoading: true })).toEqual({ text: null, loading: true });
     expect(pendingValueDisplay({ ...base, valueUnavailable: true })).toEqual({ text: 'Value unavailable', loading: false });

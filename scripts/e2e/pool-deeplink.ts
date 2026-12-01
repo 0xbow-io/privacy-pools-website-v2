@@ -14,6 +14,7 @@
 // Signed in as A. Exits 1 on any failed check.
 import { accountFromKey, bodyText, openApp, sleep, unlockIfPrompted } from './lib';
 import { envValue } from './funding';
+import { STELLAR_TESTNET_ID } from '../../config/stellar-deployment';
 import { ENVIRONMENTS } from '../../config/environments';
 
 // The e2e app runs the staging build. This script's own process resolves
@@ -21,6 +22,7 @@ import { ENVIRONMENTS } from '../../config/environments';
 // Sepolia's staging deployment is env-gated and can be absent from this
 // process's config even though the app serves it, so it is always allowed.
 const SERVED_CHAIN_IDS = new Set(['11155111', ...ENVIRONMENTS.staging.deployments.map((d) => String(d.chainId))]);
+if (ENVIRONMENTS.staging.includesStellar) SERVED_CHAIN_IDS.add(String(STELLAR_TESTNET_ID));
 const statChain = (u: string) => /\/(\d+)\/public\/asset-statistics/.exec(u)?.[1] ?? null;
 
 const aKey = envValue('E2E_ACCOUNT_A_PK') ?? envValue('DEV_PK');
@@ -63,7 +65,7 @@ async function deepLinkOpensUsdcDeposit(label: string, viewport: { width: number
 }
 
 try {
-  await page.goto(BASE, { waitUntil: 'domcontentloaded' });
+  await page.goto(`${BASE}/?env=staging`, { waitUntil: 'domcontentloaded' });
   await sleep(4000);
   await unlockIfPrompted(page);
 
@@ -78,8 +80,8 @@ try {
   const sepoliaStats = statRequests.filter((u) => statChain(u) === '11155111');
   const foreign = statRequests.filter((u) => !SERVED_CHAIN_IDS.has(statChain(u) ?? ''));
   check(sepoliaStats.length > 0 && foreign.length === 0, 'usdc pool page: statistics requested only for chains this build serves, Sepolia included', foreign.length ? `unserved: ${foreign.join(', ')}` : `${sepoliaStats.length} Sepolia request(s), chains ${[...new Set(statRequests.map(statChain))].join(',')}`);
-  const usdcBody = await bodyText(page);
-  check(/USDC Pool/.test(usdcBody), 'usdc pool page: titled USDC Pool');
+  const poolIdentity = await page.getByTestId('pool-header-title-group').innerText();
+  check(/\bUSDC\b/.test(poolIdentity) && /Sepolia/i.test(poolIdentity), 'pool header identifies USDC on Sepolia');
 
   await page.goto(`${BASE}/chains/sepolia/doge`, { waitUntil: 'domcontentloaded' });
   await sleep(5000);

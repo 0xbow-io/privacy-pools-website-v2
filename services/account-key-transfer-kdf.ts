@@ -1,8 +1,9 @@
-import { argon2id } from 'hash-wasm';
+import { argon2id } from 'hash-wasm/dist/argon2.umd.min.js';
 import { TRANSFER_KDF, type TransferKdf } from '@/services/account-key-transfer';
 
 /**
- * Web Argon2id (WASM embedded in the bundle, nothing is fetched). The phone
+ * Use the standalone Argon2 build. Its WASM stays in the initial bundle so
+ * opening a private transfer never triggers a download. The phone
  * build resolves account-key-transfer-kdf.native.ts instead, because Hermes
  * has no WebAssembly.
  */

@@ -58,12 +58,14 @@ export function buildRpcOrder(
   configuredFallback: string | undefined,
   configured: string | undefined,
   publicFallback: string,
+  ...additionalPublicFallbacks: string[]
 ): string[] {
   const ordered = [
     alchemyKey && alchemyHost ? `https://${alchemyHost}/v2/${alchemyKey}` : undefined,
     configuredFallback,
     configured,
     publicFallback,
+    ...additionalPublicFallbacks,
   ]
     .map((u) => u?.trim())
     .filter((u): u is string => !!u && u.length > 0);

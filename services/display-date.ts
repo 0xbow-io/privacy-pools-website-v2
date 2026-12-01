@@ -14,6 +14,8 @@ export function timestampToMs(value: number): number {
   return value < 10_000_000_000 ? value * 1000 : value;
 }
 
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
 function validDate(value: number): Date | null {
   if (!Number.isFinite(value) || value <= 0) return null;
   const date = new Date(timestampToMs(value));
@@ -24,14 +26,15 @@ function validDate(value: number): Date | null {
 
 /**
  * A short human date: "Jul 12", gaining the year once it is not the current
- * one ("Jul 12, 2025"). Returns "—" for a missing/invalid timestamp, and
+ * one ("Jul 12, 2025"). Returns "Unknown date" for a missing/invalid timestamp, and
  * accepts seconds or milliseconds (see timestampToMs).
  */
 export function formatShortDate(value: number, now: number = Date.now()): string {
   const d = validDate(value);
-  if (!d) return '—';
+  if (!d) return 'Unknown date';
   const sameYear = d.getFullYear() === new Date(now).getFullYear();
-  return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', ...(sameYear ? {} : { year: 'numeric' }) });
+  const monthDay = `${MONTHS[d.getMonth()]} ${d.getDate()}`;
+  return sameYear ? monthDay : `${monthDay}, ${d.getFullYear()}`;
 }
 
 /** The 24-hour local time, "00:16". Empty for a missing/invalid timestamp. */

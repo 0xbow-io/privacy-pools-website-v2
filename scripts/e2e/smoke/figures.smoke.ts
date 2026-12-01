@@ -68,7 +68,7 @@ async function pass(phase: string) {
 
   await open(page, '/?panel=balances');
   await sleep(4000);
-  check(/My balances/.test(await s.text()), `${phase}: My balances opens`);
+  check(await page.getByTestId('private-balance-card').isVisible(), `${phase}: the private balance card is visible`);
   await s.guardStep(`${phase} / My balances`);
   await figures(`${phase} / My balances`, { needSome: false });
 
@@ -91,7 +91,7 @@ async function pass(phase: string) {
     check((await page.locator('[data-testid="pool-not-found"]').count()) === 0, `${where}: the pool page is found`);
     await s.guardStep(where);
     await figures(where, { needSome: true });
-    const all = page.getByText('All', { exact: true }).first();
+    const all = page.getByLabel('All transactions', { exact: true }).first();
     if (await all.isVisible().catch(() => false)) {
       await all.click().catch(() => {});
       await sleep(3000);

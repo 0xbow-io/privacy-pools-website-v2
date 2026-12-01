@@ -14,6 +14,7 @@
 // Run one: PROBE_URL=http://localhost:8081 bun scripts/e2e/smoke/<name>.smoke.ts
 // Run all: bun scripts/e2e/smoke/run-all.ts
 import type { Browser, BrowserContext, Page } from 'playwright';
+import { expect } from 'playwright/test';
 import { launchChrome } from '../../lib/chrome.mjs';
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 import { installShareNameGuard, type ShareNameGuard } from '../share-name-guard.ts';
@@ -290,8 +291,10 @@ export async function hubTab(page: Page, key: 'shield' | 'withdraw' | 'send' | '
   const target = page.getByTestId(`hub-tab-${key}`).filter({ visible: true }).first();
   if (!(await target.count())) return false;
   await target.click({ timeout: 30_000 }).catch(() => {});
-  return page.locator(`[data-testid="hub-page-${key}"]:not([aria-hidden="true"]):visible`).first()
-    .waitFor({ timeout: 30_000 }).then(() => true, () => false);
+  // An offscreen page still has a layout box. Check that the pager actually
+  // shows the selected form, including clipping by its scroll container.
+  const face = page.locator(`[data-testid="hub-page-${key}"]:not([aria-hidden="true"]):visible`).first();
+  return expect(face).toBeInViewport({ timeout: 30_000 }).then(() => true, () => false);
 }
 
 /**

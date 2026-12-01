@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { swapRouteKinds, txKey, withPublicSwapRows, withSwapRouteWithdrawals } from '../swap-route-evidence';
+import { swapRouteLabel, swapRouteKinds, txKey, withPublicSwapRows, withSwapRouteWithdrawals } from '../swap-route-evidence';
 import { rowLegs } from '../swap-rows';
 import { rowTypeLabel } from '../row-type-label';
 import type { Transaction } from '@/components/pools-provider';
@@ -24,6 +24,16 @@ test('route logs with a deposit in the tx are a swap; without one, a withdrawal'
   expect(kindsOf([log()], [dep()]).get(txKey(1, hash))).toBe('swap');
   expect(kindsOf([log()]).get(txKey(1, hash))).toBe('withdrawal');
   expect(kindsOf([log(), log()]).get(txKey(1, hash.toUpperCase()))).toBe('withdrawal');
+});
+
+test('a unique deposit by the chain’s LI.FI executor identifies the route on a reconstructed swap', () => {
+  const deposit = { ...dep(), depositAddress: '0xd9B2Da9C45b118e4e93A004FB1452bCDB6cC0E88' };
+  const kinds = kindsOf([log()], [deposit]);
+  const [swap] = withPublicSwapRows([spend, output], kinds);
+  expect(swap.swapOut).toBeDefined();
+  expect(swapRouteLabel({ ...swap, swapOut: swap.swapOut! }, kinds)).toBe('LI.FI');
+  expect(kindsOf([log()], [deposit, deposit]).size).toBe(0);
+  expect(kindsOf([log({ chainId: 56 })], [{ ...deposit, chainId: 56 }]).get(txKey(56, hash))).toBe('swap');
 });
 
 test('another caller, a batch of swaps, or another chain proves nothing', () => {

@@ -53,6 +53,7 @@ export type ReceiveAsRecord = RecordBase & {
   outputToken: string;
   /** The quoted payout, decimal smallest units. */
   quotedOutput: string;
+  receivedOutput?: string;
 };
 
 export type ShieldSwapRecord = RecordBase & {
@@ -98,7 +99,8 @@ function isRecord(raw: unknown): raw is SwapRecord {
         && (r.outcome === undefined || ['deposited', 'recovered', 'refunded', 'failed'].includes(r.outcome as string))
         && (r.destinationTxHash === undefined || isHash(r.destinationTxHash));
     case 'receive-as':
-      return isChain(r.outputChainId) && isAddress(r.outputToken) && isUint(r.quotedOutput);
+      return isChain(r.outputChainId) && isAddress(r.outputToken) && isUint(r.quotedOutput)
+        && (r.receivedOutput === undefined || isUint(r.receivedOutput));
     case 'send':
       return isChain(r.outputChainId) && isAddress(r.outputToken) && !('recipient' in r)
         && (r.outcome === undefined || ['deposited', 'recovered', 'refunded', 'failed'].includes(r.outcome as string))
@@ -143,6 +145,13 @@ const sameKey = (a: SwapRecord, sourceChainId: number, txHash: string) =>
 export function upsertSwapRecord(list: readonly SwapRecord[], record: SwapRecord): SwapRecord[] {
   const next = normalizeSwapRecord(record);
   if (!next) return [...list];
+  if (next.kind === 'receive-as' && next.receivedOutput === undefined) {
+    const previous = list.find(r => sameKey(r, next.sourceChainId, next.txHash));
+    if (previous?.kind === 'receive-as' && previous.receivedOutput !== undefined
+      && previous.outputChainId === next.outputChainId && previous.outputToken === next.outputToken) {
+      next.receivedOutput = previous.receivedOutput;
+    }
+  }
   const kept = list.filter((r) => !sameKey(r, next.sourceChainId, next.txHash));
   kept.push(next);
   return kept.length > MAX_SWAP_RECORDS ? kept.slice(kept.length - MAX_SWAP_RECORDS) : kept;

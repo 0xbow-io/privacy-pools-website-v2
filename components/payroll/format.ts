@@ -75,7 +75,7 @@ function tokenDecimals(symbol: string): number {
  */
 export function formatTokenValue(value: number, symbol: string, { abbreviate = false }: { abbreviate?: boolean } = {}): string {
   if (abbreviate && value >= 1_000_000) return `${(value / 1_000_000).toFixed(2)}M`;
-  if (abbreviate && value >= 1_000) return `${(value / 1_000).toFixed(2)}K`;
+  if (abbreviate && value >= 1_000) return `${(value / 1_000).toFixed(2)}k`;
   const digits = tokenDecimals(symbol);
   const threshold = Math.pow(10, -digits);
   if (value > 0 && value < threshold) return `<${threshold.toFixed(digits)}`;

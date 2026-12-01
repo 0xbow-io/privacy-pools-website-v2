@@ -1,6 +1,6 @@
 import { describe, expect, mock, test } from 'bun:test';
 import { FeeCommitmentExpired, RelayerRejected, type ExecuteWithdrawRelayerParams, type WithdrawalRelayerQuote } from '@privacy-pools-v2/sdk';
-import { RelayFeeIncreasedError, relayWithdrawalWithFreshQuote } from '@/services/relayed-withdrawal';
+import { isThrottledWithdrawalSubmission, RelayFeeIncreasedError, relayWithdrawalWithFreshQuote } from '@/services/relayed-withdrawal';
 import { sdkErrorText } from '@/services/sdk-error-amounts';
 import { FEE_COMMITMENT_EXPIRED_MESSAGE } from '@/services/fee-commitment';
 import { RELAYED_REVERT_MESSAGE, RelayedRevertError, STALE_ASP_ROOT_MESSAGE, StaleAspRootError } from '@/services/stale-asp-root';
@@ -307,4 +307,12 @@ describe('fee commitment display across all SDK error callers', () => {
       expect(sdkErrorText(error, { input: { symbol: 'BNB', decimals: 18 } })).toBe(message);
     });
   }
+});
+
+test('only the relay POST refusing a withdrawal with HTTP 429 permits a fresh review', () => {
+  const rejected = new RelayerRejected('HTTP 429: {"statusCode":429,"message":"ThrottlerException: Too Many Requests"}');
+  expect(isThrottledWithdrawalSubmission(rejected, 'submit')).toBe(true);
+  expect(isThrottledWithdrawalSubmission(rejected, 'confirm')).toBe(false);
+  expect(isThrottledWithdrawalSubmission(new Error(rejected.message), 'submit')).toBe(false);
+  expect(isThrottledWithdrawalSubmission(new RelayerRejected('HTTP 500: upstream HTTP 429'), 'submit')).toBe(false);
 });

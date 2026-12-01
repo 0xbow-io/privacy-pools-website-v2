@@ -12,10 +12,6 @@ import {
 import { addTorAccount } from '@/services/tor-groups';
 import { canonicalizeExportTokenIds } from '@/services/canonical-token-id';
 import { createChainLimiter, feedHasData, snapshotActivityFingerprint, snapshotScanComplete, sweepChains, waitForFeed, earliestScanOptions, type ChainStepResult } from '@/services/chain-sweep';
-
-// How long a sweep waits for a chain's held event snapshot before deferring that
-// chain to the feed grid (services/chain-sweep.ts waitForFeed).
-const SNAPSHOT_READY_WAIT_MS = 15_000;
 import {
   clearNoteSpendTimes,
   collectNoteSpendTimes,
@@ -24,15 +20,15 @@ import {
   recordNoteSpendTimes,
   serializeNoteSpendTimes,
 } from '@/services/note-spend-times';
-import { feedLabelDecisions, LABEL_DECISIONS_MAX_AGE_MS, readLabelDecisions, type LabelDecisions } from '@/services/label-decision-feed';
+import { feedLabelDecisions, type LabelDecisions } from '@/services/label-decision-feed';
 import { useToast } from '@/components/toast-provider';
 import { isRateLimitError } from '@/services/rpc-log-chunking';
 import { feedData, publicFeeds } from '@/services/public-feed-scheduler';
 import { feedEventSnapshot } from '@/services/snapshot-source';
 import { feedAssociationSet } from '@/services/public-asp-cache';
+import { useLabelDecisionsReady } from '@/hooks/use-label-decisions-ready';
 import { usePublicFeed } from '@/hooks/use-public-feed';
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { perfPhaseStart, perfPhaseEnd } from '@/services/perf-trace';
+import React, { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { staleBundleMessage } from '@/services/stale-bundle';
 import { withSessionInitTimeout } from '@/services/session-init-timeout';
 import { describeErrorFrames, describeRpcError } from '@/services/rpc-error-text';
@@ -63,9 +59,6 @@ import { useSessionChainId } from '@/hooks/use-session-chain-id';
 import { isAddress } from 'viem';
 import type { PoolSession, INoteManager, IKeystoreManager, AccountExport, Address, Hash, Hex } from '@/services/sdk-types';
 import type { RpcNullifierProof } from '@/services/balance-crosscheck';
-// Lazy-loaded to avoid pulling snarkjs/ffjavascript at page load
-const getPoolSessionService = () => import('@/services/sdk-runtime');
-const getSdkSetup = () => import('@/services/sdk-runtime');
 import apiClient from '@/services/api-client';
 import { accountKeyFingerprint, decodeAccountKey, encodeAccountKey, type AccountKeyIdentity } from '@/services/account-key';
 import { registerDebugSnapshot } from '@/services/debug-snapshots';
@@ -90,13 +83,18 @@ import { keysBelongTo, pickStatusIdentity, readStatusWithRetry } from '@/service
 import { LEGACY_CONFIG } from '@/config/env';
 import { resolveEntrypointChainConfigFor } from '@/services/entrypoint-resolution';
 import { NoteStatus } from '@/services/sdk-types';
-import { NATIVE_MOCK_ACTIVE } from '@/constants/native-mock';
-import { getNativeMockSession } from '@/services/native-mock-data';
 import { allowPaymentRequestWrites, purgePaymentRequestsOnSignOut } from '@/services/payment-request-signout';
 import { signedOutOwner } from '@/services/payment-request-signout-purge';
 import { noteManagerLimitedTo } from '@/services/batch-withdrawals';
 import { ARTIFACTS_BASE, artifactsBaseUrl } from '@/config/artifacts';
 import { assertDepositUnlock, assertUnlockFor, type UnlockPurpose } from '@/services/deposit-unlock-guard';
+
+// How long a sweep waits for a chain's held event snapshot before deferring that
+// chain to the feed grid (services/chain-sweep.ts waitForFeed).
+const SNAPSHOT_READY_WAIT_MS = 15_000;
+// Lazy-loaded to avoid pulling snarkjs/ffjavascript at page load
+const getPoolSessionService = () => import('@/services/sdk-runtime');
+const getSdkSetup = () => import('@/services/sdk-runtime');
 
 // Key derivation now uses the SDK's canonical HKDF scheme via
 // services/sdk-setup (buildSecretDerivationPayload +
@@ -828,6 +826,7 @@ interface SdkContextValue {
   syncChainsLeft: number;
   /** "identity:chainId" keys whose note discovery SUCCEEDED this session, identity lower-cased. */
   syncedHoldings: ReadonlySet<string>;
+  firstHoldingsSweepFinished: boolean;
   /** Association-set leaves (normalized label hashes) for the active pool. A
    *  note is only spendable once its label leaf is published, so this gates the
    *  home balance the same way the withdraw flow does. */
@@ -1054,15 +1053,18 @@ export function SdkProvider({ children }: { children: React.ReactNode }) {
   const smartWalletProbeRef = useRef<{ key: string; smart: boolean } | null>(null);
   // A Base refusal is a fact about THAT connection: another wallet on the same
   // address starts clean.
-  useEffect(() => {
-    setBaseAppRefused((prev) => (prev.size ? new Set() : prev));
-  }, [address, activeConnector]);
+  const [refusalScope, setRefusalScope] = useState({ address, connector: activeConnector });
+  if (refusalScope.address !== address || refusalScope.connector !== activeConnector) {
+    setRefusalScope({ address, connector: activeConnector });
+    if (baseAppRefused.size) setBaseAppRefused(new Set());
+  }
   // DEV-427: addresses whose v4 sign-in the Coinbase app already failed (or the
   // user cancelled) this session; their next tap asks with v3 instead.
   const coinbaseV4FailedRef = useRef<Set<string>>(new Set());
   // The v3 signature from the previous tap, waiting for its determinism proof
   // (the next tap's signature). Keyed by address.
   const coinbaseProofPendingRef = useRef<Map<string, `0x${string}`>>(new Map());
+  const [smartWalletProbeFailedKey, setSmartWalletProbeFailedKey] = useState<string | null>(null);
   useEffect(() => { smartWalletProbeRef.current = smartWalletProbe; }, [smartWalletProbe]);
   useEffect(() => {
     if (!passkeyFeatureOn || !smartWalletKey || !address || !chainPublicClient) return;
@@ -1090,7 +1092,6 @@ export function SdkProvider({ children }: { children: React.ReactNode }) {
   // DEV-522: the auto sign-in after connect must not start a wallet signature
   // before this probe has answered, or a smart wallet gets the signature path
   // (and a WebAuthn call with no user activation) instead of the dialog.
-  const [smartWalletProbeFailedKey, setSmartWalletProbeFailedKey] = useState<string | null>(null);
   const smartWalletProbeSettled = !passkeyFeatureOn || !smartWalletKey || !chainPublicClient
     || smartWalletProbe?.key === smartWalletKey || smartWalletProbeFailedKey === smartWalletKey;
 
@@ -1104,6 +1105,7 @@ export function SdkProvider({ children }: { children: React.ReactNode }) {
   // saves chain A's export into chain B's bucket, overwriting B-only notes.
   // Everything that persists FROM the live session must key on this instead.
   const [sessionTarget, setSessionTarget] = useState<{ address: string; chainId: number } | null>(null);
+  const [sweptManager, setSweptManager] = useState(() => new WeakSet<INoteManager>());
   const [noteManager, setNoteManager] = useState<INoteManager | null>(null);
   const [keystoreManager, setKeystoreManager] = useState<IKeystoreManager | null>(null);
   const [isInitialized, setIsInitialized] = useState(false);
@@ -1131,7 +1133,7 @@ export function SdkProvider({ children }: { children: React.ReactNode }) {
       next.delete(commitment);
       return next;
     });
-  }, []);
+  }, [setUnconfirmedExitCommitments]);
 
   // Track current params to detect changes and avoid stale closures
   const sessionKeyRef = useRef<string>('');
@@ -1208,7 +1210,7 @@ export function SdkProvider({ children }: { children: React.ReactNode }) {
     // it claims nothing, so the exit list behaves exactly as it did before.
     setUnconfirmedExitCommitments(new Set<string>());
     setIsInitialized(false);
-  }, [effectiveAddress, setIsInitializing, setIsSyncing, setIsSyncingAll]);
+  }, [effectiveAddress, setIsInitializing, setIsSyncing, setIsSyncingAll, setSyncChainsLeft, setKeysReady, setKeystoreManager, setKeystoreIdentityStatus, setPoolSession, setSessionTarget, setNoteManager, setUnconfirmedExitCommitments, setIsInitialized]);
 
   useEffect(() => {
     // Passkey is the unlock for a smart-contract wallet and for nothing else
@@ -1256,15 +1258,7 @@ export function SdkProvider({ children }: { children: React.ReactNode }) {
   // Read with the age bound on every render, success or error: a paused
   // scheduler must not keep an old snapshot spendable. The timer re-renders at
   // the moment the current snapshot ages out, so nothing waits on the next tick.
-  const [, setDecisionExpiryTick] = useState(0);
-  const blockedLabelsRead = readLabelDecisions(blockedLabelsFeed, Date.now());
-  const blockedLabelsFresh = blockedLabelsRead.ok;
-  const blockedLabelsExpiresInMs = blockedLabelsRead.ok ? LABEL_DECISIONS_MAX_AGE_MS - blockedLabelsRead.ageMs : null;
-  useEffect(() => {
-    if (blockedLabelsExpiresInMs === null) return;
-    const timer = setTimeout(() => setDecisionExpiryTick((n) => n + 1), Math.max(0, blockedLabelsExpiresInMs) + 50);
-    return () => clearTimeout(timer);
-  }, [blockedLabelsExpiresInMs === null, blockedLabelsFeed]); // eslint-disable-line react-hooks/exhaustive-deps
+  const blockedLabelsFresh = useLabelDecisionsReady(blockedLabelsFeed);
   const blockedLabelsReady = blockedLabelsFresh;
   // Note promotion writes statuses, so it keeps demanding a successful answer
   // this tick rather than a cached one (see the effect below).
@@ -2177,7 +2171,7 @@ export function SdkProvider({ children }: { children: React.ReactNode }) {
       if (keyInitPromiseRef.current === keyPromise) keyInitPromiseRef.current = null;
     });
     return keyPromise;
-  }, [effectiveAddress, keyIdentity, chainId, keysReady, keystoreManager, signTypedDataAsync, reconnectAsync, wagmiConfig, log, chainPublicClient, setPasskeyActive, setSmartWalletProbe, setRefusedSigners, setProvenAddress]);
+  }, [effectiveAddress, keyIdentity, chainId, keysReady, keystoreManager, signTypedDataAsync, reconnectAsync, wagmiConfig, log, chainPublicClient, setPasskeyActive, setSmartWalletProbe, setRefusedSigners, setProvenAddress, setError, setPasskeyTapRequests, setKeystoreManager, setKeystoreIdentityStatus, setKeysReady, setBaseAppRefused]);
 
   const initializeKeys = useCallback(async () => {
     await deriveKeystoreManager();
@@ -2456,9 +2450,9 @@ export function SdkProvider({ children }: { children: React.ReactNode }) {
               const { createNoteComputationService } = await getSdkSetup();
               const noteComp = await createNoteComputationService();
               const nullifyingKey = currentKeystoreManager.getPrivateNullifyingKey();
-              const allNotes = (nm as unknown as { getNotes: () => Array<{
+              const allNotes = (nm as unknown as { getNotes: () => {
                 commitment: Hash; value: string; tokenId?: string; status: unknown;
-              }> }).getNotes();
+              }[] }).getNotes();
               const active = allNotes.filter((n) => String(n.status).toUpperCase() === 'ACTIVE');
               // The same question asked in the other direction. `active` above
               // looks for notes the balance counts that the chain says are gone;
@@ -2616,14 +2610,6 @@ export function SdkProvider({ children }: { children: React.ReactNode }) {
               chainId: currentChainId, markedSpent, markedExited,
             }),
           );
-          try {
-            console.log(
-              `[perf] · balance-crosscheck chain ${currentChainId}: ${spentByChain.checked} counted,`
-              + ` ${spentByChain.provenSpent} finalized terminal (${markedSpent} spent, ${markedExited} exited),`
-              + ` ${spentByChain.unobserved} not yet seen on-chain,`
-              + ` ${spentByChain.indeterminate} indeterminate`,
-            );
-          } catch { /* diagnostics must never break session init */ }
         }
         if (healed > 0 || removed > 0 || markedSpent > 0 || markedExited > 0) {
           const exportState = (nm as unknown as { exportState: () => unknown }).exportState();
@@ -2695,7 +2681,7 @@ export function SdkProvider({ children }: { children: React.ReactNode }) {
       log('error', 'SDK', `Session init failed: ${describeRpcError(err)}`);
       throw err;
     }
-  }, [chainPublicClient, log, poolSession]);
+  }, [chainPublicClient, log, poolSession, refreshNotes, setSyncedHoldings, setUnconfirmedExitCommitments, setError, setIsInitialized, setNoteManager, setPoolSession, setSessionTarget]);
 
   const ensureInitialized = useCallback(async (opts?: PasskeyInitOptions): Promise<PoolSession> => {
     if (!effectiveAddress) {
@@ -2772,6 +2758,8 @@ export function SdkProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (!effectiveAddress || !isSupportedEvmChainId(chainId)) {
+      // Tear down managers when the external wallet identity becomes unavailable.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setPoolSession(null);
       setSessionTarget(null);
       setNoteManager(null);
@@ -2796,6 +2784,8 @@ export function SdkProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (!effectiveAddress) {
+      // Revoke key readiness and the session key together on wallet disconnect.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setKeysReady(false);
       setKeystoreManager(null);
       setKeystoreIdentityStatus('unknown');
@@ -2814,16 +2804,16 @@ export function SdkProvider({ children }: { children: React.ReactNode }) {
   // caching it by `address:chain` alone would let a later spend prove against
   // stale note state (codex). So capture the exact identities we started from
   // and refuse to cache or return anything built against a superseded world.
-  const siblingWorld = () => ({
+  const siblingWorld = useCallback(() => ({
     params: batchSessionParamsRef.current,
     managers: committedSessionRef.current,
     epoch: deriveEpochRef.current,
-  });
-  const siblingWorldUnchanged = (started: ReturnType<typeof siblingWorld>) => (
+  }), []);
+  const siblingWorldUnchanged = useCallback((started: ReturnType<typeof siblingWorld>) => (
     batchSessionParamsRef.current === started.params &&
     committedSessionRef.current === started.managers &&
     deriveEpochRef.current === started.epoch
-  );
+  ), []);
 
   const exportAccount = useCallback(async (
     sessionOverride?: PoolSession | null,
@@ -2865,7 +2855,7 @@ export function SdkProvider({ children }: { children: React.ReactNode }) {
       })),
     });
     return data;
-  }, [poolSession, sessionTarget, effectiveAddress, chainId, log, refreshNotes]);
+  }, [poolSession, sessionTarget, effectiveAddress, chainId, log, refreshNotes, siblingWorld, siblingWorldUnchanged]);
 
   const importAccount = useCallback(
     async (data: AccountExport) => {
@@ -3140,7 +3130,7 @@ export function SdkProvider({ children }: { children: React.ReactNode }) {
       ...(reshieldDestination ? { reshieldDestination } : {}),
     })) as unknown as PoolSession;
     return siblingWorldUnchanged(started) ? session : null;
-  }, [effectiveAddress, log]);
+  }, [effectiveAddress, log, siblingWorld, siblingWorldUnchanged]);
 
   const discoverNotes = useCallback(async (opts?: { fromBlock?: string; quiet?: boolean }) => {
     if (!noteManager || !effectiveAddress || !poolSession) return null;
@@ -3149,7 +3139,7 @@ export function SdkProvider({ children }: { children: React.ReactNode }) {
     if (opts?.quiet) backgroundDiscoveryRef.current += 1;
     else setIsSyncing(true);
     const nm = noteManager as unknown as {
-      getNotes: () => Array<{ commitment: string; status: string; txHash?: string; label?: string; tokenId?: string }>;
+      getNotes: () => { commitment: string; status: string; txHash?: string; label?: string; tokenId?: string }[];
       getSyncCursor?: () => string;
     };
     const beforeNotes = nm.getNotes();
@@ -3171,17 +3161,9 @@ export function SdkProvider({ children }: { children: React.ReactNode }) {
       // event-snapshot hasn't indexed yet are still detected and notes are
       // marked SPENT. Without it, discovery is incremental from the stored
       // cursor.
-      // Timed because this is the step users experience as "my balance is slow":
-      // it is a full SDK discovery pass (chain getLogs + per-note work), and a
-      // fromBlock turns it into a whole-history re-scan.
-      perfPhaseStart(opts?.fromBlock ? 'discovery:notes(full-rescan)' : 'discovery:notes(incremental)');
       const discovered = await (poolSession as unknown as {
-        discoverNotes: (params?: { fromBlock?: string }) => Promise<Array<{ commitment: string; txHash?: string }>>;
+        discoverNotes: (params?: { fromBlock?: string }) => Promise<{ commitment: string; txHash?: string }[]>;
       }).discoverNotes(opts?.fromBlock ? { fromBlock: opts.fromBlock } : undefined);
-      perfPhaseEnd(
-        opts?.fromBlock ? 'discovery:notes(full-rescan)' : 'discovery:notes(incremental)',
-        `${Array.isArray(discovered) ? discovered.length : 0} discovered`,
-      );
 
       // Discovery may finish after another wallet or chain committed a manager.
       if (committedSessionRef.current?.noteManager !== noteManager) return null;
@@ -3248,7 +3230,7 @@ export function SdkProvider({ children }: { children: React.ReactNode }) {
         exited: 0,
       };
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
+
       // Frames only: Error.stack starts with the whole multi-line message, so
       // logging the stack logs the endpoint and the request body with it.
       log('error', 'SDK', `Note discovery failed: ${describeRpcError(err)}`, { frames: describeErrorFrames(err) });
@@ -3395,7 +3377,7 @@ export function SdkProvider({ children }: { children: React.ReactNode }) {
     const flight = limitSiblingDiscoveryRef.current(run);
     flights.set(cid, flight);
     try { return await flight; } finally { if (flights.get(cid) === flight) flights.delete(cid); }
-  }, [effectiveAddress, buildSessionForChain, exportAccount, log]);
+  }, [effectiveAddress, buildSessionForChain, exportAccount, log, siblingWorldUnchanged]);
 
   /**
    * Discovery across EVERY EVM chain this build serves, not just the active one.
@@ -3495,13 +3477,17 @@ export function SdkProvider({ children }: { children: React.ReactNode }) {
         if (others.length > 0) refreshNotes();
         return primary;
       } finally {
-        if (siblingWorldUnchanged(started)) { setIsSyncingAll(false); setSyncChainsLeft(0); }
+        if (siblingWorldUnchanged(started)) {
+          setSweptManager(previous => previous.has(owner.noteManager) ? previous : new WeakSet([owner.noteManager]));
+          setIsSyncingAll(false);
+          setSyncChainsLeft(0);
+        }
       }
     };
     const flight = sweep();
     flights.set(owner, flight);
     try { return await flight; } finally { if (flights.get(owner) === flight) flights.delete(owner); }
-  }, [syncFromSnapshot, effectiveAddress, chainId, noteManager, discoverSiblingChain, refreshNotes]);
+  }, [syncFromSnapshot, effectiveAddress, chainId, noteManager, discoverSiblingChain, refreshNotes, siblingWorld, siblingWorldUnchanged]);
 
   // ---------------------------------------------------------------------------
   // Auto-run note discovery on first session ready (once per session)
@@ -3691,8 +3677,11 @@ export function SdkProvider({ children }: { children: React.ReactNode }) {
       })();
     };
     const unsubscribes = chains.map((cid) => publicFeeds.subscribe(feedEventSnapshot(cid), () => onFeed(cid)));
+    // subscribe only reports future changes. A snapshot can already be held when
+    // this session installs its listener, including after a deferred first sweep.
+    for (const cid of chains) onFeed(cid);
     return () => { active = false; for (const u of unsubscribes) u(); };
-  }, [poolSession, noteManager, effectiveAddress, chainId, syncFromSnapshot, discoverSiblingChain, refreshNotes]);
+  }, [poolSession, noteManager, effectiveAddress, chainId, syncFromSnapshot, discoverSiblingChain, refreshNotes, siblingWorld, siblingWorldUnchanged]);
 
   useEffect(() => {
     // Stored exports feed the balance before a session exists. Apply the same
@@ -3813,7 +3802,7 @@ export function SdkProvider({ children }: { children: React.ReactNode }) {
       }
     })().catch((err) => {
       if (cancelled) return;
-      const message = err instanceof Error ? err.message : String(err);
+
       log('error', 'SDK', `Failed to sync note activation from ASP leaves: ${describeRpcError(err)}`);
     });
 
@@ -3892,7 +3881,7 @@ export function SdkProvider({ children }: { children: React.ReactNode }) {
     if (onlyInputs) return session;
     batchSessionRef.current = { key: params.key, session };
     return session;
-  }, []);
+  }, [siblingWorld, siblingWorldUnchanged]);
 
   // Build (and cache) a session for the DISCLOSED transfer ("Hide my address"
   // off), whose only difference is that it advertises no relayers.
@@ -3937,7 +3926,7 @@ export function SdkProvider({ children }: { children: React.ReactNode }) {
     if (!siblingWorldUnchanged(started)) return null;
     selfSubmitSessionRef.current = { key: params.key, session };
     return session;
-  }, []);
+  }, [siblingWorld, siblingWorldUnchanged]);
 
   /**
    * A session for a pool on ANOTHER chain, with the connected wallet's chain
@@ -4081,7 +4070,7 @@ export function SdkProvider({ children }: { children: React.ReactNode }) {
         reject(err);
       }
     });
-  }, [walletActive]);
+  }, [setImportedIdentity]);
 
   useEffect(() => {
     const pending = keySignInResolverRef.current;
@@ -4229,7 +4218,7 @@ export function SdkProvider({ children }: { children: React.ReactNode }) {
     provenSigsRef.current = null;
     setProvenAddress(null);
     // Session/keys teardown happens via the identity-keyed reset effects.
-  }, [setProvenAddress]);
+  }, [setProvenAddress, setImportedIdentity]);
 
 
 
@@ -4244,8 +4233,7 @@ export function SdkProvider({ children }: { children: React.ReactNode }) {
   // Field tracing for the balances-landing bug: session readiness flips.
   useEffect(() => {
     console.log('[PP-SESSION]', JSON.stringify({ keysReady, identityMode, sessionAddress: effectiveAddress ?? null, chainId }));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [keysReady, identityMode]);
+  }, [keysReady, identityMode, effectiveAddress, chainId]);
 
   // Relays are tagged with the account they were made under (pending-relays-store).
   useEffect(() => {
@@ -4285,7 +4273,7 @@ export function SdkProvider({ children }: { children: React.ReactNode }) {
     // unlock would strand the funds. The registry must be current to answer.
     if (status === 'unknown') throw new RegistrySyncingError();
     assertDepositUnlock(status);
-  }, [chainId]);
+  }, [chainId, setKeystoreIdentityStatus]);
 
 
   // DEV-439: the keys are ready at unlock, the session is committed seconds
@@ -4295,10 +4283,12 @@ export function SdkProvider({ children }: { children: React.ReactNode }) {
   // Only keys derived FOR this address: on a wallet switch the address changes
   // at once while the old keys are cleared a render later, and that render
   // must not pair the new address with the old account's keys.
-  derivedIdentityRef.current = {
-    keystoreManager: keysReady && keysBelongTo(keystoreTargetRef.current, effectiveAddress) ? keystoreManager : null,
-    address: effectiveAddress,
-  };
+  useLayoutEffect(() => {
+    derivedIdentityRef.current = {
+      keystoreManager: keysReady && keysBelongTo(keystoreTargetRef.current, effectiveAddress) ? keystoreManager : null,
+      address: effectiveAddress,
+    };
+  });
 
   // Our own registration lands on-chain minutes before the bulk registry
   // serves it back. A flow that saw a registration receipt CONFIRMED
@@ -4393,6 +4383,7 @@ export function SdkProvider({ children }: { children: React.ReactNode }) {
     isSyncing: isSyncing || isSyncingAll,
     syncChainsLeft,
     syncedHoldings,
+    firstHoldingsSweepFinished: !!noteManager && sweptManager.has(noteManager),
     associationSetLeaves,
     blockedLabelHashes: blockedLabelsReady ? blockedLabelHashes : undefined,
     blockedLabelsError: blockedLabelsError ? String(blockedLabelsError) : null,
@@ -4464,15 +4455,6 @@ export function SdkProvider({ children }: { children: React.ReactNode }) {
 
 export function useSdkContext(): SdkContextValue {
   const ctx = useContext(SdkContext);
-  if (!ctx) {
-    throw new Error('useSdkContext must be used within <SdkProvider>');
-  }
-  // Native mock mode: consumers see the mock account as signed in. The
-  // provider's own state stays signed out, so nothing initializes or syncs.
-  // NATIVE_MOCK_ACTIVE is a build constant, so the hook order never changes.
-  if (NATIVE_MOCK_ACTIVE) {
-    // eslint-disable-next-line react-hooks/rules-of-hooks
-    return useMemo(() => ({ ...ctx, ...getNativeMockSession() }), [ctx]);
-  }
+  if (!ctx) throw new Error('useSdkContext must be used within <SdkProvider>');
   return ctx;
 }

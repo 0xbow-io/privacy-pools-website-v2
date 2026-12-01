@@ -67,7 +67,7 @@ export const ASP_PACE_MS = 150;
 export const ASP_MAX_PENDING = 128;
 
 /**
- * A FIFO pacer: each caller is released at least `paceMs` after the previous
+ * A paced queue: each caller is released at least `paceMs` after the previous
  * ACTUAL release, and its send runs inside that slot. Bounded and abortable.
  */
 export function createAspPacer(opts: {
@@ -82,10 +82,11 @@ export function createAspPacer(opts: {
   const paceMs = opts.paceMs ?? ASP_PACE_MS;
   const setTimer = opts.setTimeout ?? ((fn, ms) => setTimeout(fn, ms));
   const clearTimer = opts.clearTimeout ?? ((h) => clearTimeout(h as ReturnType<typeof setTimeout>));
-  type Waiter = { release: () => void; reject: (error: unknown) => void; cleanup: () => void };
+  type Waiter = { priority: 'ordinary' | 'history' | 'basis'; release: () => void; reject: (error: unknown) => void; cleanup: () => void };
   const queue: Waiter[] = [];
   let timer: unknown;
   let lastReleased = -Infinity;
+  let lastWasPriority = false;
   const cancelTimer = () => {
     if (timer !== undefined) clearTimer(timer);
     timer = undefined;
@@ -98,7 +99,12 @@ export function createAspPacer(opts: {
       timer = setTimer(drain, delay);
       return;
     }
-    const next = queue.shift()!;
+    // Interleave scheduled accounting inputs with normal traffic. Deposit and pool events unlock
+    // note matching for every share, so serve them before additional history pages.
+    let preferred = lastWasPriority ? -1 : queue.findIndex(waiter => waiter.priority === 'basis');
+    if (preferred < 0) preferred = queue.findIndex(waiter => (waiter.priority !== 'ordinary') !== lastWasPriority);
+    const [next] = queue.splice(Math.max(0, preferred), 1);
+    lastWasPriority = next.priority !== 'ordinary';
     next.cleanup();
     lastReleased = now();
     next.release();
@@ -112,7 +118,7 @@ export function createAspPacer(opts: {
       waiter.reject(error);
     }
   };
-  function run<T>(send: () => T | Promise<T>, signal?: AbortSignal | null): Promise<T> {
+  function run<T>(send: () => T | Promise<T>, signal?: AbortSignal | null, priority: Waiter['priority'] = 'ordinary'): Promise<T> {
     if (signal?.aborted) return Promise.reject(abortReason(signal));
     if (queue.length >= (opts.maxPending ?? ASP_MAX_PENDING)) {
       return Promise.reject(new Error('ASP request queue is full; waiting for the next feed tick'));
@@ -127,6 +133,7 @@ export function createAspPacer(opts: {
         if (!queue.length) cancelTimer();
       };
       const waiter: Waiter = {
+        priority,
         release: () => { try { resolve(send()); } catch (error) { reject(error); } },
         reject,
         cleanup: () => signal?.removeEventListener('abort', abort),
@@ -142,7 +149,7 @@ export function createAspPacer(opts: {
     run,
     wait: (signal?: AbortSignal | null) => run(() => undefined, signal),
     cancelPending,
-    reset: () => { cancelPending(); lastReleased = -Infinity; },
+    reset: () => { cancelPending(); lastReleased = -Infinity; lastWasPriority = false; },
   };
 }
 

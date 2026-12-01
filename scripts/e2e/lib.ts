@@ -1,14 +1,15 @@
 // @ts-nocheck - drives a real browser with real playwright types; playwright is a
 // repo also declares a limited fallback stub for offline tooling
-// (see scripts/visual/playwright-fallback.d.ts).
+// (see scripts/e2e/playwright-fallback.d.ts).
 // Shared plumbing for the on-chain Sepolia e2e runs.
 //
 // No MetaMask and no browser extension: the account is announced to the page as
-// an EIP-6963 provider (scripts/visual/evm-wallet.ts), so wagmi discovers and
+// an EIP-6963 provider (scripts/e2e/evm-wallet.ts), so wagmi discovers and
 // auto-connects it, and every signature and broadcast happens node-side with
 // viem. That makes a run frictionless: no wallet popups to drive, nothing to
 // click except the app's own UI.
 import { type Browser, type Page } from 'playwright';
+import { relayerRateLimitedMessage } from '../../services/transfer-outcome';
 import { launchChrome } from '../lib/chrome.mjs';
 import type { CapturedRequest } from './network-privacy';
 import { startNetworkCapture } from './network-capture';
@@ -17,7 +18,7 @@ import { createPublicClient, decodeFunctionData, formatEther, http, parseEther }
 import { ENTRYPOINT_DEPOSIT_ABI } from '@privacy-pools-v2/sdk';
 import { sepolia } from 'viem/chains';
 import { mnemonicToAccount, privateKeyToAccount, type PrivateKeyAccount } from 'viem/accounts';
-import { installEvmWallet } from '../visual/evm-wallet';
+import { installEvmWallet } from './evm-wallet';
 import { waitForApproval } from './approval-wait';
 import { FIXTURE_NOTE_ETH, PAYMENT_FEE_RESERVE_ETH } from './funding';
 import { installUnlockGateHandler, unlockIfPrompted } from './unlock-gate';
@@ -237,26 +238,11 @@ export async function registerKeystoreIfPrompted(page: Page, timeoutMs = 180_000
       continue;
     }
     if (!seen) { seen = true; console.log('  keystore registration: gate is up, accepting'); }
-    // "Registering…" replaces the label while the wallet transaction is in
-    // flight, so a press during that window would be a no-op on a disabled
-    // control. Only reach for the actionable label.
-    //
-    // "Register for free" is the same button on a wallet that cannot pay gas:
-    // the modal's gasless probe (hooks/use-gasless-registration.ts) relabels it
-    // when the relayer will register the wallet instead. It only appears on a
-    // cold-start-capable chain, so it never fires on the Sepolia CI path — but
-    // a staging run would otherwise sit on an unpressed gate.
-    const pressed = await page.evaluate(() => {
-      const labels = ['Register and continue', 'Register and pay', 'Register for free', 'Register'];
-      for (const want of labels) {
-        const leaf = Array.from(document.querySelectorAll('*')).find(
-          (el) => el.textContent?.trim() === want && el.children.length === 0,
-        ) as HTMLElement | undefined;
-        if (leaf) { ((leaf.closest('button,[role="button"]') as HTMLElement) ?? leaf.parentElement ?? leaf).click(); return want; }
-      }
-      return null;
-    });
-    if (pressed) console.log(`  keystore registration: pressed "${pressed}"`);
+    // The chain status card also has a Register button underneath the dialog.
+    const primary = page.getByTestId('keystore-register-primary').filter({ visible: true });
+    if (await primary.isVisible() && await primary.isEnabled()) {
+      await primary.click();
+    }
     await sleep(3000);
   }
   console.log('  keystore registration: STILL on screen when the wait ran out');
@@ -572,6 +558,21 @@ export async function submit(page: Page, labels: string[]): Promise<string | nul
   return used;
 }
 
+/** Only the settled transfer branch owns this marker. Pending and unknown receipts also contain amounts. */
+export async function waitForSettledTransfer(page: Page): Promise<boolean> {
+  const success = page.getByTestId('transfer-settled').filter({ visible: true });
+  const failure = page.getByText(/^(?:Transfer outcome unknown|Transfer failed|Funds already spent)$|transaction reverted|too small to cover|would not submit/i).filter({ visible: true });
+  try {
+    await success.or(failure).first().waitFor({ timeout: 900_000 });
+  } catch (error) {
+    if (error instanceof Error && error.name === 'TimeoutError') return false;
+    throw error;
+  }
+  const confirmed = await success.isVisible();
+  if (confirmed) await shareNameStep(page, 'settled transfer receipt');
+  return confirmed;
+}
+
 /** Wait until the page text matches, returning the matching text or null. */
 export async function waitForText(page: Page, re: RegExp, timeoutMs: number): Promise<string | null> {
   const deadline = Date.now() + timeoutMs;
@@ -589,11 +590,10 @@ export async function waitForText(page: Page, re: RegExp, timeoutMs: number): Pr
 /** Unlock through balances without creating an extra deposit. */
 export async function forceUnlock(page: Page): Promise<boolean> {
   const url = new URL(page.url());
-  if (url.pathname !== '/') await page.goto(`${BASE}/?panel=balances`, { waitUntil: 'domcontentloaded' });
-  else if (url.searchParams.get('panel') !== 'balances') await page.getByTestId('home-door-mine').click();
+  if (url.pathname !== '/') await page.goto(`${BASE}/`, { waitUntil: 'domcontentloaded' });
   await page.getByTestId('my-privacy-pools-card').waitFor();
   if (await unlockIfPrompted(page)) return true;
-  const sync = page.getByRole('button', { name: 'Sync balances', exact: true }).filter({ visible: true }).first();
+  const sync = page.getByTestId('private-balance-card').getByRole('button', { name: 'Sign in to sync', exact: true }).filter({ visible: true }).first();
   if (await sync.isVisible()) {
     await sync.click();
     await sleep(1000);
@@ -762,7 +762,7 @@ export async function openTransactionDetail(page: Page, hash: string) {
   await page.goto(`${BASE}/chains/sepolia/eth`, { waitUntil: 'domcontentloaded' });
   await sleep(9000);
   await unlockIfPrompted(page);
-  const sync = page.getByRole('button', { name: 'Sync full activity', exact: true });
+  const sync = page.getByRole('button', { name: 'Sign in to sync', exact: true });
   if (await sync.isVisible()) {
     await sync.click();
     await unlockIfPrompted(page);
@@ -826,24 +826,30 @@ export async function ensurePaymentFunding(page: Page, logs: string[], address: 
 
 /** Follow the payment's terminal UI; never retry an unknown broadcast outcome. */
 export async function payPrivateRequest(page: Page, logs: string[]) {
+  const refusal = page.getByRole('alert').getByText(relayerRateLimitedMessage('payment'), { exact: true }).first();
   for (let attempt = 0; attempt < 3; attempt++) {
     const from = logs.length;
     if (!(await clickButton(page, 'Pay via Private Transfer'))) throw new Error('Private payment is not actionable');
     const deadline = Date.now() + 420_000;
-    let stale = false;
+    let retry: 'stale' | 'throttled' | undefined;
     while (Date.now() < deadline) {
       await unlockIfPrompted(page);
       const text = await bodyText(page);
       const current = logs.slice(from).join('\n');
-      if (/Transfer Successful|Payment sent|sent via relay/i.test(text)) return;
+      if (/Payment sent|sent via relay/i.test(text)) return;
       if (/outcome unknown|transaction reverted|Payment cannot be funded|Insufficient value for transact|Relayer quote failed to fetch/i.test(text + current)) {
         throw new Error('Private payment failed; inspect the payment log and screenshot');
       }
-      if (/ASP leaves root mismatch|ASP unavailable/i.test(text + current)) { stale = true; break; }
+      if (await refusal.isVisible()) { retry = 'throttled'; break; }
+      if (/ASP leaves root mismatch|ASP unavailable/i.test(text + current)) { retry = 'stale'; break; }
       await sleep(2000);
     }
-    if (!stale) throw new Error('Private payment did not reach a terminal state within 7 minutes');
-    if (attempt < 2) await sleep(45_000);
+    if (!retry) throw new Error('Private payment did not reach a terminal state within 7 minutes');
+    if (retry === 'throttled') {
+      if (attempt === 2) throw new Error('The relayer continued to refuse private payment after three attempts');
+      await sleep(60_000);
+      if (!(await refusal.isVisible())) throw new Error('Private payment refusal changed during cooldown');
+    } else if (attempt < 2) await sleep(45_000);
   }
   throw new Error('ASP snapshot remained stale across three payment attempts');
 }

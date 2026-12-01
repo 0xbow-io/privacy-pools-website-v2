@@ -277,6 +277,7 @@ export function useNoteImport() {
   // DEV-482: how the confirmed relayed claim split the payment (fee, public
   // payout to the wallet as gas money, change that stays shielded); null if none.
   const [claimSplit, setClaimSplit] = useState<{ feeWei: bigint; payoutWei: bigint; changeWei: bigint } | null>(null);
+  const [quotedClaimSplit, setQuotedClaimSplit] = useState<typeof claimSplit>(null);
   // Set when the last claim was refused because the link is not approved yet,
   // so the surface can show the waiting state instead of a retry hint.
   const [approvalBlock, setApprovalBlock] = useState<BlockedLinkApproval | null>(null);
@@ -299,6 +300,7 @@ export function useNoteImport() {
     // received none — only that run's own confirmed quote may set this again.
     setClaimGasTopUpWei(null);
     setClaimSplit(null);
+    setQuotedClaimSplit(null);
     setRegisterOffer(null);
     setRegisterState({ status: 'idle' });
     // Deliberately NOT clearing hasUnanchoredLocalNote — the local note is
@@ -825,6 +827,7 @@ export function useNoteImport() {
     // applied to a claim that received none.
     setClaimGasTopUpWei(null);
     setClaimSplit(null);
+    setQuotedClaimSplit(null);
     setRegisterOffer(null);
     try {
       // Before the network switch and everything after it: a link whose deposit
@@ -1090,6 +1093,7 @@ export function useNoteImport() {
         if (extraGas && (claimTopUpWei === null || claimTopUpWei <= 0n)) {
           throw new Error('The relayer quote did not include the gas it was asked for. Nothing was sent, and your funds stay saved on this device. Retry in a moment.');
         }
+        if (live()) setQuotedClaimSplit({ feeWei: BigInt(quote.feeAmount), payoutWei: plan.payoutWei, changeWei: plan.changeWei });
         const claimParams = {
           inputCommitments,
           amount: `0x${plan.payoutWei.toString(16)}` as Hex,
@@ -1361,6 +1365,10 @@ export function useNoteImport() {
           }
         }
 
+        // Only combine amounts denominated in the same asset. Older links can contain different assets.
+        const singleAsset = healedNotes.every(n => n.tokenId.toLowerCase() === healedNotes[0].tokenId.toLowerCase());
+        let feeTotal = 0n;
+        let shieldedTotal = 0n;
         const transferQuotes = relayerTransferQuotes(chainId);
         const recipientDeps = await loadTransferRecipientDeps(chainId, sessionAddress ?? undefined);
         // Anchor each note as its own self-transfer so it emits a discoverable
@@ -1387,6 +1395,11 @@ export function useNoteImport() {
           const anchoredNet = noteValue - anchorFee;
           if (anchoredNet <= 0n) {
             throw new Error('The network fee currently exceeds this amount, so it cannot be added right now. It stays saved on this device. Retry later.');
+          }
+          feeTotal += anchorFee;
+          shieldedTotal += anchoredNet;
+          if (singleAsset && live() && i === healedNotes.length - 1) {
+            setQuotedClaimSplit({ feeWei: feeTotal, payoutWei: 0n, changeWei: shieldedTotal });
           }
           const outputPlan = planTransferOutputs({
             inputNotes: [note],
@@ -1497,6 +1510,9 @@ export function useNoteImport() {
             }
           }
         }
+        if (anchorConfirmed && singleAsset && live()) {
+          setClaimSplit({ feeWei: feeTotal, payoutWei: 0n, changeWei: shieldedTotal });
+        }
       }
 
       refreshNotes();
@@ -1569,13 +1585,11 @@ export function useNoteImport() {
     exportAccount,
     importAccount,
     refreshNotes,
-    sendTransactionAsync,
     signTypedDataAsync,
     getQuote,
     withdrawalProcessorAddress,
     resolveClaimFunding,
     materializeRecoveredClaims,
-    publicClient,
     keystoreManager,
     keystoreStatusForChain,
     resolveCreatedAtBlocks,
@@ -1600,6 +1614,7 @@ export function useNoteImport() {
     claimGasTopUpWei,
     relayCanRegister,
     claimSplit,
+    quotedClaimSplit,
     probeClaimFunding,
     registerOffer,
     registerState,

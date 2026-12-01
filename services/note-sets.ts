@@ -15,7 +15,7 @@
  */
 export function mergeNotesByCommitment<T extends { commitment?: unknown }>(
   live: readonly T[],
-  stored: ReadonlyArray<readonly T[]>,
+  stored: readonly (readonly T[])[],
 ): T[] {
   const seen = new Set<string>();
   const out: T[] = [];

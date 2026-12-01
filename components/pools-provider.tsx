@@ -1,3 +1,4 @@
+import { Colors, PoolChartColors } from '@/constants/theme-data';
 import { swapRouteKinds, withSwapRouteWithdrawals, type SwapRouteKind } from '@/services/swap-route-evidence';
 import { hideEmptyBalanceRow } from '@/services/pool-slug';
 import { loadStoredAccountExport } from '@/components/sdk-provider';
@@ -19,7 +20,7 @@ import { registerDebugSnapshot } from '@/services/debug-snapshots';
 import { depositRowChainPolicy } from '@/services/deposit-row-chain';
 import { noteIdentitySets, depositMatchesMyNotes, mergeNoteIdentitySets } from '@/services/deposit-ownership';
 import { useActiveEvmChain } from '@/hooks/use-active-evm-chain';
-import { perfPhaseStart, perfPhaseEnd } from '@/services/perf-trace';
+
 import { createContext, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, ReactNode } from 'react';
 import type { PendingDeposit } from '@/services/balance-reconcile';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -48,19 +49,7 @@ import { listStellarSentDeposits, readStellarClaimedNotes, readStellarDepositsFo
 import { getStellarActivityRecordsVersion, subscribeStellarActivityRecords } from '@/services/stellar/stellar-activity-records';
 import { buildOwnHistoryEvents, ownDepositReviewStatus, type ActivityEvent } from '@/services/own-history-rows';
 import { useLabelDecisionsByChain } from '@/hooks/use-label-decisions-by-chain';
-import {
-  noteMatchPriority,
-  depositRowOutcome,
-  projectDepositFunds,
-  projectReceivedFunds,
-  isLiveNoteStatus,
-  reviewOutcome,
-  type FundsProjection,
-  type FundsState,
-  type FundsStateReason,
-  type RegistrationStatus,
-  type TransactionOutcome,
-} from '@/services/funds-state';
+import { noteMatchPriority, depositRowOutcome, projectDepositFunds, projectReceivedFunds, isLiveNoteStatus, reviewOutcome, type FundsProjection, type FundsState, type FundsStateReason, type TransactionOutcome } from '@/services/funds-state';
 import { useChainRouter } from '@/hooks/use-chain-router';
 import { useLiveNotesChainId } from '@/hooks/use-live-notes-chain-id';
 import { useMultiChainWallet } from '@/hooks/use-multi-chain-wallet';
@@ -72,7 +61,7 @@ import { settlePendingRelaysBySpends } from '@/services/pending-relays-store';
 import { feedEventType, feedLooksLikeTransfer } from '@/services/transact-shape';
 import { readAnchorTxHashesForChains } from '@/services/anchor-stamps-store';
 import type { AssetsStatsResponse, EntrypointsResponse, GlobalEvent, GlobalStatistics, TokenPrice, TokenPricesResponse, SnapshotDeposit, SnapshotRagequit, SnapshotTransact } from '@/services/api-types';
-import { useAllChainsPriceMap } from '@/hooks/use-all-chains-price-map';
+import { useChainPrices } from '@/hooks/use-all-chains-price-map';
 import { usePublicFeed } from '@/hooks/use-public-feed';
 import { activityFeedsUnavailable } from '@/services/exit-eligibility';
 import { whenActive } from '@/services/activity-signal';
@@ -86,7 +75,7 @@ import {
   feedTokenPrices,
 } from '@/services/public-feeds';
 import { assetStatsRowsForChain } from '@/services/stats-asset-fold';
-import { getChainConfig, supportedChainIds, STELLAR_TESTNET_ID, SUI_TESTNET_ID } from '@/config/chains';
+import { getChainConfig, queryableEvmChainIds, supportedChainIds, STELLAR_TESTNET_ID, SUI_TESTNET_ID } from '@/config/chains';
 import { useStellarWallet } from '@/components/stellar-wallet-provider';
 import { useStellarSession } from '@/hooks/use-stellar-session';
 import { useStellarBalance } from '@/hooks/use-stellar-balance';
@@ -109,8 +98,6 @@ import { isShareSymbol, displayTokenSymbol } from '@/services/share-display';
 import { useShareRates } from '@/hooks/use-share-rates';
 import { useYieldEarned } from '@/hooks/use-yield-earned';
 import { missingSectionDrops, type YieldEarnedByShare } from '@/services/yield-earned';
-import { NATIVE_MOCK_ACTIVE } from '@/constants/native-mock';
-import { getNativeMockPoolsValue } from '@/services/native-mock-data';
 
 // --- Types ---
 
@@ -145,6 +132,8 @@ export type MyPool = {
   /** Chain the holding lives on — rows badge it, and it keys the row id. */
   chainId: number;
   balance: string;
+  /** Unrounded display USD, used only to rank holdings. Unknown while rates load. */
+  balanceUsd?: number;
   balanceToken: string;
   /** Full-precision decimal balance (no rounding) — safe for max-fill. */
   balanceTokenExact: string;
@@ -241,9 +230,8 @@ export type Transaction = {
    * are the output note's. Never in a debug snapshot.
    */
   swapOut?: SwapOutLeg;
-  /** On this device's own receive-as Withdrawal: the payout, ≈ the quote
-   *  recorded at send time (services/swap-records-core.ts). */
-  receivedAs?: SwapLeg;
+  /** This device's withdrawal payout, using the stored quote until settlement is evidenced. */
+  receivedAs?: SwapLeg & { settled?: boolean };
   /** On this device's own Shield swap-and-shield Deposit: the quoted wallet
    *  input, marked approximate because no actual debit was recorded. */
   swappedFrom?: SwapLeg;
@@ -292,6 +280,8 @@ export type PoolsData = {
   availableAssets: AvailableAsset[];
   allPools: PoolEntry[];
   transactions: Transaction[];
+  /** Public feed preview while the complete ledger is loading. */
+  recentPublicTransactions?: Transaction[];
   /** Received-transfer rows synthesized from local note lineage (#215). Kept
    *  OUT of `transactions` (the global feed) so they only surface in the
    *  connected user's "My Transactions" scope. */
@@ -340,6 +330,9 @@ export type PoolsData = {
    * valid pick to ETH (codex P2 on 7974a5e).
    */
   holdingsReady: boolean;
+  portfolioHoldingsReady: boolean;
+  hasStoredPortfolioNotes: boolean;
+  portfolioClassification: 'loading' | 'ready' | 'unavailable';
   /**
    * Visible chains whose history has not loaded yet (public feed, own feed or
    * event snapshot). Anything built from the full history, like the accounting
@@ -358,8 +351,8 @@ export type PoolsData = {
    *  older than its window; the accounting export folds these back in so a tax
    *  ledger stays complete. EVM-only (the snapshot has no Sui events). */
   /** Snapshot deposits carry their chain now that the snapshot spans chains. */
-  myDeposits: Array<SnapshotDeposit & { chainId?: number }>;
-  myExits: Array<SnapshotRagequit & { chainId?: number }>;
+  myDeposits: (SnapshotDeposit & { chainId?: number })[];
+  myExits: (SnapshotRagequit & { chainId?: number })[];
   /** The EVM default-chain id snapshot-sourced deposit/exit rows are tagged with. */
   defaultChainId: number;
   /** Tx hashes of the user's own INTERNAL spends (self merge/split) from the
@@ -424,16 +417,6 @@ const TOKEN_DECIMALS: Record<string, number> = {
   WETH: 18,
   SUI: 9, // MIST base units
   XLM: 7, // stroops
-};
-
-const TOKEN_COLORS: Record<string, string> = {
-  ETH: '#627EEA',
-  USDC: '#2775CA',
-  USDT: '#26A17B',
-  DAI: '#F5AC37',
-  WETH: '#EC1C79',
-  SUI: '#4DA2FF',
-  XLM: '#0F0F0F',
 };
 
 // Compact USD format, canonical rules in services/format-fiat.ts. Re-exported
@@ -591,45 +574,9 @@ function resolveTokenSymbol(tokenId: string, chainId?: number): string {
   return getTokenMetadata(tokenId, chainId).symbol;
 }
 
-const EMPTY_STATS: MyPoolsStats = {
-  acceptedFundsValue: '$0',
-  acceptedFundsUsd: 0,
-  acceptedFundsChange: '0%',
-  acceptedFundsLabel: '',
-  pendingValue: '$0',
-  pendingChange: '0%',
-  totalDeposits: 0,
-  totalTransfers: 0,
-  totalWithdrawals: 0,
-  totalSwaps: 0,
-  assets: [],
-};
 
-const EMPTY_DATA: PoolsData = {
-  myPools: [],
-  myPoolsStats: EMPTY_STATS,
-  availableAssets: [],
-  allPools: [],
-  transactions: [],
-  lineageRows: [],
-  ownPayoutRecipients: [],
-  priceMap: {},
-  pricesLoading: true,
-  transferTxHashes: new Set(),
-  swapRouteKinds: new Map(),
-  anchorTxHashes: new Set(),
-  transferClassificationReady: false,
-  spendClassificationPending: false,
-  holdingsReady: false,
-  historyPendingChainIds: [],
-  ownTransfersPendingChainIds: [],
-  myDeposits: [],
-  myExits: [],
-  defaultChainId: 0,
-  internalTxHashes: new Set(),
-  unmatchedApprovedDeposits: [] as PendingDeposit[],
-  depositOwnership: { notMine: new Set<string>(), pending: new Set<string>() },
-};
+
+
 
 // --- Context ---
 
@@ -638,14 +585,7 @@ const PoolsContext = createContext<PoolsContextType | undefined>(undefined);
 // Match the SDK's label-hash format (padStart(64) lowercase) so a hashed note
 // label can be checked against the association-set leaves (which are stored
 // already normalized this way).
-function normalizeHashValue(value: string | null | undefined): string | null {
-  if (!value) return null;
-  try {
-    return `0x${BigInt(value).toString(16).padStart(64, '0')}`.toLowerCase();
-  } catch {
-    return value.toLowerCase();
-  }
-}
+
 
 type EventSnapshotDrops = NonNullable<ReturnType<typeof missingSectionDrops>>;
 
@@ -684,7 +624,7 @@ function sameOwnership(prev: ViewingKeyOwnership, identity: string, verdicts: Re
 let noteDecrypterPromise: Promise<NoteDecrypter> | null = null;
 function noteDecrypter(): Promise<NoteDecrypter> {
   if (!noteDecrypterPromise) {
-    noteDecrypterPromise = import('@/services/sdk-setup').then(async ({ createCryptoService, createNoteComputationService }) => {
+    noteDecrypterPromise = import('@/services/sdk-runtime').then(async ({ createCryptoService, createNoteComputationService }) => {
       const crypto = createCryptoService();
       const codec = await createNoteComputationService();
       return {
@@ -730,7 +670,7 @@ function mergeFeedChains(
 // identity for the data memo's dependency, re-running the whole pass (and its
 // per-chain account-export reads) for a reason unrelated to prices.
 
-function RealPoolsProvider({ children }: { children: ReactNode }) {
+export function PoolsProvider({ children }: { children: ReactNode }) {
   const defaultChain = useActiveEvmChain();
   const { activeChainId, isEvm: isEvmActive } = useChainRouter();
   const { address, status: accountStatus } = useAccount();
@@ -783,7 +723,7 @@ function RealPoolsProvider({ children }: { children: ReactNode }) {
   // from the ASP is recognised as ours and shown once, not counted again.
   const pendingOwnRows = usePendingOwnRows();
   // Live vault rates, so the hero total prices a share the way its ROW does.
-  const { rateFor } = useShareRates();
+  const { rateFor, loading: shareRatesLoading } = useShareRates();
 
   // A fixed cadence for the wallet reads: the number an observer sees is a
   // build constant, not a function of what the user is doing.
@@ -846,6 +786,8 @@ function RealPoolsProvider({ children }: { children: ReactNode }) {
     [isDebugEnabled],
   );
   const queryClient = useQueryClient();
+  const totalsScope = feedChainIds.join(',');
+  const [indexedTotals, setIndexedTotals] = useState<{ scope: string; totals: Record<number, number>; recent?: GlobalEvent[] } | null>(null);
   const globalEventsKey = ['globalEvents', feedChainIds.join(',')];
   const { data: eventsResponse, error: eventsError } = useQuery({
     queryKey: globalEventsKey,
@@ -853,6 +795,9 @@ function RealPoolsProvider({ children }: { children: ReactNode }) {
       // A tab that loaded with nobody looking fetches when someone arrives.
       await whenActive();
       const previous = queryClient.getQueryData<FeedChainRows>(globalEventsKey);
+      const firstPageTotals: Record<number, number> = {};
+      const recentPages = new Map<number, GlobalEvent[]>();
+
       const settled = await Promise.allSettled(
         // Every row, not a first-page window: the All list and its count are
         // the protocol's activity (services/global-events-pages.ts). Page 1 is
@@ -860,12 +805,29 @@ function RealPoolsProvider({ children }: { children: ReactNode }) {
         // one request per chain; deeper pages only on first load or a burst.
         // Read on this query's fixed cadence, never on a scroll.
         feedChainIds.map((cid) =>
-          readAllGlobalEventPages((page, perPage) => apiClient.getGlobalEvents({
-            page,
-            perPage,
-            includeRagequit: true,
-            chainId: cid,
-          }), {
+          readAllGlobalEventPages(async (page, perPage) => {
+            const fetchPage = () => apiClient.getGlobalEvents({ page, perPage, includeRagequit: true, chainId: cid });
+            // The outer query resolves even if one chain fails. Give that
+            // chain's opening page one retry before treating it as missing.
+            // Healthy chains and pagination keep their ordinary request count.
+            const response = page === 1 ? await queryClient.fetchQuery({
+              queryKey: ['publicHistoryFirstPage', cid, perPage],
+              queryFn: async () => { await whenActive(); return fetchPage(); },
+              staleTime: 0,
+              gcTime: 0,
+              retry: 1,
+              retryDelay: 15_000,
+            }) : await fetchPage();
+            if (page === 1 && Number.isSafeInteger(response.total) && response.total >= 0) {
+              firstPageTotals[cid] = response.total;
+              if (!previous) recentPages.set(cid, response.events);
+              const totalsReady = Object.keys(firstPageTotals).length === feedChainIds.length;
+              if (!previous || totalsReady) {
+                setIndexedTotals({ scope: totalsScope, totals: totalsReady ? { ...firstPageTotals } : {}, recent: previous ? undefined : feedChainIds.flatMap(chain => recentPages.get(chain) ?? []) });
+              }
+            }
+            return response;
+          }, {
             previous: previous?.loadedChainIds.includes(cid)
               ? { events: previous.byChain[cid] ?? [], total: previous.totalsByChain?.[cid] ?? 0, complete: previous.completeByChain?.[cid] ?? false }
               : undefined,
@@ -941,11 +903,9 @@ function RealPoolsProvider({ children }: { children: ReactNode }) {
     ready: false,
     confirmed: new Set(),
   });
+  if (!isSuiActive && suiLeafState.ready) setSuiLeafState({ ready: false, confirmed: new Set() });
   useEffect(() => {
-    if (!isSuiActive) {
-      setSuiLeafState({ ready: false, confirmed: new Set() });
-      return;
-    }
+    if (!isSuiActive) return;
     // Set not fetched yet (or fetch failing): stay not-ready and trust ACTIVE
     // status, mirroring the EVM leafState fallback.
     if (!suiApprovedSet) return;
@@ -1139,6 +1099,7 @@ function RealPoolsProvider({ children }: { children: ReactNode }) {
   const spendIdentity = (evmIdentity ?? '').toLowerCase();
   const spendsUsable = spendsReady
     || (spendClassificationPending && userSpends.ready && userSpends.forIdentity === spendIdentity);
+  /* eslint-disable react-hooks/set-state-in-effect -- Classifier readiness and retained results share the cancellable SDK classification lifecycle. Preserve same-identity rows during refresh. */
   useEffect(() => {
     const transacts = eventSnapshot?.transacts;
     if (transacts === undefined) {
@@ -1179,6 +1140,7 @@ function RealPoolsProvider({ children }: { children: ReactNode }) {
     };
   }, [spendNotes, eventSnapshot, keystoreManager, myActivityAddress, log, spendIdentity]);
 
+  /* eslint-enable react-hooks/set-state-in-effect */
   // Relays still pending on this device settle here once the snapshot shows
   // their nullifiers spent. The snapshot is already polled on a fixed cadence,
   // so this adds no request (services/pending-relays-core.ts).
@@ -1255,13 +1217,19 @@ function RealPoolsProvider({ children }: { children: ReactNode }) {
     }
     const chainIds = new Map<string, number>();
     const times = new Map<string, number>();
+    const payouts = new Map<string, string | null>();
     for (const t of eventSnapshot?.transacts ?? []) {
       const key = String(t.txHash).toLowerCase();
       chainIds.set(key, t.chainId);
+      if (t.asset && /^(?:0x[0-9a-f]+|[0-9]+)$/i.test(t.withdrawnValue) && BigInt(t.withdrawnValue) > 0n) {
+        const payoutKey = [t.chainId, key, t.asset.toLowerCase()].join(':');
+        // A transaction can batch several withdrawals of the same asset.
+        payouts.set(payoutKey, payouts.has(payoutKey) ? null : t.recipient ?? null);
+      }
       const ms = snapshotTimestampToMs(t.blockTimestamp);
       if (ms > 0 && !times.has(key)) times.set(key, ms);
     }
-    return { depositCommitments, chainIds, times };
+    return { depositCommitments, chainIds, times, payouts };
   }, [eventSnapshot]);
   // Whether the transfer/withdrawal discriminator has loaded. Until it has, a
   // transfer the ASP labels 'withdrawal' can't be told apart from a real
@@ -1299,9 +1267,9 @@ function RealPoolsProvider({ children }: { children: ReactNode }) {
   // chains. Passing the session chain is what decides the native sentinel:
   // every EVM chain shares one native address, so without it a cBTC row would
   // read mainnet ETH's price, which is a wrong number rather than a missing one.
-  const priceMap = useAllChainsPriceMap(isSuiActive || isStellarActive ? undefined : activeChainId);
+  const { prices: priceMap, pending: pendingPriceChains } = useChainPrices(isSuiActive || isStellarActive ? undefined : activeChainId);
   const pricesError = priceMapFeed.status === 'error' ? priceMapFeed.error : null;
-  const pricesLoading = priceMapFeed.status === 'empty';
+  const pricesLoading = pendingPriceChains.size > 0;
 
   const tokenPricesFeed = usePublicFeed<TokenPricesResponse>(feedTokenPrices(defaultChain.id));
   const tokenPricesResponse = feedData(tokenPricesFeed);
@@ -1328,7 +1296,7 @@ function RealPoolsProvider({ children }: { children: ReactNode }) {
   // Same story: no interval, so its only refresh triggers were mount, focus
   // and invalidation. Its own client cache is 60s, and a signing round trip
   // routinely takes longer than that, so the refocus really did reach the ASP.
-  const entrypoints = feedData(usePublicFeed<EntrypointsResponse>(FEED_ENTRYPOINTS));
+  usePublicFeed<EntrypointsResponse>(FEED_ENTRYPOINTS);
 
   const isLoading = !statistics && !statsError;
 
@@ -1452,12 +1420,13 @@ function RealPoolsProvider({ children }: { children: ReactNode }) {
     ownedCommitments: spendNotes.map((n) => String(n.commitment ?? '')),
     chainName: (cid) => getChainConfig(cid)?.displayName ?? `Chain ${cid}`,
   }), [eventSnapshot, myActivityAddress, spendNotes]);
+  const firstPageEvents = indexedTotals?.scope === totalsScope ? indexedTotals.recent : undefined;
   const reconciled = useMemo(() => reconcileFeedRows<GlobalEvent & { commitment?: string }, ActivityEvent>({
-    publicRows: eventsResponse?.events ?? [],
+    publicRows: eventsResponse?.events ?? firstPageEvents ?? [],
     ownRows: ownHistoryEvents,
     visibleChainIds: new Set(feedChainIds),
     pendingOwn: pendingOwnRows,
-  }), [eventsResponse, ownHistoryEvents, feedChainIds, pendingOwnRows]);
+  }), [eventsResponse, firstPageEvents, ownHistoryEvents, feedChainIds, pendingOwnRows]);
   useEffect(() => {
     prunePendingOwnRows([...reconciled.settled, ...expiredPendingOwnRows(pendingOwnRows, Date.now())]);
   }, [reconciled, pendingOwnRows]);
@@ -1806,8 +1775,8 @@ function RealPoolsProvider({ children }: { children: ReactNode }) {
               name: 'XLM',
               poolValue: xlmPool?.poolValue ?? formatUsd(0),
               poolValueToken: xlmPool?.poolValueToken ?? '0 XLM',
-              walletBalance: connected ? formatUsd(walletNum * xlmPrice) : '–',
-              walletBalanceToken: connected ? formatTokenAmount(walletNum, 'XLM') : '–',
+              walletBalance: connected ? formatUsd(walletNum * xlmPrice) : 'Not connected',
+              walletBalanceToken: connected ? formatTokenAmount(walletNum, 'XLM') : 'Not connected',
               privacyScore: 50,
             };
           })(),
@@ -1823,8 +1792,8 @@ function RealPoolsProvider({ children }: { children: ReactNode }) {
               name: 'SUI',
               poolValue: suiPool?.poolValue ?? formatUsd(0),
               poolValueToken: suiPool?.poolValueToken ?? '0 SUI',
-              walletBalance: multiChainAddress ? formatUsd(walletNum * suiPrice) : '–',
-              walletBalanceToken: multiChainAddress ? formatTokenAmount(walletNum, 'SUI') : '–',
+              walletBalance: multiChainAddress ? formatUsd(walletNum * suiPrice) : 'Not connected',
+              walletBalanceToken: multiChainAddress ? formatTokenAmount(walletNum, 'SUI') : 'Not connected',
               privacyScore: 50,
             };
           })(),
@@ -1855,8 +1824,8 @@ function RealPoolsProvider({ children }: { children: ReactNode }) {
           poolValueToken: poolTokenAmount > 0
             ? formatTokenAmount(poolTokenAmount, metadata.symbol)
             : `0 ${displayTokenSymbol(metadata.symbol)}`,
-          walletBalance: address ? formatUsd(walletUsd) : '–',
-          walletBalanceToken: address ? formatTokenAmount(walletNum, metadata.symbol) : '–',
+          walletBalance: address ? formatUsd(walletUsd) : 'Not connected',
+          walletBalanceToken: address ? formatTokenAmount(walletNum, metadata.symbol) : 'Not connected',
           privacyScore: computePrivacyScore(tokenKey),
           walletNumericBalance: walletNum,
         };
@@ -1887,6 +1856,10 @@ function RealPoolsProvider({ children }: { children: ReactNode }) {
       ...publicRows.map((e) => mapEventToTransaction(e, priceMap, transferTxHashes, withdrawalRouteTxHashes)),
       ...reconciled.ownRows.map((e) => mapEventToTransaction(e, priceMap, transferTxHashes, withdrawalRouteTxHashes)),
     ];
+    const recentPublicTransactions = !eventsResponse && indexedTotals?.scope === totalsScope && indexedTotals.recent
+      ? withSwapRouteWithdrawals(indexedTotals.recent.map(e => mapEventToTransaction(e, priceMap, transferTxHashes, withdrawalRouteTxHashes)), swapRouteKindsByTx)
+        .sort((a, b) => b.timestamp - a.timestamp)
+      : undefined;
     const transactionsBase = withSwapRouteWithdrawals(feedRows, swapRouteKindsByTx).sort((a, b) => b.timestamp - a.timestamp);
 
     // The ACTIVE ACCOUNT's own deposits and ragequit exits over FULL history,
@@ -2130,6 +2103,7 @@ function RealPoolsProvider({ children }: { children: ReactNode }) {
     // evidence. Deposit flows initialize keys before they can submit, so the
     // Deposits the ASP approved that the balance row still counts as pending
     // (no local note matched). Filled inside the loop that decides the row.
+    let awaitingDepositOwner = false;
     const unmatchedApprovedDeposits: PendingDeposit[] = [];
     // just-submitted discovery fallback remains available when it is needed.
     if (isEvmActive && identityMode === 'wallet' && keysReady && address) {
@@ -2188,7 +2162,10 @@ function RealPoolsProvider({ children }: { children: ReactNode }) {
         if (event.txHash && viewingKeyMatches.get(event.txHash.toLowerCase()) === false) continue;
         // Whose it is is still being decided: claim no pending balance for it
         // yet, and do not count it as a disagreement worth resyncing.
-        if (ownershipPending(event.txHash, depositorIsMe)) continue;
+        if (ownershipPending(event.txHash, depositorIsMe)) {
+          awaitingDepositOwner = true;
+          continue;
+        }
 
         const tokenAddr = event.asset.tokenAddress;
         const eventChainId = Number(event.asset.chainId) || sessionChainId;
@@ -2255,7 +2232,7 @@ function RealPoolsProvider({ children }: { children: ReactNode }) {
 
     // Per-row USD, captured while the row resolves its own decimals + price;
     // myPoolsStats sums THESE so the headline can't drift from the rows.
-    const rowUsd = new Map<string, { symbol: string; balanceUsd: number; pendingUsd: number; waiting: boolean }>();
+    const rowUsd = new Map<string, { symbol: string; balanceUsd: number; pendingUsd: number; missingBalance: boolean; missingPending: boolean; waiting: boolean }>();
     // An emptied pool has nothing left to show: the row is dropped, for every
     // pool kind (Mike, DEV-466; it used to be legacy pools only, Pat
     // 2026-09-18). Any balance, pending amount or other live note keeps it.
@@ -2273,13 +2250,7 @@ function RealPoolsProvider({ children }: { children: ReactNode }) {
       const balanceNum = Number(entry.balance) / 10 ** decimals;
       const pendingNum = Number(entry.pending) / 10 ** decimals;
       const stableFallback = isStablecoin(entry.symbol) ? 1 : 0;
-      // Address lookup ONLY for the session chain: priceMap is fetched for that
-      // chain and keys the shared native sentinel 0xeee… to ETH, which priced
-      // Citrea's cBTC row as ether (kimi review, finding 1). Foreign rows fall
-      // to the symbol price, then the stablecoin floor.
-      const price = (entry.chainId === sessionChainId ? priceMap[entry.tokenAddress.toLowerCase()] : 0)
-        || priceMap[entry.symbol]
-        || stableFallback;
+      const price = isShareSymbol(entry.symbol) ? 0 : priceFromMap(priceMap, { chainId: entry.chainId, address: entry.tokenAddress, symbol: entry.symbol }) ?? stableFallback;
       // A SHARE is worth its underlying at the live vault rate, and cannot be
       // priced by its own symbol: there is no "ppETH" in the feed, so the
       // lookup above falls to the 0 floor. The balances CARD already converts
@@ -2293,12 +2264,15 @@ function RealPoolsProvider({ children }: { children: ReactNode }) {
       // the static TOKEN_DECIMALS table and a symbol-only price made the total
       // disagree with the rows it summarises (kimi review, finding 7).
       // A held share without its rate: its worth, and so the total, is not known yet (DEV-621).
-      const waiting = isShareSymbol(entry.symbol) && !shareRate && (BigInt(entry.balance) > 0n || BigInt(entry.pending) > 0n);
+      const missingBalance = balanceNum > 0 && balanceUsdValue === 0;
+      const missingPending = pendingNum > 0 && pendingUsdValue === 0;
+      const waiting = pendingPriceChains.has(entry.chainId) || (isShareSymbol(entry.symbol) && !shareRate && shareRatesLoading);
+      const missingValue = waiting ? LOADING_FIGURE : '—';
       rowUsd.set(`${entry.chainId}:${entry.symbol.toLowerCase()}`, { // not-rendered: map key
         symbol: entry.symbol,
         balanceUsd: balanceUsdValue,
         pendingUsd: pendingUsdValue,
-        waiting,
+        missingBalance, missingPending, waiting,
       });
       return {
         // Chain-qualified: the same symbol can hold value on several chains.
@@ -2306,7 +2280,8 @@ function RealPoolsProvider({ children }: { children: ReactNode }) {
         name: entry.symbol,
         tokenAddress: entry.tokenAddress,
         chainId: entry.chainId,
-        balance: waiting ? LOADING_FIGURE : formatUsd(balanceUsdValue),
+        balance: missingBalance ? missingValue : formatUsd(balanceUsdValue),
+        balanceUsd: missingBalance ? undefined : balanceUsdValue,
         // formatTokenBalance, not a bare toFixed(4): a tiny cBTC shield rounded
         // to "0.0000 cBTC" here while the Deposit row in My transactions (which
         // already goes through it) read "<0.0001 cBTC" — the balances row above
@@ -2318,7 +2293,7 @@ function RealPoolsProvider({ children }: { children: ReactNode }) {
         // rounded for layout, but a tap-to-max must never overshoot the
         // spendable balance, so it consumes this string.
         balanceTokenExact: formatUnits(BigInt(entry.balance), decimals),
-        pending: waiting ? LOADING_FIGURE : formatUsd(pendingUsdValue),
+        pending: missingPending ? missingValue : formatUsd(pendingUsdValue),
         pendingToken: `${formatTokenBalance(pendingNum, entry.symbol)} ${entry.symbol}`, // raw-data: parsed as a number (action-hub); renders apply approxUnderlyingText
         pendingTokenExact: formatUnits(BigInt(entry.pending), decimals),
         // "DEPOSITS" column = the user's actual deposits for this asset, not
@@ -2360,9 +2335,9 @@ function RealPoolsProvider({ children }: { children: ReactNode }) {
     // A chain-blind pool was also free to mis-match: the native sentinel
     // 0xeee… and a round amount are shared across EVM chains, so a Sepolia
     // note could satisfy an Optimism row's token+value filter.
-    const depositCandidatesByChain = new Map<number, Array<Note & {
+    const depositCandidatesByChain = new Map<number, (Note & {
       normalizedTokenId: string; normalizedLabel: string; normalizedValueDec: string;
-    }>>();
+    })[]>();
     const seenDepositCandidates = new Set<string>();
     const addDepositCandidate = (cid: number, note: Note) => {
       let normalizedValueDec: string;
@@ -2396,9 +2371,9 @@ function RealPoolsProvider({ children }: { children: ReactNode }) {
         }
       }
     }
-    const NO_CANDIDATES: Array<Note & {
+    const NO_CANDIDATES: (Note & {
       normalizedTokenId: string; normalizedLabel: string; normalizedValueDec: string;
-    }> = [];
+    })[] = [];
 
     // Global, not per chain: one note must not back two rows, whichever chains
     // they claim to be on.
@@ -2418,6 +2393,11 @@ function RealPoolsProvider({ children }: { children: ReactNode }) {
     const gateJudgedCommitments = new Set(notes.map((n) => String(n.commitment)));
 
     const transactions: Transaction[] = transactionsBase.map((tx) => {
+      if (tx.type === 'Withdrawal' && !tx.recipient && tx.txHash && tx.tokenAddress) {
+        const key = [tx.chainId, tx.txHash.toLowerCase(), tx.tokenAddress.toLowerCase()].join(':');
+        const recipient = snapshotTxIndex.payouts.get(key);
+        if (recipient) return { ...tx, recipient };
+      }
       if (tx.type !== 'Deposit') return tx;
       if (!connectedAddress) return tx;
       // A row built from the snapshot names its commitment and is mine or
@@ -2557,7 +2537,7 @@ function RealPoolsProvider({ children }: { children: ReactNode }) {
           noteStatus,
           leafReady: chainPolicy.leafGated && leafState.ready,
           leafConfirmed,
-          registration: registrationStatus,
+          registration: txChainId === sessionChainId ? registrationStatus : 'unknown',
           discoveryReady: true,
         })),
       };
@@ -2786,7 +2766,7 @@ function RealPoolsProvider({ children }: { children: ReactNode }) {
       // a received 'in' row above — impossible today, since 'in' skips
       // my own spends — can't double-emit.)
       // One row per claimed payment, however many notes it arrived as.
-      const allOwnActionsForSetup = readAllOwnActions();
+      const localActions = readAllOwnActions();
       const withdrawRecipients = readAllWithdrawRecipients();
       spendRows = buildSpendRows({
         spends: mergeClaimsByPayment(userSpends.list),
@@ -2799,8 +2779,9 @@ function RealPoolsProvider({ children }: { children: ReactNode }) {
         records: swapRecords,
         noteOn,
         depositCommitments: new Set([...snapshotTxIndex.depositCommitments].map(hexKey)),
+        submittedSwaps: new Set(localActions.filter(action => action.kind === 'swap').map(action => `${action.chainId}:${action.txHash.toLowerCase()}`)),
         setupKindOf: (chainId, txHash) => {
-          const kind = findOwnActionIn(allOwnActionsForSetup, txHash, chainId)?.kind;
+          const kind = findOwnActionIn(localActions, txHash, chainId)?.kind;
           return kind === 'setup-gas' ? 'gas-top-up' : kind === 'setup-register' ? 'registration' : null;
         },
       });
@@ -2844,14 +2825,16 @@ function RealPoolsProvider({ children }: { children: ReactNode }) {
     let totalPendingUsd = 0;
     const assetPercentages: PoolAsset[] = [];
 
-    let totalWaiting = false;
+    let balanceMissing: string | null = null;
+    let pendingMissing: string | null = null;
     for (const row of rowUsd.values()) {
-      if (row.waiting) totalWaiting = true;
+      if (row.missingBalance) balanceMissing = row.waiting ? LOADING_FIGURE : balanceMissing ?? '—';
+      if (row.missingPending) pendingMissing = row.waiting ? LOADING_FIGURE : pendingMissing ?? '—';
       totalBalanceUsd += row.balanceUsd;
       totalPendingUsd += row.pendingUsd;
       assetPercentages.push({
         name: row.symbol,
-        color: TOKEN_COLORS[row.symbol] || '#999999',
+        color: PoolChartColors[displayTokenSymbol(row.symbol).toUpperCase()]?.light ?? Colors.light.textSecondary,
         percent: row.balanceUsd,
       });
     }
@@ -2909,11 +2892,11 @@ function RealPoolsProvider({ children }: { children: ReactNode }) {
     const myPoolsStats: MyPoolsStats = {
       // Exactly two decimals, never abbreviated; loading while a held share's
       // rate is still out, rather than a total that leaves it out (DEV-621).
-      acceptedFundsValue: totalWaiting ? LOADING_FIGURE : formatUsdBalance(totalBalanceUsd),
+      acceptedFundsValue: balanceMissing ?? formatUsdBalance(totalBalanceUsd),
       acceptedFundsUsd: totalBalanceUsd,
       acceptedFundsChange: computeChange24h(statistics),
       acceptedFundsLabel: 'past 24h',
-      pendingValue: totalWaiting ? LOADING_FIGURE : formatUsdBalance(totalPendingUsd),
+      pendingValue: pendingMissing ?? formatUsdBalance(totalPendingUsd),
       pendingChange: '0%',
       totalDeposits,
       totalTransfers,
@@ -2935,6 +2918,20 @@ function RealPoolsProvider({ children }: { children: ReactNode }) {
     const holdingsReady = exportIdentity == null
       ? accountStatus !== 'reconnecting' && accountStatus !== 'connecting'
       : !!nonEvmAsset || storedExportForChain(activeChainId) != null || syncedHoldings.has(`${exportIdentity.toLowerCase()}:${activeChainId}`);
+    const portfolioHoldingsReady = !exportIdentity || !!nonEvmAsset ? holdingsReady
+      : queryableEvmChainIds().every(cid => {
+        if (syncedHoldings.has(`${exportIdentity.toLowerCase()}:${cid}`)) return true;
+        const cursor = storedExportForChain(cid)?.syncCursor;
+        return !!cursor && !/^(?:0x)?0+$/i.test(String(cursor));
+      });
+    const hasStoredPortfolioNotes = !!exportIdentity && !nonEvmAsset && supportedChainIds.some(cid =>
+      getChainConfig(cid)?.chainType === 'evm' && storedNotesForChain(cid).length > 0);
+    const requiresEvents = isEvmActive && identityMode === 'wallet' && keysReady && !!address;
+    const requiresLeaves = isEvmActive && notes.some(note => String(note.status).toUpperCase() === 'ACTIVE');
+    const portfolioClassification = (requiresEvents && !eventsResponse && !eventsError)
+      || awaitingDepositOwner || (requiresLeaves && leafGate.status === 'loading') ? 'loading' as const
+      : (requiresEvents && !queryableEvmChainIds().every(cid => eventsResponse?.loadedChainIds.includes(cid)))
+        || (requiresLeaves && leafGate.status === 'error') ? 'unavailable' as const : 'ready' as const;
     const depositOwnership = {
       notMine: new Set([...viewingKeyMatches].filter(([, mine]) => !mine).map(([txHash]) => txHash)),
       pending: new Set<string>(),
@@ -2950,9 +2947,10 @@ function RealPoolsProvider({ children }: { children: ReactNode }) {
     const ownPayoutRecipients = spendsReady
       ? recipientsFromOwnSpends({ spends: userSpends.list, feedRows: transactions, formatsFor: recipientFormatsFor })
       : [];
-    return { myPools, hiddenEmptyPools, myPoolsStats, availableAssets, allPools, transactions, lineageRows, ownPayoutRecipients, priceMap, pricesLoading, transferTxHashes, transactOutputsByTx, swapRouteKinds: swapRouteKindsByTx, anchorTxHashes, transferClassificationReady, spendClassificationPending, myDeposits, myExits, defaultChainId: defaultChain.id, internalTxHashes, unmatchedApprovedDeposits, depositOwnership, holdingsReady, historyPendingChainIds, ownTransfersPendingChainIds: ownTransfersPending, publicEventTotalsByChain: eventsResponse?.allTotalsLoaded ? eventsResponse.totalsByChain : {} };
+    return { myPools, hiddenEmptyPools, myPoolsStats, availableAssets, allPools, transactions, recentPublicTransactions, lineageRows, ownPayoutRecipients, priceMap, pricesLoading, transferTxHashes, transactOutputsByTx, swapRouteKinds: swapRouteKindsByTx, anchorTxHashes, transferClassificationReady, spendClassificationPending, myDeposits, myExits, defaultChainId: defaultChain.id, internalTxHashes, unmatchedApprovedDeposits, depositOwnership, holdingsReady, portfolioHoldingsReady, hasStoredPortfolioNotes, portfolioClassification, historyPendingChainIds, ownTransfersPendingChainIds: ownTransfersPending, publicEventTotalsByChain: indexedTotals?.scope === totalsScope ? indexedTotals.totals : eventsResponse?.allTotalsLoaded ? eventsResponse.totalsByChain : {} };
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- Record revisions invalidate reads from mutable swap and Stellar activity stores.
   }, [
-    historyPendingChainIds,
+    indexedTotals, totalsScope, historyPendingChainIds,
     ownTransfersPending,
     // A swap recorded, or its delivery outcome learned, re-reads the records.
     swapRecordsRevision,
@@ -2962,6 +2960,7 @@ function RealPoolsProvider({ children }: { children: ReactNode }) {
     // The hero total converts shares through these; without it the total keeps
     // the pre-rate figure while the rows update (kimi finding 7's failure mode).
     rateFor,
+    shareRatesLoading, pendingPriceChains,
     eventSnapshot,
     activeChainId,
     isEvmActive,
@@ -2987,9 +2986,9 @@ function RealPoolsProvider({ children }: { children: ReactNode }) {
     spendsUsable,
     erc20Balances,
     eventsResponse,
+    eventsError,
+    leafGate.status,
     reconciled,
-    feedChainIds,
-    sessionAddress,
     accountStatus,
     syncedHoldings,
     // Consumed for the authoritative TVL map — without it a refresh that only
@@ -3006,7 +3005,6 @@ function RealPoolsProvider({ children }: { children: ReactNode }) {
     labelDecisionsByChain,
     registrationStatus,
     userSpends,
-    spendNotes,
     receivedCandidates,
     snapshotTxIndex,
     nonNativeSupportedTokenPrices,
@@ -3014,6 +3012,9 @@ function RealPoolsProvider({ children }: { children: ReactNode }) {
     pricesLoading,
     statistics,
     supportedTokenPrices,
+    isStellarActive,
+    isSuiActive,
+    suiLeafState,
   ]);
 
   useEffect(() => {
@@ -3103,7 +3104,9 @@ function RealPoolsProvider({ children }: { children: ReactNode }) {
   }), []);
 
   const yieldEarned = useYieldEarned({
-    session: poolSession,
+    session: sessionAddress && sessionTarget?.address.toLowerCase() === sessionAddress.toLowerCase() ? poolSession : null,
+    notes,
+    syncedHoldings,
     chainId: sessionTarget?.chainId ?? null,
     snapshot: eventSnapshot,
     identity: sessionAddress ?? myAddress ?? null,
@@ -3115,23 +3118,6 @@ function RealPoolsProvider({ children }: { children: ReactNode }) {
       {children}
     </PoolsContext.Provider>
   );
-}
-
-/**
- * Native mock mode (constants/native-mock) renders fixed data instead of the
- * real provider, so nothing syncs or fetches for the mock account. Web: the
- * flag is a constant false and the mock module is empty.
- */
-function NativeMockPoolsProvider({ children }: { children: ReactNode }) {
-  const value = useMemo(() => getNativeMockPoolsValue(), []);
-  if (!value) return <RealPoolsProvider>{children}</RealPoolsProvider>;
-  return <PoolsContext.Provider value={value}>{children}</PoolsContext.Provider>;
-}
-
-export function PoolsProvider({ children }: { children: ReactNode }) {
-  return NATIVE_MOCK_ACTIVE
-    ? <NativeMockPoolsProvider>{children}</NativeMockPoolsProvider>
-    : <RealPoolsProvider>{children}</RealPoolsProvider>;
 }
 
 export function usePools() {

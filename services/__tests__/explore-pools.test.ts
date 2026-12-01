@@ -1,6 +1,8 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, test } from 'bun:test';
 
 import {
+  matchesPoolRange,
   EXPLORE_POOLS_COLLAPSED_ROWS,
   EXPLORE_POOLS_PAGE_SIZE,
   applyChainFilter,
@@ -110,7 +112,7 @@ describe('sortPoolsByTvl', () => {
     expect(sortPoolsByTvl(rows).map((r) => r.key)).toEqual(['empty', 'unknown']);
   });
 
-  test('ties break on key, so the top 3 is the same three pools every refetch', () => {
+  test('ties break on key, so the ordering is the same every refetch', () => {
     const a = sortPoolsByTvl([row(1, 0, 'z'), row(10, 0, 'a'), row(4114, 0, 'm')]);
     const b = sortPoolsByTvl([row(4114, 0, 'm'), row(1, 0, 'z'), row(10, 0, 'a')]);
     expect(a.map((r) => r.key)).toEqual(['a', 'm', 'z']);
@@ -125,7 +127,7 @@ describe('sortPoolsByTvl', () => {
 });
 
 describe('poolsWindow', () => {
-  test('opens on the top 3 with a Show more control', () => {
+  test('opens on the top 10 with a Show more control', () => {
     const w = poolsWindow({ total: 228, expanded: false, page: 0 });
     expect(w.start).toBe(0);
     expect(w.end).toBe(EXPLORE_POOLS_COLLAPSED_ROWS);
@@ -133,8 +135,8 @@ describe('poolsWindow', () => {
     expect(w.showPager).toBe(false);
   });
 
-  test('a list of 3 or fewer needs no Show more', () => {
-    for (const total of [0, 1, 2, 3]) {
+  test('a list of 10 or fewer needs no Show more', () => {
+    for (const total of [0, 1, 2, 3, 9, 10]) {
       const w = poolsWindow({ total, expanded: false, page: 0 });
       expect(w.end).toBe(total);
       expect(w.showMore).toBe(false);
@@ -142,17 +144,17 @@ describe('poolsWindow', () => {
   });
 
   test('Show more counts the rows it ADDS, never the ones already on screen', () => {
-    // 12 pools, 3 of them visible: "12 of 12" would be telling someone already
-    // reading three rows that twelve are hidden.
+    // 12 pools, 10 of them visible: "12 of 12" would be telling someone already
+    // reading ten rows that twelve are hidden.
     const w = poolsWindow({ total: 12, expanded: false, page: 0 });
-    expect(w.showMoreCount).toBe(9);
-    expect(w.hiddenCount).toBe(9);
+    expect(w.showMoreCount).toBe(2);
+    expect(w.hiddenCount).toBe(2);
   });
 
   test('a long list adds a page worth minus what is already shown', () => {
     const w = poolsWindow({ total: 228, expanded: false, page: 0 });
     expect(w.showMoreCount).toBe(EXPLORE_POOLS_PAGE_SIZE - EXPLORE_POOLS_COLLAPSED_ROWS);
-    expect(w.hiddenCount).toBe(225);
+    expect(w.hiddenCount).toBe(218);
   });
 
   test('the added count matches what the press actually reveals', () => {
@@ -229,7 +231,7 @@ describe('formatPoolTokenAmount', () => {
   });
 
   test('compacts thousands and millions', () => {
-    expect(formatPoolTokenAmount('2500000000', 6, 'USDC')).toBe('2.50K USDC');
+    expect(formatPoolTokenAmount('2500000000', 6, 'USDC')).toBe('2.50k USDC');
     expect(formatPoolTokenAmount('3400000000000', 6, 'USDC')).toBe('3.40M USDC');
   });
 
@@ -251,20 +253,20 @@ describe('showMoreLabel', () => {
 describe('formatCompactTokenAmount', () => {
   test('one shape for every pool size', () => {
     expect(formatCompactTokenAmount(134.36539, 'ETH')).toBe('134.37 ETH');
-    expect(formatCompactTokenAmount(55414.12, 'USDC')).toBe('55.41K USDC');
+    expect(formatCompactTokenAmount(55414.12, 'USDC')).toBe('55.41k USDC');
     expect(formatCompactTokenAmount(12.02698, 'ETH')).toBe('12.02698 ETH');
   });
 
   test('picks the unit from the rounded figure', () => {
-    expect(formatCompactTokenAmount(999.996, 'ETH')).toBe('1.00K ETH');
+    expect(formatCompactTokenAmount(999.996, 'ETH')).toBe('1.00k ETH');
     expect(formatCompactTokenAmount(999_996, 'USDC')).toBe('1.00M USDC');
     expect(formatCompactTokenAmount(999.99, 'ETH')).toBe('999.99 ETH');
-    expect(formatCompactTokenAmount(999_990, 'USDC')).toBe('999.99K USDC');
+    expect(formatCompactTokenAmount(999_990, 'USDC')).toBe('999.99k USDC');
   });
 });
 
 describe('pool size reads the same on the pool page (review of #35)', () => {
-  const read = (path: string) => require('node:fs').readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8') as string;
+  const read = (path: string) => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8') as string;
 
   test('the share pool page TVL uses the Explore rounding', () => {
     const page = read('components/pools/pool-page-content.tsx');
@@ -273,6 +275,26 @@ describe('pool size reads the same on the pool page (review of #35)', () => {
   });
 
   test('stacked stat columns keep a min width so a USD figure wraps, never truncates, at 320px', () => {
-    expect(read('components/stats/stats-asset-cards.tsx')).toContain("'w-1/3 min-w-[84px] gap-[2px] pr-[8px]'");
+    const rows = read('components/stats/stats-asset-cards.tsx');
+    expect(rows).toContain('min-w-[136px] flex-1');
+    expect(rows).toContain('<CompactMetricGrid');
+    expect(rows).toContain("align={compact ? 'start' : 'end'}");
+    const metric = read('components/ui/asset-ledger.tsx').split('export function FinancialMetric(')[1];
+    expect(metric).toBeDefined();
+    expect(metric).not.toContain('numberOfLines');
+  });
+});
+
+describe('pool numeric filters', () => {
+  test('unknown values do not masquerade as zero', () => {
+    expect(matchesPoolRange(null, 'Zero')).toBe(false);
+    expect(matchesPoolRange(null, 'All')).toBe(true);
+    expect(matchesPoolRange(0, 'Zero')).toBe(true);
+  });
+  test('thresholds are inclusive and use unformatted numbers', () => {
+    expect(matchesPoolRange(999, 'At least 1,000')).toBe(false);
+    expect(matchesPoolRange(1000, 'At least 1,000')).toBe(true);
+    expect(matchesPoolRange(0, 'Above zero')).toBe(false);
+    expect(matchesPoolRange(0.01, 'Above zero')).toBe(true);
   });
 });

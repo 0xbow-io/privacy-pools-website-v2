@@ -36,10 +36,6 @@ config.resolver.unstable_conditionNames = ['require', 'node', 'default'];
 // node_modules when Metro misses package exports.
 const originalResolveRequest = config.resolver.resolveRequest;
 const emptyShim = path.resolve(__dirname, 'metro-shims', 'empty.js');
-const webFonts = new Set([
-  'Geist_400Regular', 'Geist_500Medium', 'Geist_600SemiBold', 'Geist_700Bold',
-  'Ionicons', 'MaterialIcons',
-]);
 
 // Node builtins the SDK imports for its Node-only paths (circuit artifact
 // caching on disk). Web resolves them to empty browser stubs already; native
@@ -74,11 +70,6 @@ config.resolver.resolveRequest = (context, moduleName, platform) => {
     if (nodeBuiltins.has(bare) && !['buffer', 'events', 'process', 'string_decoder', 'stream'].includes(bare)) {
       return { type: 'sourceFile', filePath: emptyShim };
     }
-  }
-  // Same complete fonts and metrics, compressed for browsers. Native keeps TTF.
-  const font = path.basename(moduleName, '.ttf');
-  if (platform === 'web' && moduleName.endsWith('.ttf') && webFonts.has(font)) {
-    return context.resolveRequest(context, path.resolve(__dirname, 'assets/fonts', `${font}.woff2`), platform);
   }
   // tslib: force the CJS shim with a self-referential `default` so deps that
   // read `tslib.default.__extends` don't crash under metro web package-exports

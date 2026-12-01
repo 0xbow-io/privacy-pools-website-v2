@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { usePoolSession } from '@/hooks/use-pool-session';
 import {
   buildLeafGateNotesKey,
@@ -51,7 +51,7 @@ export function useLeafGate(
     buildLeafGateNotesKey(notes),
   ]);
   const notesRef = useRef(notes);
-  notesRef.current = notes;
+  useLayoutEffect(() => { notesRef.current = notes; }, [notes]);
   const [resolution, setResolution] = useState<LeafGateResolution | null>(null);
 
   const error = associationSetLeavesError ?? blockedLabelsError;
@@ -78,6 +78,7 @@ export function useLeafGate(
       });
       return;
     }
+    const inputNotes = notesRef.current;
     let cancelled = false;
     (async () => {
       try {
@@ -85,7 +86,7 @@ export function useLeafGate(
         const hashService = await createHashService();
         if (cancelled) return;
         const confirmed = confirmSpendableCommitments({
-          notes: notesRef.current,
+          notes: inputNotes,
           leaves: associationSetLeaves,
           blockedLabelHashes,
           hashLabel: (label) => String(hashService.hash([label as `0x${string}`])),

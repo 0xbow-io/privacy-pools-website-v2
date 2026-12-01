@@ -1,10 +1,15 @@
+import { EMPTY_STATE_COPY } from '@/constants/empty-state-copy';
+import { SupportingText } from '@/components/ui/typography';
+import { AppIcon } from '@/components/ui/app-icon';
 import React, { useState } from 'react';
 import { ExplorerPrivacyHint } from '@/components/ui/explorer-privacy-hint';
 import { View, Text, Pressable, Linking } from 'react-native';
-import Ionicons from '@expo/vector-icons/Ionicons';
 
-import { usePayroll } from '@/hooks/use-payroll';
-import { type PayrollRun } from '@/services/payroll-store';
+import { useAllChainsPriceMap } from '@/hooks/use-all-chains-price-map';
+import { usePayrollDisplayCurrency } from './use-display-currency';
+import { PayrollAmount, payrollAssetTotals } from './payroll-amount';
+import { TokenNetworkIcon } from '@/components/ui/token-network-icon';
+import { networkChainId, type PayrollRun } from '@/services/payroll-store';
 import { getExplorerName, getExplorerTxUrl } from '@/config/chains';
 import { useActiveEvmChain } from '@/hooks/use-active-evm-chain';
 import { PCard, PBadge, PButton, PPagination, CardTitle, CardEmptyState, useC, shortAddr, fmtToken } from '@/components/payroll/ui';
@@ -15,9 +20,20 @@ import { downloadText, buildRunsCsv } from '@/components/payroll/io';
 // rather than an endless scroll.
 const RUNS_PAGE_SIZE = 6;
 
-export function PayrollHistory() {
+export function PayrollHistoryActions({ runs }: { runs: PayrollRun[] }) {
+  return (
+    <View className="flex-row items-center justify-end gap-[10px]">
+      <Text className="font-pp-sans-medium text-[15px] leading-[20px] text-text-secondary">{runs.length} {runs.length === 1 ? 'run' : 'runs'}</Text>
+      <PButton label="Export CSV" icon="download" variant="outline" disabled={runs.length === 0}
+        onPress={() => downloadText(`payroll-history-${new Date().toISOString().slice(0, 10)}.csv`, buildRunsCsv(runs), 'text/csv')} />
+    </View>
+  );
+}
+
+export function PayrollHistory({ runs }: { runs: PayrollRun[] }) {
+  const prices = useAllChainsPriceMap();
+  const { formatFull } = usePayrollDisplayCurrency();
   const c = useC();
-  const { runs } = usePayroll();
   const chainId = useActiveEvmChain().id;
 
   const statusVariant = (s: PayrollRun['status']) => (s === 'confirmed' ? 'success' : s === 'failed' ? 'danger' : 'warning');
@@ -33,27 +49,17 @@ export function PayrollHistory() {
 
   return (
     <View className="gap-[16px]">
-      <View className="flex-row items-center justify-between gap-[10px]">
-        <Text className="font-pp-sans-medium text-[13px] text-text-secondary">{runs.length} {runs.length === 1 ? 'run' : 'runs'}</Text>
-        <PButton label="Export CSV" icon="download-outline" variant="outline" disabled={runs.length === 0}
-          onPress={() => downloadText(`payroll-history-${new Date().toISOString().slice(0, 10)}.csv`, buildRunsCsv(runs), 'text/csv')} />
-      </View>
-
       {runs.length === 0 ? (
         <PCard>
-          <CardEmptyState icon="time-outline" description="No payroll runs yet." />
+          <CardEmptyState description={EMPTY_STATE_COPY.payrollRuns} />
         </PCard>
       ) : pagedRuns.map((run) => {
-        const totals = new Map<string, number>();
-        for (const it of run.items) totals.set(it.currency, (totals.get(it.currency) ?? 0) + it.amount);
-        // The run total is the card's headline number. Lead currency shows large;
-        // a rare multi-currency run lists the remainder on a muted line beneath.
-        const totalsArr = Array.from(totals.entries());
+        const totals = payrollAssetTotals(run.items, prices);
         return (
           <PCard key={run.id} className="gap-[12px]">
-            <View className="flex-row items-start justify-between gap-[12px]">
-              <View className="min-w-0 flex-1 gap-[4px]">
-                <View className="flex-row items-center gap-[8px]">
+            <View className="flex-row flex-wrap items-start justify-between gap-[12px]">
+              <View testID="payroll-run-identity" className="min-w-[116px] flex-1 gap-[4px]">
+                <View className="flex-row flex-wrap items-center gap-[8px]">
                   <CardTitle>{run.periodLabel}</CardTitle>
                   {/* A run's status is derived from its recipients (confirmed ==
                       every payment paid), so the per-recipient badges below
@@ -63,35 +69,29 @@ export function PayrollHistory() {
                     <PBadge label={run.status} variant={statusVariant(run.status)} />
                   ) : null}
                 </View>
-                <Text className="font-pp-regular text-[12px] leading-[18px] text-text-muted">
-                  {formatShortDate(run.date)} · {run.items.length} {run.items.length === 1 ? 'recipient' : 'recipients'}
-                </Text>
+                <SupportingText size="small" muted>
+                  {formatShortDate(run.date)} for {run.items.length} {run.items.length === 1 ? 'recipient' : 'recipients'}
+                </SupportingText>
               </View>
-              {totalsArr.length ? (
-                <View className="items-end gap-[2px]">
-                  <Text numberOfLines={1} className="font-pp-sans-bold text-[22px] leading-[24px] text-text">
-                    {fmtToken(totalsArr[0][1], totalsArr[0][0])}
-                  </Text>
-                  {totalsArr.length > 1 ? (
-                    <Text numberOfLines={1} className="font-pp-regular text-[12px] leading-[18px] text-text-muted">
-                      {totalsArr.slice(1).map(([cur, amt]) => fmtToken(amt, cur)).join(' · ')}
-                    </Text>
-                  ) : null}
-                </View>
-              ) : null}
+              {totals.length > 0 && <View testID="payroll-run-total" className="ml-auto max-w-full gap-[8px]">
+                {totals.map(total => <PayrollAmount key={total.currency} amount={total} formatFull={formatFull} />)}
+              </View>}
             </View>
 
             <View className="gap-[8px] border-t border-border-light pt-[10px]">
               {run.items.map((it) => (
-                <View key={it.employeeId} className="flex-row items-center gap-[12px]">
-                  <Text className="flex-1 font-pp-sans-medium text-[13px] text-text" numberOfLines={1}>{it.name}</Text>
-                  <Text className="font-pp-sans text-[12px] text-text-secondary">{fmtToken(it.amount, it.currency)}</Text>
+                <View key={it.employeeId} className="flex-row flex-wrap items-center gap-[12px]">
+                  <Text className="min-w-[84px] flex-1 font-pp-sans-medium text-[13px] text-text" numberOfLines={1}>{it.name}</Text>
+                  <View className="flex-row items-center gap-[4px]">
+                    <TokenNetworkIcon symbol={it.currency} chainId={it.chainId ?? networkChainId(it.network)} size={20} />
+                    <Text className="font-pp-sans text-[12px] text-text-secondary">{fmtToken(it.amount, it.currency)}</Text>
+                  </View>
                   {it.txHash ? (
                     <View className="flex-row items-center gap-[6px]">
 <Pressable className="max-w-[140px] flex-row items-center gap-[4px]" onPress={() => Linking.openURL(getExplorerTxUrl(it.chainId ?? run.chainId ?? chainId, it.txHash!))}>
                       <Text className="font-pp-regular text-[11px] text-accent" numberOfLines={1}>{shortAddr(it.txHash)}</Text>
                       {/* nw-keep(data-color): accent link glyph color (theme token) into the vector-icon sink */}
-                      <Ionicons name="open-outline" size={12} color={c.accent} />
+                      <AppIcon name="external-link" size={12} color={c.accent} />
                     </Pressable>
                       <ExplorerPrivacyHint explorerName={getExplorerName(it.chainId ?? run.chainId ?? chainId)} />
                     </View>

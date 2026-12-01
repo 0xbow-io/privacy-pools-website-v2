@@ -118,10 +118,13 @@ export function buildPortfolioPositions(params: {
     if (yieldSources.some((source) => matches(pool, source))) continue;
 
     const price = priceFor(pool.tokenAddress, pool.symbol, pool.chainId);
-    const activeUsd = pool.activeBalance * price;
-    const pendingUsd = pool.pendingBalance * price;
+    const priceKnown = Number.isFinite(price) && price > 0;
+    const pendingUnknown = pool.pendingBalance > 0 && !priceKnown;
+    pendingValueUnavailable ||= pendingUnknown;
+    const activeUsd = priceKnown ? pool.activeBalance * price : 0;
+    const pendingUsd = priceKnown ? pool.pendingBalance * price : 0;
     pendingValueUsd += pendingUsd;
-    if (pool.activeBalance <= 0) continue; // pending-only funds are not a position
+    if (pool.activeBalance <= 0 && pool.pendingBalance <= 0) continue;
     totalValueUsd += activeUsd;
     positions.push({
       tokenSymbol: pool.symbol,
@@ -132,8 +135,9 @@ export function buildPortfolioPositions(params: {
       activeValueUsd: activeUsd,
       pendingValueUsd: pendingUsd,
       isYield: false,
-      valueUnavailable: false,
-      withdrawEnabled: true,
+      valueUnavailable: pool.activeBalance > 0 && !priceKnown,
+      pendingValueUnavailable: pendingUnknown,
+      withdrawEnabled: pool.activeBalance > 0,
     });
   }
 
@@ -149,8 +153,9 @@ export function buildPortfolioPositions(params: {
     const rateKnown = rate != null && Number.isFinite(rate) && rate > 0;
     const price = priceFor('', source.underlyingSymbol, chainId)
       || priceFor('', displayTokenSymbol(source.underlyingSymbol), chainId);
-    const unavailable = hasActive && (source.valueLoading || source.valueError || price <= 0);
-    const activeBalance = !hasActive || unavailable ? 0
+    const quantityUnavailable = source.valueLoading || source.valueError;
+    const unavailable = hasActive && (quantityUnavailable || price <= 0);
+    const activeBalance = !hasActive || quantityUnavailable ? 0
       : pool && rateKnown ? pool.activeBalance * rate : source.redeemableUnderlying;
     const pendingUnknown = pendingShares > 0 && (!rateKnown || price <= 0);
     const pendingBalance = rateKnown ? pendingShares * rate : pendingShares;

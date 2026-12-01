@@ -1,3 +1,5 @@
+import { SuggestionPlaceholder } from './suggestion-placeholder';
+import { MENU_SURFACE_CLASS } from '@/components/ui/menu-controls';
 import { useCallback, useEffect } from 'react';
 import { autoUpdate, flip, FloatingPortal, offset, shift, size, useFloating } from '@floating-ui/react';
 import { Colors } from '@/constants/theme';
@@ -67,7 +69,7 @@ export function AddressSuggestionsList({ open, empty, loading, anchor, listId, s
           aria-live="polite"
           data-testid={testID ? `${testID}-loading` : undefined}
           onMouseDown={(e) => e.preventDefault()}
-          className="flex items-center gap-[10px] rounded-[14px] border border-solid border-border-light bg-menu-background px-[12px] py-[10px]"
+          className={`${MENU_SURFACE_CLASS} flex items-center gap-[10px] border-solid px-[12px] py-[10px]`}
           style={{
             // nw-keep(floating-ui): Floating UI anchor position
             ...floatingStyles,
@@ -76,7 +78,7 @@ export function AddressSuggestionsList({ open, empty, loading, anchor, listId, s
             boxShadow: DROPDOWN_SHADOW_WEB,
           }}
         >
-          <span className="font-pp-regular text-[12.5px] text-text-muted">{LOADING_TITLE}</span>
+          <SuggestionPlaceholder label={LOADING_TITLE} />
         </div>
       </FloatingPortal>
     );
@@ -91,7 +93,7 @@ export function AddressSuggestionsList({ open, empty, loading, anchor, listId, s
           aria-live="polite"
           data-testid={testID ? `${testID}-empty` : undefined}
           onMouseDown={(e) => e.preventDefault()}
-          className="flex items-center gap-[10px] rounded-[14px] border border-solid border-border-light bg-menu-background px-[12px] py-[10px]"
+          className={`${MENU_SURFACE_CLASS} flex items-center gap-[10px] border-solid px-[12px] py-[10px]`}
           style={{
             // nw-keep(floating-ui): Floating UI anchor position
             ...floatingStyles,
@@ -126,7 +128,7 @@ export function AddressSuggestionsList({ open, empty, loading, anchor, listId, s
         aria-label="Previous recipients"
         data-testid={testID ? `${testID}-suggestions` : undefined}
         onMouseDown={(e) => e.preventDefault()}
-        className="overflow-y-auto rounded-[14px] border border-solid border-border-light bg-menu-background p-[5px]"
+        className={`${MENU_SURFACE_CLASS} overflow-y-auto border-solid p-[5px]`}
         style={{
           // nw-keep(floating-ui): Floating UI anchor position; the enter motion rides it
           ...floatingStyles,
@@ -147,9 +149,9 @@ export function AddressSuggestionsList({ open, empty, loading, anchor, listId, s
               data-testid={testID ? `${testID}-suggestion-${i}` : undefined}
               onMouseEnter={() => onHover(i)}
               onClick={() => onSelect(s)}
-              className={`group flex items-center gap-[10px] rounded-[10px] px-[9px] py-[8px] ${active ? 'bg-background-secondary' : ''}`}
+              className={`interaction-surface group flex items-center gap-[10px] rounded-control px-[9px] py-[8px] ${active ? 'bg-control-surface' : ''}`}
               // nw-keep(platform-css): pointer cursor and hover/active background transition (web DOM row)
-              style={{ cursor: 'pointer', transition: 'background-color 100ms ease-out' }}
+              style={{ cursor: 'pointer' }}
             >
               <span
                 aria-hidden
@@ -177,9 +179,9 @@ export function AddressSuggestionsList({ open, empty, loading, anchor, listId, s
                 aria-label={s.name ? `Edit name for ${s.name}` : `Name ${shortAddress(s.address)}`}
                 data-testid={testID ? `${testID}-suggestion-${i}-edit` : undefined}
                 onClick={(e) => { e.stopPropagation(); onEdit(s); }}
-                className={`flex h-[28px] w-[28px] shrink-0 items-center justify-center rounded-[8px] bg-transparent hover:bg-card-background ${active ? 'opacity-100' : 'opacity-60'}`}
+                className={`flex h-[28px] w-[28px] shrink-0 items-center justify-center rounded-control bg-transparent interaction-surface opacity-100`}
                 // nw-keep(platform-css): web-only UA button reset and fade transition
-                style={{ border: 'none', cursor: 'pointer', transition: 'opacity 120ms ease-out' }}
+                style={{ border: 'none', cursor: 'pointer' }}
               >
                 {/* nw-keep(svg-or-canvas): pencil glyph stroke reads the secondary theme token */}
                 <svg width={14} height={14} viewBox="0 0 24 24" fill="none" stroke={colors.textSecondary} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden>

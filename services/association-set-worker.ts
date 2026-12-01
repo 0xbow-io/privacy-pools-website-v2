@@ -1,9 +1,10 @@
 import { DEPLOYMENTS } from '@privacy-pools-v2/sdk';
 import type { Hash } from '@privacy-pools-v2/sdk';
-import { verifyAssociationSet } from './association-set-verifier';
+import { getPublicMerkleService, verifyAssociationSet } from './association-set-verifier';
 
 type Message =
   | { id: number; type: 'deployment'; chainId: number }
+  | { id: number; type: 'computeRoot'; leaves: Hash[] }
   | { id: number; type: 'verify'; legacy: boolean }
   | { id: number; type: 'read'; value?: Hash[] | Hash; error?: string };
 
@@ -27,6 +28,11 @@ self.addEventListener('message', async (event: MessageEvent<Message>) => {
     return;
   }
   try {
+    if (msg.type === 'computeRoot') {
+      const merkle = await getPublicMerkleService();
+      self.postMessage({ id: msg.id, result: await merkle.computeRoot(msg.leaves) });
+      return;
+    }
     const result = msg.type === 'deployment' ? DEPLOYMENTS[msg.chainId] : await verifyAssociationSet({
       leaves: () => read<Hash[]>(msg.id, 'leaves'),
       root: () => read<Hash>(msg.id, 'root'),

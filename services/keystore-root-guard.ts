@@ -238,7 +238,6 @@ export type KeystoreRootDeps = {
   now?: () => number;
   /** Minimum gap between repair attempts on a chain, success or not. Default 10 minutes. */
   repairCooldownMs?: number;
-  onDecision?: (line: string) => void;
 };
 
 export type KeystoreRootVerdict =
@@ -343,14 +342,12 @@ async function verified(
  * argument-free reads); nothing else when the held leaves are right.
  */
 export async function checkKeystoreRoot(deps: KeystoreRootDeps): Promise<KeystoreRootVerdict> {
-  const log = (line: string) => { try { deps.onDecision?.(`keystore-root chain=${deps.chainId} ${line}`); } catch { /* ignore */ } };
   const now = deps.now ?? (() => Date.now());
   const head = await deps.readHead();
   const chainRoot = await deps.readRoot(head);
   const held = getKeystoreCorrection(deps.chainId, deps.keystoreAddress);
 
   if (held && held.root === chainRoot) {
-    log('correction still matches the chain');
     return { status: 'repaired', tier: 'held' };
   }
 
@@ -387,17 +384,14 @@ export async function checkKeystoreRoot(deps: KeystoreRootDeps): Promise<Keystor
   const fail = (reason: string): KeystoreRootVerdict => {
     state.failures += 1;
     state.nextAttemptAt = attemptedAt + Math.min(cooldown * 2 ** state.failures, MAX_BACKOFF_MS);
-    log(`repair failed (${reason}); next attempt in ${Math.round((state.nextAttemptAt - attemptedAt) / 60_000)} min`);
     return { status: 'unrepaired', reason };
   };
   const succeed = (tier: 'tail' | 'full', candidate: KeystoreCorrection): KeystoreRootVerdict => {
     state.failures = 0;
     setKeystoreCorrection(deps.chainId, deps.keystoreAddress, { ...candidate, head });
-    log(`repaired from the ${tier === 'tail' ? 'tail' : 'full history'}`);
     return { status: 'repaired', tier };
   };
 
-  log('held leaves do not reproduce the chain root; rebuilding from the chain');
   const budget = { left: deps.maxRequestsPerRepair ?? DEFAULT_MAX_REQUESTS };
   const windowDefault = deps.windowBlocks ?? DEFAULT_WINDOW_BLOCKS;
   const sweep = (from: bigint, to: bigint) => boundedSweep(deps.getEvents, from, to, state, budget, windowDefault);

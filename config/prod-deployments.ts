@@ -111,14 +111,15 @@ const CITREA_PROD_RPCS = buildRpcOrder(
   undefined,
   'https://rpc.mainnet.citrea.xyz',
 );
-// The public BSC endpoint cannot serve eth_getLogs at any range (probed
-// 2026-08-27); the Alchemy key is effectively required for this chain.
+// viem’s public BSC endpoint serves historical pool logs in the 1,000-block
+// window below. Discovery needs those reads in a keyless production build.
 const BSC_PROD_RPCS = buildRpcOrder(
   ALCHEMY_KEY,
   alchemyHostFor(56),
   process.env.EXPO_PUBLIC_PROD_BSC_RPC_URL,
   undefined,
-  'https://bsc-dataseed.binance.org',
+  'https://56.rpc.thirdweb.com',
+  'https://bsc-rpc.publicnode.com',
 );
 const BSC_PROD_ON_ALCHEMY = /\.g\.alchemy\.com\//.test(BSC_PROD_RPCS[0]);
 
@@ -141,6 +142,7 @@ const BASE_PROD_RPCS = buildRpcOrder(
   process.env.EXPO_PUBLIC_PROD_BASE_RPC_URL,
   undefined,
   'https://mainnet.base.org',
+  'https://base-rpc.publicnode.com',
 );
 const ARBITRUM_PROD_RPCS = buildRpcOrder(
   ALCHEMY_KEY,
@@ -308,7 +310,8 @@ export const ALL_PROD_CHAINS: ChainDeployment[] = [
     // keystore 52595825, pool 52595864, entrypoint 52595866.
     fromBlock: 52595825n,
     keystoreFromBlock: 52595825n,
-    logsMaxBlockRange: onAlchemy(BASE_PROD_RPCS) ? ALCHEMY_LOGS_MAX_BLOCK_RANGE : 2000n,
+    // mainnet.base.org caps eth_getLogs at 200 blocks (RPC error -32614).
+    logsMaxBlockRange: onAlchemy(BASE_PROD_RPCS) ? ALCHEMY_LOGS_MAX_BLOCK_RANGE : 200n,
     relayerBaseUrl: PROD_RELAYER_URL,
     relayerSigner:
       readAddress(process.env.EXPO_PUBLIC_PROD_BASE_RELAYER_SIGNER) ?? PROD_RELAYER_SIGNER,

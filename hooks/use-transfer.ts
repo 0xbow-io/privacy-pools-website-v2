@@ -32,7 +32,7 @@ interface TransferInput {
 
 interface RelayedTransferInput {
   /** The selected notes, in the order they are spent. */
-  inputNotes: Array<TransferInputNote & ConsolidatableNote>;
+  inputNotes: (TransferInputNote & ConsolidatableNote)[];
   recipientAddress: Address;
   ownerAddress: Address;
   chainId: number;

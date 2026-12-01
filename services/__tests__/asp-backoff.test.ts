@@ -117,7 +117,7 @@ describe('the backoff window', () => {
 
   test('a window that runs out tells its listeners once; a cancelled one does not', () => {
     let now = 0;
-    const timers: Array<{ at: number; fn: () => void; live: boolean }> = [];
+    const timers: { at: number; fn: () => void; live: boolean }[] = [];
     const b = createAspBackoff({
       now: () => now,
       setTimeout: (fn, ms) => { const t = { at: now + ms, fn, live: true }; timers.push(t); return t; },
@@ -352,6 +352,17 @@ function fakeClock() {
 }
 
 describe('production ASP pacing and fixed-grid recovery', () => {
+  test('scheduled yield pages can advance during startup while ordinary reads keep their slots', async () => {
+    const clock = fakeClock();
+    const pacer = createAspPacer(clock);
+    const released: string[] = [];
+    const requests = ['first', 'a', 'b', 'c', 'yield1', 'yield2', 'snapshot'].map(name =>
+      pacer.run(() => released.push(name), undefined, name === 'snapshot' ? 'basis' : name.startsWith('yield') ? 'history' : 'ordinary'));
+    await clock.advance(requests.length * ASP_PACE_MS);
+    await Promise.all(requests);
+    expect(released).toEqual(['first', 'snapshot', 'a', 'yield1', 'b', 'yield2', 'c']);
+  });
+
   test('63 concurrent releases are FIFO; late timers cannot create a burst', async () => {
     const clock = fakeClock();
     const pacer = createAspPacer(clock);

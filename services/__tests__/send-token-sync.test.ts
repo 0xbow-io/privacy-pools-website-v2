@@ -61,6 +61,27 @@ function runHub(over: Partial<HubEnv> = {}) {
   return pushed;
 }
 
+test('only the focused Swap tab writes its pair into the shared inline form', () => {
+  const effect = findCall(hubSrc, 'useEffect', 'syncSwapForm(');
+  const code = compile(hubSrc, effect.arguments[0]);
+  const written: string[] = [];
+  const run = (isFocused: boolean, action: string, symbol: string, swapInlineSend = false, swapStep = 'input') =>
+    bind(code, {
+      isFocused, action, swapInline: true, swapInlineSend, swapStep,
+      amount: '1', tokenMetaAddress: symbol, tokenMeta: { symbol }, swapOutToken: null,
+      swapDestChainId: 1, swapRecipientOpen: false, swapRecipient: '',
+      syncSwapForm: (patch: { tokenSymbol: string }) => written.push(patch.tokenSymbol),
+    })();
+
+  run(true, 'swap', 'USDC');
+  run(false, 'swap', 'ETH');
+  run(true, 'withdraw', 'ETH');
+  run(true, 'send', 'ETH', true);
+  run(true, 'swap', 'ETH', false, 'review');
+  run(true, 'swap', 'ETH');
+  expect(written).toEqual(['USDC', 'ETH']);
+});
+
 describe('hub pushes its pool pill into the open Send form', () => {
   test('a pill that differs from the spent asset is pushed', () => {
     expect(runHub()).toEqual(['BNB']);

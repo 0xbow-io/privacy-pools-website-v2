@@ -14,7 +14,7 @@ const NAV = [
   { label: 'Payroll', href: '/payroll' },
 ];
 
-function labels(items: Array<{ label: string }>): string[] {
+function labels(items: { label: string }[]): string[] {
   return items.map((i) => i.label);
 }
 
@@ -164,17 +164,17 @@ test('one-line transaction rows with tap-for-details are phone web only', async 
   expect(phoneTransactionRows('android', 412)).toBe(false);
 });
 
-test('the web tab bar sits on the bottom edge, whatever inset the webview reports', async () => {
+test('the floating bar keeps its visual margin without adding spurious webview insets', async () => {
   const { tabBarBottomOffset, effectiveSafeAreaInset } = await import('@/services/header-nav');
-  expect(tabBarBottomOffset('web', 0)).toBe(0);
+  expect(tabBarBottomOffset('web', 0)).toBe(12);
   // Android MetaMask webview (DEV-553): the page has no viewport-fit=cover, so a
   // reported system-bar inset is not real and must not open a band.
-  expect(tabBarBottomOffset('web', 45)).toBe(0);
-  expect(tabBarBottomOffset('web', Number.NaN)).toBe(0);
+  expect(tabBarBottomOffset('web', 45)).toBe(12);
+  expect(tabBarBottomOffset('web', Number.NaN)).toBe(12);
   expect(effectiveSafeAreaInset('web', 45)).toBe(0);
-  // Native unchanged: the inset with an 8px floor.
+  // Native retains the real safe area, with the same visual margin floor.
   expect(tabBarBottomOffset('ios', 34)).toBe(34);
-  expect(tabBarBottomOffset('android', 0)).toBe(8);
+  expect(tabBarBottomOffset('android', 0)).toBe(12);
   expect(effectiveSafeAreaInset('ios', 47)).toBe(47);
   expect(effectiveSafeAreaInset('android', Number.NaN)).toBe(0);
 });

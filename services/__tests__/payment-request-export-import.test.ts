@@ -9,6 +9,7 @@ test('real export/import preserves session requests alongside SDK backups', () =
     import { parseWithMaps, stringifyWithMaps } from './services/json-maps';
     import { upgradeLegacyPaymentRequestState } from './services/payment-request-state-migration';
     import { paymentRequestStateKey } from './services/payment-request-store-read';
+    process.env.EXPO_PUBLIC_PAY_URL_BASE = 'https://example.com';
     const sessionData = new Map();
     globalThis.sessionStorage = {
       getItem: key => sessionData.get(key) ?? null,
@@ -35,7 +36,7 @@ test('real export/import preserves session requests alongside SDK backups', () =
     const { ACTIVE_APP_ENVIRONMENT } = await import('./config/app-environment');
     const { addSessionPaymentRequest, listSessionPaymentRequests } = await import('./services/session-payment-requests');
     const { exportAllPaymentRequests, serializePaymentRequestBackup, importAllPaymentRequests } = await import('./services/payment-request-recovery');
-    const { encodePaymentRequestPayloadForUrl } = await import('./services/payment-request-codec');
+    const { encodePaymentRequestPayloadForUrl, decodePaymentRequestPayloadFromUrl } = await import('./services/payment-request-codec');
     const { getPaymentRequestRevision } = await import('./services/payment-request-revision');
     const owner = '0x' + 'ab'.repeat(20);
     const other = '0x' + 'cd'.repeat(20);
@@ -77,7 +78,10 @@ test('real export/import preserves session requests alongside SDK backups', () =
     assert.deepEqual((await exportAllPaymentRequests(owner)).sessionRequests, backup.sessionRequests);
     // Malformed metadata, wrong owner, environment and link mismatches reject without writes.
     const snapshot = [...sessionData.entries()];
+    const malformed = { ...decodePaymentRequestPayloadFromUrl(first.payLink.split('#')[1]), recipientViewingPubKey: '0x12' };
+    const malformedLink = 'https://example.com/pay#' + Buffer.from(JSON.stringify(malformed)).toString('base64url');
     for (const patch of [
+      { sessionRequests: [first, { ...first, payLink: malformedLink }] },
       { sessionRequests: {} }, { sessionRequests: undefined },
       { sessionRequests: [first, { ...second, amount: 'bad' }] },
       { sessionRequests: [{ ...first, owner: other }] },
@@ -98,6 +102,28 @@ test('real export/import preserves session requests alongside SDK backups', () =
       paymentPrivKey: hash(7), recipientAddress: owner, status: 'OPEN',
       createdAt: '0x19794ba2c00', fulfilledByCommitments: [], consumedSlots: [],
     };
+    const consentedLink = 'https://example.com/pay#' + encodePaymentRequestPayloadForUrl({
+      ...sdkRecord, kind: 'ppv2-sdk-payment-request', version: 1, chainId: 1,
+      noteSecretsMap: [...sdkRecord.noteSecretsMap], createdAt: '2026-10-06T12:00:00.000Z',
+    }, { includeWalletAddress: true });
+    const consented = { ...first, requestId: sdkRecord.paymentId, payLink: consentedLink };
+    const publicRequest = JSON.parse(Buffer.from(consentedLink.split('#')[1], 'base64url').toString());
+    assert.equal(publicRequest.fulfilledByCommitments, undefined);
+    assert.equal(publicRequest.consumedSlots, undefined);
+    assert.equal(publicRequest.status, undefined);
+    const { parseSessionRequestBackup } = await import('./services/session-payment-request-backup');
+    assert.equal(parseSessionRequestBackup([consented], owner)[0].payLink, consentedLink);
+    assert.equal(parseSessionRequestBackup([consented], owner, '')[0].payLink, null);
+    assert.equal(parseSessionRequestBackup([consented], owner, 'https://selfhost.example')[0].payLink,
+      'https://selfhost.example/pay#' + consentedLink.split('#')[1]);
+    for (const record of [consented, second]) {
+      const wire = JSON.parse(Buffer.from(record.payLink.split('#')[1], 'base64url').toString());
+      wire.fulfilledByCommitments = [hash(99)];
+      if (wire.signature) wire.signature.privateMemo = 'local only';
+      const padded = 'https://elsewhere.example/pay#' + Buffer.from(JSON.stringify(wire)).toString('base64url');
+      const clean = parseSessionRequestBackup([{ ...record, payLink: padded }], owner, 'https://example.com')[0];
+      assert.equal(clean.payLink, record.payLink);
+    }
     // A saved request owned by another account fails the whole import, before
     // either store changes, even when the session rows are this owner's.
     const foreignChain = { ...backup, chains: { '1': { requests: [{ ...sdkRecord, paymentId: hash(9), recipientAddress: other }] } } };
@@ -120,14 +146,14 @@ test('real export/import preserves session requests alongside SDK backups', () =
     assert.equal(saved.get(paymentRequestStateKey(1, owner)).requests[0].paymentPrivKey, hash(7));
     // A single link has the same ownership and duplicate rules as a backup.
     sessionData.clear(); saved.clear();
-    assert.equal((await importAllPaymentRequests(first.payLink, owner)).restored, 1);
+    const alternateHost = first.payLink.replace('https://example.com/pay#', 'https://other.example/pay/');
+    assert.equal((await importAllPaymentRequests(alternateHost, owner)).restored, 1);
     const importedLink = listSessionPaymentRequests(owner)[0];
     assert.equal(importedLink.payLink, first.payLink);
     assert.equal((await importAllPaymentRequests(first.payLink, owner)).skipped, 1);
     assert.equal(listSessionPaymentRequests(owner)[0].createdAtMs, importedLink.createdAtMs);
     await assert.rejects(importAllPaymentRequests(first.payLink, other));
     assert.equal(listSessionPaymentRequests(other).length, 0);
-    const { decodePaymentRequestPayloadFromUrl } = await import('./services/payment-request-codec');
     const signedPayload = decodePaymentRequestPayloadFromUrl(second.payLink.split('/pay#')[1]);
     assert.equal((await importAllPaymentRequests(JSON.stringify(signedPayload), owner, 'https://example.com')).restored, 1);
     assert.equal(listSessionPaymentRequests(owner).find(r => r.chainId === 10).payLink, second.payLink);

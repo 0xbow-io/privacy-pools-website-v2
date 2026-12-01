@@ -9,7 +9,7 @@ export { PaymentRequestExpired, RecipientViewingKeyUnregistered } from '@privacy
 // The redeposit leg of a conversion into a yield pool: sizes the shares from
 // the swap-output budget and encodes the share's PPRouter deposit. Reached
 // through this module so services keep the SDK (and snarkjs) off page load.
-export { prepareYieldSwapDeposit } from '@privacy-pools-v2/sdk';
+export { prepareYieldSwapDeposit, CROSS_CHAIN_DEPOSIT_RATE_HEADROOM_PPM } from '@privacy-pools-v2/sdk';
 export { buildPoseidon, buildBabyjub } from 'circomlibjs';
 export { groth16 } from 'snarkjs';
 // Yield earned (hooks/use-yield-earned.ts): reduces the event snapshot PoolsProvider
@@ -17,3 +17,12 @@ export { groth16 } from 'snarkjs';
 export { yieldEarnedEventsFromSnapshot, computeYieldEarned, noteTimestamp } from '@privacy-pools-v2/sdk';
 // Points (hooks/use-points.ts): pure accrual over the local note set. No I/O.
 export { computePoints, epochParamsFromRateLeaves, liveEpochParams } from '@privacy-pools-v2/sdk';
+
+// Both SDKs use the same proving libraries. A separate async Stellar bundle
+// would move them into the common script on every page. Evaluate Stellar only
+// on its first use and retain the package's ESM entry through the re-export.
+export function getStellarSdk(): typeof import('@privacy-pools-v2/stellar-sdk') {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports -- delay evaluation without creating another async Metro chunk
+  const module = require('./stellar/stellar-sdk-module') as typeof import('./stellar/stellar-sdk-module');
+  return module.stellarSdk;
+}

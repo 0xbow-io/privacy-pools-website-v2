@@ -446,13 +446,13 @@ describe('describeRegistrationError', () => {
   });
 });
 
-describe('claim page shows the top-up payout (DEV-482)', () => {
-  test('the hook records the split from the converged plan and the page renders it', () => {
+describe('claim fee breakdown (DEV-482)', () => {
+  test('records the full split and displays the net shielded credit', () => {
     const hook = readFileSync(join(ROOT, 'hooks/use-note-import.ts'), 'utf8');
     expect(hook).toContain('setClaimSplit({ feeWei: BigInt(quote.feeAmount), payoutWei: plan.payoutWei, changeWei: plan.changeWei })');
     const page = readFileSync(join(ROOT, 'app/import-note/[encoded].tsx'), 'utf8');
-    expect(page).toContain('{PUBLIC_PAYOUT_LABEL}: <FigureText text={linkAmountText(claimSplit.payoutWei, token, shareRate)} />');
-    expect(page).toContain('Stays shielded: <FigureText text={linkAmountText(claimSplit.changeWei, token, shareRate)} />');
+    expect(page).not.toContain('claimSplit.payoutWei');
+    expect(page).toContain("label={confirmedClaimSplit ? 'Added to shielded balance' : 'Estimated shielded amount'} value={<FigureText text={linkAmountText(claimSplit.changeWei, token, shareRate)} />}");
   });
 });
 

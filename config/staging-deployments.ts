@@ -35,6 +35,22 @@
 // regardless of headers (see relayer-eras.ts) — check reachability first if
 // staging-chain quotes fail. Env-overridable per chain below, pending the
 // final same-or-new-instance decision (daffy).
+// Static member reads — Metro only inlines static process.env.EXPO_PUBLIC_*
+// access in the production web export.
+// Our own Alchemy key, read here rather than imported: this module is
+// deliberately a leaf (adding a config import edge once froze an env-derived
+// constant in another module and broke two unrelated golden tests), and Metro
+// only inlines a STATIC process.env.EXPO_PUBLIC_* member read.
+//
+// Without this the staging chains fell back to public endpoints, and the OP one
+// rate-limited the app: mainnet.optimism.io answered 429 to the note-discovery
+// and event traffic a session makes (QA 2026-08-20). The named per-chain
+// overrides still win, and the public endpoints remain the last resort for a
+// build with no key.
+import { alchemyHostFor, buildRpcOrder } from './rpc-order';
+import { readAddress, type ChainDeployment } from './chain-deployment';
+import { STAGING_MAINNET_EXPLICIT } from './staging-mainnet';
+
 const STAGING_CHAINS_RELAYER_URL = 'https://relayer-v2-testing-149184580131.us-east1.run.app';
 
 /**
@@ -73,22 +89,6 @@ export type StagingDeployment = ChainDeployment;
 const STAGING_RELAYER_SIGNER =
   readAddress(process.env.EXPO_PUBLIC_STAGING_RELAYER_SIGNER)
   ?? '0x9e2f1B234953F46c6091636290E9035618EA3C07';
-
-// Static member reads — Metro only inlines static process.env.EXPO_PUBLIC_*
-// access in the production web export.
-// Our own Alchemy key, read here rather than imported: this module is
-// deliberately a leaf (adding a config import edge once froze an env-derived
-// constant in another module and broke two unrelated golden tests), and Metro
-// only inlines a STATIC process.env.EXPO_PUBLIC_* member read.
-//
-// Without this the staging chains fell back to public endpoints, and the OP one
-// rate-limited the app: mainnet.optimism.io answered 429 to the note-discovery
-// and event traffic a session makes (QA 2026-08-20). The named per-chain
-// overrides still win, and the public endpoints remain the last resort for a
-// build with no key.
-import { alchemyHostFor, buildRpcOrder } from './rpc-order';
-import { readAddress, type ChainDeployment } from './chain-deployment';
-import { STAGING_MAINNET_EXPLICIT } from './staging-mainnet';
 
 const ALCHEMY_KEY = process.env.EXPO_PUBLIC_ALCHEMY_KEY?.trim();
 /**

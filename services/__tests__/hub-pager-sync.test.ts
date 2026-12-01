@@ -19,6 +19,6 @@ describe('hub pager follows the selected tab', () => {
     expect(HUB).toContain('pagerResyncTarget(');
   });
   test('off-screen pages are inert so focus cannot scroll the pager onto them', () => {
-    expect(HUB).toMatch(/\.inert = x\.key !== action/);
+    expect(HUB).toMatch(/\.inert = key !== action/);
   });
 });

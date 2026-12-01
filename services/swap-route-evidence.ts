@@ -1,5 +1,6 @@
+import { isLifiExecutor } from '@/config/lifi-addresses';
 import type { Transaction } from '@/components/pools-provider';
-import { hexKey, ownLeg } from '@/services/swap-rows';
+import { hexKey, ownLeg, type SwapOutLeg } from '@/services/swap-rows';
 
 /**
  * What one chain's own events prove about a tx whose Transacted logs a swap
@@ -10,16 +11,24 @@ import { hexKey, ownLeg } from '@/services/swap-rows';
  * cannot tell those apart). No cross-chain or off-chain join, and nothing
  * about who owns either leg.
  */
-export type SwapRouteKind = 'swap' | 'withdrawal';
+export type SwapRouteKind = 'swap' | 'lifi-swap' | 'withdrawal';
 
 export function txKey(chainId: number, txHash: string): string {
   return `${chainId}:${String(txHash || '').toLowerCase()}`;
 }
 
+export function swapRouteLabel(row: Transaction & { swapOut: SwapOutLeg }, kinds: ReadonlyMap<string, SwapRouteKind>): string {
+  if (row.swapOut.routingProvider) return row.swapOut.routingProvider;
+  const kind = kinds.get(txKey(row.chainId, row.txHash));
+  if (kind === 'lifi-swap') return 'LI.FI';
+  if (kind === 'swap') return 'RelaySwaps';
+  return row.chainId === row.swapOut.chainId ? row.chain : `${row.chain} → ${row.swapOut.chain}`;
+}
+
 export function swapRouteKinds(
   snapshot: {
     transacts: readonly { chainId: number; txHash: string; caller: string }[];
-    deposits: readonly { chainId: number; txHash: string }[];
+    deposits: readonly { chainId: number; txHash: string; depositAddress?: string }[];
   },
   isSwapRouteCaller: (caller: string, chainId: number) => boolean,
 ): Map<string, SwapRouteKind> {
@@ -29,18 +38,18 @@ export function swapRouteKinds(
     const prev = logs.get(k) ?? { count: 0, allSwap: true };
     logs.set(k, { count: prev.count + 1, allSwap: prev.allSwap && isSwapRouteCaller(t.caller, t.chainId) });
   }
-  const deposits = new Map<string, number>();
+  const deposits = new Map<string, { count: number; lifi: boolean }>();
   for (const d of snapshot.deposits) {
     const k = txKey(d.chainId, d.txHash);
-    deposits.set(k, (deposits.get(k) ?? 0) + 1);
+    deposits.set(k, { count: (deposits.get(k)?.count ?? 0) + 1, lifi: isLifiExecutor(d.chainId, d.depositAddress) });
   }
   const kinds = new Map<string, SwapRouteKind>();
   for (const [k, { count, allSwap }] of logs) {
     if (!allSwap) continue;
-    const depositCount = deposits.get(k) ?? 0;
+    const deposit = deposits.get(k);
     // A batch of swaps has no way to pair its spends with its deposits.
-    if (depositCount === 0) kinds.set(k, 'withdrawal');
-    else if (count === 1 && depositCount === 1) kinds.set(k, 'swap');
+    if (!deposit) kinds.set(k, 'withdrawal');
+    else if (count === 1 && deposit.count === 1) kinds.set(k, deposit.lifi ? 'lifi-swap' : 'swap');
   }
   return kinds;
 }
@@ -61,7 +70,8 @@ export function withPublicSwapRows(rows: readonly Transaction[], kinds: Readonly
   const byTx = new Map<string, Transaction[]>();
   for (const row of rows) {
     const k = txKey(row.chainId, row.txHash);
-    if (kinds.get(k) === 'swap') byTx.set(k, [...(byTx.get(k) ?? []), row]);
+    const kind = kinds.get(k);
+    if (kind === 'swap' || kind === 'lifi-swap') byTx.set(k, [...(byTx.get(k) ?? []), row]);
   }
   const replace = new Map<Transaction, Transaction>();
   const drop = new Set<Transaction>();

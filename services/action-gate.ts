@@ -30,7 +30,7 @@ export function hasPositiveDecimal(value: string | null | undefined): boolean {
 export function fundedActionsDisabled(params: {
   connected: boolean;
   balancesLoading: boolean;
-  activeBalancesExact: Array<string | null | undefined>;
+  activeBalancesExact: (string | null | undefined)[];
 }): boolean {
   const { connected, balancesLoading, activeBalancesExact } = params;
   if (!connected || balancesLoading) return false;

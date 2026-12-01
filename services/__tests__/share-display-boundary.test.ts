@@ -40,15 +40,15 @@ test('the only underlying entry boundary is called by the Withdraw/Send field ad
 
 // Known non-share fallbacks are exact line allowlists. A new raw print fails.
 const allowed = new Set([
-  'components/pools/my-privacy-pools.tsx:const balanceText = balanceView ? balanceView.text : approxUnderlyingText(pool.balanceToken, pool.name);',
-  'components/pools/my-privacy-pools.tsx:const pendingText = pendingView ? pendingView.text : approxUnderlyingText(pool.pendingToken, pool.name);',
+  'components/pools/my-privacy-pools.tsx:const balanceText = balanceView?.loading ? missingRate : balanceView?.text ?? approxUnderlyingText(pool.balanceToken, pool.name);',
+  'components/pools/my-privacy-pools.tsx:const pendingText = pendingView?.loading ? missingRate : pendingView?.text ?? approxUnderlyingText(pool.pendingToken, pool.name);',
 ]);
 test('raw pool balances never bypass the display boundary beside a coin name', () => {
   const files = [
     'components/home/action-hub.tsx', 'components/pools/pool-page-content.tsx',
     'components/pools/my-privacy-pools.tsx', 'components/pools/pool-action-panel.tsx',
     'components/ui/token-select-sheet.tsx', 'components/pools/transactions.tsx',
-    'components/home/latest-activity.tsx', 'components/ui/notification-center.tsx',
+    'components/home/latest-activity.tsx', 'components/ui/notification-center.tsx', 'components/pools/compact-transaction-list.tsx',
     'components/payment-requests-card.tsx', 'components/audit-export-modal-provider.tsx',
     'components/consolidation-panel.tsx', 'components/portfolio-provider.tsx',
     'components/portfolio/all-positions.tsx', 'components/portfolio/portfolio-page-content.tsx',

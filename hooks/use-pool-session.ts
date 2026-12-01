@@ -30,6 +30,7 @@ export function usePoolSession() {
     isSyncing: ctx.isSyncing,
     syncChainsLeft: ctx.syncChainsLeft,
     syncedHoldings: ctx.syncedHoldings,
+    firstHoldingsSweepFinished: ctx.firstHoldingsSweepFinished,
     associationSetLeaves: ctx.associationSetLeaves,
     blockedLabelHashes: ctx.blockedLabelHashes,
     blockedLabelsError: ctx.blockedLabelsError,

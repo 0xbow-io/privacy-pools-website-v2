@@ -1,9 +1,13 @@
+import { DialogButton } from '@/components/ui/dialog-button';
+import { ShareLinkDialog } from '@/components/ui/share-link-dialog';
+import { DialogNotice } from '@/components/ui/dialog-notice';
+import { DialogDetail, DialogText } from '@/components/ui/dialog-typography';
 import { paymentRequestRecipientLabel } from '@/services/payment-request-disclosure';
 import { payRelayUnknownMessage } from '@/services/pay-relay-guard';
 import { ExplorerPrivacyHint } from '@/components/ui/explorer-privacy-hint';
-import React, { useEffect, useMemo, useState } from 'react';
-import { Linking, Pressable, ScrollView, Text, View } from 'react-native';
-import { useAccount, useChainId, useSwitchChain } from 'wagmi';
+import { useEffect, useMemo, useState } from 'react';
+import { Linking, Pressable, Text, View } from 'react-native';
+import { useAccount } from 'wagmi';
 
 import { useTheme } from '@/components/theme-provider';
 import { usePaymentRequestModal } from '@/components/payment-request-modal-provider';
@@ -12,8 +16,6 @@ import { useChainRouter } from '@/hooks/use-chain-router';
 import { useSessionChainId } from '@/hooks/use-session-chain-id';
 import { useShareLinkPayload } from '@/hooks/use-share-link-payload';
 import { useSupportedWalletConnection } from '@/hooks/use-supported-wallet-connection';
-import { INLINE_OP_HOST_ID } from '@/components/inline-op-portal';
-import { useInlineOpsCapable } from '@/hooks/use-inline-ops-capable';
 import { usePaymentRequestExpired } from '@/hooks/use-payment-request-expired';
 import { Colors } from '@/constants/theme';
 import { getChainConfig, getExplorerAddressUrl, getExplorerName, getExplorerTxUrl } from '@/config/chains';
@@ -25,18 +27,10 @@ import { requestWalletRefusalFor } from '@/services/request-wallet-availability'
 import { ReceiptWrongNetworkCopy } from '@/components/receipt-wrong-network';
 import { resolveEnsName } from '@/services/ens';
 import { getStoredPaymentRequestRecord, reloadPaymentRequestsInSession, restorePaymentRequestFromPayload } from '@/services/payment-request-recovery';
-import {
-  decodePaymentRequestPayloadFromUrl,
-  PAYMENT_REQUEST_EXPIRED_MESSAGE,
-  verifyPaymentRequestSignature,
-  type PaymentRequestPayload,
-  type PaymentRequestPayloadV2,
-  type PaymentRequestPayloadV3,
-} from '@/services/payment-requests';
+import { decodePaymentRequestPayloadFromUrl, PAYMENT_REQUEST_EXPIRED_MESSAGE, verifyPaymentRequestSignature, type PaymentRequestPayload, type PaymentRequestPayloadV2, type PaymentRequestPayloadV3 } from '@/services/payment-requests';
 import type { Hex } from '@/services/sdk-types';
 import { isStellarRequestLink } from '@/services/stellar/stellar-request';
 import { StellarPayRequestScreen } from '@/components/stellar-pay-request';
-import { CARD_SHADOW } from '@/components/ui/web-style-shims';
 
 /**
  * A seller-supplied display name, rendered so it cannot be mistaken for a
@@ -70,14 +64,14 @@ function isSignablePaymentRequest(
 /** Stellar request links (`xlm.…`) have their own page; everything else is the EVM one. */
 export default function PayRequestScreen() {
   const encoded = useShareLinkPayload();
-  if (isStellarRequestLink(encoded)) return <StellarPayRequestScreen encoded={encoded as string} />;
-  return <EvmPayRequestScreen />;
+  if (isStellarRequestLink(encoded)) return <StellarPayRequestScreen key={encoded} encoded={encoded as string} />;
+  return <EvmPayRequestScreen key={encoded} encoded={encoded} />;
 }
 
-function EvmPayRequestScreen() {
+function EvmPayRequestScreen({ encoded }: { encoded?: string }) {
   const { colorScheme } = useTheme();
   const colors = Colors[colorScheme];
-  const { openPayRequestModal, openPayViaTransferModal, isOpen: payFlowOpen, inlineActive: payFlowInline, busyAction: payFlowBusyAction, mode: payFlowMode, lastPaid, payRelayLatchFor } = usePaymentRequestModal();
+  const { openPayRequestModal, openPayViaTransferModal, isOpen: payFlowOpen, busyAction: payFlowBusyAction, mode: payFlowMode, lastPaid, payRelayLatchFor } = usePaymentRequestModal();
   // busyAction, not isBusy: `isBusy` is shared by every flow in the provider,
   // so a create-request opened from the header made these Pay buttons read
   // "Processing..." while nothing was being paid (code review 2026-08-27).
@@ -90,20 +84,12 @@ function EvmPayRequestScreen() {
   // spuriously or skipped a needed switch when the two split. (The sends in
   // the payment provider pin chainId per-call regardless, so this guard is
   // UX, not money-safety.)
-  const { address, chainId: connectorChainId } = useAccount();
-  const storeChainId = useChainId();
-  const chainId = connectorChainId ?? storeChainId;
-  const { switchChainAsync } = useSwitchChain();
+  const { address } = useAccount();
+
   const { ensureInitialized, exportAccount, poolSession, refreshNotes, identityMode, sessionAddress } = usePoolSession();
   const { selectChain } = useChainRouter();
   const sessionChainId = useSessionChainId();
   const { connectWallet } = useSupportedWalletConnection();
-  // The flow renders INLINE into this page's card when the runtime supports
-  // it (web, non-classic) — the overlay modal duplicated the page 1:1.
-  const inlineCapable = useInlineOpsCapable();
-  const flowActive = payFlowOpen && payFlowInline && payFlowMode === 'pay';
-  const encoded = useShareLinkPayload();
-
   const request = useMemo(() => {
     if (!encoded) return null;
     try {
@@ -124,8 +110,12 @@ function EvmPayRequestScreen() {
   const thisRequestPaid = !!(lastPaid && request
     && lastPaid.requestKey === (request.kind === 'ppv2-sdk-payment-request' ? request.paymentId : request.requestId));
 
-  const [signatureStatus, setSignatureStatus] = useState<'unsigned' | 'checking' | 'valid' | 'invalid'>('unsigned');
-  const [signerEnsName, setSignerEnsName] = useState<string | null>(null);
+  const [signatureResult, setSignatureResult] = useState<{ request: typeof request; valid: boolean } | null>(null);
+  const signedRequest = isSignablePaymentRequest(request) && !!request.signature;
+  const signatureStatus = !signedRequest ? 'unsigned'
+    : signatureResult?.request === request ? (signatureResult.valid ? 'valid' : 'invalid') : 'checking';
+  const [signerNameResult, setSignerNameResult] = useState<{ request: typeof request; name: string | null } | null>(null);
+  const signerEnsName = signerNameResult?.request === request ? signerNameResult.name : null;
   const [isRecovering, setIsRecovering] = useState(false);
   const [recoverStatus, setRecoverStatus] = useState<string | null>(null);
   /**
@@ -143,17 +133,13 @@ function EvmPayRequestScreen() {
 
   useEffect(() => {
     let cancelled = false;
-    if (!isSignablePaymentRequest(request) || !request.signature) {
-      setSignatureStatus('unsigned');
-      return;
-    }
-    setSignatureStatus('checking');
+    if (!isSignablePaymentRequest(request) || !request.signature) return;
     verifyPaymentRequestSignature(request)
       .then((valid) => {
-        if (!cancelled) setSignatureStatus(valid ? 'valid' : 'invalid');
+        if (!cancelled) setSignatureResult({ request, valid });
       })
       .catch(() => {
-        if (!cancelled) setSignatureStatus('invalid');
+        if (!cancelled) setSignatureResult({ request, valid: false });
       });
     return () => {
       cancelled = true;
@@ -163,10 +149,9 @@ function EvmPayRequestScreen() {
   useEffect(() => {
     let cancelled = false;
     const signer = isSignablePaymentRequest(request) ? request.signature?.signer : null;
-    setSignerEnsName(null);
     if (!signer) return;
     resolveEnsName(signer).then((name) => {
-      if (!cancelled) setSignerEnsName(name);
+      if (!cancelled) setSignerNameResult({ request, name });
     });
     return () => {
       cancelled = true;
@@ -189,14 +174,14 @@ function EvmPayRequestScreen() {
     const sig = request.signature;
     if (!sig) return { text: 'Unsigned request', color: colors.textMuted };
     if (signatureStatus === 'checking') return { text: 'Checking wallet signature...', color: colors.textMuted };
-    if (signatureStatus === 'invalid') return { text: 'Signature failed', color: '#C24131' };
+    if (signatureStatus === 'invalid') return { text: 'Signature failed', color: colors.danger };
     const name = sig.sellerName?.trim();
     // Muted, quoted and qualified. The verified fact is the signer address,
     // which the badge and the Verified wallet row below both carry.
     return name
       ? { text: formatSellerClaim(name), color: colors.textMuted }
       : { text: 'Signed request', color: colors.success };
-  }, [colors.success, colors.textMuted, request, signatureStatus]);
+  }, [colors.danger, colors.success, colors.textMuted, request, signatureStatus]);
   const verifiedWalletLabel = useMemo(() => {
     if (!isSignablePaymentRequest(request) || !request.signature) return null;
     if (signatureStatus !== 'valid') return null;
@@ -219,12 +204,14 @@ function EvmPayRequestScreen() {
   const [isSellerByRecord, setIsSellerByRecord] = useState(false);
   const isSeller = isSellerByAddress || isSellerByRecord;
 
+  const [sellerScope, setSellerScope] = useState({ request, sellerIdentity });
+  if (sellerScope.request !== request || sellerScope.sellerIdentity !== sellerIdentity) {
+    setSellerScope({ request, sellerIdentity });
+    setSellerStatus(null);
+    setIsSellerByRecord(false);
+  }
   useEffect(() => {
-    if (!request || request.kind !== 'ppv2-sdk-payment-request' || !sellerIdentity) {
-      setSellerStatus(null);
-      setIsSellerByRecord(false);
-      return;
-    }
+    if (!request || request.kind !== 'ppv2-sdk-payment-request' || !sellerIdentity) return;
     let cancelled = false;
     void (async () => {
       try {
@@ -251,7 +238,7 @@ function EvmPayRequestScreen() {
       }
     })();
     return () => { cancelled = true; };
-  }, [isSeller, request, sellerIdentity, colors.success, colors.textMuted, statusRefresh]);
+  }, [isSellerByAddress, request, sellerIdentity, colors.success, colors.textMuted, statusRefresh]);
 
   const signatureNotice = useMemo(() => {
     // A broken seal outranks the deadline: it says the deadline itself may be forged.
@@ -277,40 +264,7 @@ function EvmPayRequestScreen() {
   // the SAME action once a connection (or key session) lands.
   const [pendingPay, setPendingPay] = useState<'wallet' | 'transfer' | null>(null);
   const payIdentity = sessionAddress ?? address ?? null;
-  // === Pay lock (QA 2026-08-27: "ux is still bad") =======================
-  // The two Pay buttons below used to gate ONLY on the tampered-signature
-  // signal, so they stayed live and full-opacity while a payment ran. Two
-  // windows make that reachable:
-  //
-  //  1. Any surface where the flow is NOT inline. `flowActive` needs
-  //     `inlineActive`, and the provider only goes inline when the OPENER
-  //     asked AND useInlineOpsCapable() holds -- which is
-  //     `Platform.OS === 'web'`. On a native build the flow is the <Modal>
-  //     overlay and these buttons stay mounted and enabled for the whole run.
-  //     A press there re-enters the opener, which calls resetState() ->
-  //     opEpochRef bump -> the in-flight run aborts at its next live() gate.
-  //     That is the same invariant closePaymentRequestModal refuses to break,
-  //     and it can strand a run the user already paid approval gas for.
-  //  2. The connect detour in launchPay below: the flow never opens, so
-  //     `flowActive` is false for the whole picker session. Nothing is
-  //     running yet there, so this half is presentation only.
-  //
-  // Gate on the provider's real state, never on `flowActive`: payFlowOpen
-  // covers the whole open lifetime (including the armed window where
-  // pendingAutoAction is set but no handler has started), payFlowBusy covers
-  // a run that outlives a surface change, pendingPay covers window 2.
-  //
-  // `pendingPay` is deliberately NOT part of this (code review 2026-08-27).
-  // It is set when the wallet picker is opened and cleared ONLY by the resume
-  // effect below, which needs `satisfied` to become true -- so a user who
-  // dismisses the picker without connecting leaves it set forever. Folding it
-  // into `disabled` therefore killed both buttons permanently, labelled
-  // "Waiting for your wallet..." with no wallet ever arriving, recoverable
-  // only by reload. That is precisely the hazard the provider's own progress
-  // rail comment warns about: never gate `disabled` on a flag that can fail
-  // to clear. Nothing is running during that detour anyway, and pressing
-  // again just reopens the picker, which is the useful behaviour. It still
-  // drives the LABEL below, where a stuck value is merely stale text.
+  // A second opener would reset an in-flight payment. The wallet picker can be reopened after cancellation.
   const payLocked = (payFlowOpen && payFlowMode === 'pay') || payFlowBusy;
   // Dim MIRRORS disabled and nothing else -- opacity never says WHICH action
   // is running (that is the label's job). Same rule as the provider's own pay
@@ -339,17 +293,18 @@ function EvmPayRequestScreen() {
       void connectWallet();
       return;
     }
-    if (kind === 'wallet') openPayRequestModal(encoded, { inline: inlineCapable });
-    else openPayViaTransferModal(encoded, { inline: inlineCapable });
+    if (kind === 'wallet') openPayRequestModal(encoded);
+    else openPayViaTransferModal(encoded);
   };
   useEffect(() => {
     if (!pendingPay || !encoded) return;
     const satisfied = pendingPay === 'wallet' ? !!address : !!payIdentity;
     if (!satisfied) return;
     const kind = pendingPay;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- Resume a user-requested payment once the external wallet connects, consuming its pending intent once.
     setPendingPay(null);
-    if (kind === 'wallet') openPayRequestModal(encoded, { inline: inlineCapable });
-    else openPayViaTransferModal(encoded, { inline: inlineCapable });
+    if (kind === 'wallet') openPayRequestModal(encoded);
+    else openPayViaTransferModal(encoded);
   }, [pendingPay, address, payIdentity, encoded, openPayRequestModal, openPayViaTransferModal]);
 
   const handleRecoverPaymentRequest = async () => {
@@ -421,32 +376,31 @@ function EvmPayRequestScreen() {
   };
 
   return (
-    <ScrollView
-      className="flex-1 bg-background"
-      contentContainerClassName="items-center gap-[16px] px-[24px] py-[32px]"
-    >
-      <Text className="font-pp-medium text-[11px] tracking-[2px] text-text-muted">PRIVACY POOLS V2</Text>
-      <Text className="font-pp-bold text-[20px] text-center text-text">Payment Request</Text>
-      <Text className="font-pp-regular text-[12px] text-center text-text-secondary">
-        Double-blind private payment on {chainName}
-      </Text>
-
-      <View className="w-full max-w-[560px] gap-[18px] rounded-card border border-border-light bg-card-background px-[24px] py-[24px]"
-        // nw-keep(platform-css): the shared soft card shadow (web box-shadow, native elevation)
-        style={CARD_SHADOW}>
-        {/* While the pay flow runs, IT owns this card: the flow content
-            renders inline into the host below instead of an overlay modal
-            duplicating the same summary and buttons (QA, 2026-08-16). */}
-        {flowActive ? (
-          <View nativeID={INLINE_OP_HOST_ID} className="w-full justify-start" />
-        ) : thisRequestPaid ? (
-          <View className="items-center gap-[10px] py-[8px]">
-            <Text className="font-pp-bold text-[16px] text-success">Payment sent ✓</Text>
-            <Text className="text-center font-pp-regular text-[13px] text-text-secondary">
+    <ShareLinkDialog title="Payment request"
+      footer={request && amountLabel && !thisRequestPaid ? isSeller ? (
+        <DialogButton variant="primary" onPress={handleRecoverPaymentRequest} disabled={isRecovering}>
+          {isRecovering ? 'Checking...' : 'Track / Recover Payment'}
+        </DialogButton>
+      ) : (<>
+        {identityMode !== 'key' && !walletRefusal && (
+          <DialogButton onPress={() => launchPay('wallet')} disabled={payDisabled}>
+            {payFlowBusyAction === 'wallet' ? 'Processing...' : pendingPay === 'wallet' ? 'Waiting for your wallet...' : 'Pay via Wallet'}
+          </DialogButton>
+        )}
+        <DialogButton variant="primary" onPress={() => launchPay('transfer')} disabled={payDisabled}>
+          {payFlowBusyAction === 'transfer' ? 'Processing...' : pendingPay === 'transfer' ? 'Waiting for your wallet...' : 'Pay via Private Transfer'}
+        </DialogButton>
+      </>) : undefined}
+      visible={!(payFlowOpen && payFlowMode === 'pay')} closeDisabled={payFlowBusy || isRecovering}>
+      {thisRequestPaid ? (
+          <View className="gap-[10px] py-[8px]">
+            <DialogDetail label="Chain" value={chainName} />
+            <Text className="font-pp-sans-semi-bold text-[16px] text-success">Payment sent ✓</Text>
+            <DialogText className="text-center">
               {lastPaid!.hadReceipt
                 ? 'This request is paid. Copy the receipt from the payment flow (or the transaction row menu) and send it to the recipient.'
                 : 'This request is paid. The recipient discovers the payment automatically on their next sync. No receipt link is needed.'}
-            </Text>
+            </DialogText>
             <View className="flex-row items-center gap-[6px]">
 <Pressable
               onPress={() => Linking.openURL(getExplorerTxUrl(lastPaid!.chainId, lastPaid!.txHash))}
@@ -455,187 +409,111 @@ function EvmPayRequestScreen() {
               testID="pay-tx-explorer-link"
               hitSlop={8}
             >
-              <Text className="font-pp-medium text-[12px] underline text-primary">
+              <DialogText weight="medium" className="underline text-primary">
                 Tx: {lastPaid!.txHash.slice(0, 10)}…{lastPaid!.txHash.slice(-8)}
-              </Text>
+              </DialogText>
             </Pressable>
               <ExplorerPrivacyHint explorerName={getExplorerName(lastPaid!.chainId)} />
             </View>
           </View>
         ) : request && amountLabel ? (
           <>
-            <View className="gap-[4px]">
-              <Text className="font-pp-bold text-[16px] text-text">Privacy Pools Payment</Text>
-              <Text className="font-pp-regular text-[12px] text-text-muted">Pay privately from your pool balance</Text>
-            </View>
-
-            <View className="flex-row items-center justify-between gap-[12px]">
-              <Text className="font-pp-medium text-[14px] text-text">1x Private pool payment</Text>
-              <Text className="font-pp-semi-bold text-[14px] text-text"><FigureText text={amountLabel} /></Text>
-            </View>
-
-            <View className="border-t border-dashed border-border-light" />
-
-            <View className="flex-row items-center justify-between">
-              <Text className="font-pp-bold text-[16px] text-text">Total</Text>
-              <Text className="font-pp-bold text-[16px] text-text"><FigureText text={amountLabel} /></Text>
+            <View className="flex-row flex-wrap items-center justify-between">
+              <Text className="font-pp-sans-semi-bold text-[16px] text-text">Amount requested</Text>
+              <Text className="font-pp-sans-semi-bold text-[16px] text-text"><FigureText text={amountLabel} /></Text>
             </View>
 
             <View className="gap-[8px]">
-              <View className="flex-row items-center justify-between gap-[12px]">
-                <Text className="font-pp-medium text-[12px] text-text-muted">Payment code</Text>
-                <Text className="font-pp-medium text-[12px] text-right text-text-secondary">{formatRequestCode(request.kind === 'ppv2-sdk-payment-request' ? request.paymentId : request.requestId)}</Text>
+              <DialogDetail label="Chain" value={chainName} />
+              <View className="flex-row flex-wrap items-center justify-between gap-[12px]">
+                <DialogText tone="muted" weight="medium">Payment code</DialogText>
+                <DialogText weight="medium" className="text-right">{formatRequestCode(request.kind === 'ppv2-sdk-payment-request' ? request.paymentId : request.requestId)}</DialogText>
               </View>
-              <View className="flex-row items-center justify-between gap-[12px]">
-                <Text className="font-pp-medium text-[12px] text-text-muted">Recipient</Text>
-                <Text className="font-pp-medium text-[12px] text-right text-text-secondary">{paymentRequestRecipientLabel(request)}</Text>
+              <View className="flex-row flex-wrap items-center justify-between gap-[12px]">
+                <DialogText tone="muted" weight="medium">Recipient</DialogText>
+                <DialogText weight="medium" className="text-right">{paymentRequestRecipientLabel(request)}</DialogText>
               </View>
-              <View className="flex-row items-center justify-between gap-[12px]">
-                <Text className="font-pp-medium text-[12px] text-text-muted">Status</Text>
+              <View className="flex-row flex-wrap items-center justify-between gap-[12px]">
+                <DialogText tone="muted" weight="medium">Status</DialogText>
                 {sellerStatus ? (
                   /* nw-keep(data-color): seller status color is a runtime theme token */
-                  <Text className="font-pp-medium text-[12px] text-right" style={{ color: sellerStatus.color }}>
+                  <DialogText weight="medium" className="text-right" style={{ color: sellerStatus.color }}>
                     {sellerStatus.text}
-                  </Text>
+                  </DialogText>
                 ) : signatureStatus === 'invalid' ? (
                   /* "Ready" sat in green immediately above "Signature failed"
                      in red, on a payload whose Pay buttons are disabled. Say
                      what is actually true of it (Pat, 2026-08-31). */
-                  <Text className="font-pp-medium text-[12px] text-right text-warning">Not payable</Text>
+                  <DialogText tone="warning" weight="medium" className="text-right">Not payable</DialogText>
                 ) : expired ? (
-                  <Text className="font-pp-medium text-[12px] text-right text-text-muted">Expired</Text>
+                  <DialogText tone="muted" weight="medium" className="text-right">Expired</DialogText>
                 ) : (
-                  <Text className="font-pp-medium text-[12px] text-right text-success">Ready</Text>
+                  <DialogText tone="success" weight="medium" className="text-right">Ready</DialogText>
                 )}
               </View>
               {senderLabel ? (
-                <View className="flex-row items-center justify-between gap-[12px]">
-                  <Text className="font-pp-medium text-[12px] text-text-muted">Sender</Text>
+                <View className="flex-row flex-wrap items-center justify-between gap-[12px]">
+                  <DialogText tone="muted" weight="medium">Sender</DialogText>
                   {/* nw-keep(data-color): sender status color is a runtime union (theme token or signature-fail literal), no class token */}
-                  <Text className="font-pp-medium text-[12px] text-right" style={{ color: senderLabel.color }}>{senderLabel.text}</Text>
+                  <DialogText weight="medium" className="text-right" style={{ color: senderLabel.color }}>{senderLabel.text}</DialogText>
                 </View>
               ) : null}
               {verifiedWalletLabel ? (
-                <View className="flex-row items-center justify-between gap-[12px]">
-                  <Text className="font-pp-medium text-[12px] text-text-muted">Verified wallet</Text>
+                <View className="flex-row flex-wrap items-center justify-between gap-[12px]">
+                  <DialogText tone="muted" weight="medium">Verified wallet</DialogText>
                   <Pressable
                     disabled={!verifiedWalletUrl}
                     onPress={() => verifiedWalletUrl && Linking.openURL(verifiedWalletUrl)}
                   >
-                    <Text className="font-pp-medium text-[12px] text-right underline text-primary">{verifiedWalletLabel}</Text>
+                    <DialogText weight="medium" className="text-right underline text-primary">{verifiedWalletLabel}</DialogText>
                   </Pressable>
                 </View>
               ) : null}
             </View>
 
-            <View className={`gap-[6px] rounded-inner border border-border px-[14px] py-[12px] ${signatureStatus === 'invalid' || expired ? 'bg-warning-bg' : 'bg-success-bg'}`}>
-              <Text className={`font-pp-semi-bold text-[13px] ${signatureStatus === 'invalid' || expired ? 'text-warning' : 'text-success'}`}>
-                {expired && signatureStatus !== 'invalid'
+            <DialogNotice tone={signatureStatus === 'invalid' || expired ? 'warning' : 'neutral'}
+              title={expired && signatureStatus !== 'invalid'
                   ? 'Request expired'
                   : signatureStatus === 'valid'
                   ? `Signed by ${formatRequestCode(isSignablePaymentRequest(request) ? request.signature?.signer : null)}`
-                  : signatureStatus === 'invalid' ? 'Signature failed' : 'Private payment request'}
-              </Text>
-              <Text className="font-pp-regular text-[12px] leading-[18px] text-text-secondary">{signatureNotice}</Text>
-            </View>
+                  : signatureStatus === 'invalid' ? 'Signature failed' : 'Private payment request'}>
+              <DialogText>{signatureNotice}</DialogText>
+            </DialogNotice>
 
             {linkElsewhere && linkChain ? (
-              <View className="gap-[6px] rounded-inner border border-warning bg-warning-bg px-[14px] py-[12px]" testID="pay-wrong-environment">
-                <Text className="font-pp-semi-bold text-[13px] text-warning">Wrong network</Text>
-                <ReceiptWrongNetworkCopy chain={linkChain} noun="request" textClassName="font-pp-regular text-[12px] leading-[18px] text-warning" />
-              </View>
+              <DialogNotice testID="pay-wrong-environment" tone="warning" title="Wrong network">
+                <ReceiptWrongNetworkCopy chain={linkChain} noun="request" textClassName="font-pp-sans text-[14px] leading-[20px] text-text-secondary" />
+              </DialogNotice>
             ) : null}
 
             {relayLatch && !isSeller ? (
-              <Text className="font-pp-regular text-[12px] leading-[18px] text-warning">
+              <DialogText tone="warning">
                 {payRelayUnknownMessage(relayLatch.heard)}
-              </Text>
+              </DialogText>
             ) : null}
 
             {isSeller ? (
               <>
                 <View className="gap-[6px] rounded-inner border border-border-light px-[14px] py-[12px]">
-                  <Text className="font-pp-semi-bold text-[13px] text-text">This is your payment request</Text>
-                  <Text className="font-pp-regular text-[12px] leading-[18px] text-text-secondary">
+                  <DialogText tone="default" weight="semibold">This is your payment request</DialogText>
+                  <DialogText>
                     {request.kind === 'ppv2-sdk-payment-request'
                       ? 'This link is not a backup. It only lets the payer pay you. To use this request in another browser, sign in with this wallet and import your payment-request backup.'
                       : 'This request uses your registered viewing key. Connect the seller wallet here to check for received payments from any browser.'}
-                  </Text>
+                  </DialogText>
                 </View>
-                {recoverStatus ? <Text className="font-pp-medium text-[12px] leading-[18px] text-primary">{recoverStatus}</Text> : null}
-                {recoverError ? <Text className="font-pp-medium text-[12px] leading-[18px] text-[#C24131]">{recoverError}</Text> : null}
-                <Pressable
-                  className={`items-center justify-center rounded-control bg-button-primary py-[14px] ${isRecovering ? 'opacity-[0.6]' : 'opacity-100'}`}
-                  onPress={handleRecoverPaymentRequest}
-                  disabled={isRecovering}
-                >
-                  <Text className="font-pp-semi-bold text-[15px] text-button-primary-text">
-                    {isRecovering ? 'Checking...' : 'Track / Recover Payment'}
-                  </Text>
-                </Pressable>
+                {recoverStatus ? <DialogText weight="medium" className="text-primary">{recoverStatus}</DialogText> : null}
+                {recoverError ? <DialogText tone="danger" weight="medium">{recoverError}</DialogText> : null}
               </>
-            ) : (
-              <Pressable
-                className={`items-center justify-center rounded-control bg-button-primary py-[14px] ${payDisabled ? 'opacity-[0.45]' : 'opacity-100'}`}
-                onPress={() => launchPay('transfer')}
-                disabled={payDisabled}
-              >
-                <Text className="font-pp-semi-bold text-[15px] text-button-primary-text">
-                  {payFlowBusyAction === 'transfer'
-                    ? 'Processing...'
-                    : pendingPay === 'transfer'
-                      ? 'Waiting for your wallet...'
-                      : 'Pay via Private Transfer'}
-                </Text>
-              </Pressable>
-            )}
-            {/* The SDK-native exclusion is gone (a80b9e9 hid this button because
-                depositFor could not carry the request tag; the SDK's path-A
-                noteData now can, see services/payment-request-deposit.ts). It
-                mattered: every request this app creates is SDK-native, so the
-                exclusion made wallet-pay dead code and left a payer with no
-                shielded balance -- the case this button exists for -- with no
-                way to pay at all. Key sessions stay excluded: they have no
-                wallet to sign the deposit. */}
-            {!isSeller && identityMode !== 'key' && walletRefusal ? (
-              <Text className="font-pp-regular text-[12px] leading-[18px] text-text-secondary">{walletRefusal}</Text>
-            ) : !isSeller && identityMode !== 'key' ? (
-              <Pressable
-                // Gated on the SAME tampered-signature signal as the private-
-                // transfer button above — this is the button the bug left
-                // enabled. The handler refuses a tampered request regardless
-                // (that is the real guard), but leaving the button live would
-                // invite the click and then error, so disable it here too. An
-                // 'unsigned' or 'valid' request stays payable.
-                // ...and on `payLocked` as well (QA 2026-08-27): both buttons
-                // share ONE provider and one op lock, so "pay via wallet"
-                // must not be pressable while a private transfer is running,
-                // exactly as the provider's own pair. The 0.85 base opacity is
-                // this control's secondary emphasis, not a state; 0.45 is the
-                // disabled dim.
-                className={`items-center justify-center rounded-control bg-button-primary py-[14px] ${payDisabled ? 'opacity-[0.45]' : 'opacity-[0.85]'}`}
-                onPress={() => launchPay('wallet')}
-                disabled={payDisabled}
-              >
-                <Text className="font-pp-semi-bold text-[15px] text-button-primary-text">
-                  {payFlowBusyAction === 'wallet'
-                    ? 'Processing...'
-                    : pendingPay === 'wallet'
-                      ? 'Waiting for your wallet...'
-                      : 'Pay via Wallet'}
-                </Text>
-              </Pressable>
-            ) : null}
+            ) : identityMode !== 'key' && walletRefusal ? <DialogText>{walletRefusal}</DialogText> : null}
           </>
         ) : (
           <>
-            <Text className="font-pp-bold text-[16px] text-center text-text">Invalid payment link</Text>
-            <Text className="font-pp-regular text-[13px] text-center leading-[20px] text-text-secondary">
-              This request link could not be decoded. Ask the sender to create a new one.
-            </Text>
+            <DialogNotice tone="warning" title="Invalid payment link">
+              <DialogText>This request link could not be decoded. Ask the sender to create a new one.</DialogText>
+            </DialogNotice>
           </>
         )}
-      </View>
-    </ScrollView>
+    </ShareLinkDialog>
   );
 }

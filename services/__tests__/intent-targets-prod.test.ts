@@ -157,8 +157,8 @@ describeProd('prod intent landing capabilities', () => {
     // a reason. A wallet-funded swap deposit INTO it needs neither.
     expect(swaps.intentSwapsEnabledForChain(4663)).toBe(false);
     expect(swaps.crossChainReshieldSupported(4663, 56)).toBe(false);
-    expect(swaps.swapChainUnavailableReason(4663, 'source')).toBe('No swaps yet');
-    expect(swaps.swapChainUnavailableReason(4663, 'destination', 1)).toBe('Swaps cannot land here yet');
+    expect(swaps.swapChainUnavailableReason(4663, 'source')).toBe('No swap route yet');
+    expect(swaps.swapChainUnavailableReason(4663, 'destination', 1)).toBe('No swap route yet');
     expect(swaps.swapDepositEnabledForChain(4663)).toBe(true);
     // Staging BNB's RelaySwaps must never become prod's processor.
     expect(swaps.getSwapProcessorAddress(56)?.toLowerCase()).toBe('0xd0395c08dd8ea7671a7a65bdca8e473e8e8260a8');

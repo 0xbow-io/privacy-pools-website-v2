@@ -11,6 +11,7 @@
  * A 404 (endpoint not deployed, or asset unknown to the ASP) is a value, null,
  * and the page omits the figures; it is not retried off the grid.
  */
+import { STELLAR_TESTNET_ID, STELLAR_TESTNET_CONTRACTS } from '@/config/stellar-deployment';
 import apiClient from '@/services/api-client';
 import { getActionableTokens } from '@/config/tokens';
 import { resolveConfiguredEntrypoint } from '@/services/pool-entrypoint';
@@ -25,7 +26,7 @@ export function feedAssetStatistics(chainId: number | string): string {
 }
 
 const ASP_SOURCE: AssetStatisticsSource = {
-  tokens: getActionableTokens,
+  tokens: chainId => chainId === STELLAR_TESTNET_ID ? [{ address: STELLAR_TESTNET_CONTRACTS.nativeAssetContractId }] : getActionableTokens(chainId),
   entrypoint: (chainId) => resolveConfiguredEntrypoint(chainId).catch(() => undefined),
   all: (chainId) => apiClient.getAllAssetStatistics(chainId),
   one: (chainId, tokenAddress) => apiClient.getAssetStatistics(chainId, tokenAddress),

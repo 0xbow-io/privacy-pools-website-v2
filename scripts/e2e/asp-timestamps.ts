@@ -50,14 +50,6 @@ try {
 // ---- 2. the app side: harvested, and block reads avoided -------------------
 const app = await openApp(acct, { tag: 'asp-timestamps' });
 const p = app.page;
-// Forward the app's own [perf] diagnostics: without this the browser console is
-// discarded and the hint path looks silent even when it is running.
-p.on('console', (m) => {
-  const t = m.text();
-  if (t.startsWith('[perf]') || t.includes('tail-hints') || t.includes('block-ts asked')) {
-    console.log(`  ${t}`.slice(0, 220));
-  }
-});
 let noteEventsCalls = 0;
 let blockReads = 0;
 let latestReads = 0;

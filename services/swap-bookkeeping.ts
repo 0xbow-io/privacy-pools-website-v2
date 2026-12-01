@@ -136,7 +136,7 @@ export function recordCrossChainDelivery(
  * A Withdraw "receive as" confirmed, on the normal path or after a receipt
  * timeout once the relay settled. The withdrawal is this device's own, its
  * fee is in the input token, and the record keeps the payout token and the
- * quoted payout (the relayed receipt carries no payout).
+ * quoted payout alongside any measured same-chain payout.
  */
 export function recordReceiveAs(
   input: {
@@ -147,6 +147,7 @@ export function recordReceiveAs(
     outputToken: string;
     feeAmount: string | null | undefined;
     quotedOutput: string | null | undefined;
+    receivedOutput?: string;
     /** The wallet the payout went to. */
     recipient?: string | null;
     now: number;
@@ -173,6 +174,7 @@ export function recordReceiveAs(
       outputChainId: input.destinationChainId,
       outputToken: input.outputToken.toLowerCase(),
       quotedOutput: quoted,
+      ...(input.receivedOutput !== undefined ? { receivedOutput: input.receivedOutput } : {}),
     });
   }
 }

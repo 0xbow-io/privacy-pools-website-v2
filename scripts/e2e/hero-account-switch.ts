@@ -80,12 +80,6 @@ const waitForFigure = async (p, timeoutMs: number) => {
 
 const app = await openApp(acct, { tag: 'hero-account-switch' });
 const p = app.page;
-// The hero logs every sync-flag transition; openApp's filter does not keep
-// [perf] lines, and on a failure "which flag was still true" is the answer.
-p.on('console', (m) => {
-  const t = m.text();
-  if (t.includes('balance-hero')) console.log('  [hero]', t.slice(0, 200));
-});
 try {
   await p.goto(`${BASE}/?panel=balances`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
   await sleep(6000);

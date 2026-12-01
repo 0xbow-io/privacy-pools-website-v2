@@ -10,11 +10,15 @@ export type AssociationSetReads = {
 
 let merkleService: Promise<MerkleService> | undefined;
 
-export async function verifyAssociationSet(read: AssociationSetReads, legacy = false): Promise<Hash[]> {
+export function getPublicMerkleService(): Promise<MerkleService> {
   merkleService ??= PoseidonHashService.create()
     .then(hashService => new MerkleService({ hashService }))
     .catch(error => { merkleService = undefined; throw error; });
-  const merkle = await merkleService;
+  return merkleService;
+}
+
+export async function verifyAssociationSet(read: AssociationSetReads, legacy = false): Promise<Hash[]> {
+  const merkle = await getPublicMerkleService();
   const unsupported = async (): Promise<never> => { throw new Error('Unsupported public association-set operation'); };
   const provider: IASPDataProvider = {
     getLeaves: read.leaves,

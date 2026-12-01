@@ -1,9 +1,17 @@
+import { ProgressIndicator } from '@/components/ui/progress-indicator';
+import { DialogActions } from '@/components/ui/dialog-actions';
+import { AccountKeyReadState } from '@/components/account-key-read-state';
+import { AccountKeyScannerView } from '@/components/account-key-scanner-view';
+import { DialogButton } from '@/components/ui/dialog-button';
+import { DialogText } from '@/components/ui/dialog-typography';
+import { UtilityDialog } from '@/components/ui/utility-dialog';
+import { TextField } from '@/components/ui/form-controls';
+import { UtilityIconButton } from '@/components/ui/menu-controls';
+import { AppIcon } from '@/components/ui/app-icon';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { ActivityIndicator, Alert, AppState, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
-import Ionicons from '@expo/vector-icons/Ionicons';
+import { Alert, AppState, Linking, Pressable, Text, View } from 'react-native';
 import * as SecureStore from 'expo-secure-store';
 import { CameraView, useCameraPermissions, type BarcodeScanningResult } from 'expo-camera';
-import { Modal } from '@/components/ui/modal';
 import { Colors } from '@/constants/theme';
 import { useTheme } from '@/components/theme-provider';
 import { usePoolSession } from '@/hooks/use-pool-session';
@@ -71,6 +79,7 @@ export function MobileAccountKeysProvider({ children }: { children: ReactNode })
   const [list, setList] = useState<AccountKeyList>({ keys: [], activeId: null });
   // False until the store has been read once; nothing reconciles against an unread list.
   const [loaded, setLoaded] = useState(false);
+  const [readFailed, setReadFailed] = useState(false);
   // Sign-ins this provider started and has not seen finish.
   const [signingIn, setSigningIn] = useState(0);
   const [visible, setVisible] = useState(false);
@@ -85,12 +94,14 @@ export function MobileAccountKeysProvider({ children }: { children: ReactNode })
 
   /** The store's contents, or null when it could not be read (never "empty"). */
   const refresh = useCallback(async () => {
+    setReadFailed(false);
     try {
       const next = await store.list();
       setList(next);
       setLoaded(true);
       return next;
     } catch {
+      setReadFailed(true);
       return null;
     }
   }, [store]);
@@ -350,21 +361,9 @@ export function MobileAccountKeysProvider({ children }: { children: ReactNode })
   return (
     <MobileAccountKeysContext.Provider value={value}>
       {children}
-      <Modal animationType="slide" transparent visible={visible} onRequestClose={close}>
-        <View className="flex-1 justify-end bg-[rgba(0,0,0,0.5)]">
-          <Pressable className="absolute inset-0" onPress={close} accessibilityLabel="Close" />
-          <View className="max-h-[90%] gap-[14px] rounded-t-[18px] border-t border-border bg-card-background p-[20px] pb-[28px]">
-            <View className="flex-row items-center justify-between">
-              <Text className="font-pp-semi-bold text-[18px] text-text">
-                {view === 'list' ? 'Account keys' : 'Import account key from web'}
-              </Text>
-              <Pressable onPress={close} accessibilityRole="button" accessibilityLabel="Close" hitSlop={8}>
-                <Text className="px-[8px] font-pp-semi-bold text-[28px] leading-[28px] text-text-secondary">×</Text>
-              </Pressable>
-            </View>
-
-            {view === 'list' ? (
-              <KeyList
+      <UtilityDialog visible={visible} onClose={close} dismissOnBackdrop title={view === 'list' ? 'Account keys' : 'Import account key from web'}>
+            {view === 'list' ? (!loaded ? <AccountKeyReadState failed={readFailed} onRetry={() => { void refresh(); }} /> :
+              <AccountKeyListView
                 colors={colors}
                 list={list}
                 busyId={busyId}
@@ -380,9 +379,9 @@ export function MobileAccountKeysProvider({ children }: { children: ReactNode })
 
             {view === 'code' && code ? (
               <View className="gap-[14px]">
-                <Text className="font-pp-regular text-[13px] leading-[19px] text-text-secondary">
+                <DialogText >
                   On the web, open Export account key to mobile and type this code.
-                </Text>
+                </DialogText>
                 <Text
                   selectable={false}
                   testID="ak-transfer-code"
@@ -390,19 +389,19 @@ export function MobileAccountKeysProvider({ children }: { children: ReactNode })
                 >
                   {formatTransferCode(code)}
                 </Text>
-                <Text className="font-pp-regular text-[12px] text-text-muted">Never share this code.</Text>
-                <Pressable
+                <DialogText tone="muted">Never share this code.</DialogText>
+                <DialogActions><DialogButton
                   onPress={retryScan}
-                  className="items-center rounded-control bg-button-primary py-[12px]"
+                  variant="primary"
                 >
-                  <Text className="font-pp-semi-bold text-[14px] text-button-primary-text">Scan QR</Text>
-                </Pressable>
+                  Scan QR
+                </DialogButton></DialogActions>
               </View>
             ) : null}
 
             {(view === 'scan' || view === 'opening' || view === 'failed') && code ? (
               <Scanner
-                colors={colors}
+                error={error}
                 state={view}
                 code={code}
                 onScanned={onScanned}
@@ -411,15 +410,13 @@ export function MobileAccountKeysProvider({ children }: { children: ReactNode })
               />
             ) : null}
 
-            {error ? <Text className="font-pp-regular text-[12px] text-danger">{error}</Text> : null}
-          </View>
-        </View>
-      </Modal>
+            {error && view !== 'failed' ? <DialogText tone="danger">{error}</DialogText> : null}
+      </UtilityDialog>
     </MobileAccountKeysContext.Provider>
   );
 }
 
-function KeyList({
+export function AccountKeyListView({
   colors, list, busyId, inUseId, renaming, setRenaming, onSaveRename, onSwitch, onRemove, onImport,
 }: {
   colors: typeof Colors.light;
@@ -437,132 +434,75 @@ function KeyList({
   return (
     <View className="gap-[12px]">
       {list.keys.length === 0 ? (
-        <Text className="font-pp-regular text-[13px] text-text-secondary">No keys on this phone yet.</Text>
+        <DialogText >No keys on this phone yet.</DialogText>
       ) : (
-        <ScrollView className="max-h-[360px]" contentContainerClassName="gap-[8px]">
+        <View className="gap-[8px]">
           {list.keys.map((entry) => {
             const active = inUseId === entry.id;
             const editing = renaming?.id === entry.id;
             return (
               <View
                 key={entry.id}
-                className={`flex-row items-center gap-[10px] rounded-[8px] border px-[12px] py-[10px] ${active ? 'border-primary' : 'border-border-light'}`}
+                className={`flex-row items-center gap-[10px] rounded-control border px-[12px] py-[10px] ${active ? 'border-primary' : 'border-border-light'}`}
               >
-                <Pressable
-                  className="flex-1 gap-[2px]"
-                  disabled={editing || active || !!busyId}
-                  onPress={() => onSwitch(entry)}
-                  accessibilityRole="button"
-                  accessibilityLabel={`Use ${entry.name}`}
-                >
-                  {editing ? (
-                    <TextInput
-                      value={renaming.name}
-                      onChangeText={(name) => setRenaming({ id: entry.id, name })}
-                      onSubmitEditing={onSaveRename}
-                      autoFocus
-                      maxLength={MAX_ACCOUNT_KEY_NAME}
-                      returnKeyType="done"
-                      className="border-b border-border py-[2px] font-pp-medium text-[15px] text-text"
-                    />
-                  ) : (
-                    <Text className="font-pp-medium text-[15px] text-text" numberOfLines={1}>{entry.name}</Text>
-                  )}
-                  <Text className="font-pp-mono text-[12px] text-text-muted">
-                    {shortAddress(entry.address)}{active ? '  ·  In use' : ''}
-                  </Text>
-                </Pressable>
-                {busyId === entry.id ? <ActivityIndicator color={colors.textSecondary} /> : null}
+                {editing ? <View className="min-w-0 flex-1 gap-[2px]">
+                  <TextField comfortable
+                    accessibilityLabel="Account key name"
+                    value={renaming.name}
+                    onChangeText={name => setRenaming({ id: entry.id, name })}
+                    onSubmitEditing={onSaveRename}
+                    autoFocus maxLength={MAX_ACCOUNT_KEY_NAME} returnKeyType="done"
+                  />
+                  <DialogText tone="muted">{shortAddress(entry.address)}{active ? '  ·  In use' : ''}</DialogText>
+                </View> : <Pressable className="min-w-0 flex-1 gap-[2px]" disabled={active || !!busyId} onPress={() => onSwitch(entry)} accessibilityRole="button" accessibilityLabel={`Use ${entry.name}`}>
+                  <DialogText weight="medium" tone="default" numberOfLines={1}>{entry.name}</DialogText>
+                  <DialogText tone="muted">{shortAddress(entry.address)}{active ? '  ·  In use' : ''}</DialogText>
+                </Pressable>}
+                {busyId === entry.id ? <ProgressIndicator color={colors.textSecondary} /> : null}
                 {editing ? (
-                  <Pressable onPress={onSaveRename} hitSlop={8} accessibilityRole="button" accessibilityLabel="Save name">
-                    <Ionicons name="checkmark" size={20} color={colors.text} />
-                  </Pressable>
+                  <UtilityIconButton onPress={onSaveRename} accessibilityLabel="Save name">
+                    <AppIcon name="check" size={20} color={colors.text} />
+                  </UtilityIconButton>
                 ) : (
-                  <Pressable onPress={() => setRenaming({ id: entry.id, name: entry.name })} hitSlop={8} accessibilityRole="button" accessibilityLabel={`Rename ${entry.name}`}>
-                    <Ionicons name="pencil-outline" size={18} color={colors.textSecondary} />
-                  </Pressable>
+                  <UtilityIconButton onPress={() => setRenaming({ id: entry.id, name: entry.name })} accessibilityLabel={`Rename ${entry.name}`}>
+                    <AppIcon name="pencil" size={18} color={colors.textSecondary} />
+                  </UtilityIconButton>
                 )}
-                <Pressable onPress={() => onRemove(entry)} hitSlop={8} accessibilityRole="button" accessibilityLabel={`Remove ${entry.name}`}>
-                  <Ionicons name="trash-outline" size={18} color={colors.textSecondary} />
-                </Pressable>
+                <UtilityIconButton onPress={() => onRemove(entry)} accessibilityLabel={`Remove ${entry.name}`}>
+                  <AppIcon name="trash" size={18} color={colors.textSecondary} />
+                </UtilityIconButton>
               </View>
             );
           })}
-        </ScrollView>
+        </View>
       )}
-      <Pressable onPress={onImport} className="items-center rounded-control bg-button-primary py-[12px]" testID="ak-import-from-web">
-        <Text className="font-pp-semi-bold text-[14px] text-button-primary-text">Import account key from web</Text>
-      </Pressable>
+      <DialogActions><DialogButton onPress={onImport} variant="primary" testID="ak-import-from-web">
+        Import account key from web
+      </DialogButton></DialogActions>
     </View>
   );
 }
 
 function Scanner({
-  colors, state, code, onScanned, onRetry, onBack,
+  state, code, error, onScanned, onRetry, onBack,
 }: {
-  colors: typeof Colors.light;
+  error: string | null;
   state: 'scan' | 'opening' | 'failed';
   code: string;
   onScanned: (result: BarcodeScanningResult) => void;
   onRetry: () => void;
   onBack: () => void;
 }) {
-  const [permission, requestPermission] = useCameraPermissions();
-  const opening = state === 'opening';
-
-  if (!permission) return <ActivityIndicator color={colors.textSecondary} />;
-  if (!permission.granted) {
-    return (
-      <View className="gap-[12px]">
-        <Text className="font-pp-regular text-[13px] text-text-secondary">Allow the camera to scan the QR.</Text>
-        <Pressable
-          onPress={() => { void requestPermission(); }}
-          className="items-center rounded-control bg-button-primary py-[12px]"
-        >
-          <Text className="font-pp-semi-bold text-[14px] text-button-primary-text">Allow camera</Text>
-        </Pressable>
-        <Pressable onPress={onBack} hitSlop={8}>
-          <Text className="py-[6px] text-center font-pp-medium text-[12px] text-text-secondary underline">Back to code</Text>
-        </Pressable>
-      </View>
-    );
-  }
-
-  return (
-    <View className="gap-[12px]">
-      <View className="aspect-square w-full overflow-hidden rounded-card bg-[#000000]">
-        {state === 'scan' ? (
-          <CameraView
-            // nw-keep(third-party-style-api): CameraView is not css-interop registered, so it takes a plain style
-            style={{ flex: 1 }}
-            facing="back"
-            barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
-            onBarcodeScanned={onScanned}
-          />
-        ) : state === 'opening' ? (
-          <View className="flex-1 items-center justify-center gap-[10px]">
-            <ActivityIndicator color="#FFFFFF" />
-            <Text className="font-pp-medium text-[13px] text-[#FFFFFF]">Decrypting…</Text>
-          </View>
-        ) : (
-          <View className="flex-1 items-center justify-center p-[20px]">
-            <Pressable
-              onPress={onRetry}
-              accessibilityRole="button"
-              testID="ak-scan-retry"
-              className="items-center rounded-control bg-button-primary px-[22px] py-[12px]"
-            >
-              <Text className="font-pp-semi-bold text-[14px] text-button-primary-text">Try again</Text>
-            </Pressable>
-          </View>
-        )}
-      </View>
-      <Text className="text-center font-pp-mono text-[14px] tracking-[2px] text-text-secondary">{formatTransferCode(code)}</Text>
-      {!opening ? (
-        <Pressable onPress={onBack} hitSlop={8}>
-          <Text className="py-[6px] text-center font-pp-medium text-[12px] text-text-secondary underline">Back to code</Text>
-        </Pressable>
-      ) : null}
-    </View>
-  );
+  const [permission, requestPermission, getPermission] = useCameraPermissions();
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', next => {
+      if (next === 'active') void getPermission();
+    });
+    return () => subscription.remove();
+  }, [getPermission]);
+  return <AccountKeyScannerView permission={permission} state={state} code={code} error={error}
+    onRequestPermission={() => { void requestPermission(); }} onOpenSettings={() => { void Linking.openSettings(); }}
+    onRetry={onRetry} onBack={onBack}
+    // nw-keep(third-party-style-api): CameraView accepts native style rather than NativeWind classes.
+    camera={<CameraView style={{ flex: 1 }} facing="back" barcodeScannerSettings={{ barcodeTypes: ['qr'] }} onBarcodeScanned={onScanned} />} />;
 }

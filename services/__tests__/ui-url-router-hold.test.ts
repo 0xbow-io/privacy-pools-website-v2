@@ -32,8 +32,11 @@ const history = {
     target.dispatchEvent(new Event('popstate'));
   },
 };
-const previousWindow = globalThis.window;
-afterAll(() => { (globalThis as unknown as { window: unknown }).window = previousWindow; });
+const previousWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+afterAll(() => {
+  if (previousWindow) Object.defineProperty(globalThis, 'window', previousWindow);
+  else Reflect.deleteProperty(globalThis, 'window');
+});
 (globalThis as unknown as { window: unknown }).window = {
   location,
   history,
@@ -108,4 +111,33 @@ test('an explicit panel update wins over a pending router merge', async () => {
   await Promise.resolve();
   urlEvents.setUiParamEntry('panel', 'activity');
   expect(urlEvents.getUiParam('panel')).toBe('activity');
+});
+
+test('receipt identifiers survive history traversal without entering the document request', () => {
+  const tx = '0x' + 'ab'.repeat(32);
+  history.pushState({ id: 'ledger' }, '', '/transactions?panel=activity#section');
+  urlEvents.pushUiParamEntry('tx', tx);
+  expect(location.search).toBe('?panel=activity');
+  expect(location.hash).toBe('#section#tx=' + tx);
+  history.replaceState({ id: 'hydrated-ledger' }, '', location.href);
+  expect(urlEvents.isUiParamEntry()).toBe(true);
+  history.go(-1);
+  expect(urlEvents.getUiParam('tx')).toBeNull();
+  history.go(1);
+  expect(urlEvents.getUiParam('tx')).toBe(tx);
+  urlEvents.retireUiParamEntry('tx', { followedByAction: true });
+  expect(location.hash).toBe('#section');
+
+  history.pushState({ id: 'legacy' }, '', '/transactions?tx=' + tx);
+  urlEvents.rebaseUiParamEntry('tx');
+  expect(location.search).toBe('');
+  expect(location.hash).toBe('#tx=' + tx);
+  expect(urlEvents.getUiParam('tx')).toBe(tx);
+
+  const depth = entries.length;
+  history.replaceState(history.state, '', '/transactions?tx=' + tx);
+  urlEvents.rebaseUiParamEntry('tx');
+  expect(location.hash).toBe('#tx=' + tx);
+  expect(location.search).toBe('');
+  expect(entries.length).toBe(depth);
 });

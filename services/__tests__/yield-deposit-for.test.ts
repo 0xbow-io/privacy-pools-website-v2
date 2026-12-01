@@ -2,9 +2,6 @@ import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { encodeFunctionData as viemEncode, toFunctionSelector, type Hex } from 'viem';
-
-// The SDK's ABIs are typed as its own consts; encode through a loose signature.
-const encodeFunctionData = viemEncode as unknown as (p: { abi: unknown; functionName: string; args: unknown }) => Hex;
 import {
   ENTRYPOINT_DEPOSIT_ABI as SDK_ENTRYPOINT_DEPOSIT_ABI,
   PP_ROUTER_ABI as SDK_PP_ROUTER_ABI,
@@ -18,6 +15,9 @@ import {
   toYieldDepositFor,
 } from '@/services/yield-deposit-for';
 import { isCapBelowQuoteError } from '@/services/yield-deposit-safety';
+
+// The SDK's ABIs are typed as its own consts; encode through a loose signature.
+const encodeFunctionData = viemEncode as unknown as (p: { abi: unknown; functionName: string; args: unknown }) => Hex;
 
 const ROOT = join(new URL('.', import.meta.url).pathname, '..', '..');
 const ROUTER = '0x1111111111111111111111111111111111111111';

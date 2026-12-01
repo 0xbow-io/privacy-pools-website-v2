@@ -62,12 +62,14 @@ describe('active vs pending (the 150% allocation bug)', () => {
     expect(positions[0].activeValueUsd / totalValueUsd).toBeCloseTo(1);
   });
 
-  test('pending-only funds are NOT a position (no phantom Withdraw), but count into pending', () => {
+  test('pending-only holdings remain visible without spend actions or active value', () => {
     const { positions, totalValueUsd, pendingValueUsd, hasPositions } = buildPortfolioPositions({
       pools: [pool({ activeBalance: 0, pendingBalance: 0.025 })],
       priceFor,
     });
-    expect(positions).toHaveLength(0);
+    expect(positions).toHaveLength(1);
+    expect(positions[0].withdrawEnabled).toBe(false);
+    expect(positions[0].activeValueUsd).toBe(0);
     expect(hasPositions).toBe(false);
     expect(totalValueUsd).toBe(0);
     expect(pendingValueUsd).toBeCloseTo(50);
@@ -162,6 +164,14 @@ describe('ppUSDC yield classification (before generic aggregation)', () => {
     expect(totalValueUsd).toBeCloseTo(150);
   });
 
+  test('a missing USD quote preserves the known underlying quantity', () => {
+    const { positions } = buildPortfolioPositions({
+      pools: [], priceFor: () => 0,
+      yieldSources: [yieldSource({ redeemableUnderlying: 1.2 })],
+    });
+    expect(positions[0]).toMatchObject({ activeBalance: 1.2, valueUnavailable: true, activeValueUsd: 0 });
+  });
+
   test('previewRedeem loading/error → value unavailable, not $0 counted as truth', () => {
     for (const s of [{ valueLoading: true }, { valueError: true }]) {
       const { positions, totalValueUsd, hasPositions } = buildPortfolioPositions({
@@ -242,4 +252,17 @@ describe('configured cross-chain shares and canonical pending balances', () => {
     expect(out.positions.find((p) => p.chainId === 10)?.isYield).toBe(false);
     expect(out.totalValueUsd).toBeCloseTo(4043);
   });
+});
+
+
+test('missing prices preserve token quantities and mark positive balances unavailable', () => {
+  const result = buildPortfolioPositions({ pools: [pool({ activeBalance: 2, pendingBalance: 1 })], priceFor: () => 0 });
+  expect(result.positions[0].activeBalance).toBe(2);
+  expect(result.positions[0].valueUnavailable).toBe(true);
+  expect(result.positions[0].pendingValueUnavailable).toBe(true);
+  expect(result.pendingValueUnavailable).toBe(true);
+  const emptyPending = buildPortfolioPositions({ pools: [pool({ activeBalance: 2 })], priceFor: () => 0 });
+  expect(emptyPending.pendingValueUnavailable).toBe(false);
+  const pendingOnly = buildPortfolioPositions({ pools: [pool({ pendingBalance: 1 })], priceFor: () => 0 });
+  expect(pendingOnly.pendingValueUnavailable).toBe(true);
 });

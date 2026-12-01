@@ -13,26 +13,19 @@ import {
 } from '../hub-fiat-entry';
 
 describe('fiatEntryAvailable', () => {
-  test('a priced non-stablecoin on EVM offers dollar entry', () => {
-    expect(fiatEntryAvailable({ symbol: 'ETH', priceUsd: 3000, isSui: false })).toBe(true);
-    expect(fiatEntryAvailable({ symbol: 'BNB', priceUsd: 600, isSui: false })).toBe(true);
-    // A share prices through its underlying and reads as the coin.
-    expect(fiatEntryAvailable({ symbol: 'ppETH', priceUsd: 3000, isSui: false })).toBe(true);
-  });
-
-  test('stablecoins already read as dollars, so they never offer it', () => {
-    expect(fiatEntryAvailable({ symbol: 'USDC', priceUsd: 1, isSui: false })).toBe(false);
-    expect(fiatEntryAvailable({ symbol: 'usdt', priceUsd: 1, isSui: false })).toBe(false);
-    expect(fiatEntryAvailable({ symbol: 'ppUSDC', priceUsd: 1, isSui: false })).toBe(false);
+  test('priced assets offer dollar entry, including stablecoins trading away from a dollar', () => {
+    for (const priceUsd of [3000, 1, 0.992]) {
+      expect(fiatEntryAvailable({ priceUsd, isSui: false })).toBe(true);
+    }
   });
 
   test('no price, no dollars: a missing or zero price hides the line', () => {
-    expect(fiatEntryAvailable({ symbol: 'ETH', priceUsd: 0, isSui: false })).toBe(false);
-    expect(fiatEntryAvailable({ symbol: 'ETH', priceUsd: NaN, isSui: false })).toBe(false);
+    expect(fiatEntryAvailable({ priceUsd: 0, isSui: false })).toBe(false);
+    expect(fiatEntryAvailable({ priceUsd: NaN, isSui: false })).toBe(false);
   });
 
   test('the Sui card keeps its own layout', () => {
-    expect(fiatEntryAvailable({ symbol: 'SUI', priceUsd: 2, isSui: true })).toBe(false);
+    expect(fiatEntryAvailable({ priceUsd: 2, isSui: true })).toBe(false);
   });
 });
 
@@ -48,11 +41,8 @@ describe('usdToTokenAmount', () => {
     expect(usdToTokenAmount('1', 3, 0)).toBe('0');
   });
 
-  test('typing exactly the cap is never worth MORE than the cap', () => {
-    // It floored to nearest before, so "100" under the $100 launch cap derived
-    // an amount worth $100.00002 at roughly half of all prices and the CTA
-    // went dead with no way for the user to see why. 100 is the single most
-    // likely figure to type under a "$100 limit" banner.
+  test('dollar conversion never exceeds the typed budget', () => {
+    // Rounding up could spend more than the entered budget.
     for (const price of [4123.77, 3456.78, 1234.56, 105432.19, 2999.99, 2850.41, 4000, 2630.5, 1799.33]) {
       const token = parseFloat(usdToTokenAmount('100', price, 18));
       expect(token * price).toBeLessThanOrEqual(100);
@@ -94,7 +84,7 @@ describe('the dollar keystroke sanitizer and labels', () => {
   });
 
   test('a dollar-mode chip reads as the whole dollars the preset was floored from', () => {
-    // cappedQuickAmounts floors 10% of a $100 cap at $2,630 to 0.0038 ETH.
+    // Compact labels round a preset's dollar value for display.
     expect(usdChipLabel('0.0038', 2630)).toBe('$10');
     expect(usdChipLabel('0.038', 2630)).toBe('$100');
     expect(usdChipLabel('1', 2630)).toBe('$2.6k');
@@ -111,14 +101,9 @@ describe('the dollar keystroke sanitizer and labels', () => {
 });
 
 describe('shieldDestinationLabel', () => {
-  test('names the ticker and the chain, with Ethereum read as Mainnet', () => {
-    expect(shieldDestinationLabel({ symbol: 'ETH', chainId: 1, chainName: 'Ethereum' })).toBe('Into the $ETH pool on Mainnet');
-    expect(shieldDestinationLabel({ symbol: 'USDC', chainId: 56, chainName: 'BNB Chain' })).toBe('Into the $USDC pool on BNB Chain');
-    expect(shieldDestinationLabel({ symbol: 'cBTC', chainId: 4114, chainName: 'Citrea' })).toBe('Into the $cBTC pool on Citrea');
-  });
-
-  test('a share pool reads as its coin', () => {
-    expect(shieldDestinationLabel({ symbol: 'ppETH', chainId: 1, chainName: 'Ethereum' })).toBe('Into the $ETH pool on Mainnet');
+  test('names the recipient of the private deposit', () => {
+    expect(shieldDestinationLabel()).toBe('You receive privately');
+    expect(shieldDestinationLabel(true)).toBe('Recipient receives privately');
   });
 });
 
@@ -135,8 +120,8 @@ describe('the hub wires dollar entry', () => {
     expect(src).toContain('syncRequestForm({ amount: next })');
   });
 
-  test('Withdraw derives its chips the way Shield does, from the dollar anchors at price', () => {
-    expect(src).toContain('const withdrawPresets = useMemo(');
+  test('Withdraw and Shield share asset-based presets', () => {
+    expect(src).toContain('isStablecoin(displayTokenSymbol(tokenMeta.symbol))');
     expect(src).toContain("(a === 'shield' ? shieldPresets : withdrawPresets)");
   });
 
@@ -144,17 +129,17 @@ describe('the hub wires dollar entry', () => {
     expect(src).toContain('usdChipLabel(');
   });
 
-  test('the presets are captioned as recommended amounts, with the privacy hint', () => {
-    expect(src).toContain('Recommended amounts');
+  test('the presets retain their privacy hint without a caption', () => {
+    expect(src).not.toContain('>Recommended amounts<');
     expect(src).toContain('hub-recommended-amounts-hint');
   });
 
-  test('the destination card names the pool and the chain', () => {
-    expect(src).toContain('shieldDestinationLabel(shieldDisplayPool)');
+  test('the destination card describes who receives privately', () => {
+    expect(src).toContain('shieldDestinationLabel(shieldRecipientEnabled)');
     expect(src).not.toContain('Into {shieldPool.chainName} pool');
   });
 
-  test('the pay-token price is fetched whether or not a deposit cap is configured', () => {
+  test('the pay-token price is fetched for fiat entry', () => {
     // The dollar line needs the price on every environment; the cap check
     // used to be the only consumer and gated the query on the cap.
     expect(src).not.toContain('enabled: shieldCapUsd !== undefined && !isSui');

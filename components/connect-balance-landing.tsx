@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Platform } from 'react-native';
 import { usePathname, useRootNavigationState, useRouter } from 'expo-router';
-import { ActiveDesignVariant } from '@/constants/theme';
 import { usePools } from '@/components/pools-provider';
 import { useAccount } from 'wagmi';
 import { useMultiChainWallet } from '@/hooks/use-multi-chain-wallet';
@@ -70,6 +69,10 @@ function overlayFromSearch(search: string): boolean {
   return OVERLAY_PARAMS.some((key) => params.get(key) !== null);
 }
 
+function hasLiveOverlay(): boolean {
+  return OVERLAY_PARAMS.some((key) => getUiParam(key) !== null);
+}
+
 function readLiveUiUrl(revision = 0): LiveUiUrl {
   if (Platform.OS !== 'web' || typeof window === 'undefined') {
     return { pathname: '/', panel: null, overlay: false, revision };
@@ -77,7 +80,7 @@ function readLiveUiUrl(revision = 0): LiveUiUrl {
   return {
     pathname: window.location.pathname,
     panel: getUiParam('panel'),
-    overlay: overlayFromSearch(window.location.search),
+    overlay: hasLiveOverlay(),
     revision,
   };
 }
@@ -193,7 +196,7 @@ export function ConnectBalanceLanding() {
       // Sign-out ends the cycle. The panel close that rides along with a
       // logout is NOT the user dismissing the landing — recording it as one
       // silently killed the landing for the next connect of the same wallet.
-      console.log('[PP-LAND] signed out; machine reset. The next connect gets a fresh landing');
+      if (typeof __DEV__ !== 'undefined' && __DEV__) console.log('[PP-LAND] signed out; machine reset. The next connect gets a fresh landing');
       landingDismissedRef.current = false;
       seedOpenedRef.current = false;
       previousIdentityRef.current = null;
@@ -211,7 +214,7 @@ export function ConnectBalanceLanding() {
     const prev = previousIdentityRef.current;
     previousIdentityRef.current = landingAddress;
     if (!prev || prev.toLowerCase() === landingAddress.toLowerCase()) return;
-    console.log('[PP-LAND] identity changed; landing machine reset', JSON.stringify({
+    if (typeof __DEV__ !== 'undefined' && __DEV__) console.log('[PP-LAND] identity changed; landing machine reset', JSON.stringify({
       previous: prev,
       current: landingAddress,
     }));
@@ -231,10 +234,10 @@ export function ConnectBalanceLanding() {
   const { requiresWalletUnlock } = useWalletUnlockGate();
   useEffect(() => {
     if (seedOpenedRef.current || landingDismissedRef.current || machineRef.current.phase === 'stopped') return;
-    if (Platform.OS === 'web' && (window.location.pathname !== '/' || overlayFromSearch(window.location.search))) return;
+    if (Platform.OS === 'web' && (window.location.pathname !== '/' || hasLiveOverlay())) return;
     if (!requiresWalletUnlock || !funded) return;
     seedOpenedRef.current = true;
-    console.log('[PP-LAND] opening sign-in on load (locked session with a balance or deposits)');
+    if (typeof __DEV__ !== 'undefined' && __DEV__) console.log('[PP-LAND] opening sign-in on load (locked session with a balance or deposits)');
     openSeedDerivationModal();
   }, [requiresWalletUnlock, funded, openSeedDerivationModal, liveUiUrl, machine.phase]);
 
@@ -270,7 +273,7 @@ export function ConnectBalanceLanding() {
         seedOpenedRef.current = true;
         send({ type: 'stop', reason: navigationChoice ? 'navigation' : 'managed-dismiss' });
       } else if (event?.changedManagedKeys.includes('panel')) {
-        console.log('[PP-LAND] ui-url observation', JSON.stringify({
+        if (typeof __DEV__ !== 'undefined' && __DEV__) console.log('[PP-LAND] ui-url observation', JSON.stringify({
           source: event.source,
           panel: next.panel,
           pathname: next.pathname,
@@ -294,7 +297,7 @@ export function ConnectBalanceLanding() {
   const logArmBlocked = useCallback((reason: string, extra?: Record<string, unknown>) => {
     if (lastArmBlockRef.current === reason) return;
     lastArmBlockRef.current = reason;
-    console.log('[PP-LAND] arming blocked', JSON.stringify({ reason, ...extra }));
+    if (typeof __DEV__ !== 'undefined' && __DEV__) console.log('[PP-LAND] arming blocked', JSON.stringify({ reason, ...extra }));
   }, []);
 
   useEffect(() => {
@@ -342,7 +345,7 @@ export function ConnectBalanceLanding() {
     }
     lastArmBlockRef.current = null;
 
-    console.log('[PP-LAND] identity ready; arm landing', JSON.stringify({
+    if (typeof __DEV__ !== 'undefined' && __DEV__) console.log('[PP-LAND] identity ready; arm landing', JSON.stringify({
       walletConnected: isConnected,
       identityMode,
       address: landingAddress,
@@ -365,9 +368,6 @@ export function ConnectBalanceLanding() {
   useEffect(() => {
     const phase = machineRef.current.phase;
     const decision = decideConnectLandingInvariant({
-      // decideConnectLandingInvariant stays pure/tested; every live variant
-      // is a "new design" since Classic (0) retired.
-      isNewDesign: true,
       phase,
       routerReady,
       funded,
@@ -376,7 +376,7 @@ export function ConnectBalanceLanding() {
       panel: liveUiUrl.panel,
     });
 
-    console.log('[PP-LAND] invariant-check', JSON.stringify({
+    if (typeof __DEV__ !== 'undefined' && __DEV__) console.log('[PP-LAND] invariant-check', JSON.stringify({
       phase,
       stopReason: machineRef.current.stopReason,
       decision,
@@ -399,13 +399,12 @@ export function ConnectBalanceLanding() {
       keysReady,
       wagmiStatus,
       landingConnected,
-      designVariant: ActiveDesignVariant,
       address: landingAddress ?? null,
     }));
 
     if (decision === 'stop') {
       if (phase !== 'stopped') {
-        console.log('[PP-LAND] navigation/choice stopped landing for this load', JSON.stringify({
+        if (typeof __DEV__ !== 'undefined' && __DEV__) console.log('[PP-LAND] navigation/choice stopped landing for this load', JSON.stringify({
           phase,
           invariantPathname,
           expoPathname: pathname,
@@ -423,10 +422,10 @@ export function ConnectBalanceLanding() {
     // Read the location DIRECTLY — an overlay entry pushed before the URL
     // wrappers installed never published an event, so state can be stale.
     const overlayNow = Platform.OS === 'web' && typeof window !== 'undefined'
-      ? overlayFromSearch(window.location.search)
+      ? hasLiveOverlay()
       : liveUiUrl.overlay;
     if ((decision === 'open' || decision === 'repair') && overlayNow) {
-      console.log('[PP-LAND] managed overlay open; landing deferred');
+      if (typeof __DEV__ !== 'undefined' && __DEV__) console.log('[PP-LAND] managed overlay open; landing deferred');
       return;
     }
 
@@ -449,7 +448,7 @@ export function ConnectBalanceLanding() {
         });
         seedOpenedRef.current = true;
         if (openSeed) {
-          console.log('[PP-LAND] opening sign-in immediately (locked, no cached balance)');
+          if (typeof __DEV__ !== 'undefined' && __DEV__) console.log('[PP-LAND] opening sign-in immediately (locked, no cached balance)');
           openSeedDerivationModal();
         }
       }
@@ -464,7 +463,7 @@ export function ConnectBalanceLanding() {
       } else if (liveUiUrl.panel !== 'balances') {
         router.push({ pathname: '/', params: { panel: 'balances' } });
       }
-      console.log('[PP-LAND] balances landing entered enforcement');
+      if (typeof __DEV__ !== 'undefined' && __DEV__) console.log('[PP-LAND] balances landing entered enforcement');
       return;
     }
 
@@ -477,7 +476,7 @@ export function ConnectBalanceLanding() {
       if (liveUiUrl.panel === null) replaceMissingUiParam('panel', 'balances');
       else setUiParamEntry('panel', 'balances');
       notifyUiUrl();
-      console.log('[PP-LAND] external URL strip repaired', JSON.stringify({ previousPanel: liveUiUrl.panel }));
+      if (typeof __DEV__ !== 'undefined' && __DEV__) console.log('[PP-LAND] external URL strip repaired', JSON.stringify({ previousPanel: liveUiUrl.panel }));
     }
   }, [
     cachedBalance,

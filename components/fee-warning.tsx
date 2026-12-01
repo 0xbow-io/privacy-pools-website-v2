@@ -1,4 +1,6 @@
-import Ionicons from '@expo/vector-icons/Ionicons';
+import { NoticeSurface } from '@/components/ui/notice-surface';
+import { TOOLTIP_SURFACE } from '@/components/ui/tooltip-surface';
+import { AppIcon } from '@/components/ui/app-icon';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Platform, Pressable, Text, View } from 'react-native';
 
@@ -59,10 +61,10 @@ export function feeBreakdownLines(b: FeeBreakdown): Line[] {
   return lines;
 }
 
-function BreakdownBody({ b, onDark }: { b: FeeBreakdown; onDark: boolean }) {
-  const strong = onDark ? 'text-white' : 'text-text';
-  const muted = onDark ? 'text-[#B9B4AA]' : 'text-text-muted';
-  const accent = b.level === 'second' ? (onDark ? 'text-[#F2A18F]' : 'text-danger') : (onDark ? 'text-[#F4C46B]' : 'text-warning');
+function BreakdownBody({ b }: { b: FeeBreakdown }) {
+  const strong = 'text-text';
+  const muted = 'text-text-secondary';
+  const accent = b.level === 'second' ? 'text-danger' : 'text-warning';
   return (
     <View className="gap-[6px]">
       {feeBreakdownLines(b).map((line) => (
@@ -74,7 +76,7 @@ function BreakdownBody({ b, onDark }: { b: FeeBreakdown; onDark: boolean }) {
           {line.detail ? <Text className={`text-[11px] leading-[14px] font-pp-regular ${muted}`}>{line.detail}</Text> : null}
         </View>
       ))}
-      <View className={`h-px ${onDark ? 'bg-[#3A3B3E]' : 'bg-border'}`} />
+      <View className="h-px bg-control-border" />
       <View className="flex-row justify-between gap-[12px]">
         <Text className={`text-[12px] leading-[16px] font-pp-semi-bold ${strong}`}>{totalLine(b).label}</Text>
         <Text className={`text-[12px] leading-[16px] font-pp-semi-bold ${strong}`}>{totalLine(b).value}</Text>
@@ -145,14 +147,12 @@ export function FeeWarning({ breakdown, testID = 'fee-warning' }: { breakdown: F
     top: openAbove ? (anchor?.top ?? 0) - 6 : (anchor?.bottom ?? 0) + 6,
     transform: openAbove ? 'translate(-50%, -100%)' : 'translate(-50%, 0)',
     width: 280,
-    background: '#1A1B1D',
+    ...TOOLTIP_SURFACE,
     padding: '10px 12px',
-    borderRadius: 6,
     pointerEvents: 'none',
     opacity: shown ? 1 : 0,
     transition: 'opacity 120ms ease',
     zIndex: 100000,
-    boxShadow: '0 4px 12px rgba(0,0,0,0.18)',
   };
 
   return (
@@ -177,19 +177,19 @@ export function FeeWarning({ breakdown, testID = 'fee-warning' }: { breakdown: F
         className="flex-row items-center gap-[6px] self-start"
       >
         {/* nw-keep(data-color): glyph color is a runtime theme token (vector-icon sink) */}
-        <Ionicons name="warning-outline" size={14} color={severe ? colors.danger : colors.warning} />
+        <AppIcon name="alert-triangle" size={14} color={severe ? colors.danger : colors.warning} />
         <Text className={`text-[12px] leading-[17px] font-pp-medium ${tone}`}>{feeWarningTitle(breakdown)}</Text>
         {/* nw-keep(data-color): glyph color is a runtime theme token (vector-icon sink) */}
-        <Ionicons name="information-circle-outline" size={13} color={severe ? colors.danger : colors.warning} />
+        <AppIcon name="info-circle" size={13} color={severe ? colors.danger : colors.warning} />
       </Pressable>
       {!web && expanded ? (
-        <View className={`mt-[8px] rounded-inner border px-[12px] py-[10px] ${severe ? 'border-danger bg-danger-bg' : 'border-warning bg-warning-bg'}`}>
-          <BreakdownBody b={breakdown} onDark={false} />
-        </View>
+        <NoticeSurface tone={severe ? "danger" : "warning"} inset className="mt-[8px] px-[12px] py-[10px]">
+          <BreakdownBody b={breakdown} />
+        </NoticeSurface>
       ) : null}
       {web && anchor ? (
         <TooltipPortal>
-          {React.createElement('div', { style: bubble, role: 'tooltip', 'data-testid': `${testID}-breakdown` }, <BreakdownBody b={breakdown} onDark />)}
+          {React.createElement('div', { style: bubble, role: 'tooltip', 'data-testid': `${testID}-breakdown` }, <BreakdownBody b={breakdown} />)}
         </TooltipPortal>
       ) : null}
     </View>

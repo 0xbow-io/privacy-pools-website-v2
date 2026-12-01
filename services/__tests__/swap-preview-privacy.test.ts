@@ -30,7 +30,6 @@ for (const fail of [false, true]) test(`cross-chain preview sends one isolated P
       ...quotes,
       CROSS_CHAIN_DENY_EXCHANGES: ['fly'],
       useEffect: (effect: () => void) => effect(),
-      useRef: (current: number) => ({ current }),
       useState: () => [null, (result: { value: { status: string } }) => {
         if (result.value.status !== 'loading') finish(result.value);
       }],
@@ -70,14 +69,12 @@ test('public feed updates do not reprice a form; edits and initially arriving da
     }) } as Response;
   }) as typeof fetch;
   let state: unknown = null;
-  const ref = { current: 0 };
   let deps: unknown[] = [];
   let cleanup: (() => void) | undefined;
   let timer: (() => void) | undefined;
   const env = {
     ...quotes, CROSS_CHAIN_DENY_EXCHANGES: ['fly'],
     useState: () => [state, (next: unknown) => { state = next; }],
-    useRef: () => ref,
     useEffect: (effect: () => (() => void) | undefined, next: unknown[]) => {
       if (next.length === deps.length && next.every((value, i) => Object.is(value, deps[i]))) return;
       cleanup?.(); deps = next; cleanup = effect();

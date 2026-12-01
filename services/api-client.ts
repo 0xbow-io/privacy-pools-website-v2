@@ -495,7 +495,14 @@ class APIClient {
     return this.request(`/${chainId}/public/event-snapshot/latest${query}`);
   }
 
-  /** One page of a pool's published points epochs; page forward with the returned `lastSyncedId`. */
+  /** Daily historical price components, paged only by the public feed scheduler. */
+  getProtocolTvlHistory(chainId: number, since?: string): Promise<import('./protocol-tvl-history').ProtocolTvlPage> {
+    const params = new URLSearchParams({ breakdown: 'true', limit: '200' });
+    if (since) params.set('since', since);
+    return this.request(`/${chainId}/public/points/cohorts?${params}`);
+  }
+
+  /** One page of published points epochs; page forward with `lastSyncedId`. */
   getPointsEpochs(chainId: number, entrypoint?: string, sinceId?: string): Promise<PointsEpochsResponse> {
     const query = this.buildQuery({ sinceId, entrypoint: aspEntrypoint(entrypoint) });
     return this.request<PointsEpochsResponse>(`/${chainId}/public/points/epochs${query}`);
@@ -538,9 +545,7 @@ class APIClient {
    */
   getEventSnapshotPayload(
     chainId: number,
-    include?: ReadonlyArray<
-      'deposits' | 'transacts' | 'ragequits' | 'leaves' | 'keystoreLeaves' | 'notes'
-    >,
+    include?: readonly ('deposits' | 'transacts' | 'ragequits' | 'leaves' | 'keystoreLeaves' | 'notes')[],
     sinceBlock?: bigint,
     entrypoint?: string,
   ): Promise<EventSnapshotResponse> {

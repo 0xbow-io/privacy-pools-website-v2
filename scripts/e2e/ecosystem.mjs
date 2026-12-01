@@ -11,27 +11,37 @@ const browser = await launchChrome({ headless: true });
 const page = await browser.newPage();
 const errors = [];
 page.on('pageerror', (error) => errors.push(error.message));
+const resources = page.getByRole('group', { name: 'Developer resources' });
 const cards = page.locator('[data-testid^="ecosystem-project-"]');
 const card = (slug) => page.getByTestId(`ecosystem-project-${slug}`);
 
 try {
+  await page.goto(`${baseURL}/?action=shield`);
+  const widgetCta = page.getByTestId('hub-cta-shield');
+  await widgetCta.waitFor();
+  const ctaHeight = (await widgetCta.boundingBox()).height;
   for (const theme of ['light', 'dark']) {
     await page.goto(`${baseURL}/ecosystem?color=${theme}`);
     await card('casberi').waitFor();
     await page.evaluate(() => document.fonts.ready);
     const total = await cards.count();
     const allFilter = page.getByRole('button', { name: 'All', exact: true });
-    assert.ok((await allFilter.boundingBox()).height >= 44, 'Filter has a comfortable hit area');
-    assert.equal((await page.getByTestId('ecosystem-filter-pill-all').boundingBox()).height, 32, 'Visible filter matches the compact app pill');
+    assert.equal((await allFilter.boundingBox()).height, ctaHeight, 'Selected category matches the main action widget CTA');
+    const hoverFilter = page.getByRole('button', { name: 'Wallet', exact: true });
+    await hoverFilter.hover();
+    assert.equal((await hoverFilter.boundingBox()).height, ctaHeight, 'Category hover matches the main action widget CTA');
+    await page.mouse.down();
+    assert.equal((await hoverFilter.boundingBox()).height, ctaHeight, 'Pressed category matches the main action widget CTA');
+    await page.mouse.up();
+    await allFilter.click();
     assert.deepEqual(await cards.evaluateAll((elements) => elements.map((el) => el.dataset.testid.replace('ecosystem-project-', ''))), [
       'kohaku-sdk', 'casberi', 'nymis', 'brevis', 'ambire', 'cloaked', 'veil-cash', 'zfi', 'shielded-eth', 'wenwithdraw', 'defillama-privacy',
     ], 'Every project appears exactly once in reading order');
     for (const [name, href] of [
-      ['Read the SDK docs', 'https://privacy-pools-v2-docs.vercel.app/introduction/quickstart'],
-      ['Explore the SDK', 'https://privacy-pools-v2-docs.vercel.app/introduction/quickstart'],
+      ['Read the SDK docs', 'https://docs.privacypools.com'],
       ['View on GitHub', 'https://github.com/0xbow-io/privacy-pools-v2-monorepo'],
       ['Join Telegram', 'https://t.me/privacypoolspublic'],
-    ]) assert.equal(await page.getByRole('link', { name, exact: true }).getAttribute('href'), href);
+    ]) assert.equal(await resources.getByRole('link', { name, exact: true }).getAttribute('href'), href);
     for (const [slug, href] of [['casberi', 'https://casberi.app'], ['nymis', 'https://nymis.io']]) {
       assert.equal(await card(slug).getAttribute('href'), href);
       assert.equal(await card(slug).getAttribute('target'), '_blank');
@@ -40,8 +50,20 @@ try {
     }
     for (const width of [320, 390, 700, 768, 1024, 1440]) {
       await page.setViewportSize({ width, height: 1000 });
-      // RN's onLayout updates the cross-platform grid after a viewport resize.
-      await page.waitForTimeout(150);
+      await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+      const actionTops = await resources.getByRole('link').evaluateAll(links => links.map(link => link.getBoundingClientRect().top));
+      if (width >= 540) assert.equal(new Set(actionTops).size, 1);
+      else assert.ok(actionTops[0] < actionTops[1]);
+      if (width === 390) {
+        await page.getByRole('button', { name: 'All categories' }).click();
+        await page.getByRole('dialog', { name: 'Categories' }).getByRole('button', { name: 'Wallet', exact: true }).click();
+        assert.equal(await card('nymis').count(), 0);
+        await page.getByRole('dialog', { name: 'Categories' }).waitFor({ state: 'hidden' });
+        await page.getByRole('button', { name: 'Wallet', exact: true }).click();
+        await page.getByRole('dialog', { name: 'Categories' }).getByRole('button', { name: 'All', exact: true }).click();
+        await page.getByRole('dialog', { name: 'Categories' }).waitFor({ state: 'hidden' });
+        assert.equal(await cards.count(), total);
+      }
       const problems = await page.getByTestId('ecosystem-page').evaluate((root) => {
         const failures = [];
         for (const element of root.querySelectorAll('*')) {
@@ -50,6 +72,13 @@ try {
           if (element.children.length === 0 && element.textContent.trim() && element.scrollWidth > element.clientWidth + 1) failures.push(`clipped text: ${element.textContent.slice(0, 60)}`);
         }
         const rects = [...root.querySelectorAll('[data-testid^="ecosystem-project-"]')].map((el) => el.getBoundingClientRect());
+        const grid = root.querySelector('[data-testid="ecosystem-grid"]');
+        const gridWidth = grid.getBoundingClientRect().width;
+        const [, first, second] = Array.from(grid.children, el => el.getBoundingClientRect());
+        if (gridWidth >= 660 && (Math.abs(first.top - second.top) > 1 || Math.abs(first.width * 2 + 16 - gridWidth) > 1)) {
+          failures.push('regular cards must share a row with a 16px gutter');
+        }
+        if (gridWidth < 660 && Math.abs(first.width - gridWidth) > 1) failures.push('single card must fill the grid');
         for (let i = 1; i < rects.length; i++) {
           if (rects[i].top < rects[i-1].top - 1) failures.push('visual order differs from keyboard order');
         }
@@ -63,11 +92,22 @@ try {
     const featuredSize = (await logo.boundingBox()).width;
     assert.ok(featuredSize > 56, 'Kohaku has an enlarged logo in the unfiltered directory');
     await page.mouse.move(0, 0);
-    const surfaceBefore = await kohaku.locator(':scope > div').evaluate((el) => getComputedStyle(el).backgroundColor);
-    await kohaku.hover();
-    assert.equal(await kohaku.locator(':scope > div').evaluate((el) => getComputedStyle(el).backgroundColor), surfaceBefore, 'Hover preserves the card fill');
-    assert.notEqual(await logo.evaluate((el) => getComputedStyle(el).backgroundColor), surfaceBefore, 'Logo tile stays distinct on hover');
-    assert.notEqual(await kohaku.getByText('SDK', { exact: true }).evaluate((el) => getComputedStyle(el.parentElement).backgroundColor), surfaceBefore, 'Pills stay distinct on hover');
+    async function assertHover(locator, token) {
+      const target = await locator.evaluate((el, variable) => {
+        const probe = document.createElement('span');
+        probe.style.backgroundColor = `var(${variable})`;
+        el.appendChild(probe);
+        const color = getComputedStyle(probe).backgroundColor;
+        probe.remove();
+        return color;
+      }, token);
+      await locator.hover();
+      await page.waitForFunction(({ el, target }) => getComputedStyle(el).backgroundColor === target, { el: await locator.elementHandle(), target });
+    }
+    const logoFill = await logo.evaluate(el => getComputedStyle(el).backgroundColor);
+    await assertHover(kohaku, '--pp-interaction-hover');
+    assert.equal(await kohaku.evaluate(el => getComputedStyle(el).opacity), '1');
+    assert.equal(await logo.evaluate(el => getComputedStyle(el).backgroundColor), logoFill);
     await page.screenshot({ path: `${output}/${theme}-featured-hover.png` });
     await page.getByRole('button', { name: 'Privacy', exact: true }).click();
     assert.equal((await logo.boundingBox()).width, 56, 'Filtering removes featured logo sizing');
@@ -89,15 +129,14 @@ try {
     await card('casberi').focus();
     assert.equal(await card('casberi').evaluate((el) => getComputedStyle(el).outlineStyle), 'solid', 'Visible keyboard focus');
     await page.screenshot({ path: `${output}/${theme}-keyboard-focus.png` });
-    await page.getByRole('link', { name: 'Explore the SDK' }).scrollIntoViewIfNeeded();
-    await page.screenshot({ path: `${output}/${theme}-footer.png` });
-    const docs = page.getByRole('link', { name: 'Explore the SDK', exact: true });
+    const docs = resources.getByRole('link', { name: 'Read the SDK docs', exact: true });
     for (const reducedMotion of ['no-preference', 'reduce']) {
       await page.emulateMedia({ reducedMotion });
-      await docs.hover();
-      await page.waitForTimeout(250);
-      assert.equal(await docs.locator('.ecosystem-arrow').evaluate((el) => getComputedStyle(el).transform),
-        reducedMotion === 'reduce' ? 'none' : 'matrix(1, 0, 0, 1, 3, -3)', 'CTA motion respects the user preference');
+      await assertHover(docs, '--pp-button-action-pressed');
+      const expected = reducedMotion === 'reduce' ? 'none' : 'matrix(1, 0, 0, 1, 2, -2)';
+      await page.waitForFunction(({ el, expected }) => getComputedStyle(el).transform === expected, {
+        el: await docs.locator('.directional-action-arrow').elementHandle(), expected,
+      });
     }
     await page.emulateMedia({ reducedMotion: 'no-preference' });
   }

@@ -16,6 +16,12 @@ import { feedData, publicFeeds } from '@/services/public-feed-scheduler';
  * which feeds are read, so switching chains cannot start one either.
  */
 export function useAllChainsPriceMap(activeChainId?: number): Readonly<Record<string, number>> {
+  return useChainPrices(activeChainId).prices;
+}
+
+const INITIAL_PRICES = { prices: EMPTY_PRICE_MAP, pending: new Set(supportedEvmChainIds as readonly number[]) };
+
+export function useChainPrices(activeChainId?: number) {
   // One subscription set for the life of the component. supportedEvmChainIds is
   // a per-environment constant; the debug ?env= toggle can change it, but the
   // scheduler latches its registrations on first start, so the keys a mounted
@@ -30,7 +36,7 @@ export function useAllChainsPriceMap(activeChainId?: number): Readonly<Record<st
   // useSyncExternalStore calls getSnapshot on every render and compares by
   // identity, so the merge has to be memoized against the feed states it came
   // from — a fresh object each call is an infinite loop.
-  const cache = useRef<{ states: readonly unknown[]; active?: number; merged: Readonly<Record<string, number>> } | null>(null);
+  const cache = useRef<{ states: readonly unknown[]; active?: number; merged: typeof INITIAL_PRICES } | null>(null);
 
   const getSnapshot = useCallback(() => {
     const states = keys.map(({ key }) => publicFeeds.read<Record<string, number>>(key));
@@ -48,13 +54,16 @@ export function useAllChainsPriceMap(activeChainId?: number): Readonly<Record<st
       // a feed that just failed still contributes what it had.
       prices: feedData(states[i]) ?? null,
     }));
-    const merged = mergePriceMaps(entries, activeChainId);
+    const merged = {
+      prices: mergePriceMaps(entries, activeChainId),
+      pending: new Set(keys.filter((_, i) => states[i].status === 'empty').map(({ chainId }) => Number(chainId))),
+    };
     cache.current = { states, active: activeChainId, merged };
     return merged;
   }, [keys, activeChainId]);
 
   // Hydration has no serialized feed cache, same as usePublicFeed.
-  return useSyncExternalStore(subscribe, getSnapshot, () => EMPTY_PRICE_MAP);
+  return useSyncExternalStore(subscribe, getSnapshot, () => INITIAL_PRICES);
 }
 
 /**
@@ -80,9 +89,8 @@ export function usePriceFeedsSettled(): boolean {
     [keys],
   );
 
-  // Server/hydration: report settled rather than block a first paint on a
-  // scheduler that does not exist there.
-  const answered = useSyncExternalStore(subscribe, getSnapshot, () => true);
+  // Hydration starts with an empty price map. Its status must agree until the client reads the grid.
+  const answered = useSyncExternalStore(subscribe, getSnapshot, () => false);
 
   // The deadline. A tree that never starts the scheduler would otherwise wait
   // forever, which is the exact failure this whole module exists to prevent.

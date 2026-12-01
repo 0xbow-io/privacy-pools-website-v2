@@ -50,9 +50,11 @@ describe('the hub Withdraw presets use the guard', () => {
     expect(src).toContain('presetExceedsWithdrawMax(');
     expect(src).not.toContain('!amountField.underlyingAvailable');
     expect(src).toContain('amountField.presetExceedsMax(preset)');
-    expect(src).toContain("${outOfReach ? 'opacity-40' : ''}");
-    expect(src).toContain('accessibilityState={{ disabled: outOfReach');
-    const handler = src.slice(src.indexOf('if (outOfReach && withdrawPresetMaxWei !== null)'), src.indexOf('// nw-keep(data-color): active chip'));
+    expect(src).toContain('muted={outOfReach}');
+    expect(src).toContain('<AmountPreset');
+    const controls = readFileSync(new URL('../../components/ui/action-controls.tsx', import.meta.url), 'utf8');
+    expect(controls).toContain("muted || subdued ? 'text-text-secondary' : 'text-text'");
+    const handler = src.slice(src.indexOf('if (outOfReach && withdrawPresetMaxWei !== null)'), src.indexOf('</AmountPreset>', src.indexOf('if (outOfReach && withdrawPresetMaxWei !== null)')));
     expect(handler).toContain('balanceDisplay(formatUnits(withdrawPresetMaxWei, tokenMeta.decimals), tokenMeta.symbol, chainId).text');
     expect(handler).toContain("variant: 'warning'");
     expect(handler.indexOf('return;')).toBeLessThan(handler.indexOf('amountField.toShares(preset)'));

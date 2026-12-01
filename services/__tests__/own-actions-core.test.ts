@@ -1,6 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 import { MAX_OWN_ACTIONS, findOwnActionIn, isOwnDepositOutput, parseOwnActions, toOwnActionMap, upsertOwnAction, type OwnAction } from '@/services/own-actions-core';
 
+import { noteTimeMs, ownDepositBridgeAllowed } from '@/services/own-actions-core';
+
 const H = (n: number) => `0x${n.toString(16).padStart(64, '0')}`;
 const a = (n: number, kind: OwnAction['kind'] = 'shield', chainId = 1): OwnAction => ({ txHash: H(n), chainId, kind, timestamp: n });
 const USDC = '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48';
@@ -60,8 +62,6 @@ describe('own actions', () => {
     expect(parseOwnActions([a(4, 'consolidate')])).toEqual([a(4, 'consolidate')]);
   });
 });
-
-import { noteTimeMs, ownDepositBridgeAllowed } from '@/services/own-actions-core';
 
 describe('own deposit bridge (synthesized Deposit row while the feed has no row)', () => {
   const base = { feedLoaded: true, snapshotLoaded: true, snapshotKnows: true, oldestFeedTs: 1_700_000_000_000, noteTs: 1_700_000_500_000, actionTs: 1_700_000_500_500 };

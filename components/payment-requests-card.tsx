@@ -1,4 +1,11 @@
-import { ShareCountHint } from '@/components/pools/share-count-hint';
+import { DisclosureBody } from '@/components/ui/disclosure-body';
+import { LedgerAmount, LedgerTimestamp } from '@/components/ui/asset-ledger';
+import { EMPTY_STATE_COPY } from '@/constants/empty-state-copy';
+import { PageControls } from '@/components/ui/page-controls';
+import { DialogText } from '@/components/ui/dialog-typography';
+import { ActionTabButton, SegmentedTabGroup, SecondaryButton } from '@/components/ui/action-controls';
+import { InlineAction } from '@/components/ui/inline-action';
+import { FigureText } from '@/components/ui/share-figure';
 // RULE (Pat 2026-10-21): underlying is DISPLAY ONLY. All maths, MAX,
 // amounts, validation, quotes, relayer and on-chain values stay in shares
 // (exact strings/bigints). Never convert an amount to underlying and back,
@@ -10,15 +17,12 @@ import { ShareCountHint } from '@/components/pools/share-count-hint';
 // MAX retains the original exact shares. USD edits use an exact decimal price
 // in that same boundary. No other operation converts display back.
 import { useBalanceDisplay } from '@/hooks/use-balance-display';
-import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
-import { Platform, Pressable, Share, Text, View, type LayoutChangeEvent } from 'react-native';
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { Platform, Share, View } from 'react-native';
 
-import Ionicons from '@expo/vector-icons/Ionicons';
-import { Colors } from '@/constants/theme';
-import { useTheme } from '@/components/theme-provider';
 import { TokenNetworkIcon } from '@/components/ui/token-network-icon';
 
-import { Card } from '@/components/ui/card';
+import { Card, CardDisclosureHeader } from '@/components/ui/card';
 import { useCollapsed } from '@/hooks/use-collapsed';
 import { useNotes } from '@/hooks/use-notes';
 import { useSessionChainId } from '@/hooks/use-session-chain-id';
@@ -46,7 +50,7 @@ import { getKnownTokenMetadata, getTokenMetadata, isStablecoin } from '@/config/
 import { getChainConfig, STELLAR_TESTNET_ID } from '@/config/chains';
 import { STELLAR_XLM } from '@/config/stellar-deployment';
 import { PAY_URL_BASE } from '@/config/env';
-import { displayTokenSymbol, isShareSymbol } from '@/services/share-display';
+import { isShareSymbol } from '@/services/share-display';
 import { formatUsd } from '@/services/format-fiat';
 import { priceFromMap } from '@/services/price-map-merge';
 import { shareNumberAsUnderlying, underlyingPriceFor } from '@/services/share-rates';
@@ -78,12 +82,15 @@ function linkBase(): string {
 
 export function PaymentRequestsCard({
   surface = 'modal',
+  embedded = false,
   onNavigateAway,
   hideWhenEmpty = false,
 }: {
   /** 'page' renders nothing while signed out (quiet home placement);
    *  'modal' keeps the connect hint (the user explicitly opened it). */
-  surface?: 'modal' | 'page';
+  surface?: 'modal' | 'page' | 'home';
+  /** UtilityDialog owns the heading and outer card in the tracker overlay. */
+  embedded?: boolean;
   /** Called before an action that opens another modal (Re-issue) so a
    *  hosting modal can close itself first. */
   onNavigateAway?: () => void;
@@ -94,10 +101,10 @@ export function PaymentRequestsCard({
    *  answer they asked for. */
   hideWhenEmpty?: boolean;
 } = {}) {
-  const { colorScheme } = useTheme();
-  const colors = Colors[colorScheme];
   // One canonical SETTLED owner (key session wins; wallet only once wagmi is
   // 'connected') — the same identity the backup modal exports/imports.
+  const [contentWidth, setContentWidth] = useState(0);
+  const wideRows = contentWidth >= 370;
   const { owner } = useRequestOwner();
   const ownerKey = owner?.toLowerCase() ?? null;
   // DEV-227: surface backup actions in the manage modal itself (not just the
@@ -134,22 +141,25 @@ export function PaymentRequestsCard({
   // opening the card puts no request on the wire.
   const { data: poolsData } = usePools();
   const priceMap = poolsData?.priceMap;
-  const { rateFor } = useShareRates();
+  const { rateFor, loading: ratesLoading } = useShareRates();
   const balanceDisplay = useBalanceDisplay();
   // The dollar line under each amount, priced like Activity rows: the row's
   // own chain's price, and a share at its underlying through the live rate.
   const usdLabel = useCallback((r: PaymentRequestListRow): string => {
     const amount = Number(r.amountFormatted);
-    if (!priceMap || r.amountFormatted === '—' || !Number.isFinite(amount)) return '';
+    if (!r.amountFormatted.trim() || !Number.isFinite(amount)) return '';
+    if (amount === 0) return formatUsd(0);
     if (isShareSymbol(r.assetSymbol)) {
       const rate = rateFor(r.chainId, r.tokenAddress);
-      const price = rate ? underlyingPriceFor(rate, priceMap) : 0;
-      return rate && price > 0 ? formatUsd(shareNumberAsUnderlying(amount, rate) * price) : '';
+      const price = rate ? underlyingPriceFor(rate, priceMap ?? {}) : 0;
+      if (!rate) return ratesLoading ? '…' : '';
+      if (price > 0) return formatUsd(shareNumberAsUnderlying(amount, rate) * price);
+      return poolsData.pricesLoading ? '…' : '';
     }
-    const price = priceFromMap(priceMap, { chainId: r.chainId, address: r.tokenAddress, symbol: r.assetSymbol })
+    const price = priceFromMap(priceMap ?? {}, { chainId: r.chainId, address: r.tokenAddress, symbol: r.assetSymbol })
       ?? (isStablecoin(r.assetSymbol) ? 1 : 0);
-    return price > 0 ? formatUsd(amount * price) : '';
-  }, [priceMap, rateFor]);
+    return price > 0 ? formatUsd(amount * price) : poolsData.pricesLoading ? '…' : '';
+  }, [priceMap, rateFor, ratesLoading, poolsData.pricesLoading]);
   const sessionChainId = useSessionChainId();
   // Stellar: the account's received notes, timed from the pool's own events.
   const stellarSession = useStellarSession();
@@ -184,7 +194,7 @@ export function PaymentRequestsCard({
       ]);
     } else {
       paidSessionIds = paidSessionRequestIds(
-        loaded.sessionRequests,
+        loaded.sessionRequests.filter(record => !record.requestId.startsWith('0x')),
         notes as unknown as ReceivedNoteLike[],
         sessionChainId,
         (tx) => findOwnAction(tx, sessionChainId) !== null,
@@ -198,7 +208,6 @@ export function PaymentRequestsCard({
   }, [loaded, ownerKey, notes, sessionChainId, stellarReceived, stellarRequests]);
 
   const [filter, setFilter] = useState<Filter>('all');
-  const [collapsed, toggleCollapsed] = useCollapsed('payment-requests');
   // Raw page index; `page` below clamps it to the current list length.
   const [pagination, setPagination] = useState({ owner: ownerKey, filter, page: 0 });
   const samePageScope = pagination.owner === ownerKey && pagination.filter === filter;
@@ -206,20 +215,6 @@ export function PaymentRequestsCard({
   if (!samePageScope) setPagination({ owner: ownerKey, filter, page: 0 });
   const setPageRaw = (page: number) => setPagination({ owner: ownerKey, filter, page });
   const [copiedId, setCopiedId] = useState<string | null>(null);
-
-  // Measured card width drives the layout — the viewport is the wrong
-  // signal: the standalone modal caps at 560px on any desktop, and
-  // drawer/sheet hosts are narrower still.
-  const [cardWidth, setCardWidth] = useState(0);
-  const onCardLayout = useCallback((event: LayoutChangeEvent) => {
-    setCardWidth(event.nativeEvent.layout.width);
-  }, []);
-  // onLayout lands after the first paint (RN-Web measures in a timeout after
-  // its ResizeObserver), and rows can load before it. The body stays
-  // transparent until measured so neither layout flashes on the wrong host.
-  const measured = cardWidth > 0;
-  // Narrow hosts stack the amount and actions below the request identity.
-  const stacked = cardWidth < 460;
 
   useEffect(() => {
     let active = true;
@@ -292,11 +287,17 @@ export function PaymentRequestsCard({
           };
         });
       // Bind the result to the owner that produced it.
-      setLoaded({ owner: ownerKey, rows: [...sessionRows, ...builtRows], sessionRequests });
+      const originalLinks = new Map(sessionRequests.map(record => [`${record.chainId}:${record.requestId}`, record.payLink]));
+      const storedRows = builtRows.map(row => {
+        const originalLink = originalLinks.get(`${row.chainId}:${row.id}`);
+        return row.status === 'OPEN' && originalLink ? { ...row, payLink: originalLink } : row;
+      });
+      setLoaded({ owner: ownerKey, rows: [...sessionRows, ...storedRows], sessionRequests });
     })();
     return () => { active = false; };
   }, [ownerKey, owner, revision]);
 
+  const loading = !!owner && loaded?.owner !== ownerKey;
   const counts = useMemo(() => ({
     open: rows.filter(r => r.status === 'OPEN').length,
     fulfilled: rows.filter(r => r.status === 'FULFILLED').length,
@@ -312,7 +313,7 @@ export function PaymentRequestsCard({
   // rows into one card. paginate() clamps the index on READ — see its own note
   // on why resetting on change is not enough.
   const { page, pageCount, start: pageStart, end: pageEnd } = paginate(
-    filtered.length, REQUESTS_PER_PAGE, pageRaw,
+    filtered.length, surface === 'home' ? 5 : REQUESTS_PER_PAGE, pageRaw,
   );
   const paged = useMemo(() => filtered.slice(pageStart, pageEnd), [filtered, pageStart, pageEnd]);
 
@@ -340,7 +341,7 @@ export function PaymentRequestsCard({
     openRequestPaymentModal(row.reissue);
   }, [onNavigateAway, openRequestPaymentModal, ownerKey]);
 
-  if (surface === 'page' && !owner) return null;
+  if (surface !== 'modal' && !owner) return null;
 
   // Unprompted placements hide the whole widget rather than show an empty card.
   // Gated on the OWNER-BOUND load having resolved, because `rows` is [] both
@@ -351,136 +352,77 @@ export function PaymentRequestsCard({
   // down to nothing still needs the filter UI to get back.
   if (hideWhenEmpty && (loaded?.owner !== ownerKey || rows.length === 0)) return null;
 
-  return (
-    <Card noPadding>
-      <Pressable
-        className={`flex-row items-center gap-[8px] p-[16px] ${collapsed ? '' : 'border-b border-b-border-light'}`}
-        onPress={toggleCollapsed}
-        accessibilityRole="button"
-        accessibilityState={{ expanded: !collapsed }}
-        testID="payment-requests-collapse"
-      >
-        <Text className="flex-1 font-pp-sans-semi-bold text-[15px] text-text">
-          Payment Requests{owner && rows.length > 0 ? ` (${rows.length})` : ''}
-        </Text>
-        {/* nw-keep(data-color): vector icon uses the active theme palette. */}
-        <Ionicons name={collapsed ? 'chevron-down' : 'chevron-up'} size={22} color={colors.textSecondary} />
-      </Pressable>
-      {!collapsed && !owner ? (
-        <Text className="p-[16px] font-pp-sans text-[12px] text-text-secondary">
-          Connect your wallet to see Payment Requests you have created.
-        </Text>
+  const backupActions = <View className="ml-auto flex-row items-center gap-[6px]">
+    <SecondaryButton onPress={openExportPaymentRequestsModal}>Export</SecondaryButton>
+    <SecondaryButton onPress={openImportPaymentRequestsModal}>Import</SecondaryButton>
+  </View>;
+
+  const body = (
+    <>
+      {!owner ? (
+        <DialogText className={embedded ? undefined : "p-[16px]"}>Connect your wallet to see payment requests you have created.</DialogText>
       ) : null}
-      {owner && !collapsed ? (
-        <View className="px-[16px] pb-[16px] pt-[12px]">
-          <View onLayout={onCardLayout} className={`w-full gap-[12px] ${measured ? '' : 'opacity-0'}`}>
-            <View className="flex-row flex-wrap items-center justify-between gap-x-[24px] gap-y-[8px]">
-              <View className="flex-row flex-wrap items-center gap-[16px]">
+      {owner ? (
+        <View className={embedded ? undefined : "px-[16px] pb-[12px]"}>
+          <View className="w-full gap-[12px]" onLayout={event => event.nativeEvent.layout.width > 0 && setContentWidth(Math.round(event.nativeEvent.layout.width))}>
+            <View className="flex-row flex-wrap items-center justify-between gap-[4px]">
+              <SegmentedTabGroup accessibilityLabel="Payment request status">
                 {(['all', 'open', 'fulfilled'] as Filter[]).map((f) => {
                   const active = f === filter;
                   return (
-                    <Pressable
-                      key={f}
-                      onPress={() => setFilter(f)}
-                      accessibilityRole="button"
-                      accessibilityState={{ selected: active }}
-                      className="py-[6px]"
-                    >
-                      <Text className={`text-[12px] ${active ? 'font-pp-sans-semi-bold text-text underline' : 'font-pp-sans text-text-secondary'}`}>
-                        {f === 'all' ? 'All' : f === 'open' ? `Open (${counts.open})` : `Fulfilled (${counts.fulfilled})`}
-                      </Text>
-                    </Pressable>
+                    <ActionTabButton key={f} onPress={() => setFilter(f)} selected={active} compact={false} narrow={false} dense staticThumb>
+                      <FigureText text={f === 'all' ? 'All' : f === 'open' ? `Open (${loading ? '…' : counts.open})` : `Fulfilled (${loading ? '…' : counts.fulfilled})`} />
+                    </ActionTabButton>
                   );
                 })}
-              </View>
-              <View className="flex-row items-center gap-[16px]">
-                <Pressable accessibilityRole="button" onPress={openExportPaymentRequestsModal} className="py-[6px]">
-                  <Text className="font-pp-regular text-[14px] text-text-muted underline">Export</Text>
-                </Pressable>
-                <Pressable accessibilityRole="button" onPress={openImportPaymentRequestsModal} className="py-[6px]">
-                  <Text className="font-pp-regular text-[14px] text-text-muted underline">Import</Text>
-                </Pressable>
-              </View>
+              </SegmentedTabGroup>
+              {backupActions}
             </View>
 
-            {filtered.length === 0 ? (
+            {loading ? null : filtered.length === 0 ? (
               <View className="items-center px-[16px] py-[28px]">
-                <Text className="font-pp-sans text-[12px] text-center text-text-secondary">
+                <DialogText className="text-center">
                   {rows.length === 0
-                    ? 'No payment requests on this device. Create a request or import a saved link or backup.'
-                    : 'Nothing matches this filter.'}
-                </Text>
+                    ? EMPTY_STATE_COPY.paymentRequests
+                    : EMPTY_STATE_COPY.filteredPaymentRequests}
+                </DialogText>
               </View>
             ) : (
               <View className="gap-0">
-                {paged.map((r, idx) => {
-                  const isLast = idx === paged.length - 1;
+                {paged.map(r => {
+                  const amount = r.amountFormatted === '—' ? 'Unavailable' : balanceDisplay(r.amountFormatted, r.assetSymbol, r.chainId, r.tokenAddress).text;
                   // ARCHIVED is a real v2.0 status, not an unrecognised one: without
                   // its own arm it fell through to the LEGACY label, which says
                   // something different and untrue about the record.
                   const pill: { tone: PillTone; label: string } = r.status === 'OPEN'
-                    ? { tone: 'warning', label: 'Open' }
+                    ? { tone: 'info', label: 'Open' }
                     : r.status === 'FULFILLED'
                       ? { tone: 'success', label: 'Fulfilled' }
                       : r.status === 'ARCHIVED'
                         ? { tone: 'neutral', label: 'Archived' }
                         : { tone: 'neutral', label: 'Legacy' };
                   const action = r.payLink ? (
-                    <Pressable
-                      accessibilityRole="button"
-                      onPress={() => handleCopyLink(r)}
-                      className="min-h-[32px] min-w-[80px] items-center justify-center rounded-control border border-border-light px-[10px] py-[6px]"
-                    >
-                      <Text className="font-pp-sans-medium text-[11px] text-text">
-                        {copiedId === `${r.chainId}:${r.id}` ? 'Copied' : 'Copy link'}
-                      </Text>
-                    </Pressable>
+                    <InlineAction compact={!wideRows} onPress={() => handleCopyLink(r)}>
+                      {copiedId === `${r.chainId}:${r.id}` ? 'Copied' : 'Copy link'}
+                    </InlineAction>
                   ) : r.reissue ? (
-                    // Link not rebuildable (legacy V1 / no stored slots):
-                    // re-issue opens the create flow prefilled with the
-                    // original chain/amount/token.
-                    <Pressable
-                      accessibilityRole="button"
-                      onPress={() => handleReissue(r)}
-                      className="min-h-[32px] min-w-[80px] items-center justify-center rounded-control border border-border-light px-[10px] py-[6px]"
-                    >
-                      <Text className="font-pp-sans-medium text-[11px] text-text">
-                        Re-issue
-                      </Text>
-                    </Pressable>
+                    <InlineAction compact={!wideRows} onPress={() => handleReissue(r)}>Re-issue</InlineAction>
                   ) : null;
 
                   return (
                     <View
                       key={`${r.kind}-${r.chainId}-${r.id}`}
-                      className={`${stacked ? 'gap-[12px]' : 'flex-row items-center gap-[16px]'} py-[16px] ${!isLast ? 'border-b border-border-light' : ''}`}
+                      className={`flex-row items-center py-[12px] ${contentWidth < 275 ? 'gap-[4px]' : 'gap-[8px]'}`}
                     >
-                      <View className="min-w-0 flex-1 flex-row items-center gap-[10px]">
-                        {/* The chain rides the icon's badge, as on Activity rows; the
-                            testnet pill is what tells Sepolia from Ethereum. */}
-                        <View accessible accessibilityRole="image" accessibilityLabel={`${displayTokenSymbol(r.assetSymbol)} on ${r.chainName}`}>
-                          <TokenNetworkIcon symbol={r.assetSymbol} chainId={r.chainId} size={28} badgeSize={14} />
-                        </View>
-                        <View className="min-w-0 flex-1 gap-[3px]">
-                          <View className="flex-row flex-wrap items-center gap-[8px]">
-                            <Text className="font-pp-sans-semi-bold text-[14px] text-text">Payment request</Text>
-                            <Pill tone={pill.tone} label={pill.label} />
-                          </View>
-                          {/* Date and time, as on Activity rows: "Oct 6 · 00:16". */}
-                          <Text className="font-pp-sans text-[12px] text-text-muted">
-                            {[formatShortDate(r.createdAtMs), formatShortTime(r.createdAtMs)].filter(Boolean).join(' \u00B7 ')}
-                          </Text>
-                        </View>
+                      <View className={wideRows ? 'w-[54px]' : 'w-[44px]'}>
+                        <LedgerTimestamp date={formatShortDate(r.createdAtMs)} time={formatShortTime(r.createdAtMs)} />
                       </View>
-                      <View className={`min-w-0 flex-row items-center gap-[16px] ${stacked ? 'pl-[38px]' : 'flex-1 justify-end'}`}>
-                        <View className={`min-w-0 gap-[3px] ${stacked ? 'flex-1' : 'shrink items-end'}`}>
-                          <Text className={`font-pp-sans-semi-bold text-[13.5px] text-text ${stacked ? '' : 'text-right'}`}>
-                            {balanceDisplay(r.amountFormatted, r.assetSymbol, r.chainId, r.tokenAddress).text}
-                          </Text>
-                          <ShareCountHint hint={balanceDisplay(r.amountFormatted, r.assetSymbol, r.chainId, r.tokenAddress).hint} />
-                          {/* The dollar value, as on Activity rows; the chain is on the icon's badge. */}
-                          <Text className={`font-pp-sans text-[11.5px] text-text-muted ${stacked ? '' : 'text-right'}`}>{usdLabel(r)}</Text>
-                        </View>
+                      <LedgerAmount amount={amount} usd={usdLabel(r)}
+                        icon={<View accessible accessibilityLabel={r.chainName}>
+                          <TokenNetworkIcon symbol={r.assetSymbol} chainId={r.chainId} size={wideRows ? 32 : 28} />
+                        </View>} />
+                      <View className={wideRows ? 'flex-row items-center gap-[8px]' : 'items-end gap-[4px]'}>
+                        <Pill tone={pill.tone} label={pill.label} />
                         {action}
                       </View>
                     </View>
@@ -490,47 +432,29 @@ export function PaymentRequestsCard({
             )}
 
             {pageCount > 1 ? (
-              <View className={`${stacked ? 'flex-col gap-[8px]' : 'flex-row items-center justify-between'} w-full`}>
-                {/* The RANGE, not a bare count: the header above states the whole
-                    set ("15 open"), so this line has to say which slice of it is
-                    on screen or the two figures read as contradicting each other. */}
-                <Text className="font-pp-sans text-[11px] text-text-secondary">
-                  {`${pageStart + 1}\u2013${pageStart + paged.length} of ${filtered.length}`}
-                </Text>
-                <View className="flex-row items-center gap-[8px]">
-                  <Pressable
-                    onPress={() => setPageRaw(Math.max(0, page - 1))}
-                    disabled={page === 0}
-                    accessibilityLabel="Previous page of payment requests"
-                    testID="payment-requests-prev"
-                    className={`rounded-control border border-border-light px-[10px] py-[4px] ${page === 0 ? 'opacity-40' : ''}`}
-                  >
-                    <Text className="font-pp-sans-medium text-[11px] text-text">Previous</Text>
-                  </Pressable>
-                  <Text className="font-pp-sans text-[11px] text-text-secondary">
-                    {`Page ${page + 1} of ${pageCount}`}
-                  </Text>
-                  <Pressable
-                    onPress={() => setPageRaw(Math.min(pageCount - 1, page + 1))}
-                    disabled={page >= pageCount - 1}
-                    accessibilityLabel="Next page of payment requests"
-                    testID="payment-requests-next"
-                    className={`rounded-control border border-border-light px-[10px] py-[4px] ${page >= pageCount - 1 ? 'opacity-40' : ''}`}
-                  >
-                    <Text className="font-pp-sans-medium text-[11px] text-text">Next</Text>
-                  </Pressable>
-                </View>
+              <View className="flex-row justify-end">
+                <PageControls page={page + 1} pages={pageCount} label="payment requests"
+                  onPrevious={() => setPageRaw(Math.max(0, page - 1))}
+                  onNext={() => setPageRaw(Math.min(pageCount - 1, page + 1))}
+                  previousTestID="payment-requests-prev" nextTestID="payment-requests-next" />
               </View>
             ) : null}
 
-            <View className="border-t border-border-light pt-[12px]">
-              <Text className="font-pp-sans text-[11px] leading-[17px] text-text-secondary">
-                Payment requests don&apos;t sync across devices. Use export to back up saved requests and import to restore them.
-              </Text>
-            </View>
           </View>
         </View>
       ) : null}
-    </Card>
+    </>
   );
+  if (embedded) return <View>{body}</View>;
+  return <RequestDisclosure home={surface === 'home'} count={owner && rows.length ? rows.length : undefined}>{body}</RequestDisclosure>;
+}
+
+/** Toggling the shell leaves the already rendered request rows in place on web. */
+function RequestDisclosure({ home, count, children }: { home: boolean; count?: number; children: ReactNode }) {
+  const [collapsed, toggleCollapsed] = useCollapsed(home ? 'home-payment-requests' : 'payment-requests', home);
+  return <Card noPadding>
+    <CardDisclosureHeader title="Payment requests" count={count}
+      onPress={toggleCollapsed} expanded={!collapsed} testID="payment-requests-collapse" />
+    <DisclosureBody expanded={!collapsed}>{children}</DisclosureBody>
+  </Card>;
 }

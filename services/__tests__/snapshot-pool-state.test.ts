@@ -53,7 +53,7 @@ function makeIndex(opts: {
   snap: unknown;
   stateRootAt?: (b: bigint) => Promise<bigint>;
   poolStateCheck?: boolean;
-  transacts?: Array<{ blockNumber: Hex; outputCommitments: Hex[]; nullifierHashes: Hex[] }>;
+  transacts?: { blockNumber: Hex; outputCommitments: Hex[]; nullifierHashes: Hex[] }[];
 }) {
   const vault = {
     getStateLeaves: mock(async () => []),

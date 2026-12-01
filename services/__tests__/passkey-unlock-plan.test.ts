@@ -1,6 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { discoverablePickVerdict, keepCreatedPasskey, passkeyDisplayName, passkeyHandleIsOwner, passkeyHandleNamesOwner, passkeyOwnerHandle, OWNER_HANDLE_BYTES, WEBAUTHN_USER_ID_MAX_BYTES } from '@/services/passkey-unlock-plan';
-import {
+import { discoverablePickVerdict, keepCreatedPasskey, passkeyDisplayName, passkeyHandleIsOwner, passkeyHandleNamesOwner, passkeyOwnerHandle, OWNER_HANDLE_BYTES, WEBAUTHN_USER_ID_MAX_BYTES ,
   normalizePasskeyPick,
   passkeyNotUsedMessage,
   passkeySecondaryChoice,

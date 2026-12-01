@@ -60,7 +60,7 @@ export interface SdkNativeRequestLike {
   tag: string;
   /** Pre-allocated [noteAddressHash, noteSecret] slots. Secrets are placeholders
    *  in a shared link, and are deliberately NOT needed here. */
-  noteSecretsMap: Array<[string, string]>;
+  noteSecretsMap: [string, string][];
 }
 
 /** The slice of the SDK's note-computation service this builder needs. */

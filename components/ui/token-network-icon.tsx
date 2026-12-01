@@ -1,5 +1,5 @@
+import React, { memo } from 'react';
 import { TOR_IN_FORCE } from '@/config/tor';
-import React from 'react';
 import { DaiTokenIcon, EtcTokenIcon, CbtcTokenIcon, UsdgIcon, UsdcTokenIcon as UsdcMark, UsdtTokenIcon as UsdtMark } from './token-icons';
 import { Image, Text, View } from 'react-native';
 import Svg, { Path, Circle } from 'react-native-svg';
@@ -12,6 +12,18 @@ import { displayTokenSymbol } from '@/services/share-display';
 // uses (token mark with a small chain badge bottom-right). Reused by the
 // deposit token/network selector. Each caller supplies the actual chain.
 // nw-keep(svg-or-canvas): the token marks below are fixed brand palettes on SVG paints (fill props), not theme tokens.
+
+function WethIcon({ size = 20 }: { size?: number }) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 20 20" fill="none">
+      <Circle cx={10} cy={10} r={10} fill="#EC1C79" />
+      <Path d="M10 4L10 8.5L13.5 10L10 4Z" fill="#F8A4CC" />
+      <Path d="M10 4L6.5 10L10 8.5L10 4Z" fill="white" />
+      <Path d="M10 12.5L10 16L13.5 10.75L10 12.5Z" fill="#F8A4CC" />
+      <Path d="M10 16L10 12.5L6.5 10.75L10 16Z" fill="white" />
+    </Svg>
+  );
+}
 
 function EthMark({ size = 20 }: { size?: number }) {
   return (
@@ -75,6 +87,7 @@ function UMark({ size = 20 }: { size?: number }) {
 export const TOKEN_MARKS: Record<string, (props: { size?: number }) => React.JSX.Element> = {
   ETH: EthMark,
   DAI: DaiTokenIcon,
+  WETH: WethIcon,
   ETC: EtcTokenIcon,
   USDC: UsdcMark,
   USDG: UsdgIcon,
@@ -111,12 +124,12 @@ export const TOKEN_MARKS: Record<string, (props: { size?: number }) => React.JSX
  * stamped "testnet" onto mainnet chips on multi-chain builds.
  */
 export function ChainBadge({
-  size,
+  markSize,
   chainId,
   symbol,
   testnetLabel = true,
 }: {
-  size: number;
+  markSize: number;
   chainId?: number;
   symbol?: string;
   /**
@@ -127,21 +140,24 @@ export function ChainBadge({
   testnetLabel?: boolean;
 }) {
   const upper = (symbol || '').toUpperCase();
+  const size = Math.round(markSize * 18 / 32);
+  const offset = -Math.round(markSize * 3 / 32);
+  const inset = Math.max(1, Math.round(markSize / 32));
   const badgeChainId = upper === 'SUI' ? SUI_TESTNET_ID : chainId;
   if (badgeChainId === undefined) return null;
   const testnet = testnetLabel && isTestnetChain(badgeChainId);
   return (
     <View
-      className="absolute -bottom-[3px] -right-[3px]"
-      // nw-keep(svg-or-canvas): prop-derived badge geometry (half the mark size); the pill hangs outside the circle, so overflow stays visible here
-      style={{ width: size, height: size }}
+      className="absolute"
+      // nw-keep(svg-or-canvas): prop-derived badge geometry; the pill hangs outside the circle, so overflow stays visible here
+      style={{ width: size, height: size, bottom: offset, right: offset }}
     >
       <View
-        className="items-center justify-center overflow-hidden border-[1.5px] border-[#FFFFFF] bg-[#FFFFFF]"
-        // nw-keep(svg-or-canvas): prop-derived badge circle geometry (half the mark size)
-        style={{ width: size, height: size, borderRadius: size }}
+        className="items-center justify-center overflow-hidden bg-[#FFFFFF]"
+        // nw-keep(svg-or-canvas): prop-derived badge circle geometry
+        style={{ width: size, height: size, borderRadius: size / 2 }}
       >
-        <ChainLogo chain={chainLogoChainFor(badgeChainId)} size={size - 2} testnetLabel={false} />
+        <ChainLogo chain={chainLogoChainFor(badgeChainId)} size={size - 2 * inset} testnetLabel={false} />
       </View>
       {testnet && <TestnetPill size={size} />}
     </View>
@@ -206,11 +222,10 @@ export function TokenMark({ symbol, size = 14 }: { symbol: string; size?: number
   return Mark ? <Mark size={size} /> : <LetterMark symbol={upper} size={size} />;
 }
 
-export function TokenNetworkIcon({
+export const TokenNetworkIcon = memo(function TokenNetworkIcon({
   symbol,
-  size = 28,
+  size = 32,
   chainId,
-  badgeSize,
   badgeTestnetLabel = true,
   logoUri,
 }: {
@@ -218,8 +233,6 @@ export function TokenNetworkIcon({
   size?: number;
   /** Explicit even when unknown, so callers cannot silently omit the network. */
   chainId: number | undefined;
-  /** Chain-badge diameter; defaults to half the mark size plus 2px. */
-  badgeSize?: number;
   /** See ChainBadge.testnetLabel. */
   badgeTestnetLabel?: boolean;
   /**
@@ -243,7 +256,7 @@ export function TokenNetworkIcon({
       {/* Under anon-rpc a remote logo would load directly from its host, and
           the set of logos a page loads is the wallet's holdings: letters instead. */}
       {Mark ? <Mark size={size} /> : logoUri && !TOR_IN_FORCE ? <RemoteMark uri={logoUri} size={size} /> : <LetterMark symbol={upper} size={size} />}
-      <ChainBadge size={badgeSize ?? (Math.round(size * 0.5) + 2)} chainId={chainId} symbol={upper} testnetLabel={badgeTestnetLabel} />
+      <ChainBadge markSize={size} chainId={chainId} symbol={upper} testnetLabel={badgeTestnetLabel} />
     </View>
   );
-}
+});

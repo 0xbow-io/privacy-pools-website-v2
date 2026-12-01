@@ -326,7 +326,7 @@ describe('banner auto-open guard', () => {
     expect(effect).toContain('!arrivedPartial');
     expect(effect).toContain('registrationOpen');
     expect(effect.indexOf('takeFinishSetupAutoOpen()')).toBeGreaterThan(effect.indexOf('registrationOpen'));
-    expect(banner).toMatch(/activeState !== 'unknown' && firstSeen\.current\?\.key !== identityKey/);
+    expect(banner).toMatch(/activeState !== 'unknown' && firstSeen\?\.key !== identityKey/);
   });
 
   test('the modal exposes whether it is open, and Finish setup never replaces a pending run', () => {

@@ -31,7 +31,7 @@ import { friendlySwapError } from '@/services/swap-error-copy';
 import { SWAP_APPROVAL_CHECKING, SWAP_APPROVAL_UNAVAILABLE } from '@/services/swap-note-approval';
 
 const ROOT = join(new URL('.', import.meta.url).pathname, '..', '..');
-const read = (path: string) => readFileSync(join(ROOT, path), 'utf8');
+
 
 /** Every share any environment ships, read from the token registries. */
 const CONFIG_SHARES: { symbol: string; decimals: number }[] = (() => {
@@ -148,16 +148,7 @@ describe('what the Swap tab renders never names a share', () => {
 });
 
 /** Files that make up the Swap tab, the swap modal, swap-send and the swap review/success screens. */
-const SWAP_SURFACES = [
-  'components/swap-modal-provider.tsx',
-  'components/ui/swap-pair-card.tsx',
-  'components/ui/token-select-sheet.tsx',
-  'services/swap-note-shortfall.ts',
-  'services/swap-error-copy.ts',
-  'services/swap-flows.ts',
-  'services/swap-outcome-copy.ts',
-  'services/swap-note-approval.ts',
-];
+
 /** Every display helper a swap surface may call, each RUN below for every share. */
 const SHARE_DISPLAY_HELPERS = { approxUnderlyingText, tokenAmountLabel, shareAmountText, shareReviewHeadline };
 

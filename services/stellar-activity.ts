@@ -307,7 +307,7 @@ export function deriveStellarActivity(
   const depositForTx = new Set((ctx.depositsFor ?? []).map((d) => canonicalTx(d.txHash)));
   // Own notes only, one per commitment, each with its origin (if indexed).
   const seen = new Set<string>();
-  const own: Array<{ note: StellarActivityNote; origin: StellarNoteOrigin | undefined; order: number }> = [];
+  const own: { note: StellarActivityNote; origin: StellarNoteOrigin | undefined; order: number }[] = [];
   for (const n of notes) {
     if (n.isOwned === false || !n.commitment) continue;
     // Another account's note (a browser that also held the recipient's
@@ -391,7 +391,7 @@ export function deriveStellarActivity(
     for (const group of origins.spends ? [] : byLabel.values()) {
       // Notes made after the index was read (our own flow's outputs) have no
       // origin yet; they are necessarily later, so they never decide the entry.
-      const known = group.filter((e) => !!e.origin) as Array<{ note: StellarActivityNote; origin: StellarNoteOrigin; order: number }>;
+      const known = group.filter((e) => !!e.origin) as { note: StellarActivityNote; origin: StellarNoteOrigin; order: number }[];
       if (known.length === 0 || known.some((e) => isOwnDeposit(e.origin))) continue;
       const foreignDeposits = known.filter((e) => e.origin.kind === 'deposit');
       let entries: typeof known;
@@ -497,6 +497,7 @@ export function deriveStellarActivity(
       ...eventRow(spend.txHash, spend.tokenId, raw, spend.time, ctx),
       address: shortAddress(payee),
       fullAddress: payee,
+      ...(payee ? { recordedRecipient: true } : {}),
       id: `stellar-out-${spend.txHash}`,
       type: isTransfer ? 'Transfer' : 'Withdrawal',
       direction: isTransfer ? 'out' : undefined,

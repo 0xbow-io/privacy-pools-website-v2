@@ -21,41 +21,9 @@
  * approved. The cost is that the recipient gets slightly less than
  * `entered - fee`, which the UI states with a "~".
  *
- * ---------------------------------------------------------------------------
- * HOW BIG THE FEE ACTUALLY IS, and why the relayer's own advertised numbers
- * mislead. Measured 2026-09-01; do not re-derive it from `/v1/details` alone.
- *
- * `/v1/details` reports, per asset, something like:
- *
- *     { "ticker": "ETH", "fixedFeeAmount": "21000", "feeBPS": "10" }
- *
- * Read naively that says "0.1%". It is not. Neither advertised figure is the
- * charge that matters:
- *
- *  1. `fixedFeeAmount` is the relayer's `flat_fee_amount`: 21000 of the
- *     asset's smallest unit, added on top. For an 18-decimal asset it is dust.
- *  2. The charge that dominates is gas: a fixed per-operation gas budget
- *     (the relayer's `RELAY_GAS_BUDGET`, about 0.85M for a transfer and 1.05M
- *     for a withdraw) multiplied by the gas price at quote time. /v1/details
- *     does not publish it. services/transfer-fee-estimate.ts reproduces it for
- *     transfers.
- *
- * So the advertised `feeBPS` is the NEGLIGIBLE term and the gas term dominates.
- * The consequence is that the same operation costs a wildly different
- * percentage depending only on size:
- *
- *     Sepolia, 0.001 ETH note   -> 0.000539 ETH fee  =  55%
- *     Citrea,  $0.44 withdrawal -> ~$0.05     fee    =  ~11%
- *     1 ETH at the same gas     -> 0.000539 ETH      =  0.054%
- *
- * That is fine at real sizes and brutal at test sizes, which is exactly what a
- * new user tries first. Never quote "0.1%" to a user as the fee, and never
- * compute an expected fee from feeBPS: both understate it by orders of
- * magnitude on small amounts. The only trustworthy number is the quote, and
- * quoting burns a fee commitment that lives ~60s (see the quote-TTL notes in
- * the withdraw/transfer flows), which is why the UI currently says
- * "0.1% plus gas" rather than a figure.
- * ---------------------------------------------------------------------------
+ * Use the operation quote for the actual fee. A shielded transfer pays gas
+ * and a flat asset fee. A withdrawal can also carry an asset-specific bps
+ * charge. The catalog's fixedFeeAmount is in asset base units, not gas units.
  */
 
 import { formatUnits } from 'viem';

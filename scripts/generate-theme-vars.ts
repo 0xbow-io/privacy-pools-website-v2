@@ -1,69 +1,13 @@
-// Theme-var generator (NativeWind port, phase F-C deliverable 2).
-//
-//   safewrap bun scripts/generate-theme-vars.ts            # write outputs
-//   safewrap bun scripts/generate-theme-vars.ts --check    # in-memory compare, exit 1 on drift
-//
-// Single input: `constants/theme-data.ts` (the pure token source). Outputs:
-//
-//   1. global.css            — the 10 web theme blocks (`.pp-v{N}` base =
-//                              scheme-invariant vars + light colors;
-//                              `.pp-v{N}.dark` = dark overrides, only where
-//                              they differ from light) inside a marked
-//                              generated region. The tailwind directives and
-//                              anything else outside the markers are
-//                              hand-owned and never touched.
-//   2. constants/theme-vars.generated.ts
-//                            — NativeWind `vars()` objects for NATIVE
-//                              light/dark (native is locked to the site
-//                              default variant; lengths are unitless numbers
-//                              there, px on web).
-//   3. constants/theme-scales.generated.js
-//                            — the Tailwind theme.extend scales
-//                              (colors/fontFamily/borderRadius) reading the
-//                              vars; required by tailwind.config.js. Includes
-//                              one borderRadius alias per entry of the
-//                              DURABLE LegacyRadiusPairs inventory in
-//                              theme-data.ts. The live-call scan over
-//                              `classicRadius(a, b)` is a VALIDATOR only
-//                              (remaining calls ⊆ inventory) so P1 migrations
-//                              can never delete an alias they just adopted;
-//                              inventory entries retire deliberately in P4.
-//
-// LOSSLESS COLOR POLICY (plan §"Theme architecture" 2): every token gets a
-// full-color var `--pp-*` carrying the exact legacy value (embedded-alpha
-// rgba tokens keep their alpha — never stripped). Channel triplets
-// (`--pp-*-rgb: R G B` + `rgb(var(...) / <alpha-value>)` scale entries) are
-// emitted ONLY for tokens in SLASH_OPACITY_TOKENS, which must be opaque —
-// the generator throws otherwise. The list starts EMPTY: no migrated surface
-// needs slash-opacity yet; P1+ adds tokens here the first time a real call
-// site needs `bg-x/50`, keeping the triplet surface intentional instead of
-// blanket.
-//
-// COLOR PARSER: accepts #RGB/#RGBA/#RRGGBB/#RRGGBBAA, rgb(), rgba(), and
-// the keyword `transparent`; REJECTS anything else (hsl, named colors, etc.)
-// so a typo in theme-data fails the build instead of shipping an invalid
-// var. (#RGBA is the short-alpha form CSS minifiers emit — needed by the
-// canonical comparisons in verify-theme-vars.ts.)
-//
-// Determinism: object iteration is over sorted key lists; byte-identical
-// output for identical input. `--check` regenerates in memory and compares
-// against the committed files (the CI drift gate — see
-// scripts/generate-theme-vars.test.ts).
-
+// Generate CSS, native vars and Tailwind scales from the shared token source.
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import {
-  ColorsByVariant,
-  FONT_ALIAS_WEIGHTS,
-  FontsByVariant,
-  SYSTEM_FONT_STACK,
-  GlowByVariant,
-  LegacyRadiusPairs,
-  RadiiByVariant,
-  TokenHuesByVariant,
+  Colors,
+  FontFaces,
+  Glow,
+  Radii,
+  TokenHues,
   type ColorScheme,
-  type DesignVariant,
-  type LegacyRadiusPair,
   type ThemeColorTokens,
   type ThemeFontAlias,
 } from '../constants/theme-data';
@@ -76,10 +20,6 @@ const SCALES_OUT = path.join(ROOT, 'constants', 'theme-scales.generated.js');
 export const CSS_MARKER_START = '/* @generated theme-vars start — bun scripts/generate-theme-vars.ts; DO NOT EDIT this region by hand */';
 export const CSS_MARKER_END = '/* @generated theme-vars end */';
 
-const VARIANTS: DesignVariant[] = [1, 2, 3, 4];
-// Shape reference + the variant native renders (variant 0 "Classic" retired
-// 2026-08-18; 4 = Mono Studio, the site default in services/theme-precedence).
-const REFERENCE_VARIANT: DesignVariant = 4;
 const SCHEMES: ColorScheme[] = ['light', 'dark'];
 
 /**
@@ -87,7 +27,7 @@ const SCHEMES: ColorScheme[] = ['light', 'dark'];
  * `--pp-*-rgb` channel triplet. EMPTY by design until a migration wave needs
  * one — see the policy note in the header. Typed against the real token set
  * (typos fail typecheck) AND runtime-validated (validateSlashOpacityTokens:
- * unknown/duplicate entries throw; opacity is enforced across all 10 sets).
+ * unknown/duplicate entries throw; opacity is enforced across both schemes).
  */
 export const SLASH_OPACITY_TOKENS: readonly (keyof ThemeColorTokens)[] = [];
 
@@ -150,115 +90,31 @@ const hueVar = (symbol: string, part: 'fg' | 'bg') => `--pp-hue-${symbol.toLower
 const fontVar = (alias: string) => `--pp-font-${kebab(alias)}`;
 const fontWeightVar = (alias: string) => `--pp-fontw-${kebab(alias)}`;
 const radiusVar = (key: string) => `--pp-radius-${key}`;
-const crVar = (vault: number, classic: number) => `--pp-cr-${vault}-${classic}`;
-const crAlias = (vault: number, classic: number) => (classic === 4 ? `legacy-${vault}` : `legacy-${vault}-${classic}`);
-
-// ---------------------------------------------------------------------------
-// Legacy-radius inventory (DURABLE) + live-call validator
-//
-// The emission source is theme-data's LegacyRadiusPairs (stable contract,
-// retired deliberately in P4). The regex scan below only VALIDATES that the
-// classicRadius() calls still present in the styled trees are covered by the
-// inventory — so a NEW pair fails the build until it is added, while
-// MIGRATING the last call of a pair never deletes the alias.
-// ---------------------------------------------------------------------------
-
-/** Inventory accessor: validated (sorted, unique) copy of LegacyRadiusPairs. */
-export function legacyRadiusPairs(): readonly LegacyRadiusPair[] {
-  for (let i = 0; i < LegacyRadiusPairs.length; i++) {
-    const p = LegacyRadiusPairs[i];
-    if (!Number.isInteger(p.vault) || !Number.isInteger(p.classic) || p.vault < 0 || p.classic < 0) {
-      throw new Error(`LegacyRadiusPairs[${i}] is not a pair of non-negative integers`);
-    }
-    if (i > 0) {
-      const q = LegacyRadiusPairs[i - 1];
-      const cmp = p.vault - q.vault || p.classic - q.classic;
-      if (cmp === 0) throw new Error(`LegacyRadiusPairs has a duplicate entry (${p.vault}, ${p.classic})`);
-      if (cmp < 0) throw new Error('LegacyRadiusPairs must stay sorted by (vault, classic)');
-    }
-  }
-  return LegacyRadiusPairs;
-}
-
-/** Scan the styled trees for distinct live classicRadius(a[, b]) pairs. */
-export function collectClassicRadiusCalls(root = ROOT): LegacyRadiusPair[] {
-  const pairs = new Map<string, LegacyRadiusPair>();
-  const scan = (dir: string) => {
-    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-      const p = path.join(dir, entry.name);
-      if (entry.isDirectory()) scan(p);
-      else if (/\.tsx?$/.test(entry.name)) {
-        const src = fs.readFileSync(p, 'utf8');
-        for (const m of src.matchAll(/classicRadius\(\s*(\d+)\s*(?:,\s*(\d+)\s*)?\)/g)) {
-          const vault = Number(m[1]);
-          const classic = m[2] !== undefined ? Number(m[2]) : 4;
-          pairs.set(`${vault}-${classic}`, { vault, classic });
-        }
-      }
-    }
-  };
-  scan(path.join(root, 'app'));
-  scan(path.join(root, 'components'));
-  return [...pairs.values()].sort((a, b) => a.vault - b.vault || a.classic - b.classic);
-}
-
-/** Validator: every live call pair must be covered by the inventory. */
-export function validateClassicRadiusCalls(
-  inventory: readonly LegacyRadiusPair[] = legacyRadiusPairs(),
-  calls: readonly LegacyRadiusPair[] = collectClassicRadiusCalls(),
-): void {
-  const known = new Set(inventory.map((p) => `${p.vault}-${p.classic}`));
-  const missing = calls.filter((p) => !known.has(`${p.vault}-${p.classic}`));
-  if (missing.length > 0) {
-    throw new Error(
-      `classicRadius() calls use pairs missing from LegacyRadiusPairs (constants/theme-data.ts): ` +
-        missing.map((p) => `(${p.vault}, ${p.classic})`).join(', ') +
-        ` — add them to the inventory (aliases are emitted from the inventory, never from the scan).`,
-    );
-  }
-}
-
-// ---------------------------------------------------------------------------
-// Var-set assembly (shared by web CSS + native vars)
-// ---------------------------------------------------------------------------
-
 const sortedKeys = (o: Record<string, unknown>) => Object.keys(o).sort();
 
 interface VarSets {
-  /** Scheme-invariant vars (fonts, radii, classicRadius pairs) — web strings. */
+  /** Scheme-invariant vars (fonts, radii, shared radii) — web strings. */
   invariant: Map<string, string>;
   /** Scheme-dependent vars (colors, hues, glow) per scheme — web strings. */
   byScheme: Record<ColorScheme, Map<string, string>>;
 }
 
-function validateVariantShape(variant: DesignVariant): void {
-  const referenceColorKeys = sortedKeys(ColorsByVariant[REFERENCE_VARIANT].light);
-  const referenceHueKeys = sortedKeys(TokenHuesByVariant[REFERENCE_VARIANT].light);
-  const referenceFontKeys = sortedKeys(FontsByVariant[REFERENCE_VARIANT]);
+function validateThemeShape(): void {
   for (const scheme of SCHEMES) {
-    const colorKeys = sortedKeys(ColorsByVariant[variant][scheme]);
-    if (colorKeys.join() !== referenceColorKeys.join()) {
-      throw new Error(`variant ${variant}/${scheme}: color keys differ from the reference variant's light set`);
-    }
-    const hueKeys = sortedKeys(TokenHuesByVariant[variant][scheme]);
-    if (hueKeys.join() !== referenceHueKeys.join()) {
-      throw new Error(`variant ${variant}/${scheme}: hue keys differ from the reference variant's light set`);
-    }
-  }
-  if (sortedKeys(FontsByVariant[variant]).join() !== referenceFontKeys.join()) {
-    throw new Error(`variant ${variant}: font aliases differ from the reference variant`);
+    if (sortedKeys(Colors[scheme]).join() !== sortedKeys(Colors.light).join()) throw new Error(`Color keys differ for ${scheme}`);
+    if (sortedKeys(TokenHues[scheme]).join() !== sortedKeys(TokenHues.light).join()) throw new Error(`Hue keys differ for ${scheme}`);
   }
 }
 
 /**
  * Slash-opacity allowlist validation (codex F-C review, finding 7): every
  * entry must name a real color token (typos are rejected, not silently
- * ignored) and appear only once; opacity is enforced per variant×scheme in
- * buildVariantVarSets (all 10 sets, since every set is built).
+ * ignored) and appear only once; opacity is enforced per scheme in
+ * buildThemeVarSets (both schemes, since every set is built).
  */
 export function validateSlashOpacityTokens(
   list: readonly string[] = SLASH_OPACITY_TOKENS,
-  colorKeys: readonly string[] = Object.keys(ColorsByVariant[REFERENCE_VARIANT].light),
+  colorKeys: readonly string[] = Object.keys(Colors.light),
 ): void {
   const known = new Set(colorKeys);
   const seen = new Set<string>();
@@ -273,38 +129,27 @@ export function validateSlashOpacityTokens(
   }
 }
 
-export function buildVariantVarSets(
-  variant: DesignVariant,
-  pairs: readonly LegacyRadiusPair[],
+export function buildThemeVarSets(
   slashTokens: readonly string[] = SLASH_OPACITY_TOKENS,
 ): VarSets {
-  validateVariantShape(variant);
+  validateThemeShape();
   validateSlashOpacityTokens(slashTokens);
   const slash = new Set(slashTokens);
   const invariant = new Map<string, string>();
-  for (const alias of sortedKeys(FontsByVariant[variant]) as ThemeFontAlias[]) {
-    const face = FontsByVariant[variant][alias];
+  for (const alias of sortedKeys(FontFaces) as ThemeFontAlias[]) {
+    const face = FontFaces[alias];
     invariant.set(fontVar(alias), face);
-    // Weight channel (2026-08-18, IBM Plex Mono removal): the system stack
-    // carries no baked weight, so its aliases get the numeric weight the
-    // alias MEANS; prebaked faces (Geist_700Bold …) stay 'normal' — a
-    // synthetic 700 on top of a bold face would double-bold.
-    invariant.set(fontWeightVar(alias), face === SYSTEM_FONT_STACK ? FONT_ALIAS_WEIGHTS[alias] : 'normal');
+    // Geist faces already encode their weight.
+    invariant.set(fontWeightVar(alias), 'normal');
   }
-  const radii = RadiiByVariant[variant];
+  const radii = Radii;
   for (const key of sortedKeys(radii)) {
     invariant.set(radiusVar(key), `${radii[key as keyof typeof radii]}px`);
   }
-  // Classic (variant 0) retired: the cr-{vault}-{classic} vars resolve to the
-  // vault value everywhere until the rounded-legacy-* aliases are migrated.
-  for (const { vault, classic } of pairs) {
-    invariant.set(crVar(vault, classic), `${vault}px`);
-  }
-
   const byScheme = {} as Record<ColorScheme, Map<string, string>>;
   for (const scheme of SCHEMES) {
     const map = new Map<string, string>();
-    const colors = ColorsByVariant[variant][scheme] as Record<string, string>;
+    const colors = Colors[scheme] as Record<string, string>;
     for (const token of sortedKeys(colors)) {
       const value = colors[token];
       const parsed = parseColor(value); // validates
@@ -312,22 +157,22 @@ export function buildVariantVarSets(
       if (slash.has(token)) {
         if (parsed.a !== 1) {
           throw new Error(
-            `SLASH_OPACITY_TOKENS entry ${token} (${variant}/${scheme}) is not opaque (${value}) — ` +
+            `SLASH_OPACITY_TOKENS entry ${token} (${scheme}) is not opaque (${value}) — ` +
               `triplets are for opaque tokens only; embedded-alpha tokens keep their alpha`,
           );
         }
         map.set(`${colorVar(token)}-rgb`, `${parsed.r} ${parsed.g} ${parsed.b}`);
       }
     }
-    const hues = TokenHuesByVariant[variant][scheme];
+    const hues = TokenHues[scheme];
     for (const symbol of sortedKeys(hues)) {
       parseColor(hues[symbol].fg);
       parseColor(hues[symbol].bg);
       map.set(hueVar(symbol, 'fg'), hues[symbol].fg);
       map.set(hueVar(symbol, 'bg'), hues[symbol].bg);
     }
-    parseColor(GlowByVariant[variant][scheme]);
-    map.set('--pp-glow', GlowByVariant[variant][scheme]);
+    parseColor(Glow[scheme]);
+    map.set('--pp-glow', Glow[scheme]);
     byScheme[scheme] = map;
   }
   return { invariant, byScheme };
@@ -337,26 +182,27 @@ export function buildVariantVarSets(
 // Renderers
 // ---------------------------------------------------------------------------
 
-export function renderCssRegion(pairs: readonly LegacyRadiusPair[] = legacyRadiusPairs()): string {
+export function renderCssRegion(): string {
   const lines: string[] = [CSS_MARKER_START];
   lines.push(
     '/*',
-    ' * Per-variant token vars. The scheme authority (components/theme-provider.tsx',
-    ' * + the app/+html.tsx pre-paint bootstrap) puts exactly one `pp-v{N}` class',
-    ' * (plus `dark` when applicable) on <html>; RN-Web Modals portal to',
+    ' * Shared tokens on :root; the theme provider and pre-paint bootstrap',
+    ' * set the dark class on <html>. RN-Web Modals portal to',
     ' * document.body, which is why the classes live on the root element.',
     ' * Base block = scheme-invariant vars + light colors; the .dark block only',
     ' * carries values that differ from light (the base still applies to the',
     ' * same element, so identical values are inherited, not repeated).',
     ' */',
   );
-  for (const variant of VARIANTS) {
-    const sets = buildVariantVarSets(variant, pairs);
-    lines.push(`.pp-v${variant} {`);
-    for (const [name, value] of sets.invariant) lines.push(`  ${name}: ${value};`);
+  {
+    const sets = buildThemeVarSets();
+    lines.push(':root {');
+    for (const [name, value] of sets.invariant) {
+      lines.push(`  ${name}: ${value};`);
+    }
     for (const [name, value] of sets.byScheme.light) lines.push(`  ${name}: ${value};`);
     lines.push('}');
-    lines.push(`.pp-v${variant}.dark {`);
+    lines.push(':root.dark {');
     for (const [name, value] of sets.byScheme.dark) {
       if (sets.byScheme.light.get(name) !== value) lines.push(`  ${name}: ${value};`);
     }
@@ -365,24 +211,12 @@ export function renderCssRegion(pairs: readonly LegacyRadiusPair[] = legacyRadiu
   lines.push(
     '',
     '/*',
-    ' * font-pp-* weight channel (IBM Plex Mono removal): the system stack has',
-    ' * no baked weight the way the retired per-weight faces did, so each alias',
-    ' * utility also carries its weight var. This CANNOT ride the Tailwind',
-    ' * fontFamily tuple: Tailwind 3.4 silently drops every second-element key',
-    ' * except fontFeatureSettings/fontVariationSettings (GLM review, critical',
-    ' * finding). The var fallback is the reference variant\'s weight, for',
-    ' * contexts where the variant vars are not applied (native pre-P1).',
-    ' * NOTE: these rules are emitted AFTER the core utilities, so on an',
-    ' * element combining font-pp-* with a core weight utility (font-bold)',
-    ' * the alias weight wins; no such combination exists in the app today.',
+    ' * Geist aliases carry normal weight to avoid synthetic bold on weighted faces.',
     ' */',
     '@layer utilities {',
   );
-  for (const alias of sortedKeys(FontsByVariant[REFERENCE_VARIANT]) as ThemeFontAlias[]) {
-    const fallback =
-      FontsByVariant[REFERENCE_VARIANT][alias] === SYSTEM_FONT_STACK
-        ? FONT_ALIAS_WEIGHTS[alias]
-        : 'normal';
+  for (const alias of sortedKeys(FontFaces) as ThemeFontAlias[]) {
+    const fallback = 'normal';
     lines.push(`  .font-pp-${kebab(alias)} { font-weight: var(${fontWeightVar(alias)}, ${fallback}); }`);
   }
   lines.push('}');
@@ -390,8 +224,8 @@ export function renderCssRegion(pairs: readonly LegacyRadiusPair[] = legacyRadiu
   return lines.join('\n');
 }
 
-export function renderGlobalCss(existing: string, pairs: readonly LegacyRadiusPair[] = legacyRadiusPairs()): string {
-  const region = renderCssRegion(pairs);
+export function renderGlobalCss(existing: string): string {
+  const region = renderCssRegion();
   // Marker integrity (codex F-C review, finding 6): a duplicate/stale region
   // later in the cascade would regenerate byte-for-byte and pass --check
   // while its declarations win in the browser. Require EXACTLY one start and
@@ -423,10 +257,8 @@ export function renderGlobalCss(existing: string, pairs: readonly LegacyRadiusPa
  * number-vs-string type, both schemes) against this in-memory source.
  * Native lengths are unitless numbers (px is a web-only unit here).
  */
-export function buildNativeVarMaps(
-  pairs: readonly LegacyRadiusPair[] = legacyRadiusPairs(),
-): Record<ColorScheme, Record<string, string | number>> {
-  const sets = buildVariantVarSets(REFERENCE_VARIANT, pairs);
+export function buildNativeVarMaps(): Record<ColorScheme, Record<string, string | number>> {
+  const sets = buildThemeVarSets();
   const out: Record<ColorScheme, Record<string, string | number>> = { light: {}, dark: {} };
   for (const scheme of SCHEMES) {
     for (const [name, value] of sets.invariant) {
@@ -437,19 +269,16 @@ export function buildNativeVarMaps(
   return out;
 }
 
-/** Native (single variant — native is locked to the site default, Mono Studio). */
-export function renderNativeVarsModule(pairs: readonly LegacyRadiusPair[] = legacyRadiusPairs()): string {
-  const maps = buildNativeVarMaps(pairs);
+/** Native light/dark token maps. */
+export function renderNativeVarsModule(): string {
+  const maps = buildNativeVarMaps();
   const emitScheme = (scheme: ColorScheme): string =>
     Object.entries(maps[scheme])
       .map(([name, value]) => `    '${name}': ${typeof value === 'number' ? value : `'${value}'`},`)
       .join('\n');
   return [
     '// AUTO-GENERATED by `bun scripts/generate-theme-vars.ts` — DO NOT EDIT.',
-    '// NativeWind runtime vars for NATIVE (locked to the site-default variant,',
-    '// Mono Studio; web gets every variant as CSS classes in global.css).',
-    '// P1 applies these at the native root; nothing imports them during F-C',
-    '// (dual-run: no user-visible change).',
+    '// Shared light/dark tokens for the native root.',
     "import { vars } from 'nativewind';",
     '',
     'export const NativeThemeVars = {',
@@ -465,8 +294,8 @@ export function renderNativeVarsModule(pairs: readonly LegacyRadiusPair[] = lega
 }
 
 /** Tailwind theme.extend scales (required by tailwind.config.js). */
-export function renderScalesModule(pairs: readonly LegacyRadiusPair[] = legacyRadiusPairs()): string {
-  const colorTokens = sortedKeys(ColorsByVariant[REFERENCE_VARIANT].light);
+export function renderScalesModule(): string {
+  const colorTokens = sortedKeys(Colors.light);
   const slash: ReadonlySet<string> = new Set(SLASH_OPACITY_TOKENS);
   const colorEntries = colorTokens.map((token) => {
     const value = slash.has(token)
@@ -474,11 +303,11 @@ export function renderScalesModule(pairs: readonly LegacyRadiusPair[] = legacyRa
       : `var(${colorVar(token)})`;
     return `    '${kebab(token)}': '${value}',`;
   });
-  const hueEntries = sortedKeys(TokenHuesByVariant[REFERENCE_VARIANT].light).flatMap((symbol) => [
+  const hueEntries = sortedKeys(TokenHues.light).flatMap((symbol) => [
     `    'hue-${symbol.toLowerCase()}': 'var(${hueVar(symbol, 'fg')})',`,
     `    'hue-${symbol.toLowerCase()}-bg': 'var(${hueVar(symbol, 'bg')})',`,
   ]);
-  const fontEntries = sortedKeys(FontsByVariant[REFERENCE_VARIANT]).map(
+  const fontEntries = sortedKeys(FontFaces).map(
     // `pp-` prefix on purpose: bare alias keys would collide with Tailwind's
     // CORE fontWeight utilities (`font-medium`, `font-bold`) and silently
     // change their meaning.
@@ -491,8 +320,7 @@ export function renderScalesModule(pairs: readonly LegacyRadiusPair[] = legacyRa
     (alias) => `    'pp-${kebab(alias)}': 'var(${fontVar(alias)})',`,
   );
   const radiusEntries = [
-    ...sortedKeys(RadiiByVariant[REFERENCE_VARIANT]).map((key) => `    '${key}': 'var(${radiusVar(key)})',`),
-    ...pairs.map(({ vault, classic }) => `    '${crAlias(vault, classic)}': 'var(${crVar(vault, classic)})',`),
+    ...sortedKeys(Radii).map((key) => `    '${key}': 'var(${radiusVar(key)})',`),
   ];
   return [
     '// AUTO-GENERATED by `bun scripts/generate-theme-vars.ts` — DO NOT EDIT.',
@@ -509,9 +337,6 @@ export function renderScalesModule(pairs: readonly LegacyRadiusPair[] = legacyRa
     ...fontEntries,
     '  },',
     '  borderRadius: {',
-    '    // card/inner/control/pill mirror Radii; legacy-* aliases cover every',
-    '    // entry of the DURABLE LegacyRadiusPairs inventory (theme-data.ts) —',
-    '    // classic value omitted from the name when it is the default 4.',
     ...radiusEntries,
     '  },',
     '};',
@@ -529,14 +354,11 @@ interface Output {
 }
 
 export function generateAll(): Output[] {
-  const pairs = legacyRadiusPairs();
-  // Durable-inventory guard: live classicRadius() calls must be covered.
-  validateClassicRadiusCalls(pairs);
   const existingCss = fs.readFileSync(GLOBAL_CSS, 'utf8');
   return [
-    { file: GLOBAL_CSS, content: renderGlobalCss(existingCss, pairs) },
-    { file: NATIVE_VARS_OUT, content: renderNativeVarsModule(pairs) },
-    { file: SCALES_OUT, content: renderScalesModule(pairs) },
+    { file: GLOBAL_CSS, content: renderGlobalCss(existingCss) },
+    { file: NATIVE_VARS_OUT, content: renderNativeVarsModule() },
+    { file: SCALES_OUT, content: renderScalesModule() },
   ];
 }
 

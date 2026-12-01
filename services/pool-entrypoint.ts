@@ -22,6 +22,9 @@ import { resolveEntrypointChainConfigFor } from '@/services/entrypoint-resolutio
  * fall back to the chain-only request (valid for single-pool chains).
  */
 export async function resolveConfiguredEntrypoint(chainId: number): Promise<string | undefined> {
+  // Stellar serves its single Soroban pool by chain ID.
+  if (getChainConfig(chainId)?.chainType === 'stellar') return undefined;
+
   // Legacy spend-out build pins the entrypoint explicitly.
   if (LEGACY_CONFIG) return LEGACY_CONFIG.entrypoint;
 

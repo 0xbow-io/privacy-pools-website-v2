@@ -52,6 +52,10 @@ describe('mobile wallet links', () => {
   });
   test('the page URL drops query and fragment', () => {
     expect(shareablePageUrl({ origin: 'https://a.b', pathname: '/claim' })).toBe('https://a.b/claim');
+    for (const route of ['pay', 'import-note', 'receive', 'verify', 'audit']) {
+      const legacy = new URL(`https://a.b/${route}/private-payload?env=prod#private-fragment`);
+      expect(shareablePageUrl(legacy)).toBe(`https://a.b/${route}`);
+    }
     expect(shareablePageUrl(undefined)).toBe('');
   });
 });

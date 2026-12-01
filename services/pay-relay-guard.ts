@@ -56,13 +56,16 @@ export function withRelayDeadline<T>(work: Promise<T>, ms: number = PAY_RELAY_DE
  * handed over can be unknown, and every relayer answer that means "not sent"
  * is excluded by name.
  */
-export function isPayRelayIndeterminate(message: string, relayAttempted: boolean): boolean {
+export function isPayRelayIndeterminate(message: string, relayAttempted: boolean, throttledSubmission = false, heardHash = false): boolean {
   if (!relayAttempted) return false;
+  if (isRelayerRateLimited(message)) {
+    if (heardHash) return true;
+    return !throttledSubmission && !/relayers? failed to quote/i.test(message);
+  }
   return !isKnownRejection(message)
     && !isConfirmedRevert(message)
     && !isRelayerRefusal(message)
     && !isRelayerOutOfGas(message)
-    && !isRelayerRateLimited(message)
     && !isRelayerUnreachable(message);
 }
 

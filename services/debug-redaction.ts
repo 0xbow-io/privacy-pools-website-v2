@@ -543,7 +543,7 @@ export function redactValue<T>(value: T, level: RedactionLevel): T {
  * entry's message and payload, the snapshots and the page URL. The envelope
  * (times, levels, tags, counts, environment) is kept as is.
  */
-export function redactRecordingParts<P extends { entries: Array<{ message: string; data?: unknown }>; snapshots: unknown; url?: string }>(parts: P, level: RedactionLevel): P {
+export function redactRecordingParts<P extends { entries: { message: string; data?: unknown }[]; snapshots: unknown; url?: string }>(parts: P, level: RedactionLevel): P {
   const r = new Redactor(level);
   const entries = parts.entries.map((e) => ({
     ...e,

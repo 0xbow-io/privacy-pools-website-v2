@@ -148,8 +148,8 @@ export async function fetchLifiContractCallDeliverable(params: {
     const data = (await res.json()) as {
       tool?: string;
       action?: { fromToken?: { priceUSD?: string; decimals?: number } };
-      estimate?: { feeCosts?: Array<{ amountUSD?: string; included?: boolean }> };
-      includedSteps?: Array<{ type?: string; estimate?: { toAmount?: string; toAmountMin?: string; fromAmount?: string } }>;
+      estimate?: { feeCosts?: { amountUSD?: string; included?: boolean }[] };
+      includedSteps?: { type?: string; estimate?: { toAmount?: string; toAmountMin?: string; fromAmount?: string } }[];
     };
     const steps = data.includedSteps ?? [];
     const probeIdx = steps.findIndex((st) => st.type === 'custom');

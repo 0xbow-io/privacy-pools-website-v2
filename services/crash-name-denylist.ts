@@ -28,6 +28,8 @@ export function forbiddenCrashNames(): ReadonlySet<string> {
   if (cache) return cache;
   const names = new Set<string>();
   try {
+    // Keep crash reporting synchronous without initializing the config graph before providers.
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
     const { ENVIRONMENTS } = require('@/config/environments') as typeof import('@/config/environments');
     for (const environment of Object.values(ENVIRONMENTS)) {
       for (const registry of Object.values(environment.tokensByChain ?? {})) {

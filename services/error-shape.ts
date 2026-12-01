@@ -50,7 +50,7 @@ const dotted = (chain: string): string | null => {
   return parts.every(isReportableName) ? parts.join('_') : null;
 };
 
-const RULES: Array<[RegExp, (m: RegExpExecArray) => string | null]> = [
+const RULES: [RegExp, (m: RegExpExecArray) => string | null][] = [
   [new RegExp(`^Cannot read propert(?:y|ies) of (undefined|null) \\(reading '(${IDENT})'\\)`), (m) => (isReportableName(m[2]) ? `read_${m[1]}_${m[2]}` : null)],
   [new RegExp(`^Cannot set propert(?:y|ies) of (undefined|null) \\(setting '(${IDENT})'\\)`), (m) => (isReportableName(m[2]) ? `set_${m[1]}_${m[2]}` : null)],
   [new RegExp(`^Cannot destructure property '(${IDENT})' of '[^']*' as it is (undefined|null)`), (m) => (isReportableName(m[1]) ? `destructure_${m[2]}_${m[1]}` : null)],

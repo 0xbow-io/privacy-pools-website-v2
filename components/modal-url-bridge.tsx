@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useLayoutEffect, useEffect, useRef } from 'react';
 import { Platform } from 'react-native';
 import { useAccount } from 'wagmi';
 import { useMultiChainWallet } from '@/hooks/use-multi-chain-wallet';
@@ -103,7 +103,7 @@ export function ModalUrlBridge() {
     connect: { isOpen: wallet.isOpen, open: () => { void wallet.open(); }, close: wallet.close },
   };
   const modalsRef = useRef(modals);
-  modalsRef.current = modals;
+  useLayoutEffect(() => { modalsRef.current = modals; });
 
   // Whether each modal's opener would actually show it, mirroring the
   // providers' own useRequireConnection gates: deposits post from the wallet
@@ -118,7 +118,7 @@ export function ModalUrlBridge() {
     connect: true,
   };
   const canOpenRef = useRef(canOpen);
-  canOpenRef.current = canOpen;
+  useLayoutEffect(() => { canOpenRef.current = canOpen; });
 
   // Which modal we believe owns the current `?modal=` entry.
   const trackedRef = useRef<ModalName | null>(null);

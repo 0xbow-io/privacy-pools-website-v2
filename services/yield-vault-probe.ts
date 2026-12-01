@@ -41,7 +41,7 @@ export type GetCode = (address: string) => Promise<string | undefined | null>;
  * deployed there. An empty list is 'missing', not 'ok': nothing verified is not
  * the same as everything verified.
  */
-export function classifyVaultBytecode(codes: ReadonlyArray<string | undefined | null>): 'ok' | 'missing' {
+export function classifyVaultBytecode(codes: readonly (string | undefined | null)[]): 'ok' | 'missing' {
   if (codes.length === 0) return 'missing';
   for (const c of codes) {
     if (typeof c !== 'string') return 'missing';

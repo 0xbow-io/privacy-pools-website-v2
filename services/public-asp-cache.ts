@@ -118,7 +118,6 @@ export const approvedLabelCache = ((): ReturnType<typeof createBulkLabelCache> =
     mapLeaf: normalizeHashString,
     ttlMs: BULK_LABELS_TTL_MS,
     store: leafStore,
-    onDecision: (line) => { try { console.log(`[perf] · ${line}`); } catch { /* ignore */ } },
     // Every read of a chain the grid refreshes is answered from what it holds:
     // the SDK reads this set during discovery and while it prepares a spend.
     owns: (chainId: number) => publicFeeds.registered().includes(feedAssociationSet(chainId)),

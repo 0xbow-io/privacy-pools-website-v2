@@ -16,6 +16,19 @@ import { parseWithMaps, stringifyWithMaps } from '@/services/json-maps';
 import { PaymentRequestServiceStateSchema } from '@/services/payment-request-state-schema';
 import { upgradeLegacyPaymentRequestState } from '@/services/payment-request-state-migration';
 
+// ---------------------------------------------------------------------------
+// P0: rendering must never mutate storage, and the historical random-key
+// fixture must keep its working keypair through upgrade + round-trip.
+// ---------------------------------------------------------------------------
+
+import { x25519 } from '@noble/curves/ed25519.js';
+
+import {
+  paymentRequestStateKey,
+  readAllPaymentRequestStatesNoWrite,
+  readPaymentRequestStateNoWrite,
+} from '@/services/payment-request-store-read';
+
 const hash = (n: number) => `0x${n.toString(16).padStart(64, '0')}` as const;
 const addr = (n: number) => `0x${n.toString(16).padStart(40, '0')}` as const;
 
@@ -132,19 +145,6 @@ describe('payment-request state round-trip through the backup serializers', () =
     expect((roundTripped.data.requests[0] as unknown as Record<string, unknown>).paymentPrivKey).toBe(hash(9));
   });
 });
-
-// ---------------------------------------------------------------------------
-// P0: rendering must never mutate storage, and the historical random-key
-// fixture must keep its working keypair through upgrade + round-trip.
-// ---------------------------------------------------------------------------
-
-import { x25519 } from '@noble/curves/ed25519.js';
-
-import {
-  paymentRequestStateKey,
-  readAllPaymentRequestStatesNoWrite,
-  readPaymentRequestStateNoWrite,
-} from '@/services/payment-request-store-read';
 
 const OWNER = addr(0x111);
 const CHAIN = 11155111;

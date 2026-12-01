@@ -26,8 +26,8 @@ function between(text: string, from: string, to: string): string {
   return text.slice(start, end);
 }
 
-const estimate = between(source, 'const getReshieldEstimate = useCallback', 'const getReshieldEstimateRef');
-const confirm = between(source, 'const confirmReshieldUnlocked = useCallback', 'const confirmReshield = useMemo');
+const estimate = between(source, 'const getReshieldEstimate = useCallback', 'useLayoutEffect(() => { getReshieldEstimateRef.current');
+const confirm = between(source, 'const confirmReshieldUnlocked = useCallback', 'const confirmReshield = useCallback');
 
 describe('Review: a registered recipient discovers the note, an unregistered one gets a claim link automatically', () => {
   test('Review runs for registered and unregistered alike, with no tick to opt in (Mike, DEV-511)', () => {
@@ -171,7 +171,7 @@ describe('the Send tab hosts the private swap-send', () => {
     expect(hub).toContain('if (!inlineOps || txPending || pickerOpen || swapExecuting) return;');
   });
   test('a settled swap-send clears the Send amount before the form reopens', () => {
-    expect(hub).toMatch(/if \(swapInlineSend && swapStep === 'success'\) \{\s*setAmountFor\('send', ''\);\s*clearSwapSendDraft\(\);/);
+    expect(hub.replace(/\/\/[^\n]*/g, '')).toMatch(/if \(swapInlineSend && swapStep === 'success'\) \{\s*setAmountFor\('send', ''\);\s*clearSwapSendDraft\(\);/);
   });
 });
 

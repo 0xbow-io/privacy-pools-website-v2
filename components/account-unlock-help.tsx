@@ -1,3 +1,4 @@
+import { SupportingText } from '@/components/ui/typography';
 import { useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 
@@ -44,9 +45,9 @@ export function AccountUnlockHelp() {
       </View>
       {expanded ? (
         <View className="gap-[6px]">
-          <Text className="font-pp-sans text-[12px] leading-[18px] text-text-secondary">{copy.account}</Text>
-          <Text className="font-pp-sans text-[12px] leading-[18px] text-text-secondary">{copy.phone}</Text>
-          <Text className="font-pp-sans text-[12px] leading-[18px] text-text-secondary">{copy.preserve}</Text>
+          <SupportingText size="small">{copy.account}</SupportingText>
+          <SupportingText size="small">{copy.phone}</SupportingText>
+          <SupportingText size="small">{copy.preserve}</SupportingText>
         </View>
       ) : null}
     </View>

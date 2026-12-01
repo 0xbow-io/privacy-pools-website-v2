@@ -1,11 +1,9 @@
+import { SelectorArrow } from './selector-trigger';
 import { Pressable, Text, View } from 'react-native';
-import Ionicons from '@expo/vector-icons/Ionicons';
-import { Colors, TokenHues } from '@/constants/theme';
-import { useTheme } from '@/components/theme-provider';
 import { displayTokenSymbol } from '@/services/share-display';
 import { TokenNetworkIcon } from './token-network-icon';
 
-export function AssetSelector({ symbol, chainId, label, onPress, disabled, accessibilityLabel, testID, logoUri }: {
+export function AssetSelector({ symbol, chainId, label, onPress, disabled, accessibilityLabel, testID, logoUri, recessed = false, borderless = false, expanded }: {
   symbol: string;
   chainId: number | undefined;
   label?: string;
@@ -14,27 +12,26 @@ export function AssetSelector({ symbol, chainId, label, onPress, disabled, acces
   accessibilityLabel?: string;
   testID?: string;
   logoUri?: string;
+  recessed?: boolean;
+  borderless?: boolean;
+  expanded?: boolean;
 }) {
-  const { colorScheme } = useTheme();
-  const colors = Colors[colorScheme];
-  const hue = TokenHues[colorScheme][symbol] ?? TokenHues[colorScheme].ETH;
   const Container = onPress ? Pressable : View;
   return (
     <Container
+      hitSlop={6}
       onPress={onPress}
       disabled={disabled}
       accessibilityRole={onPress ? 'button' : undefined}
       accessibilityLabel={accessibilityLabel}
+      accessibilityState={onPress ? { disabled: Boolean(disabled), expanded } : undefined}
+      aria-expanded={onPress ? expanded : undefined}
       testID={testID}
-      className="flex-row items-center gap-[6px] rounded-pill border px-[10px] py-[5px]"
-      // nw-keep(data-color): shared per-asset tint and theme border.
-      style={{ backgroundColor: hue.bg, borderColor: colors.border }}
+      className={`${onPress && !disabled ? (borderless ? 'interaction-surface interaction-focus active:bg-control-pressed' : 'interaction-control active:bg-control-pressed') : ''} min-h-[32px] flex-row items-center gap-[6px] rounded-control ${borderless ? (onPress ? 'pl-[13px] pr-[9px] py-[4px]' : 'px-[11px] py-[4px]') : 'border border-control-border focus:border-text-secondary px-[10px] py-[3px]'} ${recessed ? 'bg-output-control-surface' : 'bg-control-surface'}`}
     >
-      <TokenNetworkIcon symbol={symbol} size={28} badgeSize={16} badgeTestnetLabel={false} chainId={chainId} logoUri={logoUri} />
-      {/* nw-keep(data-color): asset text follows the same tint as the control. */}
-      <Text className="font-pp-sans-semi-bold text-[15px]" style={{ color: hue.fg }}>{label ?? displayTokenSymbol(symbol)}</Text>
-      {/* nw-keep(data-color): the caret uses the current theme foreground. */}
-      {onPress && <Ionicons name="chevron-down" size={14} color={colors.text} />}
+      <TokenNetworkIcon symbol={symbol} size={24} badgeTestnetLabel={false} chainId={chainId} logoUri={logoUri} />
+      <Text className="font-pp-sans-medium text-[15px] text-text">{label ?? displayTokenSymbol(symbol)}</Text>
+      {onPress && <SelectorArrow expanded={expanded} />}
     </Container>
   );
 }

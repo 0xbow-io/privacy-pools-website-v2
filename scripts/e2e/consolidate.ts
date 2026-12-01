@@ -10,7 +10,7 @@ import { MIN_CONSOLIDATION_INPUTS, consolidationCandidates } from '../../service
 import {
   accountFromKey, accountNotes, awaitNativeDeposit, clickButton, enterAmount, fillRecipient, registerSepoliaFixture, openApp,
   publicClient, registerKeystoreIfPrompted, waitForInitialDiscovery, waitForApprovedDeposit, selectToken, signIn, sleep, submit,
-  tab, waitForDepositHash, waitForText,
+  tab, waitForDepositHash, waitForText, waitForSettledTransfer,
 } from './lib';
 import { envValue, fundAccount } from './funding';
 
@@ -46,8 +46,7 @@ async function confirmTransfer() {
   assert.ok(await submit(page, ['Review transfer']), 'transfer review is actionable');
   assert.ok(await waitForText(page, /Confirm transfer/i, 60_000), 'review appears');
   assert.ok(await clickButton(page, 'Confirm transfer'), 'confirm is actionable');
-  const terminal = await waitForText(page, /Transfer Successful|Transfer failed|Transfer outcome unknown|too small to cover|would not submit/i, 900_000);
-  assert.match(terminal ?? '', /Transfer Successful/i, 'self-transfer must succeed');
+  assert.ok(await waitForSettledTransfer(page), 'self-transfer must succeed');
   // The success panel has had no Done button since the hub redesign: the hub's
   // tabs are the exit, and the next step navigates by tab. Dismiss it when a
   // Done exists, otherwise carry on; the pass criterion is the text above and
@@ -91,7 +90,6 @@ try {
   }
   const expected = await poll(candidate, Boolean, `${MIN_CONSOLIDATION_INPUTS} approved notes of one lineage were not discovered`);
   const before = (await notes()).filter(n => n.status === 'ACTIVE').length;
-  if (new URL(page.url()).searchParams.get('panel') !== 'balances') await page.getByTestId('home-door-mine').click();
   const link = page.locator('[data-testid^="consolidate-"]:visible').first();
   await link.waitFor();
   assert.equal(await link.innerText(), 'Consolidate notes');

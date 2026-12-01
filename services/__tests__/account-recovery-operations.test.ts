@@ -19,13 +19,16 @@ function callback(name: string, env: Record<string, unknown>) {
   }).outputText)(...Object.values(env));
 }
 function resetContext(env: Record<string, unknown>) {
+  const reset = provider.body!.statements.find((s): s is ts.IfStatement => ts.isIfStatement(s)
+    && s.expression.getText(source).includes('exportScope.address'))!;
   const effect = provider.body!.statements.find((s): s is ts.ExpressionStatement => ts.isExpressionStatement(s)
     && ts.isCallExpression(s.expression) && s.expression.expression.getText(source) === 'useEffect'
-    && s.expression.arguments[0].getText(source).includes('setExportPayload'))!;
+    && s.expression.arguments[0].getText(source).includes('exportBusyRef.current = false'))!;
   const fn = (effect.expression as ts.CallExpression).arguments[0];
-  return new Function(...Object.keys(env), ts.transpileModule(`return (${fn.getText(source)});`, {
+  // React resets owned render state before committing external cancellation.
+  return new Function(...Object.keys(env), ts.transpileModule(`${reset.getText(source)}; (${fn.getText(source)})();`, {
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None },
-  }).outputText)(...Object.values(env))();
+  }).outputText)(...Object.values(env));
 }
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -33,11 +36,12 @@ function deferred<T>() {
   return { promise, resolve };
 }
 function harness() {
-  const state: Record<string, any> = {};
+  const state: Record<string, any> = { validationAttempt: 0 };
   const poolSession = {};
   const env: Record<string, any> = {
     address: 'owner', chainId: 8453, poolSession, isStellar: false, useEncryption: false,
     password: '', confirmPassword: '',
+    exportScope: { address: 'owner', chainId: 8453, poolSession },
     exportAttemptRef: { current: 0 }, exportBusyRef: { current: false },
     exportContextRef: { current: { address: 'owner', chainId: 8453, poolSession } },
     withBackupDeadline: (work: Promise<unknown>) => withBackupDeadline(work, 20),
@@ -47,15 +51,16 @@ function harness() {
     stellarErrorMessage: (message: string) => message,
     resetMessages: () => { state.error = null; state.warning = null; state.status = null; },
   };
+  env.setExportScope = (scope: unknown) => { env.exportScope = scope; };
   for (const [setter, field] of Object.entries({
     setIsPreparingExport: 'busy', setErrorMessage: 'error', setWarningMessage: 'warning',
-    setStatusMessage: 'status', setExportPayload: 'payload', setExportTarget: 'target',
+    setStatusMessage: 'status', setStatusTone: 'statusTone', setExportPayload: 'payload', setExportTarget: 'target',
     setIsEncryptedBackup: 'encrypted', setIsOpen: 'open', setIsImporting: 'importing',
     setPassword: 'password', setConfirmPassword: 'confirmPassword', setNeedsPassword: 'needsPassword',
-    setMode: 'mode', setUseEncryption: 'useEncryption', setImportPayload: 'importPayload',
-  })) env[setter] = (value: unknown) => { state[field] = value; };
+    setMode: 'mode', setUseEncryption: 'useEncryption', setImportPayload: 'importPayload', setValidationAttempt: 'validationAttempt',
+  })) env[setter] = (value: unknown) => { state[field] = typeof value === 'function' ? value(state[field]) : value; };
   return { state, env, run: () => callback('handlePrepareExport', env)(), close: () => callback('closeAccountRecoveryModal', env)(), open: () => callback('openExportNotesModal', env)(),
-    changeContext: (change: object) => { Object.assign(env.exportContextRef.current, change); resetContext(env); } };
+    changeContext: (change: object) => { Object.assign(env.exportContextRef.current, change); Object.assign(env, change); resetContext(env); } };
 }
 
 test('export prepares the exact backup and binds its download to the owner and chain', async () => {

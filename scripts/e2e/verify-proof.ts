@@ -78,7 +78,7 @@ try {
   const vb = await waitForText(v, /Verified onchain/i, 90_000) ?? await bodyText(v);
   const heading = /Verify a payment/i.test(vb);
   const kindShown = /Partial viewing key|Proof of origin|viewing-key bundle/i.test(vb);
-  const verified = /Verified onchain\. The transaction values below are confirmed/i.test(vb);
+  const verified = /Verified onchain\./i.test(vb);
   const rows = /Amount/.test(vb) && /Owner/.test(vb) && /Network/.test(vb) && /Transaction/.test(vb);
   const amount = /\d+(\.\d+)?\s*ETH/i.test(vb);
   await v.screenshot({ path: '.e2e-shots/verify-proof-valid.png' }).catch(() => {});
@@ -92,10 +92,10 @@ try {
   const flipped = enc.slice(0, mid) + (enc[mid] === 'A' ? 'B' : 'A') + enc.slice(mid + 1);
   await v.goto(`${BASE}/verify/${flipped}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
   await sleep(6000);
-  const REFUSED = /not a valid (partial viewing key|viewing-key bundle|proof of origin)|does not match its commitment|tampered/i;
+  const REFUSED = /invalid (partial viewing key|viewing-key bundle|proof of origin)|does not match its commitment|tampered/i;
   const tb = await waitForText(v, REFUSED, 60_000);
   await v.screenshot({ path: '.e2e-shots/verify-proof-tampered.png' }).catch(() => {});
-  record('H-b a tampered proof link is refused with specific copy', !!tb, tb ? `copy: "${(tb.match(/[^\n]*(not a valid|does not match|tampered)[^\n]*/i)?.[0] ?? '').slice(0, 140)}"` : 'no refusal copy');
+  record('H-b a tampered proof link is refused with specific copy', !!tb, tb ? `copy: "${(tb.match(/[^\n]*(invalid|does not match|tampered)[^\n]*/i)?.[0] ?? '').slice(0, 140)}"` : 'no refusal copy');
 
   // Truncated: drop the tail.
   await v.goto(`${BASE}/verify/${enc.slice(0, Math.floor(enc.length / 3))}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
@@ -154,8 +154,8 @@ try {
       const w = await ctx2.newPage();
       await w.goto(originUrl, { waitUntil: 'domcontentloaded', timeout: 120_000 });
       await sleep(8000);
-      const ob = await waitForText(w, /Verified onchain\. The sender controls a note/i, 90_000) ?? await bodyText(w);
-      const verified = /Verified onchain\. The sender controls a note tied to this/i.test(ob);
+      const ob = await waitForText(w, /The sender controls a note linked to this/i, 90_000) ?? await bodyText(w);
+      const verified = /The sender controls a note linked to this/i.test(ob);
       const aspStatus = /Approved|Pending review|Rejected|Proof of Innocence required/i.test(ob);
       await w.screenshot({ path: '.e2e-shots/verify-origin.png' }).catch(() => {});
       record('H-c /verify confirms the proof of origin with the ASP verdict', verified && aspStatus,

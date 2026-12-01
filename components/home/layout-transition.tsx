@@ -23,13 +23,7 @@ export class LayoutTransition extends Component<Props> {
     const element = this.element();
     this.animation?.cancel();
     if (!element || window.matchMedia('(prefers-reduced-motion: reduce)').matches || !element.animate) return;
-    const after = element.getBoundingClientRect();
-    if (!after.width || !after.height) return;
     this.animation = element.animate([{ opacity: 0.85 }, { opacity: 1 }], LAYOUT_MOTION);
-  }
-
-  componentDidMount() {
-    this.soften();
   }
 
   getSnapshotBeforeUpdate(previous: Props) {

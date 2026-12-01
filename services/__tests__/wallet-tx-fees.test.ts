@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, test } from 'bun:test';
 import { formatUnits, parseUnits } from 'viem';
 
@@ -175,7 +176,7 @@ describe('wallet tx fee policy (DEV-542)', () => {
     expect(registrationOwnerUnchanged({ owner, chainId: 1, current: { address: owner, chainId: 10 } })).toBe(false);
     // Disconnected: stop.
     expect(registrationOwnerUnchanged({ owner, chainId: 1, current: {} })).toBe(false);
-    const { readFileSync } = require('node:fs') as typeof import('node:fs');
+
     const modal = readFileSync(new URL('../../components/keystore-registration-modal-provider.tsx', import.meta.url), 'utf8');
     const check = modal.indexOf('if (!registrationOwnerUnchanged({ owner: runOwner, chainId, current: now })) {');
     // The marker is keyed by the identity captured at run start, never the
@@ -191,7 +192,7 @@ describe('wallet tx fee policy (DEV-542)', () => {
   });
 
   test('Max amount passes the deposit check (Mike: 0.00564 ETH on Ethereum)', () => {
-    const { readFileSync } = require('node:fs') as typeof import('node:fs');
+
     const src = (p: string) => readFileSync(new URL(`../../${p}`, import.meta.url), 'utf8');
     // Both surfaces call the one helper with the same fee read.
     const hub = src('components/home/action-hub.tsx');
@@ -248,7 +249,7 @@ describe('wallet tx fee policy (DEV-542)', () => {
   });
 
   test('a closed flow never reaches the wallet after the pricing await', () => {
-    const { readFileSync } = require('node:fs') as typeof import('node:fs');
+
     const src = (p: string) => readFileSync(new URL(`../../${p}`, import.meta.url), 'utf8');
     const modal = src('components/keystore-registration-modal-provider.tsx');
     const price = modal.indexOf('const plan = await priceWalletTx(');
@@ -321,7 +322,7 @@ describe('wallet tx fee policy (DEV-542)', () => {
     const eth = viewingKeyTxPlan({ ...(await readFeeMarket(client(), 1)), gasEstimate: 51_084n });
     expect(walletTxAffordable({ plan: eth, balanceWei: 0n, chainId: 1 })).toBe(false);
     // The publish hook goes through this check, never a bare `fees === null` pass.
-    const { readFileSync } = require('node:fs') as typeof import('node:fs');
+
     const hook = readFileSync(new URL('../../hooks/use-publish-viewing-key.ts', import.meta.url), 'utf8');
     expect(hook).toContain('affordable: walletTxAffordable({ plan, balanceWei, chainId })');
     expect(hook).not.toMatch(/fees\s*===?\s*null\s*\?\s*true/);
@@ -353,7 +354,7 @@ describe('wallet tx fee policy (DEV-542)', () => {
     for (const chainId of [1, 10, 8453]) expect(walletPricedFeeFloorFor(chainId)).toBe(0n);
     expect(walletTxCostWei({ gasUnits: 51_000n, gasPriceWei: 10_000_000n, chainId: 10 })).toBe(61_200n * 20_000_000n);
     // The hook passes the floor into the plan it checks.
-    const { readFileSync } = require('node:fs') as typeof import('node:fs');
+
     const hook = readFileSync(new URL('../../hooks/use-publish-viewing-key.ts', import.meta.url), 'utf8');
     expect(hook).toContain('minMaxFeeWei: walletPricedFeeFloorFor(chainId)');
   });

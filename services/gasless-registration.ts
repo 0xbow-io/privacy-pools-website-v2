@@ -587,9 +587,6 @@ export const GASLESS_REGISTRATION_CONFIRM_PRIMARY = 'Confirm and register';
 /** DEV-482: warn before signing when the fee takes more than this share. */
 export const HIGH_FEE_SHARE_BPS = 2_500n;
 
-/** Row label for the top-up payout floor that leaves the pool to the wallet. */
-export const PUBLIC_PAYOUT_LABEL = 'To your wallet, covers the gas top-up';
-
 export const HIGH_FEE_WARNING = 'Fee plus gas money is over 25% of what you are claiming.';
 
 /** True when `feeWei` is more than {@link HIGH_FEE_SHARE_BPS} of `totalWei`. */

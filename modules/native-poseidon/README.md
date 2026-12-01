@@ -25,7 +25,7 @@ cp -al "$ANDROID_HOME/ndk/27.1.12297006" rust/.ndk
 safewrap env ANDROID_NDK_HOME="$PWD/rust/.ndk" bash android/build-jni.sh   # ABIS="arm64-v8a x86_64" for the emulator
 ```
 
-iOS: macOS only. Run `ios/build-xcframework.sh`, or take the `native-poseidon-ios`
+iOS ships the device and simulator framework and its generated Swift bindings in `ios/`. To rebuild them on macOS, run `ios/build-xcframework.sh`, or take the `native-poseidon-ios`
 artifact from the `native-poseidon` workflow and put `native_poseidonFFI.xcframework`
 and `native_poseidon.swift` in `ios/`. Without them the podspec builds a stub
 and iOS uses poseidon-lite.
