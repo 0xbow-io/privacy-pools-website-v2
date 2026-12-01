@@ -25,6 +25,10 @@ const { page } = s;
 // On a failed CI run, report only public feed names and chain IDs. A summary
 // of "Unavailable" alone cannot distinguish missing history from discovery.
 const publicReads = new Map<string, string>();
+const failedPosts = new Set<string>();
+function failedPost(request, status) {
+  if (request.method() === 'POST') failedPosts.add(new URL(request.url()).hostname + ' ' + status);
+}
 function readKey(raw: string) {
   const { pathname, searchParams } = new URL(raw);
   if (pathname.endsWith('/global/public/events') && searchParams.get('page') === '1') return 'history/' + searchParams.get('chainId');
@@ -34,10 +38,12 @@ function readKey(raw: string) {
 page.on('response', response => {
   const key = readKey(response.url());
   if (key) publicReads.set(key, String(response.status()));
+  if (response.status() >= 400) failedPost(response.request(), response.status());
 });
 page.on('requestfailed', request => {
   const key = readKey(request.url());
   if (key) publicReads.set(key, 'request failed');
+  failedPost(request, 'request failed');
 });
 
 // On release, lose one cold snapshot response. The public feed must recover
@@ -106,7 +112,16 @@ try {
   const text = await summary.innerText();
   check(interruptedEvents, 'interrupted the first mainnet history page');
   check(interruptedSnapshot, 'interrupted the first mainnet snapshot');
-  if (!settled) console.log('Last public responses:', Object.fromEntries(publicReads));
+  if (!settled) {
+    console.log('Last public responses:', Object.fromEntries(publicReads));
+    console.log('Unsuccessful POST hosts:', [...failedPosts]);
+    const chains = [...publicReads.keys()].filter(key => key.startsWith('history/')).map(key => key.slice(8));
+    const missing = await page.evaluate(({ owner, chains }) => chains.filter(cid => {
+      const stored = sessionStorage.getItem('ppv2_account_export_v2_' + owner + '_' + cid + '_prod');
+      return !stored || !BigInt(JSON.parse(stored).syncCursor || 0);
+    }), { owner: s.address, chains });
+    console.log('Chains without a stored discovery cursor:', missing);
+  }
   check(settled, 'the real figures replace the shimmer once the inputs land', text.slice(0, 200).replace(/\s+/g, ' '));
   await s.guardStep('portfolio, inputs in');
   check(s.refusedSends.length === 0, 'nothing asked the wallet to send', s.refusedSends.join(', '));

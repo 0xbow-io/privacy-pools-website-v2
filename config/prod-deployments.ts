@@ -111,14 +111,14 @@ const CITREA_PROD_RPCS = buildRpcOrder(
   undefined,
   'https://rpc.mainnet.citrea.xyz',
 );
-// The public BSC endpoint cannot serve eth_getLogs at any range (probed
-// 2026-08-27); the Alchemy key is effectively required for this chain.
+// viem’s public BSC endpoint serves historical pool logs in the 1,000-block
+// window below. Discovery needs those reads in a keyless production build.
 const BSC_PROD_RPCS = buildRpcOrder(
   ALCHEMY_KEY,
   alchemyHostFor(56),
   process.env.EXPO_PUBLIC_PROD_BSC_RPC_URL,
   undefined,
-  'https://bsc-dataseed.binance.org',
+  'https://56.rpc.thirdweb.com',
 );
 const BSC_PROD_ON_ALCHEMY = /\.g\.alchemy\.com\//.test(BSC_PROD_RPCS[0]);
 

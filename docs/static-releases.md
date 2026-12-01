@@ -62,13 +62,10 @@ not copy production values, and nothing below claims what production sets.
 
 ### Chains in the keyless bundle
 
-Ethereum, Citrea, Optimism, Base, Arbitrum and Robinhood run on their public RPC
-endpoints, with the log windows probed for those endpoints. The public Base
-endpoint rate-limits, so scans there can be slow. BNB Chain does not work: `bsc-dataseed.binance.org` does not serve
-`eth_getLogs` at any range (comment in `config/prod-deployments.ts`), so pool
-history and balances cannot load there. BNB Chain needs a build with
-`EXPO_PUBLIC_ALCHEMY_KEY` or `EXPO_PUBLIC_PROD_BSC_RPC_URL` pointing at an
-endpoint that serves logs.
+Ethereum, Citrea, BNB Chain, Optimism, Base, Arbitrum and Robinhood use public
+RPC endpoints. BNB Chain reads pool logs through viem's public BSC endpoint
+in windows of up to 1,000 blocks. The public Base endpoint rate-limits, so
+scans there can be slow.
 
 The script uses at most 8 GiB memory and 1.8 CPUs per container and serializes both
 builds. `--sudo` is available locally if Docker requires it. `--host-network` is available for hosts whose Docker bridge cannot reach npm;
