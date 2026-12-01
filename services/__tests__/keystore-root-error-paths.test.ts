@@ -38,7 +38,10 @@ describe('the incident string reaches the refreshing message on every path', () 
   test('withdrawal: the check runs before the generic "Withdrawal failed" arm and the relayer-refusal copy', () => {
     const src = code('components/withdraw-modal-provider.tsx');
     const catchAt = src.indexOf("log('error', 'Withdraw', `Withdrawal failed: ${message}`)");
-    const tail = src.slice(catchAt, catchAt + 1200);
+    const finallyAt = src.indexOf('} finally {', catchAt);
+    expect(catchAt).toBeGreaterThan(-1);
+    expect(finallyAt).toBeGreaterThan(catchAt);
+    const tail = src.slice(catchAt, finallyAt);
     expect(tail.indexOf("keystoreRootRefreshingMessage('withdrawal')")).toBeGreaterThan(-1);
     expect(tail.indexOf("keystoreRootRefreshingMessage('withdrawal')")).toBeLessThan(tail.indexOf('Withdrawal failed: ${shownError(err)}'));
     // The relay wrapper rethrows the relayer's error untouched, so the final catch sees the incident string.
