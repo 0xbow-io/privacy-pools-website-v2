@@ -1,6 +1,7 @@
 // The exported SPA replaces #root with createRoot (it does not hydrate).
 // Reuse the public document’s heading and description for the first paint.
 import React from 'react';
+import { COMPACT_HERO_TYPE } from '../config/landing-hero';
 import { BLACK_LOGO_PATH } from '../config/logo-path';
 import { SkulletBox, SkeletonTheme } from '../components/ui/skullet-box.web';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -101,30 +102,31 @@ const head = `<style>
 @media (max-width: 540px) { .boot-fields { min-height: 468px; } }
 @media (max-width: 380px) { .boot-fields { min-height: 488px; } }
 @media (max-width: 340px) { .boot-fields { min-height: 526px; } }
-@media (max-width: 399px) { [data-landing-hero] #landing-document > p span { display: block; } }
+@media (max-width: 374px) { [data-landing-hero] #landing-document > p span { display: block; } }
 @media (min-width: 1024px) { [data-landing-hero] #landing-document .boot-card { position: absolute; right: max(20px, calc((100vw - 1120px)/2)); top: max(127px, calc(50dvh - 296.5px)); width: 480px; margin: 0; } }
 @media (scripting: enabled) { #landing-document { display: none; } }
 /* Only a clean visit to the bare root opts in. React replaces this document
    on mount. The rest of the no-JavaScript story stays out of the first paint. */
 [data-landing-hero] body { margin: 0; background: var(--pp-background); }
 [data-landing-hero] #landing-document {
-  display: block; max-width: 1120px; margin: 0 auto; padding: 91px 20px 0;
-  color: var(--pp-text); background: transparent; text-align: center;
+  display: block; max-width: 580px; margin: 0 auto; padding: 91px 20px 0;
+  color: var(--pp-text); background: transparent; text-align: left;
 }
 [data-landing-hero] #landing-document > :is(section, footer) { display: none; }
 [data-landing-hero] #landing-document h1 {
-  margin: 0; font: 600 36px/42px var(--pp-font-medium); letter-spacing: -1.5px;
+  margin: 0; font-family: var(--pp-font-medium); ${COMPACT_HERO_TYPE}
 }
 [data-landing-hero] #landing-document h1 span { display: block; }
 [data-landing-hero] #landing-document > p {
-  max-width: 440px; margin: 12px auto 0; color: var(--pp-text-secondary);
+  max-width: 440px; margin: 18px 0 0; color: var(--pp-text-secondary);
   font: 400 16px/24px var(--pp-font-regular); white-space: pre-line;
 }
+@media (max-width: 540px) { [data-landing-hero] #landing-document > :is(h1, p) { padding-left: 8px; } [data-landing-hero] #landing-document > p { margin-top: 12px; } }
 @media (min-width: 930px) { [data-landing-hero] #landing-document { padding-top: 107px; } }
 @media (min-width: 1024px) {
   [data-landing-hero] #landing-document {
     display: flex; flex-direction: column; justify-content: center; min-height: 100dvh;
-    width: calc(100% - 40px); padding: 95px 0 88px; text-align: left;
+    width: calc(100% - 40px); max-width: 1120px; padding: 95px 0 88px;
   }
   [data-landing-hero] #landing-document h1 { font-size: 72px; line-height: 78px; font-weight: 500; letter-spacing: -2px; }
   [data-landing-hero] #landing-document > p { margin: 24px 0 0; font-size: 18px; line-height: 28px; }

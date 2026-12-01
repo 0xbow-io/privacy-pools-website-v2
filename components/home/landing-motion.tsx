@@ -210,6 +210,13 @@ export function LandingMotionStyles() {
     .custody-eye:focus-visible { outline:2px solid currentColor; outline-offset:3px; }
     .custody-eye span { display:flex; }
     .custody-status { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
+    @media (max-width:540px) {
+      .landing-art { box-sizing:border-box; width:100%; min-width:0; min-height:0; height:auto; aspect-ratio:auto; padding:20px 0; content-visibility:visible; }
+      .action-preview, .private-preview-stack, .sdk-scene { width:calc(100% - 32px); }
+      .private-preview-slide { width:100%; }
+      .shield-asset-menu { gap:2px; padding:6px; }
+      .shield-asset-menu button { padding:6px 9px; }
+    }
     @media (prefers-reduced-motion: reduce) { .landing-cta .landing-cta-arrow { transform:none; } }
     @media (prefers-reduced-motion: no-preference) {
       .disclosure-row > span { transition:opacity ${TIMING.disclosure}ms ease, transform ${TIMING.disclosure}ms cubic-bezier(.22,.75,.25,1), visibility ${TIMING.disclosure}ms; }

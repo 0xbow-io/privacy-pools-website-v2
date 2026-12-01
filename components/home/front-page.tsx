@@ -35,7 +35,7 @@ function Heading({ children, small = false }: { children: ReactNode; small?: boo
 
 function Body({ children }: { children: ReactNode }) {
   return (
-    <Text className="font-pp-sans text-[17px] leading-[28px] text-text-secondary">{children}</Text>
+    <Text className="font-pp-sans text-[16px] leading-[24px] min-[541px]:text-[17px] min-[541px]:leading-[28px] text-text-secondary">{children}</Text>
   );
 }
 
@@ -111,15 +111,15 @@ export function FrontPage({
   useLayoutEffect(onReady, [onReady]);
   const { width } = useWindowDimensions();
   const wide = width >= 920;
-  const section = wide ? 'py-[112px]' : 'py-[72px]';
-  const columns = wide ? 'flex-row items-center gap-[80px]' : 'gap-[32px]';
+  const section = wide ? 'py-[112px]' : 'py-[32px] min-[541px]:py-[72px]';
+  const columns = wide ? 'flex-row items-center gap-[80px]' : 'gap-[20px] min-[541px]:gap-[32px]';
 
   return (
     <PageContent testID="front-page">
       <LandingMotionStyles />
       <LandingReveal>
         <View className={section} testID="front-act-1">
-          <View className={`${columns} ${wide ? 'mb-[88px]' : 'mb-[56px]'}`}>
+          <View className={wide ? 'flex-row items-center gap-[80px] mb-[88px]' : 'gap-[12px] mb-[24px] min-[541px]:gap-[32px] min-[541px]:mb-[56px]'}>
             <View className={`${wide ? 'flex-1' : 'w-full'} gap-[20px]`}>
               <Heading>{LANDING.balance.title}</Heading>
             </View>
@@ -129,11 +129,11 @@ export function FrontPage({
               </Body>
             </View>
           </View>
-          <View className={wide ? 'flex-row gap-[24px]' : 'gap-[36px]'}>
+          <View className={wide ? 'flex-row gap-[24px]' : 'gap-[24px] min-[541px]:gap-[36px]'}>
             {STEPS.map((step) => (
               <View
                 key={step.number}
-                className={`${wide ? 'flex-1' : 'w-full'} min-w-0 gap-[16px]`}
+                className={`${wide ? 'flex-1' : 'w-full'} min-w-0 gap-[10px] min-[541px]:gap-[16px]`}
               >
                 <LandingReveal>
                   <StepIllustration step={step.number} />
@@ -158,7 +158,7 @@ export function FrontPage({
           <View className={`${wide ? 'flex-1' : 'w-full'} min-w-0`}>
             <PaymentIllustration />
           </View>
-          <View className={`${wide ? 'flex-1' : 'w-full'} gap-[24px]`}>
+          <View className={`${wide ? 'flex-1' : 'w-full'} gap-[14px] min-[541px]:gap-[24px]`}>
             <Heading>{LANDING.payments.title}</Heading>
             <Body>
               {LANDING.payments.body}
@@ -175,7 +175,7 @@ export function FrontPage({
 
       <LandingReveal>
         <View className={`${section} ${columns}`} testID="landing-proof">
-          <View className={`${wide ? 'flex-1' : 'w-full'} gap-[24px]`}>
+          <View className={`${wide ? 'flex-1' : 'w-full'} gap-[14px] min-[541px]:gap-[24px]`}>
             <Heading>{LANDING.custody.title}</Heading>
             <Body>
               {LANDING.custody.body}
@@ -197,7 +197,7 @@ export function FrontPage({
           <View className={`${wide ? 'flex-1' : 'w-full'} min-w-0`}>
             <SdkIllustration />
           </View>
-          <View className={`${wide ? 'flex-1' : 'w-full'} gap-[24px]`}>
+          <View className={`${wide ? 'flex-1' : 'w-full'} gap-[14px] min-[541px]:gap-[24px]`}>
             <Heading>{LANDING.sdk.title}</Heading>
             <Body>
               {LANDING.sdk.body}
@@ -229,7 +229,7 @@ export function FrontPage({
 
       <LandingReveal>
         <View className={`${section} ${columns}`} testID="landing-disclosure">
-          <View className={`${wide ? 'flex-1' : 'w-full'} gap-[24px]`}>
+          <View className={`${wide ? 'flex-1' : 'w-full'} gap-[14px] min-[541px]:gap-[24px]`}>
             <Heading>{LANDING.disclosure.title}</Heading>
             <Body>{LANDING.disclosure.body}</Body>
             <Body>{LANDING.disclosure.detail}</Body>

@@ -1,4 +1,4 @@
-import { LANDING_HERO } from '@/config/landing-hero';
+import { COMPACT_HERO_TYPE, LANDING_HERO } from '@/config/landing-hero';
 import { useEffect, useRef, useState } from 'react';
 import { Platform, Text } from 'react-native';
 
@@ -72,7 +72,7 @@ export function HeroHeading({ wide, active }: { wide: boolean; active: boolean }
       <Text
         role="heading"
         aria-level={1}
-        className="text-text font-pp-sans-semi-bold text-[36px] leading-[42px] tracking-[-1.5px]"
+        className="text-text font-pp-sans-medium text-[40px] leading-[43px] tracking-[-1.25px] min-[375px]:text-[46px] min-[375px]:leading-[50px] min-[430px]:text-[52px] min-[430px]:leading-[56px] min-[540px]:text-[64px] min-[540px]:leading-[69px]"
       >
         {`${LANDING_HERO.prefix}\n${WORDS.phrases[0]}`}
       </Text>
@@ -115,8 +115,8 @@ export function HeroHeading({ wide, active }: { wide: boolean; active: boolean }
         </span>
       </h1>
       <style>{`
-      .hero-heading { margin:0; font-size:36px; line-height:42px; letter-spacing:-1.5px; font-weight:600; text-align:center; }
-      .hero-heading-wide { font-size:72px; line-height:78px; letter-spacing:-2px; font-weight:500; text-align:left; }
+      .hero-heading { margin:0; ${COMPACT_HERO_TYPE} text-align:left; }
+      .hero-heading-wide { font-size:72px; line-height:78px; letter-spacing:-2px; font-weight:500; }
       .hero-line { display:block; overflow:hidden; }
       .hero-line-content { display:block; }
       .hero-words { display:grid; overflow:hidden; }

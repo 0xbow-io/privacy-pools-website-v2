@@ -451,12 +451,12 @@ export function HomeScreen() {
             }}
           >
             <View
-              className={landingWide ? 'gap-[24px] py-[20px]' : 'items-center gap-[12px] px-[4px] pt-[12px] pb-[4px]'}
+              className={landingWide ? 'gap-[24px] py-[20px]' : 'items-start gap-[12px] min-[541px]:gap-[18px] pt-[12px] pb-[4px] pl-[8px] min-[541px]:pl-0'}
               onLayout={Platform.OS === 'web' ? undefined : (e) => setHeroHeight(e.nativeEvent.layout.height)}
             >
               <HeroHeading wide={landingWide} active={focused && !hideHero} />
-              <Text className={`landing-entrance-description max-w-[440px] text-text-secondary font-pp-sans ${landingWide ? 'text-[18px] leading-[28px]' : 'text-center text-[16px] leading-[24px]'}`}>
-                {viewportWidth < 400 ? LANDING_HERO.sentences.join('\n') : LANDING_HERO.body}
+              <Text className={`landing-entrance-description max-w-[440px] text-text-secondary font-pp-sans ${landingWide ? 'text-[18px] leading-[28px]' : 'text-[16px] leading-[24px]'}`}>
+                {viewportWidth < 375 ? LANDING_HERO.sentences.join('\n') : LANDING_HERO.body}
               </Text>
 
             </View>
@@ -532,7 +532,7 @@ export function HomeScreen() {
         {landingHero && (
           <View className={showTabBar ? 'w-full items-center pt-[12px]' : 'absolute left-0 right-0 bottom-[24px] items-center'}>
             <Pressable onPress={scrollToStory} accessibilityRole="button" className="min-h-[44px] items-center justify-center gap-[6px]" testID="front-scroll-hint">
-              <Text className="text-[14px] text-text-secondary font-pp-sans-medium">{showTabBar ? 'How Privacy Pools works' : 'Scroll to learn more'}</Text>
+              <Text className="text-[14px] text-text-secondary font-pp-sans-medium">Scroll to learn more</Text>
               <AppIcon name="arrow-down" size={18} color={colors.textSecondary} />
             </Pressable>
           </View>
