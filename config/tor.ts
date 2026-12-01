@@ -131,8 +131,9 @@ export const TOR_PROVIDERS: readonly TorProvider[] = ([
   {
     id: 'nym',
     label: 'Nym',
-    // As the specifier named it on 2026-10-15.
-    workerHash: '0xf13a448a8721b9d0b20da3d5b80ffe00bf4c5bb3aae812a38d3d1e3bc81fceb8',
+    // @nymproject/anon-rpc-worker 0.1.3, as the specifier named it on 2026-12-01
+    // (verified that day: nymtech/anon-rpc-worker at 20a1bad builds this hash).
+    workerHash: '0xa1a1eb87e3afdc86f98224b89b9a3854a25d1f6e39bf662132bf9db62bedc3d7',
     needsGateway: false,
     webOnly: true,
     hint: 'The Nym mixnet. Calls leave from a Nym exit, so the endpoint never sees your address. About 18 MB to download.',
@@ -141,8 +142,9 @@ export const TOR_PROVIDERS: readonly TorProvider[] = ([
   {
     id: 'nox',
     label: 'Nox (demo)',
-    // @hisoka-io/anon-rpc-worker 0.4.1, as the specifier named it on 2026-10-26.
-    workerHash: '0xd9fa04b080a33062680a27cad828196bfb04615a0ebc76bcbffedb6dcbe838d4',
+    // @hisoka-io/anon-rpc-worker 0.5.0, as the specifier named it on 2026-12-01
+    // (verified that day: hisoka-io/nox-sdk at 85f609d builds this hash).
+    workerHash: '0x86e3a3c944cf3a27a8cfe97cd9845ff41bb4e54c78f4511ec0812a3435941cf1',
     needsGateway: false,
     webOnly: true,
     hint: 'A Sphinx mixnet. This is a demo network: it may be slow or go away.',
