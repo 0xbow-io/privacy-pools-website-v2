@@ -1,10 +1,12 @@
 import { isTestnetChain } from '@/config/chains';
+import { formatCompactTokenAmount } from '@/services/explore-pools';
 import { formatUsd } from '@/services/format-fiat';
 import { Skeleton } from '@/components/ui/skeleton';
-import { memo, useEffect, useId, useMemo, useRef, useState } from 'react';
-import { Platform, View, Text } from 'react-native';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { View, Text } from 'react-native';
+import { ChartDrawing } from '@/components/ui/chart-drawing';
 import { ChartCaption, StatisticsAttribution } from '@/components/ui/attribution-link';
-import Svg, { Path, Line, Defs, LinearGradient, Stop, Circle } from 'react-native-svg';
+import Svg, { Line, Circle } from 'react-native-svg';
 import { Card, CardTitle } from '@/components/ui/card';
 import { ActionTabButton, SegmentedTabGroup } from '@/components/ui/action-controls';
 import { SupportingText } from '@/components/ui/typography';
@@ -41,27 +43,6 @@ function chartGeometry(points: TvlPoint[], width: number, observedStart?: number
   const area = points.length > 1 ? `${outline} L${x(last!.time)},${BOTTOM} L${x(first!.time)},${BOTTOM} Z` : '';
   return { plotWidth, first, last, ticks, x, y, line, area, bridges };
 }
-
-/** Static SVG never rerenders during pointer inspection. */
-const ChartDrawing = memo(function ChartDrawing({ geometry: g, color, grid, gradient }: {
-  geometry: ReturnType<typeof chartGeometry>; color: string; grid: string; gradient: string;
-}) {
-  // Browsers rasterize subpixel SVG paths more strongly than individual lines.
-  const gridOpacity = Platform.OS === 'web' ? 0.16 : 0.24;
-  const horizontalGrid = Array.from({ length: Math.floor((BOTTOM - TOP) / 24) + 1 },
-    (_, index) => `M0 ${TOP + index * 24}H${g.plotWidth}`).join(' ');
-  const verticalGrid = Array.from({ length: Math.floor(g.plotWidth / 24) + 1 },
-    (_, index) => `M${index * 24} ${TOP}V${BOTTOM}`).join(' ');
-  // nw-keep(svg-or-canvas): measured chart geometry and theme colors are SVG inputs.
-  return <Svg width="100%" height={HEIGHT} pointerEvents="none">
-    <Defs><LinearGradient id={gradient} x1="0" y1="0" x2="0" y2="1"><Stop offset="0" stopColor={color} stopOpacity={0.22} /><Stop offset="1" stopColor={color} stopOpacity={0.01} /></LinearGradient></Defs>
-    <Path d={horizontalGrid} fill="none" stroke={grid} strokeWidth={0.35} strokeOpacity={gridOpacity} />
-    <Path d={verticalGrid} fill="none" stroke={grid} strokeWidth={0.35} strokeOpacity={gridOpacity} />
-    {g.area && <Path d={g.area} fill={`url(#${gradient})`} />}
-    {g.bridges && <Path d={g.bridges} fill="none" stroke={color} strokeWidth={2} strokeDasharray="4 3" />}
-    {g.line && <Path d={g.line} fill="none" stroke={color} strokeWidth={2.5} strokeLinejoin="round" />}
-  </Svg>;
-});
 
 /** The chart reads held public data; pointer movement only changes the inspected point. */
 export function TvlHistoryChart({ history, pending, symbol = '', supported = true, title = 'Pool TVL over time', currency, observedSince, testnet = false, testID = 'pool-tvl-chart' }: {
@@ -106,23 +87,34 @@ export function TvlHistoryChart({ history, pending, symbol = '', supported = tru
       setInspection(previous => previous?.points === points && previous.index === index ? previous : { points, index });
     });
   };
+  const compactHeader = width > 0 && width < 500;
+  const token = displayTokenSymbol(symbol);
+  const fullValue = selected && (currency === 'USD' ? formatUsd(selected.value) : `${quantityFormat.format(selected.value)} ${token}`);
+  const valueLabel = compactHeader && currency !== 'USD' && selected && selected.value >= 1000
+    ? formatCompactTokenAmount(selected.value, token) : fullValue;
+  const longCompactValue = compactHeader && (valueLabel?.length ?? 0) > 8;
+  const valueSize = longCompactValue && width < 280 ? 'text-[16px]' : longCompactValue && width < 310 ? 'text-[20px]' : 'text-[26px]';
+  const showRanges = loadingPlot || (supported && !history?.error && Boolean(history?.points.length));
+  const titleAboveValue = compactHeader && showRanges && (loadingPlot || available);
+  const compactEmpty = compactHeader && !showRanges;
   return <Card testID={testID} className="gap-[12px]">
-    <View className="flex-row flex-wrap items-start justify-between gap-x-[16px] gap-y-[12px]">
-    <View className="grow shrink basis-[160px] min-w-[160px] max-w-full gap-[8px]">
-      <CardTitle>{title}</CardTitle>
-      <View className={supported ? "min-h-[32px] justify-center" : undefined}>{!loadingPlot && available && selected ? <Text testID="pool-tvl-value" className="font-pp-sans-medium text-[26px] leading-[32px] text-text">{currency === 'USD' ? formatUsd(selected.value) : `${quantityFormat.format(selected.value)} ${displayTokenSymbol(symbol)}`}</Text>
-        : loadingPlot ? <Skeleton testID="tvl-value-loading" width={160} height={32} accessibilityLabel={`Loading ${title} value`} /> : supported ? null : <SupportingText>{history?.error || 'History is not available yet.'}</SupportingText>}</View>
+    {titleAboveValue && <CardTitle>{title}</CardTitle>}
+    <View className={compactHeader ? 'flex-row items-center justify-between gap-[4px]' : 'flex-row flex-wrap items-start justify-between gap-x-[16px] gap-y-[12px]'}>
+    <View className={compactHeader ? 'min-w-0 flex-1' : 'grow shrink basis-[160px] min-w-[160px] max-w-full gap-[8px]'}>
+      {!titleAboveValue && <CardTitle>{title}</CardTitle>}
+      {(loadingPlot || available || !supported) && <View className={supported ? "min-h-[32px] justify-center" : undefined}>{!loadingPlot && available && selected ? <Text testID="pool-tvl-value" accessibilityLabel={fullValue} className={`font-pp-sans-medium leading-[32px] text-text ${valueSize}`}>{valueLabel}</Text>
+        : loadingPlot ? <Skeleton testID="tvl-value-loading" width={160} height={32} accessibilityLabel={`Loading ${title} value`} /> : supported ? null : <SupportingText>{history?.error || 'History is not available yet.'}</SupportingText>}</View>}
     </View>
-    <SegmentedTabGroup accessibilityLabel={`${title} time range`} className="ml-auto gap-[4px]">
-      {RANGES.map((item, index) => <ActionTabButton key={item.label} selected={range === index} compact={false} narrow={false} roomy dense staticThumb onPress={() => { clearInspection(); setRange(index); }}>{item.label}</ActionTabButton>)}
-    </SegmentedTabGroup>
+    {showRanges && <SegmentedTabGroup accessibilityLabel={`${title} time range`} className="ml-auto gap-[4px]">
+      {RANGES.map((item, index) => <ActionTabButton key={item.label} selected={range === index} compact={compactHeader} narrow={compactHeader} roomy={!compactHeader} dense staticThumb onPress={() => { clearInspection(); setRange(index); }}>{item.label}</ActionTabButton>)}
+    </SegmentedTabGroup>}
     </View>
-    <View testID="pool-tvl-plot" className={supported ? "w-full min-h-[218px]" : "w-full"} ref={ref} onLayout={onLayout}
+    <View testID="pool-tvl-plot" className={supported && !compactEmpty ? "w-full min-h-[218px]" : "w-full"} ref={ref} onLayout={onLayout}
       onPointerMove={event => inspect(event.nativeEvent.offsetX)} onPointerLeave={clearInspection}
       onTouchStart={event => inspect(event.nativeEvent.locationX)} onTouchMove={event => inspect(event.nativeEvent.locationX)} onTouchEnd={clearInspection}
       accessibilityLabel={loadingPlot ? `Loading ${title}` : !drawValues ? undefined : observedSince !== undefined ? 'Portfolio value in USD observed on this device' : available && first && last ? `On-chain TVL in ${currency ?? displayTokenSymbol(symbol)}, from ${quantityFormat.format(first.value)} to ${quantityFormat.format(last.value)}. Includes pending deposits.` : 'Pool history unavailable'}>
-      {loadingPlot ? <Skeleton testID="tvl-plot-loading" width="100%" height={HEIGHT + 18} accessibilityLabel={`Loading ${title}`} /> : drawValues ? <ChartDrawing geometry={geometry} color={seriesColor} grid={colors.textSecondary} gradient={gradient} />
-        : supported ? <View className="min-h-[218px] items-center justify-center"><SupportingText>{available ? 'More history is needed to draw this range.' : history?.error || 'History is not available yet.'}</SupportingText></View> : null}
+      {loadingPlot ? <Skeleton testID="tvl-plot-loading" width="100%" height={HEIGHT + 18} accessibilityLabel={`Loading ${title}`} /> : drawValues ? <ChartDrawing {...geometry} height={HEIGHT} top={TOP} bottom={BOTTOM} color={seriesColor} grid={colors.textSecondary} gradient={gradient} />
+        : supported ? <View className={compactEmpty ? "py-[12px] items-center" : "min-h-[218px] items-center justify-center"}><SupportingText>{available ? 'More history is needed to draw this range.' : history?.error || 'History is not available yet.'}</SupportingText></View> : null}
       {/* nw-keep(svg-or-canvas): only the inspection marker changes with the pointer. */}
       {drawValues && selected && <View pointerEvents="none" className="absolute inset-0"><Svg width="100%" height={HEIGHT}>
         <Line x1={x(selected.time)} x2={x(selected.time)} y1={TOP} y2={BOTTOM} stroke={seriesColor} strokeOpacity={selectedIndex === null ? 0 : 0.3} />
@@ -138,7 +130,7 @@ export function TvlHistoryChart({ history, pending, symbol = '', supported = tru
       </View>}
     </View>
 
-    {supported && !loadingPlot && !drawValues && <View aria-hidden className="min-h-[20px]" />}
+    {supported && !compactEmpty && !loadingPlot && !drawValues && <View aria-hidden className="min-h-[20px]" />}
     {observedSince !== undefined && loadingPlot && <View className="min-h-[20px] justify-center">
       <Skeleton width={220} height={12} accessibilityLabel="Loading portfolio observation date" />
     </View>}
