@@ -2362,7 +2362,7 @@ export function Transactions({
                   {rowContent}
                 </Pressable>
               ) : (
-                <View className="flex-row items-center gap-[8px] overflow-visible py-[12px]">
+                <View testID="transaction-row" className="flex-row items-center gap-[8px] overflow-visible py-[12px]">
                   {rowContent}
                 </View>
               )}
