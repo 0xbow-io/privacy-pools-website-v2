@@ -49,7 +49,7 @@ import type {
   PublicKey,
   HTTPRequestOptions,
 } from '@privacy-pools-v2/sdk';
-import { createPublicClient, isAddress, keccak256, toBytes, toHex, bytesToHex } from 'viem';
+import { createPublicClient, fallback, isAddress, keccak256, toBytes, toHex, bytesToHex } from 'viem';
 import { VIEM_CHAIN_BY_ID } from '@/config/wagmi-chain-map';
 import { policedHttp } from '@/services/egress-transport';
 import { x25519 } from '@noble/curves/ed25519.js';
@@ -1320,7 +1320,11 @@ export function createRPCInteractor(chainId: number, deploymentBlock = 0): IRPCI
   // able to talk to an RPC provider unchecked.
   const publicClient = createPublicClient({
     chain: VIEM_CHAIN_BY_ID[chainId],
-    transport: policedHttp(chain.rpcUrl),
+    // A throttled head or log read must be able to use the same configured
+    // standbys as other public reads. A user-supplied RPC has a single URL.
+    transport: chain.rpcUrls.length > 1
+      ? fallback(chain.rpcUrls.map(url => policedHttp(url, { retryCount: 0 })), { retryCount: 0 })
+      : policedHttp(chain.rpcUrl),
     // viem caches getBlockNumber per client for cacheTime (default: its
     // polling interval, 4s). One block time is the longest a head can be
     // reused without missing a block; watchers (receipt waits) bypass it.
