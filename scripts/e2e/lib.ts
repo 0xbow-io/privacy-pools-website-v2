@@ -9,6 +9,7 @@
 // viem. That makes a run frictionless: no wallet popups to drive, nothing to
 // click except the app's own UI.
 import { type Browser, type Page } from 'playwright';
+import { relayerRateLimitedMessage } from '../../services/transfer-outcome';
 import { launchChrome } from '../lib/chrome.mjs';
 import type { CapturedRequest } from './network-privacy';
 import { startNetworkCapture } from './network-capture';
@@ -825,11 +826,12 @@ export async function ensurePaymentFunding(page: Page, logs: string[], address: 
 
 /** Follow the payment's terminal UI; never retry an unknown broadcast outcome. */
 export async function payPrivateRequest(page: Page, logs: string[]) {
+  const refusal = page.getByRole('alert').getByText(relayerRateLimitedMessage('payment'), { exact: true }).first();
   for (let attempt = 0; attempt < 3; attempt++) {
     const from = logs.length;
     if (!(await clickButton(page, 'Pay via Private Transfer'))) throw new Error('Private payment is not actionable');
     const deadline = Date.now() + 420_000;
-    let stale = false;
+    let retry: 'stale' | 'throttled' | undefined;
     while (Date.now() < deadline) {
       await unlockIfPrompted(page);
       const text = await bodyText(page);
@@ -838,11 +840,16 @@ export async function payPrivateRequest(page: Page, logs: string[]) {
       if (/outcome unknown|transaction reverted|Payment cannot be funded|Insufficient value for transact|Relayer quote failed to fetch/i.test(text + current)) {
         throw new Error('Private payment failed; inspect the payment log and screenshot');
       }
-      if (/ASP leaves root mismatch|ASP unavailable/i.test(text + current)) { stale = true; break; }
+      if (await refusal.isVisible()) { retry = 'throttled'; break; }
+      if (/ASP leaves root mismatch|ASP unavailable/i.test(text + current)) { retry = 'stale'; break; }
       await sleep(2000);
     }
-    if (!stale) throw new Error('Private payment did not reach a terminal state within 7 minutes');
-    if (attempt < 2) await sleep(45_000);
+    if (!retry) throw new Error('Private payment did not reach a terminal state within 7 minutes');
+    if (retry === 'throttled') {
+      if (attempt === 2) throw new Error('The relayer continued to refuse private payment after three attempts');
+      await sleep(60_000);
+      if (!(await refusal.isVisible())) throw new Error('Private payment refusal changed during cooldown');
+    } else if (attempt < 2) await sleep(45_000);
   }
   throw new Error('ASP snapshot remained stale across three payment attempts');
 }
