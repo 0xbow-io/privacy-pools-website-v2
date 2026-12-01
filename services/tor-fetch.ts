@@ -318,8 +318,7 @@ export function torFetchIfActive(): TorFetch | null {
  * closes its worker, where it has one of its own, once the requests already
  * on their way are answered and read: a relay the relayer may have taken
  * still gets its answer when the flow closes first. Those get
- * TOR_RPC_TIMEOUT_MS from the end, body included, since the harness stops
- * timing a call once its headers arrive. The next operation starts on a fresh
+ * TOR_RPC_TIMEOUT_MS from the end, body included. The next operation starts on a fresh
  * route either way, under a new worker or a new isolation key.
  */
 export function beginTorOperationScope(): () => void {
@@ -594,18 +593,21 @@ export function rpcTimeoutMs(configured: number | undefined): number | undefined
 
 /**
  * Clients for one sender: the harness's ReplacingWorker starts the first on
- * the first call and a new one, which picks a new route, once the one in use
- * stops carrying calls. A Nym client keeps the route it picks at boot, and 7
- * of 79 boots (2026-10-19) drew one that failed every call: an exit that
- * accepted the connection and then carried nothing, or a route on which every
- * TLS handshake to the endpoint broke off. A worker that has failed stays
- * failed too (anon-rpc §5, §7).
+ * the first call and a new one once the one in use has failed, since a worker
+ * that has failed stays failed (anon-rpc §5, §7). A client that takes keys
+ * (tor-js, Arti) builds its own routes again, and an exit failure moves its key
+ * (keyedFetch). A client that doesn't take keys (Nym, Nox) is also replaced,
+ * for a new route, once the one in use stops carrying calls. A Nym client
+ * keeps the route it picks at boot, and 7 of 79 boots (2026-10-19) drew one
+ * that failed every call: an exit that accepted the connection and then
+ * carried nothing, or a route on which every TLS handshake to the endpoint
+ * broke off.
  *
- * A call that fails counts against the route, and so does one still waiting
- * TOR_ROUTE_DEADLINE_MS after its client is ready, since a route that hangs is
- * as dead as one that fails. One its caller aborts counts for nothing, which
- * is why that deadline falls inside the app's own timeout (rpcTimeoutMs). An
- * answer of any status shows the route works. A client that fails to start
+ * For those, a call that fails counts against the route, and so does one still
+ * waiting TOR_ROUTE_DEADLINE_MS after its client is ready, since a route that
+ * hangs is as dead as one that fails. One its caller aborts counts for nothing,
+ * which is why that deadline falls inside the app's own timeout (rpcTimeoutMs).
+ * An answer of any status shows the route works. A client that fails to start
  * is dropped, so the next call tries again rather than the failure staying
  * pinned for the rest of the session: a gateway down at page load may be up.
  * A specifier that pins a bundle this build refuses is the exception: no
@@ -654,7 +656,10 @@ async function replacingClient(
     },
     ...timeouts,
   });
-  return { fetch: keyedFetch(module, replacing, draftKey()), close: () => replacing.close() };
+  // The harness counts a keyed call toward no route, so a worker that doesn't
+  // take keys carries none.
+  const send = web.knownWorker(target.provider.id).isolatesByKey ? keyedFetch(module, replacing, draftKey()) : replacing.fetch;
+  return { fetch: send, close: () => replacing.close() };
 }
 
 /**

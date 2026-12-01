@@ -268,7 +268,7 @@ function scriptedWorkers(outcomes: (string | number | Promise<Response>)[]) {
       return new Response('{}', { status: typeof next === 'number' ? next : 200 });
     };
   } }));
-  return { send: loaded.tor.createTorFetch(GATEWAY, 'tor-js'), workers, tor: loaded.tor };
+  return { send: loaded.tor.createTorFetch(GATEWAY, 'nym'), workers, tor: loaded.tor };
 }
 
 test('a client that fails before it has ever answered is replaced by the next call', async () => {
@@ -1241,6 +1241,21 @@ describe('isolation groups over the worker pool', () => {
     failures = 2;
     expect(await loaded.tor.probeTorGateway(GATEWAY, 5_000, 'tor-js')).toEqual({ ok: true });
     expect(keys).toEqual(['draft:1', 'draft:1', 'draft:2', 'draft:2~1', 'draft:2~2']);
+  });
+
+  test('a draft and a Test of a worker that takes no keys carry none, so the harness counts their calls toward its route', async () => {
+    const keys: (string | undefined)[] = [];
+    const loaded = transport(false, () => ({ AnonRpcWorker: class {
+      ready = Promise.resolve();
+      close() {}
+      fetch = async (_url: string, init?: AnonInit) => { keys.push(init?.anonOptions?.isolationKey); return Response.json({ jsonrpc: '2.0', id: 1, result: '0x1' }); };
+    } }));
+    const draft = loaded.tor.createTorFetch('', 'nym');
+    await draft('https://rpc.example/a');
+    draft.close();
+    expect(await loaded.tor.probeTorGateway('', 5_000, 'nox')).toEqual({ ok: true });
+    expect(keys.length).toBeGreaterThan(1);
+    expect(keys.every((key) => key === undefined)).toBe(true);
   });
 
   test('a Test or draft of the target in force rides the page\'s client, and closing it leaves that client to the page', async () => {
