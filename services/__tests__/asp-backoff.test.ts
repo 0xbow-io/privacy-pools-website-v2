@@ -363,6 +363,26 @@ describe('production ASP pacing and fixed-grid recovery', () => {
     expect(released).toEqual(['first', 'snapshot', 'a', 'yield1', 'b', 'yield2', 'c']);
   });
 
+  test('the activity feed\'s later pages are not queued behind a page-load burst', async () => {
+    const clock = fakeClock();
+    const b = createAspBackoff(clock);
+    const pacer = createAspPacer(clock);
+    const transport = createEgressFetch(b, pacer);
+    const original = globalThis.fetch;
+    const sent: string[] = [];
+    globalThis.fetch = (async (url) => { sent.push(new URL(String(url)).pathname); return Response.json({}); }) as typeof fetch;
+    try {
+      const burst = Array.from({ length: 40 }, () => transport.policedFetch('asp', ASP, `${ASP}/labels/rejected?chainId=1`));
+      const pages = [2, 3].map(page => transport.policedFetch('asp', ASP, `${ASP}/global/public/events?page=${page}&perPage=1000&includeRagequit=true&chainId=1`));
+      await clock.advance(42 * ASP_PACE_MS);
+      await Promise.all([...burst, ...pages]);
+      expect(sent.indexOf('/global/public/events')).toBe(1);
+      expect(sent.lastIndexOf('/global/public/events')).toBe(3);
+    } finally {
+      transport.stopAspRequests(); b.reset(); globalThis.fetch = original;
+    }
+  });
+
   test('63 concurrent releases are FIFO; late timers cannot create a burst', async () => {
     const clock = fakeClock();
     const pacer = createAspPacer(clock);
