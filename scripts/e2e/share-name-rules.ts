@@ -26,7 +26,7 @@ export function findShareNames(text: string): ShareNameHit[] {
   const PLURAL = /\bshares\b/gi;
   const SINGULAR = /\bshare\b/gi;
   // A noun phrase: "1 share", "a share", "the share", "pool share", "per share", "your share".
-  const NOUN_BEFORE = /(\d|\b(a|an|the|one|each|per|every|pool|vault|yield|your|this|that|its|their|of|in|as))\s+$/i;
+  const NOUN_BEFORE = /((?<![\w.…])\d+(?:[,.]\d+)*|\b(a|an|the|one|each|per|every|pool|vault|yield|your|this|that|its|their|of|in|as))\s+$/i;
   // A unit after it: "share count", "share amount", "share balance", "share rate".
   const NOUN_AFTER = /^\s+(counts?|amounts?|balances?|rates?|prices?|tokens?|values?|units?|figures?|symbols?|names?|class|of\b)/i;
   // DEV-621: a raw count under a coin label. The old fallback printed the count
