@@ -303,7 +303,9 @@ export function PortfolioProvider({ children, locked }: { children: ReactNode; l
   const zeroYield = yieldEarnedUsd.state === 'ok' && yieldEarnedUsd.usd === 0;
   const yieldEarnedTile = locked ? null : (cold && yieldEarnedUsd.state !== 'ok') || (zeroYield && awaitingZero) || (pricesLoading && (yieldEarnedUsd.state !== 'ok' || yieldEarnedUsd.partial)) || (!hasPositions && isLoading)
     ? FIGURE_LOADING
-    : zeroYield && incompleteHoldings ? null : yieldEarnedTileDisplay(yieldEarnedUsd, formatUsd);
+    : sessionAddress && keysReady && !sessionError && !incompleteHoldings && !hasPositions && !poolsData.hasStoredPortfolioNotes
+      ? { text: formatUsd(0), loading: false }
+      : zeroYield && incompleteHoldings ? null : yieldEarnedTileDisplay(yieldEarnedUsd, formatUsd);
   const pendingDisplay = pendingValueDisplay({
     pageLoading: cold || (pricesLoading && pendingValueUnavailable) || (pendingValue === 0 && awaitingZero),
     accountSyncing: awaitingZero,

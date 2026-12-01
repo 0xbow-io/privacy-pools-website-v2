@@ -3677,6 +3677,9 @@ export function SdkProvider({ children }: { children: React.ReactNode }) {
       })();
     };
     const unsubscribes = chains.map((cid) => publicFeeds.subscribe(feedEventSnapshot(cid), () => onFeed(cid)));
+    // subscribe only reports future changes. A snapshot can already be held when
+    // this session installs its listener, including after a deferred first sweep.
+    for (const cid of chains) onFeed(cid);
     return () => { active = false; for (const u of unsubscribes) u(); };
   }, [poolSession, noteManager, effectiveAddress, chainId, syncFromSnapshot, discoverSiblingChain, refreshNotes, siblingWorld, siblingWorldUnchanged]);
 

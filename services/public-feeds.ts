@@ -447,8 +447,11 @@ export function startPublicFeeds(): void {
       // of those clocks were the user's: a spend being prepared, a deposit
       // confirming, a claim being pasted. Readers only ever read the copy.
       publicFeeds.register<string>({
+        // Retry a missing first snapshot on the public grid, including for signed-out
+        // visitors. A timed-out bootstrap otherwise stalls discovery for two minutes.
         key: feedEventSnapshot(chainId),
         intervalMs: EVENT_SNAPSHOT_INTERVAL_MS,
+        retryMs: 30_000,
         fetch: async () => (await refreshPoolEventSnapshot(chainId)).snapshotBlockNumber,
       });
     }
