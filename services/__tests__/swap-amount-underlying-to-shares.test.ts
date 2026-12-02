@@ -160,7 +160,7 @@ describe('Swap modal wiring (source guard)', () => {
 
   test('typing goes through toShares and the field shows the coin', () => {
     expect(slice('const editAmount = useCallback(', 300)).toContain('setAmount(sanitizeAmountInput(toShares(stripAmountSeparators(v)), fromToken.decimals))');
-    const input = slice('value={amountField.value}', 500);
+    const input = slice('value={typedAmountDisplay(amountField.value)}', 500);
     expect(input).toContain('onChangeText={editAmount}');
     expect(input).toContain('{...preparedAmountData(amount)}');
     expect(modal).not.toContain('value={amount}\n');

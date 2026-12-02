@@ -133,7 +133,11 @@ function groupWhole(digits: string): string {
 export function readTypedAmount(text: string): string {
   const { separators } = currentNumberFormat();
   if (separators.decimal === '.') return text.replace(/,/g, '');
-  const t = text.replace(/[\s  '’]/g, '');
+  let t = text.replace(/[\s  '’]/g, '');
+  // A mark typed last, after the other kind ("4526.5," while editing), is a
+  // keystroke in progress, not a decimal: drop it rather than reread the figure.
+  const last = t.at(-1);
+  if ((last === ',' && t.slice(0, -1).includes('.')) || (last === '.' && t.slice(0, -1).includes(','))) t = t.slice(0, -1);
   const commas = (t.match(/,/g) ?? []).length;
   const dots = (t.match(/\./g) ?? []).length;
   if (commas > 0 && dots > 0) {
@@ -141,8 +145,13 @@ export function readTypedAmount(text: string): string {
     const group = decimal === ',' ? '.' : ',';
     return t.split(group).join('').replace(decimal, '.');
   }
-  if (commas === 1) return t.replace(',', '.');
-  if (commas > 1) return t.replace(/,/g, '');
-  if (dots > 1) return t.replace(/\./g, '');
-  return t;
+  const mark = commas > 0 ? ',' : dots > 0 ? '.' : null;
+  if (!mark) return t;
+  // Several of one mark are thousands only when they really group in threes
+  // ("1.000.000"); otherwise the first is the decimal and later ones are stray
+  // keystrokes ("4526,5," stays 4526.5, never 45265).
+  const groups = mark === ',' ? /^\d{1,3}(?:,\d{3})+$/ : /^\d{1,3}(?:\.\d{3})+$/;
+  if (commas + dots > 1 && groups.test(t)) return t.split(mark).join('');
+  const at = t.indexOf(mark);
+  return `${t.slice(0, at)}.${t.slice(at + 1).split(mark).join('')}`;
 }

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 
 import { displayNumberLocale, localizeFigures, readTypedAmount, setDisplayNumberLocaleForTests } from '@/services/number-locale';
-import { amountInputDisplay } from '@/services/token-format';
+import { amountInputDisplay, typedAmountDisplay } from '@/services/token-format';
 
 afterEach(() => setDisplayNumberLocaleForTests(undefined));
 
@@ -124,8 +124,28 @@ describe('amountInputDisplay', () => {
     setDisplayNumberLocaleForTests('de-DE');
     expect(amountInputDisplay('4526.5', false)).toBe('4.526,5');
     expect(amountInputDisplay('4526.', false)).toBe('4.526,');
-    expect(amountInputDisplay('4526.5', true)).toBe('4526.5');
+    expect(amountInputDisplay('4526.5', true)).toBe('4526,5');
     setDisplayNumberLocaleForTests('en-US');
     expect(amountInputDisplay('4526.', false)).toBe('4,526.');
+  });
+});
+
+describe('editing an amount never mixes the two marks (Zeeshan on #152)', () => {
+  test('de-DE: the focused field shows a decimal comma, and a stray mark is not a new decimal', () => {
+    setDisplayNumberLocaleForTests('de-DE');
+    expect(typedAmountDisplay('4526.5')).toBe('4526,5');
+    expect(amountInputDisplay('4526.5', true)).toBe('4526,5');
+    // a second comma typed after "4526,5" is a stray keystroke: never 45265
+    expect(readTypedAmount('4526,5,')).toBe('4526.5');
+    // the old canonical field text plus a comma: drop the trailing comma
+    expect(readTypedAmount('4526.5,')).toBe('4526.5');
+    expect(readTypedAmount('1,2,3')).toBe('1.23');
+    expect(readTypedAmount('1,250,000')).toBe('1250000');
+  });
+
+  test('en-US: the focused field is unchanged', () => {
+    setDisplayNumberLocaleForTests('en-US');
+    expect(typedAmountDisplay('4526.5')).toBe('4526.5');
+    expect(amountInputDisplay('4526.5', true)).toBe('4526.5');
   });
 });

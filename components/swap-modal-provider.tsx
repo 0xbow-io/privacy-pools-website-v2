@@ -9,7 +9,7 @@ import { AmountMetadata, AmountPanel, AmountPanelLabel, AmountPanelHeader, Actio
 import { AssetSelector } from '@/components/ui/asset-selector';
 import { AppIcon } from '@/components/ui/app-icon';
 import { lifiFeeText } from '@/services/lifi-fee-display';
-import { displayFractionDigits, costView, stripAmountSeparators } from '@/services/token-format';
+import { displayFractionDigits, costView, stripAmountSeparators, typedAmountDisplay } from '@/services/token-format';
 import { formatUnits } from 'viem';
 import { ownRegistrationRefusal } from '@/services/keystore-identity-status';
 // RULE (Pat 2026-10-21): underlying is DISPLAY ONLY. All maths, MAX,
@@ -2941,7 +2941,7 @@ export function SwapModalProvider({ children }: { children: React.ReactNode }) {
                         // nw-keep(platform-css): web-only outlineStyle:'none' removes the focus ring — no className path; empty on native
 
                         // The coin figure: shares read back at the rate, the draft while it waits.
-                        value={amountField.value}
+                        value={typedAmountDisplay(amountField.value)}
                         onChangeText={editAmount}
                         testID="swap-amount-input"
                         // The exact amount the swap prepares (shares for a share),

@@ -217,16 +217,29 @@ export function compactAmountLabel(text: string): string {
 /**
  * The amount input's text while the field is NOT being typed in: grouped when it
  * is a plain decimal ("4526.5" to "4,526.5", "4526." to "4,526."), as is
- * otherwise. While focused the field keeps the raw text, so the caret and the
- * keystrokes are never fought by the separators.
+ * otherwise. While focused the field has no separators, so the caret and the
+ * keystrokes are never fought by them (typedAmountDisplay).
  */
 export function amountInputDisplay(raw: string, focused: boolean): string {
-  if (focused || !/^\d+\.?\d*$/.test(raw)) return raw;
+  if (focused) return typedAmountDisplay(raw);
+  if (!/^\d+\.?\d*$/.test(raw)) return raw;
   // Shown in the reader's format ("4.526,5" in de-DE). A trailing "4526." keeps
   // its mark, which localizeFigures would not see as part of the figure.
   const trailing = raw.endsWith('.');
   const shown = localizeFigures(groupThousands(trailing ? raw.slice(0, -1) : raw));
   return trailing ? `${shown}${displayDecimalMark()}` : shown;
+}
+
+/**
+ * A field's amount while it is being typed in: no thousands separators, the
+ * reader's decimal mark ("4526,5" in de-DE). A field that showed the canonical
+ * "4526.5" to a reader who types commas would end up holding both marks
+ * (Zeeshan on #152). Pass it to every amount field's `value`; what the field
+ * hands back goes through stripAmountSeparators.
+ */
+export function typedAmountDisplay(raw: string): string {
+  if (!/^\d*\.?\d*$/.test(raw)) return raw;
+  return raw.replace('.', displayDecimalMark());
 }
 
 /**
