@@ -1,12 +1,13 @@
 import { COMPACT_PHONE_MAX_WIDTH } from '@/services/header-nav';
-import { PAGE_CONTENT_MAX_WIDTH } from '@/services/page-layout';
 import { PENDING_BALANCE_HINT } from '@/services/funds-state';
-import { useMeasuredWidth } from '@/hooks/use-measured-width';
 import { useWindowDimensions, View, Text } from 'react-native';
-import { FinancialMetric, MetricStack } from '@/components/ui/asset-ledger';
-import { CARD_CONTENT_INSET, Card, CardTitle } from '@/components/ui/card';
+import { useRouter } from 'expo-router';
+import { Card } from '@/components/ui/card';
+import { Skeleton } from '@/components/ui/skeleton';
+import { InfoHint } from '@/components/ui/info-hint';
+import { FigureText } from '@/components/ui/share-figure';
 import { AssetBreakdown, type AllocationAsset } from '@/components/ui/asset-breakdown';
-
+import { ArrowAction, CardHeading, PrimaryAction, useStartShielding } from '@/components/pools/my-pools-onboarding';
 
 type PortfolioStatsProps = {
   signInAction?: React.ReactNode;
@@ -31,6 +32,24 @@ type PortfolioStatsProps = {
   assets?: AllocationAsset[];
 };
 
+/** One summary tile: a label row, then its figure. */
+function StatCard({ testID, label, hint, children, className = '' }: { testID?: string; label: React.ReactNode; hint?: string; children: React.ReactNode; className?: string }) {
+  return <Card testID={testID} noPadding className={`gap-[10px] px-[20px] py-[18px] ${className}`}>
+    <View className="flex-row items-center justify-between gap-[8px]">
+      {typeof label === 'string' ? <Text className="font-pp-sans-medium text-[14px] leading-[20px] text-text-secondary">{label}</Text> : label}
+      {hint ? <InfoHint hint={hint} accessibilityLabel="About pending" /> : null}
+    </View>
+    {children}
+  </Card>;
+}
+
+function Figure({ name, value, loading, empty, tone = 'text-text', testID, size = 'text-[28px] leading-[34px]' }: { name: string; value: string | null; loading: boolean; empty: string; tone?: string; testID?: string; size?: string }) {
+  if (loading) return <Skeleton width={120} height={28} accessibilityLabel={`${name} loading`} />;
+  return <Text testID={testID} numberOfLines={1} className={`font-pp-sans-semi-bold ${size} tracking-[-0.5px] ${value ? tone : 'text-text-muted'}`}>
+    <FigureText text={value ?? empty} />
+  </Text>;
+}
+
 export function PortfolioStats({
   signInAction, breakdownLoading = false, locked = false, lastSynced = false,
   netValue = null,
@@ -44,27 +63,36 @@ export function PortfolioStats({
   assets = [],
 }: PortfolioStatsProps) {
   const viewport = useWindowDimensions();
-  const { width, ref, onLayout } = useMeasuredWidth(Math.min(viewport.width - 40, PAGE_CONTENT_MAX_WIDTH));
   const phone = viewport.width <= COMPACT_PHONE_MAX_WIDTH;
-  const balanceTrack = width < 310 ? 'min-w-0 flex-1' : 'min-w-0 flex-[1.45]';
-  const secondaryTrack = phone ? 'min-w-0 flex-1' : 'min-w-[100px] flex-1';
-  const showMetrics = !locked || Boolean(netValue || yieldEarnedUsd || pending || netValueLoading || pendingLoading || yieldEarnedLoading);
-  const showBreakdown = !locked || hasData || breakdownLoading;
-  return <Card testID="portfolio-summary" noPadding ref={ref} onLayout={onLayout}>
-    <View className={`${CARD_CONTENT_INSET} pt-[20px] ${!showMetrics && !showBreakdown ? 'pb-[20px]' : ''} flex-row items-center justify-between`}><View className="flex-row items-center gap-[8px]"><CardTitle>Portfolio</CardTitle>{lastSynced && <Text className="font-pp-sans text-[13px] text-text-secondary">Last synced</Text>}</View>{signInAction}</View>
-    {(showMetrics || showBreakdown) && <View className={`${CARD_CONTENT_INSET} ${phone ? 'flex-row flex-wrap items-start gap-x-[6px] gap-y-[12px] pb-[16px] pt-[10px] min-[375px]:gap-x-[12px]' : width >= 1040 ? 'flex-row items-start gap-[32px] pb-[24px] pt-[16px]' : 'flex-row flex-wrap items-start gap-[12px] pb-[16px] pt-[10px] min-[640px]:gap-[20px] min-[640px]:pb-[24px] min-[640px]:pt-[16px]'}`}>
-      {showMetrics && <>
-      <View className={phone ? balanceTrack : width >= 600 ? "min-w-[160px] flex-1" : "w-full"}><FinancialMetric compact={phone} emptyValue={locked ? '—' : undefined} compactStatus={phone} twoLineLabel={phone && width < 310} label="My private balance" value={netValue} loading={netValueLoading} /></View>
-      <View className={phone ? "min-w-0 flex-[2] flex-row gap-[6px] min-[375px]:gap-[12px]" : width >= 600 ? "flex-[2] flex-row flex-wrap gap-[24px]" : "w-full flex-row flex-wrap gap-[12px]"}>
-      <View className={secondaryTrack}><FinancialMetric compact={phone} emptyValue={locked ? '—' : undefined} compactStatus={phone} twoLineLabel={phone && width < 310} label="Yield earned" value={yieldEarnedUsd} loading={yieldEarnedLoading} testID="portfolio-stats-yield-earned" /></View>
-      <View className={secondaryTrack}><FinancialMetric compact={phone} emptyValue={locked ? '—' : undefined} compactStatus={phone} twoLineLabel={phone && width < 310} label="Pending" hint={PENDING_BALANCE_HINT} value={pending} loading={pendingLoading} testID="portfolio-stats-pending" /></View>
+  const router = useRouter();
+  const startShielding = useStartShielding();
+  const empty = locked ? '—' : 'Unavailable';
+  const earned = yieldEarnedUsd && !yieldEarnedUsd.startsWith('+') && !yieldEarnedUsd.startsWith('$0.00') ? `+${yieldEarnedUsd}` : yieldEarnedUsd;
+  const settled = !pendingLoading && pending === '$0.00';
+  const tile = phone ? 'w-full' : 'min-w-[180px] flex-1';
+  return <View testID="portfolio-summary" className="flex-row flex-wrap gap-[16px]">
+    <Card testID="portfolio-balance" noPadding className={`gap-[14px] px-[20px] py-[18px] ${phone ? 'w-full' : 'min-w-[300px] flex-[1.6]'}`}>
+      <View className="flex-row flex-wrap items-center justify-between gap-[8px]">
+        <CardHeading icon="shield-check" accent title="My private balance" subtitle={lastSynced ? 'Last synced' : undefined} />
+        {signInAction}
       </View>
-      </>}
-    {showBreakdown && <View className={width >= 1040 ? "w-[360px]" : "w-full"}>
-      <MetricStack label="Asset breakdown">
-      {hasData || breakdownLoading ? <AssetBreakdown assets={assets} loading={!hasData} /> : <View className="min-h-[52px] justify-center"><Text className="font-pp-sans text-[14px] leading-[20px] text-text-secondary">{assetsLabel}</Text></View>}
-      </MetricStack>
-    </View>}
-    </View>}
-  </Card>;
+      <Figure name="My private balance" testID="portfolio-net-value" value={netValue} loading={netValueLoading} empty={empty} size="text-[34px] leading-[42px]" />
+      {!locked && <View className="flex-row flex-wrap gap-[8px]">
+        <PrimaryAction icon="plus" label="Shield" testID="portfolio-shield" onPress={startShielding} />
+        <ArrowAction label="Withdraw" testID="portfolio-withdraw" onPress={() => router.push({ pathname: '/', params: { action: 'withdraw' } })} />
+      </View>}
+    </Card>
+    <StatCard testID="portfolio-stats-yield-earned" label="Yield earned" className={tile}>
+      <Figure name="Yield earned" value={earned} loading={yieldEarnedLoading} empty={empty} tone="text-accent" />
+      <Text className="font-pp-sans text-[13px] leading-[18px] text-text-secondary">From yield pools</Text>
+    </StatCard>
+    <StatCard testID="portfolio-stats-pending" label="Pending" hint={PENDING_BALANCE_HINT} className={tile}>
+      <Figure name="Pending" value={pending} loading={pendingLoading} empty={empty} />
+      <Text className="font-pp-sans text-[13px] leading-[18px] text-text-secondary">{settled ? 'All settled' : pending ? 'Waiting for approval' : ' '}</Text>
+    </StatCard>
+    <StatCard testID="portfolio-asset-breakdown" label="Asset breakdown" className={phone ? 'w-full' : 'min-w-[260px] flex-[1.3]'}>
+      {hasData || breakdownLoading ? <AssetBreakdown assets={assets} loading={!hasData} />
+        : <View className="min-h-[52px] justify-center"><Text className="font-pp-sans text-[14px] leading-[20px] text-text-secondary">{locked ? '—' : assetsLabel}</Text></View>}
+    </StatCard>
+  </View>;
 }

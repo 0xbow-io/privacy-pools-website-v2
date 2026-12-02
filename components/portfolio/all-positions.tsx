@@ -3,7 +3,7 @@ import { EMPTY_STATE_COPY } from '@/constants/empty-state-copy';
 import { PAGE_CONTENT_MAX_WIDTH } from '@/services/page-layout';
 import { ActionButton } from '@/components/ui/action-controls';
 import { PendingHoldings } from '@/components/ui/pending-holdings';
-import { ledgerValueType, AssetIdentity, AssetValue, CompactMetricGrid, MetricLabel, MetricStack } from '@/components/ui/asset-ledger';
+import { ledgerValueType, AssetIdentity, AssetValue, CompactMetricGrid, MetricStack } from '@/components/ui/asset-ledger';
 // RULE (Pat 2026-10-21): underlying is DISPLAY ONLY. All maths, MAX,
 // amounts, validation, quotes, relayer and on-chain values stay in shares
 // (exact strings/bigints). Never convert an amount to underlying and back,
@@ -25,13 +25,16 @@ import { PositionActions } from './position-actions';
 import { useChainRouter } from '@/hooks/use-chain-router';
 import { registerPoolHubHandoff, poolHubTabPath } from '@/services/pool-hub-handoff';
 import { getPoolPath } from '@/config/pool-paths';
+import { useState } from 'react';
 import { useWindowDimensions, View, Text, Pressable } from 'react-native';
 
 import { useRouter } from 'expo-router';
 import { useShareYield } from '@/hooks/use-share-yield';
+import { FigureText } from '@/components/ui/share-figure';
+import { CardHeading } from '@/components/pools/my-pools-onboarding';
 import { formatApyPercent } from '@/services/share-yield';
 
-import { CARD_CONTENT_INSET, Card, CardTitle, CardCount } from '@/components/ui/card';
+import { CARD_CONTENT_INSET, Card, CardCount } from '@/components/ui/card';
 import { COMPACT_PHONE_MAX_WIDTH } from '@/services/header-nav';
 import { BUTTON_HEIGHT } from '@/components/ui/action-card-styles';
 import { Skeleton, SkeletonGroup } from '@/components/ui/skeleton';
@@ -46,14 +49,37 @@ function PositionApy({ position }: { position: Position }) {
   });
   if (!live && loading && !position.aprText) return <Skeleton width={52} className="h-[22px] min-[640px]:h-[24px]" accessibilityLabel="APY loading" />;
   const text = live ? `${formatApyPercent(live.netApyPercent)}%` : position.aprText ?? null;
+  if (!text) return <Text className={`font-pp-sans-medium ${ledgerValueType} text-text-muted`} testID="position-apy">—</Text>;
   return (
-    <Text
-      className={`font-pp-sans-medium ${ledgerValueType} ${text ? 'text-text' : 'text-text-muted'}`}
-      testID="position-apy"
-    >
-      {text}
-    </Text>
+    <View className="rounded-control border border-accent bg-accent-soft px-[8px] py-[2px]">
+      <Text className="font-pp-sans-medium text-[13px] leading-[18px] text-accent" testID="position-apy">{text}</Text>
+    </View>
   );
+}
+
+/** Yield earned: the coin figure in the accent, its dollars under it. */
+function EarnedCell({ quantity, usd, align = 'right' }: { quantity: string; usd: string; align?: 'left' | 'right' }) {
+  const side = align === 'right' ? 'items-end' : 'items-start';
+  return <View className={`gap-[2px] ${side}`}>
+    <Text className="font-pp-sans-medium text-[14px] leading-[20px] text-accent"><FigureText loadingWidth={56} text={quantity} /></Text>
+    <Text className="font-pp-sans text-[12px] leading-[16px] text-text-secondary"><FigureText loadingWidth={40} text={usd} /></Text>
+  </View>;
+}
+
+/** A row's dollar value as a number, for the allocation split ("$6,573.63" to 6573.63). */
+function usdNumber(text: string): number {
+  const n = Number(text.replace(/[^0-9.]/g, ''));
+  return Number.isFinite(n) ? n : 0;
+}
+
+/** This row's share of the shown positions, as a small bar and a percent. */
+function AllocationCell({ share }: { share: number }) {
+  return <View className="flex-row items-center gap-[10px]">
+    <View className="h-[4px] w-[64px] overflow-hidden rounded-pill bg-background-secondary">
+      <View className="h-full rounded-pill bg-accent" style={/* nw-keep(measured-or-inset): bar width is the row's share. */ { width: `${Math.max(share * 100, share > 0 ? 3 : 0)}%` }} />
+    </View>
+    <Text className="w-[44px] text-right font-pp-sans text-[12px] leading-[16px] text-text-secondary">{share >= 0.001 ? `${(share * 100).toFixed(1)}%` : '<0.1%'}</Text>
+  </View>;
 }
 
 type Position = {
@@ -106,7 +132,10 @@ type Position = {
 
 // Align every trailing column on the same right-edge interval. The Actions
 // cell also fits its 152px menu without covering the balance.
-const POSITION_COLUMN = 'w-[152px] items-end';
+const POSITION_COLUMN = 'w-[132px] items-end';
+const ACTION_COLUMN = 'w-[152px] items-end';
+const ALLOCATION_COLUMN = 'w-[124px]';
+const HEADING = 'font-pp-sans-medium text-[11px] leading-[16px] tracking-[0.6px] text-text-muted';
 const EMPTY_BODY = `items-center gap-[20px] ${CARD_CONTENT_INSET} py-[32px]`;
 const POSITION_IDENTITY = 'min-w-0 flex-1';
 
@@ -146,7 +175,16 @@ export function AllPositions({
     symbol: position.canonicalPoolSymbol ?? position.poolName, quantity: position.pendingLabel, usd: position.pendingUsd ?? '—',
     onPress: () => router.push(getPoolPath(position.actionSymbol ?? position.canonicalPoolSymbol ?? position.poolName, position.chainId) as Parameters<typeof router.push>[0]),
   }] : []);
-  const activePositions = positions.filter(position => position.withdrawEnabled || !position.pendingLabel);
+  const heldPositions = positions.filter(position => position.withdrawEnabled || !position.pendingLabel);
+  // Quick filters: one chain, and dust under $1 hidden. Local view state only.
+  const [chainFilter, setChainFilter] = useState('All');
+  const [hideDust, setHideDust] = useState(false);
+  const chainNames = [...new Set(heldPositions.map(position => position.chainName))];
+  const activeChain = chainNames.includes(chainFilter) ? chainFilter : 'All';
+  const dustCount = heldPositions.filter(position => usdNumber(position.myValueUsd) < 1).length;
+  const activePositions = heldPositions.filter(position => (activeChain === 'All' || position.chainName === activeChain)
+    && !(hideDust && usdNumber(position.myValueUsd) < 1));
+  const shownUsd = activePositions.reduce((sum, position) => sum + usdNumber(position.myValueUsd), 0);
   const handleConnectWallet = () => {
     connectWallet();
   };
@@ -160,16 +198,24 @@ export function AllPositions({
       className="z-[1]"
       // nw-keep(forwarded-style-contract): row menus must escape the shared card clip.
       style={{ overflow: 'visible' }}>
-      <View className={`flex-row items-center gap-[10px] ${CARD_CONTENT_INSET} pt-[20px] pb-[2px] min-[541px]:pb-[16px]`}>
-        <CardTitle>All positions</CardTitle>{loading && !hasPositions ? <Skeleton testID="positions-loading" width={20} height={20} accessibilityLabel="Loading position count" /> : locked && !hasPositions ? null : <CardCount>{positionsCount}</CardCount>}
+      <View className={`flex-row flex-wrap items-center gap-[10px] ${CARD_CONTENT_INSET} pt-[20px] pb-[12px] min-[541px]:pb-[16px]`}>
+        <CardHeading icon="layers-intersect" title="All positions" />
+        {loading && !hasPositions ? <Skeleton testID="positions-loading" width={20} height={20} accessibilityLabel="Loading position count" /> : locked && !hasPositions ? null
+          : <View className="rounded-pill border border-border bg-background-secondary px-[8px] py-[1px]"><CardCount>{positionsCount}</CardCount></View>}
+        {hasPositions && (chainNames.length > 1 || dustCount > 0) && <View testID="position-filters" className="ml-auto flex-row flex-wrap items-center gap-[4px]">
+          {chainNames.length > 1 && ['All', ...chainNames].map(name => <FilterPill key={name} label={name} selected={activeChain === name} onPress={() => setChainFilter(name)} />)}
+          {dustCount > 0 && dustCount < heldPositions.length && <FilterPill label="Hide dust (<$1)" selected={hideDust} onPress={() => setHideDust(value => !value)} />}
+        </View>}
       </View>
       {hasPositions ? <View className={`${CARD_CONTENT_INSET} pb-[16px]`}>
-        {!compact && activePositions.length > 0 && <View testID="position-headings" className="flex-row items-start gap-[20px]">
-          <View className={POSITION_IDENTITY}><MetricLabel>Asset</MetricLabel></View>
-          <View className={POSITION_COLUMN}><MetricLabel>APY</MetricLabel></View>
-          <View className={POSITION_COLUMN}><MetricLabel>Yield earned</MetricLabel></View>
-          <View className={POSITION_COLUMN}><MetricLabel>Balance</MetricLabel></View>
-          <View className={POSITION_COLUMN} />
+        <View className={compact ? '' : 'overflow-visible rounded-inner border border-border'}>
+        {!compact && activePositions.length > 0 && <View testID="position-headings" className="flex-row items-center gap-[20px] rounded-t-inner border-b border-border bg-background-secondary px-[16px] py-[10px]">
+          <View className={POSITION_IDENTITY}><Text className={HEADING}>ASSET</Text></View>
+          <View className={ALLOCATION_COLUMN}><Text className={HEADING}>ALLOCATION</Text></View>
+          <View className={POSITION_COLUMN}><Text className={HEADING}>APY</Text></View>
+          <View className={POSITION_COLUMN}><Text className={HEADING}>YIELD EARNED</Text></View>
+          <View className={POSITION_COLUMN}><Text className={HEADING}>BALANCE</Text></View>
+          <View className={ACTION_COLUMN}><Text className={HEADING}>ACTION</Text></View>
         </View>}
         {activePositions.map(position => {
           const symbol = position.actionSymbol ?? position.canonicalPoolSymbol ?? position.poolName;
@@ -202,9 +248,9 @@ export function AllPositions({
             <AssetValue loadingLabel="Loading yield earned" align={compact && !narrow ? 'left' : 'right'} quantity={position.earnedLoading ? '…' : position.earnedText ?? '—'} value={position.earnedLoading ? '…' : position.earnedUsd ?? '—'} />
           </View>;
           const actions = <PositionActions asset={position.poolName} chain={position.chainName} getActions={getActions} />;
-          return <View key={position.id} className={`relative py-[10px] gap-[8px] min-[640px]:py-[12px] min-[640px]:gap-[12px] z-[1]`} testID="position-ledger-row">
+          return <View key={position.id} className={`relative py-[10px] gap-[8px] min-[640px]:py-[12px] min-[640px]:gap-[12px] z-[1] ${compact ? '' : 'border-t border-border px-[16px] first:border-t-0'}`} testID="position-ledger-row">
             <View className="relative gap-[12px]">
-              <Pressable onPress={openPool} accessibilityRole="button" accessibilityLabel={`Open ${position.poolName} pool on ${position.chainName}`} className={`absolute -inset-y-[8px] -left-[12px] rounded-control interaction-surface ${compact ? '-right-[12px]' : 'right-[160px]'}`} />
+              <Pressable onPress={openPool} accessibilityRole="button" accessibilityLabel={`Open ${position.poolName} pool on ${position.chainName}`} className={`absolute rounded-control interaction-surface ${compact ? '-inset-y-[8px] -left-[12px] -right-[12px]' : '-inset-y-[12px] -left-[16px] right-[172px]'}`} />
               <View pointerEvents="box-none" className={compact ? 'ledger-row-content flex-row flex-wrap items-start gap-[12px]' : 'ledger-row-content flex-row items-start gap-[20px]'}>
                 <View className={POSITION_IDENTITY}>
                   <AssetIdentity symbol={position.canonicalPoolSymbol ?? position.poolName} name={position.poolName} chain={position.chainName} chainId={position.chainId ?? 1} />
@@ -212,13 +258,14 @@ export function AllPositions({
                 </View>
                 {narrow && actions}
                 {!compact && <>
-                  <View className={POSITION_COLUMN}>{position.yield && <PositionApy position={position} />}</View>
-                  <View className={POSITION_COLUMN}>{position.yield && earned}</View>
+                  <View className={ALLOCATION_COLUMN}><AllocationCell share={shownUsd > 0 ? usdNumber(position.myValueUsd) / shownUsd : 0} /></View>
+                  <View className={POSITION_COLUMN}>{position.yield ? <PositionApy position={position} /> : <Text className="font-pp-sans text-[14px] leading-[20px] text-text-muted">—</Text>}</View>
+                  <View className={POSITION_COLUMN}>{position.yield ? (locked && !position.earnedText ? null : <View testID={position.earnedLoading ? "position-yield-earned-loading" : "position-yield-earned"}><EarnedCell quantity={position.earnedLoading ? '…' : position.earnedText ?? '—'} usd={position.earnedLoading ? '…' : position.earnedUsd ?? '—'} /></View>) : <Text className="font-pp-sans text-[13px] leading-[18px] text-text-muted">No yield</Text>}</View>
                 </>}
                 {!narrow && <View className={compact ? 'min-w-[110px] shrink grow items-end' : POSITION_COLUMN}>
                   <AssetValue value={position.myValueUsd} quantity={position.myValueToken} />
                 </View>}
-                {!compact && <View className={POSITION_COLUMN}>{actions}</View>}
+                {!compact && <View className={ACTION_COLUMN}>{actions}</View>}
 
               </View>
             </View>
@@ -246,6 +293,7 @@ export function AllPositions({
             {compact && !narrow && !position.yield && <View className="flex-row justify-end">{actions}</View>}
           </View>;
         })}
+        </View>
         <PendingHoldings rows={pendingRows} testID="portfolio-pending-summary" />
       </View> : loading ? (
         <SkeletonGroup label="Loading positions" className={EMPTY_BODY}>
@@ -262,4 +310,11 @@ export function AllPositions({
       </View>}
     </Card>
   );
+}
+
+function FilterPill({ label, selected, onPress }: { label: string; selected: boolean; onPress: () => void }) {
+  return <Pressable accessibilityRole="button" accessibilityState={{ selected }} onPress={onPress}
+    className={`rounded-control border px-[10px] py-[4px] interaction-surface ${selected ? 'border-border bg-control-surface' : 'border-transparent'}`}>
+    <Text className={`font-pp-sans-medium text-[13px] leading-[18px] ${selected ? 'text-text' : 'text-text-secondary'}`}>{label}</Text>
+  </Pressable>;
 }
