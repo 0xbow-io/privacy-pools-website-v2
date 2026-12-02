@@ -42,6 +42,7 @@ import { useAllChainsPriceMap } from '@/hooks/use-all-chains-price-map';
 import { priceFromMap } from '@/services/price-map-merge';
 import { useBackHandler } from '@/hooks/use-back-handler';
 import { isListedTokenAddressOnChain } from '@/services/token-sheet-address';
+import { localizeFigures } from '@/services/number-locale';
 
 /**
  * Full-screen (narrow) / centered-card (desktop) token picker, Uniswap-shaped:
@@ -840,7 +841,7 @@ export function TokenSelectSheet({
           ) : null}
           {balanceMode === 'wallet' && row.usdValue != null && (
             <Text pointerEvents="none" className="font-pp-regular text-[14px] leading-[20px] text-text-secondary">
-              {pickerUsd.format(row.usdValue)}
+              {localizeFigures(pickerUsd.format(row.usdValue))}
             </Text>
           )}
           {row.privateBalance && balanceMode !== 'wallet' ? (
