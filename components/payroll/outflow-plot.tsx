@@ -66,7 +66,7 @@ export function PayrollOutflowPlot({ data, compact, format, formatFull }: {
       </Svg>
       {selected && <Text testID="payroll-outflow-inspection" pointerEvents="none" className="absolute top-0 left-0 font-pp-sans-medium text-[14px] text-text">{selected.label} {formatFull(selected.value)}</Text>}
       {/* nw-keep(measured-or-inset): hit targets span only the measured plot, excluding the price axis. */}
-      <View className="absolute left-0 top-0 bottom-0 flex-row" style={{ width: plotWidth, touchAction: 'pan-y' }}
+      <View className="absolute left-0 top-0 bottom-0 flex-row touch-pan-y" style={{ width: plotWidth }}
         onPointerMove={e => {
           if (Platform.OS !== 'web') return;
           const surface = e.currentTarget as unknown as HTMLElement;
