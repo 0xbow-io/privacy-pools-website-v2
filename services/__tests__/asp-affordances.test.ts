@@ -130,31 +130,30 @@ test('every session transaction checks current decisions before building its wit
   expect(reads).toBe(3);
 });
 
-test('raw and mapped prices share pending requests, isolate chains and retry failures', async () => {
+test('every chain shares one price request, sees only its own rows, and retries failures', async () => {
   const prices = source('services/price-service.ts');
   const code = prices.statements.filter((n) => !ts.isImportDeclaration(n))
     .map((n) => n.getText(prices).replace(/^export /, '')).join('\n');
-  const calls: string[] = [];
+  const calls: (string | undefined)[] = [];
   let fail = false;
   const { getTokenPrices, getAllPrices } = evaluate(`${code}; return { getTokenPrices, getAllPrices };`, {
     ScopedTtlCache, applySharePriceFallback, sharePriceKeys, getPinnedYieldDeployments: () => [], ALCHEMY_KEY: '', ACTIVE_ENVIRONMENT: { tokensByChain: {} },
     resolveTokenMetadata: (symbol: string) => ({ symbol, address: '' }),
-    apiClient: { getTokenPrices: async (chain: string) => {
+    apiClient: { getTokenPrices: async (chain?: string) => {
       calls.push(chain);
       if (fail) throw new Error('offline');
-      return { prices: [{ tokenSymbol: 'USDC', chainId: chain, priceUsd: '1' }] };
+      return { prices: [{ tokenSymbol: 'USDC', chainId: '1', priceUsd: '1' }, { tokenSymbol: 'USDC', chainId: '10', priceUsd: '0.5' }] };
     } },
   });
-  const [raw, mapped] = await Promise.all([getTokenPrices('1'), getAllPrices('1')]);
-  expect(raw.prices).toHaveLength(1);
-  expect(mapped.USDC).toBe(1);
-  expect(calls).toEqual(['1']);
-  await getTokenPrices('10');
   fail = true;
-  await expect(getTokenPrices('11155111')).rejects.toThrow('offline');
+  await expect(getTokenPrices('1')).rejects.toThrow('offline');
   fail = false;
-  await getTokenPrices('11155111');
-  expect(calls).toEqual(['1', '10', '11155111', '11155111']);
+  const [raw, mapped, other] = await Promise.all([getTokenPrices('1'), getAllPrices('1'), getAllPrices('10')]);
+  expect(raw.prices).toEqual([{ tokenSymbol: 'USDC', chainId: '1', priceUsd: '1' }]);
+  expect(mapped.USDC).toBe(1);
+  expect(other.USDC).toBe(0.5);
+  expect((await getTokenPrices()).prices).toHaveLength(2);
+  expect(calls).toEqual([undefined, undefined]);
 });
 
 // The Alchemy fallback used to write ETH's price to the 0xEeee… native

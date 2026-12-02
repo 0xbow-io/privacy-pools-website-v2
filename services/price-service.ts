@@ -11,19 +11,30 @@ import { routedFetch } from '@/services/tor-fetch';
 
 const CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes
 
-// Raw and mapped consumers share each chain's in-flight request and cached result.
+// One request without a chainId carries every chain's rows, each tagged with its
+// chainId, so every chain and consumer shares it instead of sending one per chain.
 const prices = new ScopedTtlCache<Promise<TokenPricesResponse>>(CACHE_TTL_MS);
 
-export function getTokenPrices(chainId?: string): Promise<TokenPricesResponse> {
-  const hit = prices.get(chainId);
+function allChainPrices(): Promise<TokenPricesResponse> {
+  const hit = prices.get(undefined);
   if (hit) return hit;
 
-  const request = apiClient.getTokenPrices(chainId).catch((error) => {
-    if (prices.get(chainId) === request) prices.delete(chainId);
+  const request = apiClient.getTokenPrices().catch((error) => {
+    if (prices.get(undefined) === request) prices.delete(undefined);
     throw error;
   });
-  prices.set(chainId, request);
+  prices.set(undefined, request);
   return request;
+}
+
+/**
+ * One chain's rows, or every chain's without a chainId. The filter is required:
+ * getAllPrices keys by bare symbol, so another chain's row would overwrite this one's.
+ */
+export async function getTokenPrices(chainId?: string): Promise<TokenPricesResponse> {
+  const all = await allChainPrices();
+  if (chainId === undefined) return all;
+  return { ...all, prices: all.prices.filter((p) => String(p.chainId) === String(chainId)) };
 }
 
 export async function getPrice(tokenSymbol: string, chainId?: string): Promise<number> {
