@@ -2055,6 +2055,16 @@ export function DepositModalProvider({ children }: { children: React.ReactNode }
           // DEV-433: the pending row goes up when the wallet returns the swap's
           // hash, like a plain deposit's, not after the receipt. Same row both
           // times (an upsert on chain + hash), so confirmation only refreshes it.
+          // DEV-416: when the chosen asset is a plain token a share replaced on
+          // the deposit chain, the deposit lands in the share, so the fallback
+          // (no SDK note) files the row there too, never under the legacy pool.
+          // 1:1 without a rate: the feed row replaces it anyway.
+          const swapShareMeta = conversionTarget.toLowerCase() === selectedToken.address.toLowerCase()
+            ? undefined
+            : getKnownTokenMetadata(conversionTarget, depositChainId);
+          const swapShareTarget = swapShareMeta
+            ? { address: conversionTarget, symbol: swapShareMeta.symbol, decimals: swapShareMeta.decimals }
+            : undefined;
           const addSwapPendingRow = (
             hash: string,
             pendingNote: Parameters<typeof swapDepositPendingAsset>[0],
@@ -2070,6 +2080,7 @@ export function DepositModalProvider({ children }: { children: React.ReactNode }
                 pendingNote,
                 { address: selectedToken.address, symbol: selectedToken.symbol, decimals: selectedToken.decimals, amountRaw: amountWei.toString() },
                 (addr) => getKnownTokenMetadata(addr, depositChainId),
+                swapShareTarget,
               ),
               now: Date.now(),
             }));
