@@ -392,6 +392,27 @@ describe('production ASP pacing and fixed-grid recovery', () => {
     }
   });
 
+  test('association leaves, asked for after the root answers, go before the queued start-up reads', async () => {
+    const clock = fakeClock();
+    const b = createAspBackoff(clock);
+    const pacer = createAspPacer(clock);
+    const transport = createEgressFetch(b, pacer);
+    const original = globalThis.fetch;
+    const sent: string[] = [];
+    globalThis.fetch = (async (url) => { sent.push(new URL(String(url)).pathname.split('/').pop()!); return Response.json({}); }) as typeof fetch;
+    try {
+      const queued = [
+        ...Array.from({ length: 5 }, () => transport.policedFetch('asp', ASP, `${ASP}/labels/rejected?chainId=1`)),
+        transport.policedFetch('asp', ASP, `${ASP}/association-set/leaves?chainId=1&entrypoint=${'0x'.padEnd(42, '1')}`),
+      ];
+      await clock.advance(10 * ASP_PACE_MS);
+      await Promise.all(queued);
+      expect(sent.indexOf('leaves')).toBe(1);
+    } finally {
+      transport.stopAspRequests(); b.reset(); globalThis.fetch = original;
+    }
+  });
+
   test('63 concurrent releases are FIFO; late timers cannot create a burst', async () => {
     const clock = fakeClock();
     const pacer = createAspPacer(clock);
@@ -508,7 +529,7 @@ describe('production ASP pacing and fixed-grid recovery', () => {
       const next = transport.policedFetch('asp', ASP, `${ASP}/public-key`);
       await clock.advance(ASP_PACE_MS);
       expect((await next).ok).toBe(true);
-      expect(sent.map(s => s.at)).toEqual([0, 15_000, 30_000, 30_150]);
+      expect(sent.map(s => s.at)).toEqual([0, 15_000, 30_000, 30_050]);
     } finally {
       transport.stopAspRequests(); b.reset(); globalThis.fetch = original;
     }
@@ -530,7 +551,7 @@ describe('production ASP pacing and fixed-grid recovery', () => {
       expect(clock.pending()).toBe(0);
       transport.startAspRequests();
       const next = transport.policedFetch('asp', ASP, `${ASP}/public-key`);
-      await clock.advance(149);
+      await clock.advance(ASP_PACE_MS - 1);
       expect(sent).toBe(1);
       await clock.advance(1);
       await next;

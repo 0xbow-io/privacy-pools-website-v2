@@ -1,9 +1,10 @@
-// The three PUBLIC ppUSDC yield feeds shipped by asp-v2 PR #90 (issue #89),
-// read from the public-feed grid:
+// The ppUSDC vault metrics feed (asp-v2 PR #90, issue #89), read from the
+// public-feed grid:
 //
-//   GET /:chainId/public/yield-deposits?sinceId=<cursor>
-//   GET /:chainId/public/ppusdc-rate-history?sinceId=<cursor>
 //   GET /:chainId/public/ppusdc-vault-metrics?window=30d
+//
+// The rate history and deposits feeds are read per share by yield earned
+// (services/yield-feed-grid.ts, hooks/use-yield-earned.ts).
 //
 // THESE HOOKS CANNOT FETCH. They read a cache the scheduler fills on a fixed
 // cadence (services/yield-feed-grid.ts registers them, services/public-feeds.ts
@@ -28,27 +29,16 @@ import { useMemo } from 'react';
 
 import { usePublicFeed } from '@/hooks/use-public-feed';
 import { feedData, type FeedState } from '@/services/public-feed-scheduler';
-import {
-  feedPpUsdcRateHistory,
-  feedPpUsdcVaultMetrics,
-} from '@/services/yield-feed-grid';
+import { feedPpUsdcVaultMetrics } from '@/services/yield-feed-grid';
 import { YIELD_APY_PERCENT } from '@/config/yield';
 import type {
-  PpUsdcRateHistoryResponse,
-  PpUsdcRateSnapshot,
   PpUsdcVaultMetricsResponse,
 } from '@/services/api-types';
 import {
-  APY_PERIOD_WINDOWS,
-  APY_WINDOW_DAYS,
   bpsToPercent,
-  deriveNetApySeries,
   grossAaveApyPercent,
-  netApySeriesPercents,
   netRealizedApyPercent,
   resolveYieldApy,
-  type ApyPeriodLabel,
-  type NetApySeriesPoint,
   type ResolvedYieldApy,
   type YieldFeedResult,
 } from '@/services/yield-feeds';
@@ -85,29 +75,7 @@ function toFeedState<T>(state: FeedState<YieldFeedResult<T>>): YieldFeedState<T>
   };
 }
 
-// ── Feed 1: ppUSDC assets-per-share history ──────────────────────────────
-
-export type PpUsdcRateHistoryState = YieldFeedState<PpUsdcRateHistoryResponse> & {
-  snapshots: PpUsdcRateSnapshot[];
-  /** Documented capture cadence, seconds (null when unavailable). */
-  intervalSeconds: number | null;
-  lastSyncedId: string | null;
-};
-
-/** ppUSDC assets-per-share (exchangeRate) snapshots with per-observation feeBps. */
-export function usePpUsdcRateHistory(params: { chainId: number }): PpUsdcRateHistoryState {
-  const state = toFeedState(
-    usePublicFeed<YieldFeedResult<PpUsdcRateHistoryResponse>>(feedPpUsdcRateHistory(params.chainId)),
-  );
-  return {
-    ...state,
-    snapshots: state.data?.snapshots ?? [],
-    intervalSeconds: state.data?.intervalSeconds ?? null,
-    lastSyncedId: state.data?.lastSyncedId ?? null,
-  };
-}
-
-// ── Feed 2: current vault metrics (headline APY) ─────────────────────────
+// ── Current vault metrics (headline APY) ─────────────────────────
 
 export type PpUsdcVaultMetricsState = YieldFeedState<PpUsdcVaultMetricsResponse> & {
   /** NET ppUSDC realized APY — what a holder earned, after the protocol fee. */
@@ -182,100 +150,6 @@ export function useResolvedYieldApy(params: {
     [metrics.data, metrics.netApyWindowDays],
   );
   return { ...resolved, feedAvailable: metrics.available, isLoading: metrics.isLoading };
-}
-
-// ── Composite: everything the yield history card needs ───────────────────
-
-export type YieldFeedsView = {
-  /**
-   * Both display feeds answered — real values may be shown (and demo values
-   * must not be). They share one server-side gate, so they flip together.
-   */
-  yieldFeedsAvailable: boolean;
-  isLoading: boolean;
-  isError: boolean;
-  /** Headline APY + provenance (see useResolvedYieldApy). */
-  apy: ResolvedYieldApy;
-  /** NET ppUSDC realized APY over the selected window (feed only). */
-  netApyPercent: number | null;
-  /** DERIVED GROSS Aave supply APY (feed only). Never substitute for net. */
-  grossAaveApyPercent: number | null;
-  feeBps: number | null;
-  netApyWindowDays: number | null;
-  /** NET realized APY samples derived from exchangeRate deltas, oldest→newest. */
-  netApySeries: NetApySeriesPoint[];
-  /** The same samples as display percents. */
-  netApySeriesPercents: number[];
-  /** Span each sample annualizes, seconds (null when the series is empty). */
-  sampleWindowSeconds: number | null;
-  latestObservationTimestamp: string | null;
-  rateSnapshotIntervalSeconds: number | null;
-  /** The share the feeds describe (ppUSDC today), lowercase hex, null until answered. */
-  feedShareAddress: string | null;
-};
-
-const EMPTY_SERIES: NetApySeriesPoint[] = [];
-
-/**
- * Vault metrics + rate history for one chain and one chart period, with the
- * NET realized APY series already derived (same methodology as the server's
- * headline figure — services/yield-feeds.ts). Everything degrades to
- * `yieldFeedsAvailable: false` + empty data while the feeds are dormant.
- */
-export function useYieldFeeds(params: {
-  chainId: number;
-  /** Chart period; also selects the metrics window (7D→7d, 30D→30d, 3M→90d). */
-  period?: ApyPeriodLabel;
-  /** Upper bound on plotted samples. */
-  seriesMaxPoints?: number;
-}): YieldFeedsView {
-  const { chainId, period = '30D', seriesMaxPoints = 60 } = params;
-  // `period` now only shapes the series derived LOCALLY from snapshots we
-  // already hold. It no longer reaches the network: changing the chart period
-  // used to change the metrics request, which told the ASP which period this
-  // user had picked.
-  const window = APY_PERIOD_WINDOWS[period];
-  const metrics = usePpUsdcVaultMetrics({ chainId });
-  const history = usePpUsdcRateHistory({ chainId });
-
-  const netApySeries = useMemo(() => {
-    if (history.snapshots.length === 0) return EMPTY_SERIES;
-    return deriveNetApySeries(history.snapshots, {
-      windowSeconds: APY_WINDOW_DAYS[window] * 24 * 60 * 60,
-      maxPoints: seriesMaxPoints,
-    });
-  }, [history.snapshots, window, seriesMaxPoints]);
-
-  const apy = useMemo(
-    () =>
-      resolveYieldApy({
-        feedNetApyBps: metrics.data?.netRealizedApy?.apyBps ?? null,
-        feedWindowDays: metrics.netApyWindowDays,
-        envApyPercent: YIELD_APY_PERCENT,
-      }),
-    [metrics.data, metrics.netApyWindowDays],
-  );
-
-  const available = metrics.available && history.available;
-  return {
-    yieldFeedsAvailable: available,
-    feedShareAddress: history.data?.ppUsdcAddress?.toLowerCase() ?? null,
-    isLoading: metrics.isLoading || history.isLoading,
-    isError: metrics.isError || history.isError,
-    // resolveYieldApy already falls back to the env placeholder (and then to
-    // "omitted") when the feed carries no usable net APY, so this is correct
-    // in both the available and dormant states.
-    apy,
-    netApyPercent: metrics.netRealizedApyPercent,
-    grossAaveApyPercent: metrics.grossAaveApyPercent,
-    feeBps: metrics.feeBps,
-    netApyWindowDays: metrics.netApyWindowDays,
-    netApySeries,
-    netApySeriesPercents: netApySeriesPercents(netApySeries),
-    sampleWindowSeconds: netApySeries.length > 0 ? netApySeries[netApySeries.length - 1].sampleWindowSeconds : null,
-    latestObservationTimestamp: metrics.latestObservationTimestamp,
-    rateSnapshotIntervalSeconds: history.intervalSeconds,
-  };
 }
 
 /** Re-exported so consumers don't need two imports for the percent helper. */

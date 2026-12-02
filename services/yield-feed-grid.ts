@@ -67,7 +67,6 @@ import {
   type YieldFeedAccumulator,
 } from '@/services/yield-feed-accumulator';
 
-export const feedPpUsdcRateHistory = (chainId: number | string) => `ppusdc-rate-history:${chainId}`;
 export const feedPpUsdcVaultMetrics = (chainId: number | string) => `ppusdc-vault-metrics:${chainId}`;
 /** One share's rate history on one chain (`?asset=<share>`), for yield earned. */
 export const feedYieldRateHistory = (chainId: number | string, share: string) => `yield-rate-history:${chainId}:${share.toLowerCase()}`;
@@ -117,41 +116,24 @@ export function resetYieldFeedAccumulators(): void {
 }
 
 /**
- * ppUSDC assets-per-share history for a chain, accumulated across ticks.
+ * One configured share's ppUSDC assets-per-share history, accumulated across
+ * ticks.
  *
- * The ONLY request parameters are the chain (build config) and, when resuming
- * is allowed, the server's own cursor from the previous tick. Never a block, a
- * timestamp, a commitment or a label, and never an early stop once some note
- * of ours is covered — the whole feed, always. A later "only fetch what this
- * user needs" optimisation here would reintroduce exactly the leak this file
- * removed.
- */
-export async function fetchPpUsdcRateHistoryFeed(
-  chainId: number,
-  now: number = Date.now(),
-): Promise<YieldFeedResult<PpUsdcRateHistoryResponse>> {
-  return accumulateRateHistory(chainId, undefined, now);
-}
-
-/**
- * One configured share's rate history, same accumulation as above. The only
- * extra parameter is the share address, which is build config: every client
- * of this build asks for the same list of shares.
+ * The ONLY request parameters are the chain and the share address (build
+ * config: every client of this build asks for the same list of shares) and,
+ * when resuming is allowed, the server's own cursor from the previous tick.
+ * Never a block, a timestamp, a commitment or a label, and never an early stop
+ * once some note of ours is covered — the whole feed, always. A later "only
+ * fetch what this user needs" optimisation here would reintroduce exactly the
+ * leak this file removed.
  */
 export async function fetchYieldRateHistoryFeed(
   chainId: number,
   share: string,
   now: number = Date.now(),
 ): Promise<YieldFeedResult<PpUsdcRateHistoryResponse>> {
-  return accumulateRateHistory(chainId, share.toLowerCase(), now);
-}
-
-async function accumulateRateHistory(
-  chainId: number,
-  asset: string | undefined,
-  now: number,
-): Promise<YieldFeedResult<PpUsdcRateHistoryResponse>> {
-  const key = asset ? `${chainId}:${asset}` : String(chainId);
+  const asset = share.toLowerCase();
+  const key = `${chainId}:${asset}`;
   return loadYieldFeed(async (): Promise<PpUsdcRateHistoryResponse> => {
     // A client that missed ticks must not send a cursor nobody else sends. A
     // capped prefix resumes under the same rule, or it would never converge.
@@ -160,7 +142,7 @@ async function accumulateRateHistory(
     const drained = await drainYieldFeedPages<PpUsdcRateHistoryResponse, PpUsdcRateSnapshot>({
       fetchPage: async (cursor) => {
         const page = await apiClient.getPpUsdcRateHistory(chainId, cursor, asset);
-        if (asset && !cursor && page.snapshots[0] && page.ppUsdcAddress?.toLowerCase() === asset) {
+        if (!cursor && page.snapshots[0] && page.ppUsdcAddress?.toLowerCase() === asset) {
           firstObservations.set(feedYieldRateHistory(chainId, asset), { ...page, snapshots: [page.snapshots[0]] });
           for (const notify of observationListeners) notify();
         }
@@ -168,6 +150,7 @@ async function accumulateRateHistory(
       },
       rowsOf: (page) => page.snapshots,
       cursorOf: (page) => page.lastSyncedId,
+      hasMoreOf: (page) => page.hasMore,
       sinceId: prev.lastSyncedId ?? undefined,
     });
 
@@ -227,6 +210,7 @@ export async function fetchYieldDepositsFeed(
       },
       rowsOf: (page) => page.deposits,
       cursorOf: (page) => page.lastSyncedId,
+      hasMoreOf: (page) => page.hasMore,
       sinceId: prev.lastSyncedId ?? undefined,
     });
 
