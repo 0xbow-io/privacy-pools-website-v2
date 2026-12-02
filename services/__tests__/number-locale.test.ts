@@ -149,3 +149,20 @@ describe('editing an amount never mixes the two marks (Zeeshan on #152)', () => 
     expect(amountInputDisplay('4526.5', true)).toBe('4526.5');
   });
 });
+
+describe('a resting whole amount reads back as itself (Matthew on #152)', () => {
+  test('de-DE: 1250 rests as 1.250,00, and pasting that back is 1250', () => {
+    setDisplayNumberLocaleForTests('de-DE');
+    const shown = amountInputDisplay('1250', false);
+    expect(shown).toBe('1.250,00');
+    expect(readTypedAmount(shown)).toBe('1250.00');
+    expect(amountInputDisplay('450', false)).toBe('450');
+    expect(readTypedAmount(amountInputDisplay('1250.5', false))).toBe('1250.5');
+  });
+
+  test('en-US: unchanged', () => {
+    setDisplayNumberLocaleForTests('en-US');
+    expect(amountInputDisplay('1250', false)).toBe('1,250');
+    expect(readTypedAmount('1,250')).toBe('1250');
+  });
+});

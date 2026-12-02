@@ -227,7 +227,14 @@ export function amountInputDisplay(raw: string, focused: boolean): string {
   // its mark, which localizeFigures would not see as part of the figure.
   const trailing = raw.endsWith('.');
   const shown = localizeFigures(groupThousands(trailing ? raw.slice(0, -1) : raw));
-  return trailing ? `${shown}${displayDecimalMark()}` : shown;
+  const mark = displayDecimalMark();
+  if (trailing) return `${shown}${mark}`;
+  // Where the decimal mark is ',' a grouped whole number reads "1.250", which
+  // pasted back is 1.25 (readTypedAmount keeps a lone dot a decimal). Rest it as
+  // "1.250,00" so the field never shows text that means another amount
+  // (Matthew on #152).
+  if (mark !== '.' && !raw.includes('.') && shown !== raw) return `${shown}${mark}00`;
+  return shown;
 }
 
 /**
