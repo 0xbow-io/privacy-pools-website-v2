@@ -28,6 +28,7 @@ label below against this file.
 | Gasless registration paid from the balance | Account setup | key, cost | - | Relayer fee |
 | Transfer to myself | Self-transfer | swap, self | fee only | Recipient (me), Amount moved, Relayer fee |
 | Consolidate notes | Consolidation | swap, self | fee only | Notes, Amount moved, Relayer fee |
+| Swap, withdrawal or consolidation submitted on this device that only paid the relayer (status Fee only) | Swap didn't complete · fee paid, Withdrawal didn't complete · fee paid, Consolidation had no effect · fee paid | swap, self | fee only | What happened, Amount moved, Relayer fee |
 
 ## Rules
 
@@ -39,6 +40,13 @@ label below against this file.
 - Setup spends are recorded locally when they are made
   (`own-actions` kinds `setup-gas` and `setup-register`). A row with no record
   (another device, cleared storage) keeps its chain shape label.
+- A fee-only spend this device recorded as `swap` or `withdraw`, or as a
+  `consolidate` that left no fewer notes than it spent, is an action that did
+  not run: its row says so with status Fee only (DEV-432). A `consolidate`
+  that did merge reads Consolidation with its note counts. With no record the
+  row keeps its chain shape label; a missing record never becomes a failure.
+- The Send form refuses a plain same-asset send to your own account. Its only
+  effect is the relayer fee; Consolidate and a swap to yourself still work.
 - The Relayer fee row shows the fee recorded at submit time (or the chain's
   figure for an outgoing transfer), in the token it was taken in, with the
   review step's format, for example `0.155523 USDT (~$0.16)`. No stored or

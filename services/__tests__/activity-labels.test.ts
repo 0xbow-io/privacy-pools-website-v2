@@ -426,3 +426,114 @@ describe('cubic review of #288', () => {
     expect(JSON.stringify(twelve).length).toBeLessThan(2048);
   });
 });
+
+describe('DEV-432: a fee-only spend submitted as something else says it did not run', () => {
+  const { incompleteActionHint, plainSelfSendRefusal, PLAIN_SELF_SEND_ERROR } = require('@/services/self-transfer-row') as typeof import('@/services/self-transfer-row');
+  const { transactionFundsStatus } = require('@/services/my-pools-display') as typeof import('@/services/my-pools-display');
+  const fee = 148_519_086_051_861_743n;
+
+  // n notes of one lineage in, m notes of my own out, only the fee withdrawn.
+  function feeOnly(tx: string, inputs: number, outputs: number, base: number) {
+    const ins = Array.from({ length: inputs }, (_, i) => `0x${(base + i).toString(16)}`);
+    const outs = Array.from({ length: outputs }, (_, i) => `0x${(base + 0x80 + i).toString(16)}`);
+    const notes = [
+      ...ins.map((c) => note(c, oneEth, { label: '0xbb', txHash: H(0xd0) })),
+      ...outs.map((c) => note(c, oneEth / 2n, { label: '0xbb', txHash: tx })),
+    ];
+    return reconstructUserSpends(notes, [transact({
+      txHash: tx,
+      nullifierHashes: ins.map(nullifierOf),
+      outputCommitments: outs,
+      withdrawnValue: fee.toString(),
+    })], KEY, fakeHashService);
+  }
+
+  const build = (spends: UserSpend[], kind: import('@/services/own-actions-core').OwnActionKind | null) => buildSpendRows({
+    spends,
+    seenTxHashes: new Set(),
+    defaultChainId: 1,
+    feedRows: [],
+    priceMap: {},
+    projectLocalOutputs: () => null,
+    ownActionKindOf: () => kind,
+  });
+
+  const reshape = feeOnly(H(0xaa70), 1, 2, 0x100); // mainnet 0xaa704ed1: 1 in, 2 out
+  const noEffect = feeOnly(H(0x6ecb), 2, 2, 0x200); // DEV-415: 2 in, 2 out
+  const merged = feeOnly(H(0x3f3f), 3, 2, 0x300); // older consolidation with change
+
+  test('the chain sees a fee-only self-transfer in each case', () => {
+    for (const s of [reshape, noEffect, merged]) expect(s[0].kind).toBe('fee');
+  });
+
+  test('a swap or withdrawal recorded on this device reads as not completed, in warning style', () => {
+    const swap = build(reshape, 'swap')[0];
+    expect(swap.incompleteAction).toBe('swap');
+    expect(rowTypeLabel(swap)).toBe("Swap didn't complete · fee paid");
+    expect(transactionFundsStatus(swap, false)).toEqual({ tone: 'attention', label: 'Fee only' });
+    expect(rowTypeLabel(build(reshape, 'withdraw')[0])).toBe("Withdrawal didn't complete · fee paid");
+    // The row's amount is still the fee, nothing else.
+    expect(swap.rawAmount).toBe(fee.toString());
+  });
+
+  test('a consolidation that merged nothing says so; one that merged reads Consolidation', () => {
+    const none = build(noEffect, 'consolidate')[0];
+    expect(rowTypeLabel(none)).toBe('Consolidation had no effect · fee paid');
+    expect(transactionFundsStatus(none, false)?.tone).toBe('attention');
+    const ok = build(merged, 'consolidate')[0];
+    expect(ok.incompleteAction).toBeUndefined();
+    expect(ok.noteCounts).toEqual({ spent: 3, created: 2 });
+    expect(rowTypeLabel(ok)).toBe('Consolidation');
+  });
+
+  test('no record, or a send, keeps the chain label: absence never becomes a failure', () => {
+    for (const kind of [null, 'send', 'shield'] as const) {
+      const row = build(reshape, kind)[0];
+      expect(row.incompleteAction).toBeUndefined();
+      expect(rowTypeLabel(row)).toBe('Self-transfer');
+      expect(transactionFundsStatus(row, false)?.label).not.toBe('Fee only');
+    }
+  });
+
+  test('setup records still win over the fee-only reading', () => {
+    const rows = buildSpendRows({
+      spends: reshape, seenTxHashes: new Set(), defaultChainId: 1, feedRows: [], priceMap: {}, projectLocalOutputs: () => null,
+      setupKindOf: () => 'registration', ownActionKindOf: () => 'swap',
+    });
+    expect(rowTypeLabel(rows[0])).toBe('Account setup');
+  });
+
+  test('a real transfer or withdrawal is never relabelled by its record', () => {
+    const rows = buildSpendRows({
+      spends: [{ ...reshape[0], kind: 'withdrawal', amount: oneEth }], seenTxHashes: new Set(), defaultChainId: 1, feedRows: [], priceMap: {}, projectLocalOutputs: () => null,
+      ownActionKindOf: () => 'withdraw',
+    });
+    expect(rows[0].incompleteAction).toBeUndefined();
+    expect(rowTypeLabel(rows[0])).toBe('Withdrawal');
+  });
+
+  test('the Send form refuses a plain send to my own account only', () => {
+    const base = { evm: true, consolidating: false, swapSend: false, toOwnAccount: true };
+    expect(plainSelfSendRefusal(base)).toBe(PLAIN_SELF_SEND_ERROR);
+    expect(plainSelfSendRefusal({ ...base, consolidating: true })).toBeNull();
+    expect(plainSelfSendRefusal({ ...base, swapSend: true })).toBeNull();
+    expect(plainSelfSendRefusal({ ...base, toOwnAccount: false })).toBeNull();
+    expect(plainSelfSendRefusal({ ...base, evm: false })).toBeNull();
+  });
+
+  test('the submit path refuses too, not only the form', () => {
+    const src = readFileSync(join(__dirname, '..', '..', 'components', 'transfer-modal-provider.tsx'), 'utf8') as string;
+    const guard = src.indexOf('if (plainSelfSendError) {');
+    expect(guard).toBeGreaterThan(-1);
+    expect(guard).toBeLessThan(src.indexOf('session.relayTransfer(option)'));
+    expect(src).toContain('!recipientEnsResolving && !plainSelfSendError');
+  });
+
+  test('copy is short and has no em dashes', () => {
+    const copy = [
+      PLAIN_SELF_SEND_ERROR,
+      ...(['swap', 'withdraw', 'consolidate'] as const).flatMap((a) => [rowTypeLabel({ type: 'Transfer', direction: 'self', incompleteAction: a }), incompleteActionHint(a)]),
+    ];
+    for (const text of copy) expect(text).not.toContain('—');
+  });
+});

@@ -1,4 +1,4 @@
-import { selfTransferLabel, type NoteCounts } from '@/services/self-transfer-row';
+import { incompleteActionLabel, selfTransferLabel, type IncompleteAction, type NoteCounts } from '@/services/self-transfer-row';
 
 /**
  * The row's type as shown to the user. One user action is one row, and the
@@ -21,11 +21,14 @@ export function rowTypeLabel(tx: {
   withRegistration?: boolean;
   /** A relayed spend made only to set up the account (DEV-574). */
   setupKind?: 'registration' | 'gas-top-up';
+  /** A fee-only spend this device submitted as an action that did not run (DEV-432). */
+  incompleteAction?: IncompleteAction;
 }): string {
   // Setup paid from the balance: named for what it was, never a Withdrawal
   // or a transfer to myself.
   if (tx.setupKind === 'gas-top-up') return 'Gas for viewing key';
   if (tx.setupKind === 'registration') return 'Account setup';
+  if (tx.direction === 'self' && tx.incompleteAction) return incompleteActionLabel(tx.incompleteAction);
   if (tx.direction === 'self') return selfTransferLabel(tx.noteCounts);
   if (tx.type === 'Transfer' && tx.direction === 'in') return tx.withRegistration ? 'Transfer In & registration' : 'Transfer In';
   if (tx.type === 'Transfer' && tx.direction === 'out') return 'Transfer Out';
