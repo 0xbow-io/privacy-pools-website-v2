@@ -230,6 +230,12 @@ describe('matchesStatusFilter', () => {
     expect(matchesStatusFilter('Exited', dep('completed'), false)).toBe(false);
   });
 
+  test('Completed leaves out the exits, whose rows read Exited', () => {
+    expect(matchesStatusFilter('Completed', { status: 'completed', type: 'Exit' })).toBe(false);
+    expect(matchesStatusFilter('Completed', { ...dep('completed'), noteStatus: 'EXITED' })).toBe(false);
+    expect(matchesStatusFilter('Completed', { status: 'completed', type: 'Withdrawal' })).toBe(true);
+  });
+
   test('Rejected / Claim read the projection; outcomes read status', () => {
     expect(matchesStatusFilter('Rejected', { ...dep('completed', 'at_risk'), fundsReason: 'note_rejected' }, false)).toBe(true);
     expect(matchesStatusFilter('Rejected', dep('failed'), false)).toBe(false);

@@ -129,22 +129,24 @@
   },
   "overrides": {
     "@walletconnect/jsonrpc-ws-connection": {
-      "ws": "7.5.11"
+      "ws": "7.5.14"
     },
+    "ws@>=7 <7.5.14": "7.5.14",
+    "ws@>=8 <8.23.0": "8.23.0",
     "underscore": "1.13.8",
     "axios": "1.20.0",
     "expo-modules-jsi": "56.0.14",
     "ethers": {
-      "ws": "8.21.0"
+      "ws": "8.23.0"
     },
     "@ethersproject/providers": {
-      "ws": "8.21.0"
+      "ws": "8.23.0"
     },
     "viem": {
-      "ws": "8.21.0"
+      "ws": "8.23.0"
     },
     "@effect/platform-node-shared": {
-      "ws": "8.21.0"
+      "ws": "8.23.0"
     },
     "@0xbow/anon-rpc-rs-browser-harness": "file:./vendor/0xbow-anon-rpc-rs-browser-harness-0.4.0-beta.1.tgz",
     "@0xbow/anon-rpc-rs-harness-core": "file:./vendor/0xbow-anon-rpc-rs-harness-core-0.4.0-beta.1.tgz"

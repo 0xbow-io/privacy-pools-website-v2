@@ -44,6 +44,8 @@ export interface GlobalEvent {
   label?: string;
   /** asp-v2#165, OPTIONAL, withdrawal rows only: the payout recipient, or null when not known. */
   recipient?: string | null;
+  /** OPTIONAL, withdrawal rows only: the chain a bridge paid `address` on. */
+  payeeChainId?: number;
   /** Deposits: who funded it. 'bridged_pool' is a swap out of a pool on
    *  another network; 'pool' a swap out of a pool on this one; 'wallet' and
    *  'bridged_wallet' a wallet, possibly through a LI.FI route. */

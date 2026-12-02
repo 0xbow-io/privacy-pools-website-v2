@@ -92,7 +92,6 @@ import { useShareRates } from '@/hooks/use-share-rates';
 import { TransactionRowMenu, type TransactionRowMenuItem } from '@/components/pools/transaction-row-menu';
 import { ExplorerPrivacyHint, explorerPrivacyText } from '@/components/ui/explorer-privacy-hint';
 import { claimedNetAmount, classifyTransfer, computeUserTransferAmount, mergeMyTransactions, withLineageTransfers } from '@/services/transfer-direction';
-import { activityHeaderCount } from '@/services/global-events-pages';
 import { findPaidRequest } from '@/services/paid-requests-store';
 import { priceFromMap } from '@/services/price-map-merge';
 import { phoneTransactionRows } from '@/services/header-nav';
@@ -122,6 +121,8 @@ import { consolidationHeadline, isFeeAmountRow } from '@/services/self-transfer-
 
 // Same base the payment-request modal uses for its share links: the brand
 // domain when configured, else this session's own origin.
+const networkDisplayName = (chainId: number) => getChainConfig(chainId)?.displayName;
+
 function receiptLinkBase(): string {
   if (PAY_URL_BASE) return PAY_URL_BASE;
   if (typeof window !== 'undefined' && window.location?.origin) return window.location.origin;
@@ -364,7 +365,7 @@ export function TransactionDetailModal({ tx, onClose, onCloseForAction, actions,
   const { isDepositMine: isDepositMineForDetail, isDepositAuthoredByMe, notesByChain, ownAddress } = useMyTransactionOwnership();
   const { keysReady, identityMode } = usePoolSession();
   const party = transactionParty(tx, direction, tx.type === 'Withdrawal' && scope === 'mine' ? findWithdrawRecipient(tx.txHash, tx.chainId) : recordedTransferPayeeForRow ?? (scope === 'mine' && keysReady && direction === 'out' && tx.type === 'Transfer'
-    ? createProvisionalPayeeLookup()(tx.chainId, tx.tokenAddress, poolsData.transactOutputsByTx?.get(tx.txHash.toLowerCase())) : null), scope, ownAddress, poolsData.ownTransfersPendingChainIds.includes(tx.chainId));
+    ? createProvisionalPayeeLookup()(tx.chainId, tx.tokenAddress, poolsData.transactOutputsByTx?.get(tx.txHash.toLowerCase())) : null), scope, ownAddress, poolsData.ownTransfersPendingChainIds.includes(tx.chainId), networkDisplayName);
   // Named as its list row is (services/row-type-label.ts).
   const displayType = rowTypeLabel({ ...tx, direction: direction ?? undefined, authored: isDepositAuthoredByMe(tx) });
   const feeAmountRow = isFeeAmountRow(tx);
@@ -602,6 +603,8 @@ export function TransactionDetailModal({ tx, onClose, onCloseForAction, actions,
     const crossChain = legs.from.chainId !== legs.to.chainId;
     detailRows.push({ label: crossChain ? 'Networks' : 'Network', value: crossChain
       ? `${networkName(legs.from)} → ${networkName(legs.to)}` : networkName(legs.from) });
+  } else {
+    detailRows.push({ label: 'Network', value: getChainConfig(tx.chainId)?.displayName ?? tx.chain });
   }
   // Facts first, then the transaction links. A swap names no recipient (its
   // row carries no address): the output is a note in a pool, which the card
@@ -1234,6 +1237,43 @@ export function Transactions({
     if (next.size !== chainFilter.size) setChainFilter(next);
   }
 
+  // The public feed carries no review verdicts (DEV-587) and none of a stranger's note states, so offer only the
+  // statuses a row in this scope can match.
+  const statusOptions = useMemo(() => STATUS_FILTER_OPTIONS.filter((option) => option === 'All' || option === statusFilter
+    || scopedTransactions.some((tx) => matchesStatusFilter(option, tx, option === 'Fully spent' && isDepositFullySpent(isSwapRow(tx) ? swapOutputDepositView(tx) : tx)))),
+  [scopedTransactions, statusFilter, isDepositFullySpent]);
+
+  // My own transfer's amount, decoded from local notes (recipient: their note
+  // value; sender: spent inputs − their change). The feed's amount is only the
+  // relayer fee, and a stranger's transfer decodes to nothing.
+  // Same paid-request precedence as the detail modal: paying a request leaves
+  // no sent-transfers stamp, so without it the payer's own payment reads as
+  // "Transfer In" and carries no fee.
+  const decodeTransfer = (tx: Transaction) => {
+    const direction = tx.direction ?? (findPaidRequest(tx.txHash) ? 'out' : classifyTransfer(tx, notes, sentTxHashes, data.anchorTxHashes));
+    const sentRecord = direction === 'out' ? findSentTransfer(tx.txHash) : null;
+    let raw = direction && direction !== 'self' ? computeUserTransferAmount(tx, notes, direction, sentRecord?.rawAmount ?? null) : null;
+    // #215: lineage rows carry the exact amount; use it when the note scan finds none (a since-SPENT received note).
+    if (raw === null && direction && direction !== 'self' && tx.isLineageSynthetic) {
+      try { raw = BigInt(tx.rawAmount); } catch { raw = null; }
+    }
+    // A claimed payment shows what reached the balance (DEV-621).
+    if (direction === 'in') raw = claimedNetAmount(tx, raw);
+    const tokenAmount = raw === null ? null : Number(raw) / Math.pow(10, transferRowDecimals(tx));
+    // The row's own chain's price: the bare keys belong to the active chain.
+    const price = priceFromMap(data.priceMap ?? {}, { chainId: tx.chainId, address: tx.tokenAddress, symbol: tx.asset }) ?? 0;
+    return { direction, tokenAmount, usd: tokenAmount !== null && price > 0 ? tokenAmount * price : null };
+  };
+  // The dollar figure the Amount filter buckets. A transfer that shows no amount matches no bucket.
+  const amountUsd = (tx: Transaction): number | null => {
+    if (tx.type !== 'Transfer' || isFeeAmountRow(tx)) return tx.usdValue;
+    const { tokenAmount, usd } = decodeTransfer(tx);
+    if (tokenAmount === null) return null;
+    const rate = isShareSymbol(tx.asset) ? rateFor(tx.chainId, tx.tokenAddress) : undefined;
+    const underlying = rate ? underlyingPriceFor(rate, data.priceMap) : 0;
+    return rate && underlying > 0 ? shareNumberAsUnderlying(tokenAmount, rate) * underlying : usd;
+  };
+
   const searchQuery = myPoolsLayout ? detailsSearch.trim().toLowerCase() : '';
   // Scope the lazy local indexes to this render so new stamps are never stale.
   const rowPayee = createRecordedTransferPayeeLookup();
@@ -1253,7 +1293,8 @@ export function Transactions({
     if (statusFilter !== 'All' && !matchesStatusFilter(statusFilter, tx, statusFilter === 'Fully spent' && isDepositFullySpent(isSwapRow(tx) ? swapOutputDepositView(tx) : tx))) return false;
     // Amount filter
     if (amountFilter !== 'All') {
-      const usd = tx.usdValue;
+      const usd = amountUsd(tx);
+      if (usd === null) return false;
       if (amountFilter === '< $100' && usd >= 100) return false;
       if (amountFilter === '$100 - $1K' && (usd < 100 || usd >= 1000)) return false;
       if (amountFilter === '$1K - $10K' && (usd < 1000 || usd >= 10000)) return false;
@@ -1265,7 +1306,7 @@ export function Transactions({
       const now = new Date();
       if (dateFilter === 'Today') {
         if (txDate.toDateString() !== now.toDateString()) return false;
-      } else if (dateFilter === 'This Week') {
+      } else if (dateFilter === 'Last 7 days') {
         const weekAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
         if (txDate < weekAgo) return false;
       } else if (dateFilter === 'This Month') {
@@ -1323,15 +1364,11 @@ export function Transactions({
   const privateCountPending = personalCount && (sessionLocked || sdkInitializing || sdkResuming || !data.holdingsReady
     || (keysReady && (isSyncing || !data.portfolioHoldingsReady || data.portfolioClassification === 'loading'
       || data.ownTransfersPendingChainIds.some(cid => !countChains?.size || countChains.has(cid)))));
-  const headerCount = activityHeaderCount({
-    scopeTab,
-    scoped: chainScope !== undefined || assetFilterUpper !== undefined,
-    rowCount: heading ? myTransactions.length : filteredTransactions.length,
-    totals: data.publicEventTotalsByChain,
-    chainFilter,
-    otherFilters: !!detailsSearch.trim() || typeFilter !== 'All' || statusFilter !== 'All' || dateFilter !== 'All' || amountFilter !== 'All',
-    incomplete: previewing || privateCountPending || historyPending || (!!heading && data.historyPendingChainIds.length > 0),
-  });
+  // The rows the list can page through, so the count agrees with every filter and page. It waits for every input to
+  // settle: the ASP's event total would count a swap's two events as two.
+  const headerCount = previewing || privateCountPending || historyPending || (!!heading && data.historyPendingChainIds.length > 0)
+    ? null
+    : heading ? myTransactions.length : filteredTransactions.length;
 
   const cachePersonalCount = personalCount && !chainScope && !assetFilter && (heading || (!detailsSearch.trim()
     && !chainFilter.size && [typeFilter, statusFilter, dateFilter, amountFilter].every(filter => filter === 'All')));
@@ -1444,8 +1481,8 @@ export function Transactions({
         </LedgerHeadingRow>}
         {myPoolsLayout && !lockedEmpty && (!compactFilters || filtersExpanded) && <MyPoolsColumnFilters width={width} search={detailsSearch} onSearch={setDetailsSearch}
           groups={[
-            { label: 'Time', active: dateFilter !== 'All', groups: [{ label: 'Period', value: dateFilter, options: ['All', 'Today', 'This Week', 'This Month', 'This Year'], onChange: setDateFilter }] },
-            { label: 'Status', active: statusFilter !== 'All', groups: [{ label: 'Status', value: statusFilter, options: STATUS_FILTER_OPTIONS, onChange: setStatusFilter }] },
+            { label: 'Time', active: dateFilter !== 'All', groups: [{ label: 'Period', value: dateFilter, options: ['All', 'Today', 'Last 7 days', 'This Month', 'This Year'], onChange: setDateFilter }] },
+            { label: 'Status', active: statusFilter !== 'All', groups: [{ label: 'Status', value: statusFilter, options: statusOptions, onChange: setStatusFilter }] },
             { label: 'Transaction', active: typeFilter !== 'All', groups: [
               { label: 'Type', value: typeFilter, options: ['All', 'Deposit', 'Withdrawal', 'Transfer', 'Swap', 'Exit'], onChange: setTypeFilter },
             ] },
@@ -1504,7 +1541,7 @@ export function Transactions({
                       // nw-keep(platform-css): the shared dropdown shadow (web box-shadow, native elevation)
 
                     >
-                      {['All', 'Today', 'This Week', 'This Month', 'This Year'].map((opt) => (
+                      {['All', 'Today', 'Last 7 days', 'This Month', 'This Year'].map((opt) => (
                         <Pressable key={opt} className="flex-row items-center rounded-control px-[12px] py-[10px] interaction-surface" onPress={() => { setDateFilter(opt); closeFilter(); }}>
                           <Text className="font-pp-regular text-[14px] text-text">{opt}</Text>
                         </Pressable>
@@ -1582,7 +1619,7 @@ export function Transactions({
                       {/* The (i) is a SIBLING of the option, not a child of
                           it: nested inside, reading the hint on a touch device
                           would also apply the filter and close the menu. */}
-                      {STATUS_FILTER_OPTIONS.map((opt) => (
+                      {statusOptions.map((opt) => (
                         <View key={opt} className="flex-row items-center justify-between gap-[8px] rounded-control px-[12px] interaction-surface">
                           <Pressable className="flex-1 flex-row items-center py-[10px]" onPress={() => { setStatusFilter(opt); closeFilter(); }}>
                             <Text className="font-pp-regular text-[14px] text-text">{opt}</Text>
@@ -1684,15 +1721,8 @@ export function Transactions({
           const rowKey = rowKeys[index];
           const baseNormalizedType = tx.type.charAt(0).toUpperCase() + tx.type.slice(1);
           const feeAmountRow = isFeeAmountRow(tx);
-          // In the personal scope, decode Transfer direction from owned
-          // notes: spent input in this lineage → Out (sender), output
-          // landed in this tx with no spent input → In (recipient).
-          // Same paid-request precedence as the detail modal: paying a
-          // request leaves no sent-transfers stamp, so without this the payer's
-          // own payment reads as "Transfer In" and carries no fee.
-          const direction = baseNormalizedType === 'Transfer'
-            ? (tx.direction ?? (findPaidRequest(tx.txHash) ? 'out' : classifyTransfer(tx, notes, sentTxHashes, data.anchorTxHashes)))
-            : null;
+          const transfer = baseNormalizedType === 'Transfer' ? decodeTransfer(tx) : null;
+          const direction = transfer?.direction ?? null;
           // A deposit this wallet made FOR SOMEONE ELSE must not read as an
           // ordinary Deposit. It is in the My list so the payer can find their
           // own payment and re-copy the recipient's claim link, but the money
@@ -1713,34 +1743,10 @@ export function Transactions({
           // exit icon and reads as "still in flight".
 
 
-          // For the user's own transfers we can decode the actual
-          // amount from local notes (recipient: their note value;
-          // sender: spent inputs − their change). A stranger's transfer
-          // reads "Private" instead, with the shield on its counterparty
-          // line — we have no decryptable data for it, by design.
-          const sentRecord = direction === 'out' ? findSentTransfer(tx.txHash) : null;
-          let transferRaw = direction && direction !== 'self'
-            ? computeUserTransferAmount(tx, notes, direction, sentRecord?.rawAmount ?? null)
-            : null;
-          // #215: lineage rows carry the exact amount on the row; use it when
-          // the note-scan returns null (e.g. a since-SPENT received note).
-          if (transferRaw === null && direction && direction !== 'self' && tx.isLineageSynthetic) {
-            try { transferRaw = BigInt(tx.rawAmount); } catch { transferRaw = null; }
-          }
-          // A claimed payment shows what reached the balance (DEV-621).
-          if (direction === 'in') transferRaw = claimedNetAmount(tx, transferRaw);
-          let transferTokenAmount: number | null = null;
-          let transferUsd: number | null = null;
-          if (transferRaw !== null) {
-            const decimals = transferRowDecimals(tx);
-            // Convert via string to avoid Number-precision loss on
-            // big balances; only the post-decimal float arithmetic
-            // happens in JS.
-            transferTokenAmount = Number(transferRaw) / Math.pow(10, decimals);
-            // The row's own chain's price: the bare keys belong to the active chain.
-            const price = priceFromMap(data.priceMap ?? {}, { chainId: tx.chainId, address: tx.tokenAddress, symbol: tx.asset }) ?? 0;
-            transferUsd = price > 0 ? transferTokenAmount * price : null;
-          }
+          // A stranger's transfer reads "Private", with the shield on its
+          // counterparty line — we have no decryptable data for it, by design.
+          const transferTokenAmount = transfer?.tokenAmount ?? null;
+          const transferUsd = transfer?.usd ?? null;
           const ledgerStatus = transactionLedgerStatus(tx, isFullySpent);
           const statusDescription = !swapRow && !isFullySpent && tx.fundsState && tx.fundsReason && tx.fundsState !== 'ready'
             ? `${ledgerStatus?.label}. ${FUNDS_REASON_COPY[tx.fundsReason]}`
@@ -1894,7 +1900,7 @@ export function Transactions({
             const route = transactionPrivacyRoute(tx);
             const localPayee = scopeTab === 'mine' && tx.type === 'Transfer' ? rowPayee(tx.txHash) ?? (keysReady && direction === 'out' ? provisionalPayee(tx.chainId, tx.tokenAddress, data.transactOutputsByTx?.get(tx.txHash.toLowerCase())) : null)
               : tx.type === 'Withdrawal' ? findWithdrawRecipientIn(payouts, tx.txHash, tx.chainId) : null;
-            const party = transactionParty(tx, direction, localPayee, scopeTab, ownAddress, data.ownTransfersPendingChainIds.includes(tx.chainId));
+            const party = transactionParty(tx, direction, localPayee, scopeTab, ownAddress, data.ownTransfersPendingChainIds.includes(tx.chainId), networkDisplayName);
             const detailsLabel = swapRow ? 'Route' : party?.label ?? (tx.type === 'Deposit' ? 'From' : 'Address');
             const detailsAddress = swapRow ? undefined : party ? party.address : (counterparty ? transferPayee || tx.fullAddress || undefined : undefined);
             const details = swapRow ? swapRouteLabel(swapRow, data.swapRouteKinds)

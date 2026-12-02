@@ -49,6 +49,7 @@ function NativeSelectorArrow({ expanded }: { expanded: boolean }) {
 export function FilterIndicator({ size = 20, color }: { size?: number; color?: string }) {
   const { colorScheme } = useTheme();
   return <View accessible={false} aria-hidden pointerEvents="none">
-    <AppIcon name="selector" size={size} strokeWidth={2.5} color={color ?? Colors[colorScheme].textSecondary} />
+    {/* A chevron, not the up-down selector, which reads as a sort control in a column heading. */}
+    <AppIcon name="chevron-down" size={size} strokeWidth={2.5} color={color ?? Colors[colorScheme].textSecondary} />
   </View>;
 }

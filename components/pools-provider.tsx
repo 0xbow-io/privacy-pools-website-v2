@@ -181,6 +181,8 @@ export type Transaction = {
   fullAddress: string;
   /** asp-v2#165, optional: the payout recipient of a withdrawal feed row. */
   recipient?: string;
+  /** Optional, on a withdrawal feed row: the chain a bridge paid `fullAddress` on. */
+  payeeChainId?: number;
   type: string;
   chain: string;
   chainId: number;
@@ -292,9 +294,6 @@ export type PoolsData = {
    * field exists; read only by the recipient autocomplete.
    */
   ownPayoutRecipients?: PayoutRecord[];
-  /** The ASP's event total per public-feed chain (deposits, transfers,
-   *  withdrawals, ragequits), so a count is the protocol's, not the rows held. */
-  publicEventTotalsByChain?: Readonly<Record<number, number>>;
   priceMap: Record<string, number>;
   /** True while the USD price query is still in flight — every $ figure
    *  computes to 0 until it lands, so loading gates must treat this as
@@ -519,6 +518,7 @@ function mapEventToTransaction(
     fullAddress: event.address,
     // asp-v2#165, optional: a withdrawal's payout recipient when the ASP names it.
     ...(typeof event.recipient === 'string' && event.recipient ? { recipient: event.recipient } : {}),
+    ...('payeeChainId' in event && typeof event.payeeChainId === 'number' ? { payeeChainId: event.payeeChainId } : {}),
     type: typeMap[rawType] || rawType,
     chain: getChainConfig(event.asset.chainId)?.displayName || event.asset.chainName || 'ETH',
     chainId: event.asset.chainId,
@@ -601,7 +601,7 @@ type TaggedEventSnapshot = Omit<SnapshotChainSections, 'drops'> & {
   dropsByChain: Record<number, EventSnapshotDrops>;
 };
 
-type FeedChainRows = { events: GlobalEvent[]; byChain: Record<number, GlobalEvent[]>; totalsByChain: Record<number, number>; completeByChain: Record<number, boolean>; allTotalsLoaded: boolean; loadedChainIds: number[] };
+type FeedChainRows = { events: GlobalEvent[]; byChain: Record<number, GlobalEvent[]>; totalsByChain: Record<number, number>; completeByChain: Record<number, boolean>; loadedChainIds: number[] };
 
 /**
  * Signal 3 for the deposits this wallet submitted, and which of them a pass has
@@ -659,11 +659,9 @@ function mergeFeedChains(
     totalsByChain[cid] = read.total;
     completeByChain[cid] = read.complete;
   }
-  // Totals are kept per chain in the cache (a later tick that fails for one
-  // chain falls back to its held total, not 0), but the header publishes them
-  // only once every visible chain has one, never a partial sum.
-  const allTotalsLoaded = chainIds.every((cid) => loadedChainIds.includes(cid));
-  return { events: [...rows.values()].flatMap((read) => read.events), byChain, totalsByChain, completeByChain, allTotalsLoaded, loadedChainIds };
+  // Totals are kept per chain, so a later tick that fails for one chain falls
+  // back to its held total, not 0.
+  return { events: [...rows.values()].flatMap((read) => read.events), byChain, totalsByChain, completeByChain, loadedChainIds };
 }
 
 // A fresh {} default made every render while the price query was pending a NEW
@@ -2947,7 +2945,7 @@ export function PoolsProvider({ children }: { children: ReactNode }) {
     const ownPayoutRecipients = spendsReady
       ? recipientsFromOwnSpends({ spends: userSpends.list, feedRows: transactions, formatsFor: recipientFormatsFor })
       : [];
-    return { myPools, hiddenEmptyPools, myPoolsStats, availableAssets, allPools, transactions, recentPublicTransactions, lineageRows, ownPayoutRecipients, priceMap, pricesLoading, transferTxHashes, transactOutputsByTx, swapRouteKinds: swapRouteKindsByTx, anchorTxHashes, transferClassificationReady, spendClassificationPending, myDeposits, myExits, defaultChainId: defaultChain.id, internalTxHashes, unmatchedApprovedDeposits, depositOwnership, holdingsReady, portfolioHoldingsReady, hasStoredPortfolioNotes, portfolioClassification, historyPendingChainIds, ownTransfersPendingChainIds: ownTransfersPending, publicEventTotalsByChain: indexedTotals?.scope === totalsScope ? indexedTotals.totals : eventsResponse?.allTotalsLoaded ? eventsResponse.totalsByChain : {} };
+    return { myPools, hiddenEmptyPools, myPoolsStats, availableAssets, allPools, transactions, recentPublicTransactions, lineageRows, ownPayoutRecipients, priceMap, pricesLoading, transferTxHashes, transactOutputsByTx, swapRouteKinds: swapRouteKindsByTx, anchorTxHashes, transferClassificationReady, spendClassificationPending, myDeposits, myExits, defaultChainId: defaultChain.id, internalTxHashes, unmatchedApprovedDeposits, depositOwnership, holdingsReady, portfolioHoldingsReady, hasStoredPortfolioNotes, portfolioClassification, historyPendingChainIds, ownTransfersPendingChainIds: ownTransfersPending };
   // eslint-disable-next-line react-hooks/exhaustive-deps -- Record revisions invalidate reads from mutable swap and Stellar activity stores.
   }, [
     indexedTotals, totalsScope, historyPendingChainIds,

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { GlobalEvent, GlobalEventsResponse } from '@/services/api-types';
-import { activityHeaderCount, readAllGlobalEventPages, totalForChains } from '@/services/global-events-pages';
+import { readAllGlobalEventPages } from '@/services/global-events-pages';
 
 const ev = (i: number) => ({ eventId: i, txHash: `0x${i}` }) as unknown as GlobalEvent;
 
@@ -164,41 +164,6 @@ describe('readAllGlobalEventPages, later ticks', () => {
     const read = await readAllGlobalEventPages(fetchPage);
     expect(new Set(read.events.map((e) => e.eventId)).size).toBe(read.events.length);
     expect(read.events.some((e) => e.eventId === 0)).toBe(true);
-  });
-});
-
-describe('activityHeaderCount', () => {
-  // Prod 2026-10-16: Ethereum 259, BNB Chain 176, Citrea 1.
-  const totals = { 1: 259, 56: 176, 4114: 1 };
-  const none = new Set<number>();
-
-  test('All tab counts the protocol activity, not the rows held', () => {
-    expect(activityHeaderCount({ scopeTab: 'all', scoped: false, rowCount: 77, totals, chainFilter: none })).toBe(436);
-  });
-
-  test('the Chain filter narrows the total to its chains', () => {
-    expect(activityHeaderCount({ scopeTab: 'all', scoped: false, rowCount: 77, totals, chainFilter: new Set([1]) })).toBe(259);
-    expect(totalForChains(totals, [1, 56])).toBe(435);
-  });
-
-  test('Mine and pool-scoped tables publish settled rows; public totals wait for the index', () => {
-    expect(activityHeaderCount({ scopeTab: 'mine', scoped: false, rowCount: 4, totals, chainFilter: none })).toBe(4);
-    expect(activityHeaderCount({ scopeTab: 'all', scoped: true, rowCount: 12, totals, chainFilter: none })).toBe(12);
-    expect(activityHeaderCount({ scopeTab: 'all', scoped: false, rowCount: 7, totals: undefined, chainFilter: none })).toBeNull();
-    expect(activityHeaderCount({ scopeTab: 'all', scoped: false, rowCount: 7, totals: {}, chainFilter: none })).toBeNull();
-  });
-
-  test('a Type, Status, Date or Amount filter shows the filtered rows', () => {
-    expect(activityHeaderCount({ scopeTab: 'all', scoped: false, rowCount: 9, totals, chainFilter: new Set([1]), otherFilters: true })).toBe(9);
-  });
-
-  test('a published total is independent of pending rows; incomplete counts stay pending', () => {
-    expect(activityHeaderCount({ scopeTab: 'all', scoped: false, rowCount: 60, totals, chainFilter: none, incomplete: true })).toBe(436);
-    expect(activityHeaderCount({ scopeTab: 'all', scoped: false, rowCount: 2, totals, chainFilter: new Set([10]) })).toBeNull();
-    for (const rowCount of [0, 2, 9]) {
-      expect(activityHeaderCount({ scopeTab: 'mine', scoped: false, rowCount, totals, chainFilter: none, incomplete: true })).toBeNull();
-    }
-    expect(activityHeaderCount({ scopeTab: 'mine', scoped: false, rowCount: 0, totals, chainFilter: none })).toBe(0);
   });
 });
 
