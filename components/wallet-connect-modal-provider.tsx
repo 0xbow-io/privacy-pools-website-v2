@@ -523,7 +523,7 @@ export function useWalletPicker(onConnected?: () => void) {
     else void pick(option);
   }, [openLink, pick]);
 
-  return { options, shownOptions, moreCount, moreLabel, expandMore, preparingLinks, error, pendingId, wcUri, wcView, showQr, pick, reset, isMobile, prepare, select, isOptionPending, isOptionDisabled, notOpened, openLink: openWalletLink };
+  return { options, shownOptions, moreCount, moreLabel, expandMore, preparingLinks, error, pendingId, wcUri, wcView, showQr, pick, reset, isMobile, prepare, canRePrepare: !preparedUri, select, isOptionPending, isOptionDisabled, notOpened, openLink: openWalletLink };
 }
 
 export function walletPickerTitle(picker: ReturnType<typeof useWalletPicker>, accountKey: boolean) {
@@ -536,7 +536,7 @@ export function WalletPickerBody({ picker, showAccountKey, setShowAccountKey, on
   picker: ReturnType<typeof useWalletPicker>; showAccountKey: boolean; setShowAccountKey: (show: boolean) => void;
   onClose: () => void; error?: string | null;
 }) {
-  const { options, shownOptions, moreCount, moreLabel, expandMore, preparingLinks, wcUri, wcView, showQr, reset, isMobile, select, isOptionPending, isOptionDisabled, notOpened, prepare } = picker;
+  const { options, shownOptions, moreCount, moreLabel, expandMore, preparingLinks, wcUri, wcView, showQr, reset, isMobile, select, isOptionPending, isOptionDisabled, notOpened, prepare, canRePrepare } = picker;
   const hasLinks = options.some((o) => o.kind === 'wc-link');
   const inTelegram = useMemo(() => isTelegramWebView(), []);
   const { colorScheme } = useTheme();
@@ -636,8 +636,10 @@ export function WalletPickerBody({ picker, showAccountKey, setShowAccountKey, on
       {error && (
         <Text className="font-pp-regular text-[12px] text-danger">{error}</Text>
       )}
-      {/* The pairing failed or timed out: the wallet tiles need a new one. */}
-      {error && hasLinks && !wcUri && !showAccountKey && !preparingLinks && (
+      {/* The pairing failed or timed out: the wallet tiles need a new one.
+          Only then: with a pairing still held, prepare() is a no-op, so an
+          error from another connector (a cancelled passkey) gets no button. */}
+      {error && hasLinks && canRePrepare && !wcUri && !showAccountKey && !preparingLinks && (
         <View className="items-start"><InlineAction onPress={prepare}>Try again</InlineAction></View>
       )}
     </View>
