@@ -406,6 +406,30 @@ const drainOpts = {
 };
 
 describe('drainYieldFeedPages', () => {
+  test('hasMore from the ASP decides the stop at any page size', async () => {
+    // A 6,000-row feed at the 5,000-row page the client asks for: the first
+    // page is not 1,000 rows, so only hasMore keeps the drain going.
+    const server = makePagedServer(6000, 5000);
+    const fetchPage = async (sinceId: string | undefined) => {
+      const page = await server.fetchPage(sinceId);
+      return { ...page, hasMore: Number(page.lastSyncedId) < 6000 };
+    };
+    const drained = await drainYieldFeedPages({ fetchPage, ...drainOpts, hasMoreOf: (page) => page.hasMore });
+    expect(drained.rows).toHaveLength(6000);
+    expect(drained.reason).toBe('complete');
+    expect(server.calls).toEqual([undefined, '5000']);
+
+    // And hasMore false ends it at exactly 1,000 rows, with no empty probe.
+    const exact = makePagedServer(1000, 5000);
+    const once = await drainYieldFeedPages({
+      fetchPage: async (sinceId: string | undefined) => ({ ...(await exact.fetchPage(sinceId)), hasMore: false }),
+      ...drainOpts,
+      hasMoreOf: (page) => page.hasMore,
+    });
+    expect(once.rows).toHaveLength(1000);
+    expect(exact.calls).toEqual([undefined]);
+  });
+
   test('reassembles a multi-page feed in order and lands the cursor on the last row', async () => {
     const server = makePagedServer(2500, 1000);
     const drained = await drainYieldFeedPages<FakePage, { id: string }>({

@@ -245,7 +245,8 @@ export const ASP_ROUTES: AspRoute[] = [
     path: new RegExp(`^/${CHAIN}/public/yield-deposits$`),
     // The whole chain's feed: neither ppv2 nor the SDK filters it by share, so
     // no 'asset' here (egress-policy-coverage derives this set from both).
-    params: ['sinceId'],
+    // 'limit' is the build constant YIELD_FEED_REQUEST_LIMIT (services/api-client.ts).
+    params: ['sinceId', 'limit'],
   },
   // Public keystore registries, consumed by services/viewing-key-cache.ts and
   // services/nullifying-key-hash-cache.ts. 'entrypoint' is the configured pool,
@@ -254,7 +255,7 @@ export const ASP_ROUTES: AspRoute[] = [
   { path: new RegExp(`^/${CHAIN}/public/nullifying-key-hashes$`), params: ['sinceId', 'entrypoint'], opaqueParams: ['entrypoint'] },
   {
     path: new RegExp(`^/${CHAIN}/public/ppusdc-rate-history$`),
-    params: ['asset', 'sinceId'],
+    params: ['asset', 'sinceId', 'limit'],
     opaqueParams: ['asset'],
   },
   // 'window' is pinned by the caller to a build constant (ppv2 GRID_APY_WINDOW),

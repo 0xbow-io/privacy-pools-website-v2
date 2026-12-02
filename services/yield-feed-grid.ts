@@ -132,14 +132,7 @@ export async function fetchYieldRateHistoryFeed(
   share: string,
   now: number = Date.now(),
 ): Promise<YieldFeedResult<PpUsdcRateHistoryResponse>> {
-  return accumulateRateHistory(chainId, share.toLowerCase(), now);
-}
-
-async function accumulateRateHistory(
-  chainId: number,
-  asset: string,
-  now: number,
-): Promise<YieldFeedResult<PpUsdcRateHistoryResponse>> {
+  const asset = share.toLowerCase();
   const key = `${chainId}:${asset}`;
   return loadYieldFeed(async (): Promise<PpUsdcRateHistoryResponse> => {
     // A client that missed ticks must not send a cursor nobody else sends. A
@@ -157,6 +150,7 @@ async function accumulateRateHistory(
       },
       rowsOf: (page) => page.snapshots,
       cursorOf: (page) => page.lastSyncedId,
+      hasMoreOf: (page) => page.hasMore,
       sinceId: prev.lastSyncedId ?? undefined,
     });
 
@@ -216,6 +210,7 @@ export async function fetchYieldDepositsFeed(
       },
       rowsOf: (page) => page.deposits,
       cursorOf: (page) => page.lastSyncedId,
+      hasMoreOf: (page) => page.hasMore,
       sinceId: prev.lastSyncedId ?? undefined,
     });
 

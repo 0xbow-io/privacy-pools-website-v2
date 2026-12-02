@@ -69,16 +69,16 @@ export async function loadYieldFeed<T>(load: () => Promise<T>): Promise<YieldFee
 // must drain pages until the feed says caught-up.
 
 /**
- * The server's page cap (PublicService.YIELD_FEED_PAGE_SIZE on
- * asp-v2@feat/yield-portfolio-data). Documentation only — the drain below
- * deliberately does NOT use it as a stop signal, so a server-side page-size
- * change can never make the client drop rows.
+ * The server's default page size (PublicService.YIELD_FEED_PAGE_SIZE). An ASP
+ * that answers `hasMore` says when the feed ends. One that does not (it
+ * predates the `limit` parameter, which it ignores) serves pages of exactly
+ * this many rows, and the drain below falls back to that rule.
  */
 export const YIELD_FEED_PAGE_SIZE = 1000;
 
 /**
- * Drain guard: at most this many pages per drain (25 × 1000-row pages = 25k
- * rows), so a runaway feed — or a buggy cursor — can never turn one query
+ * Drain guard: at most this many pages per drain (25k rows at the old
+ * 1000-row pages), so a runaway feed — or a buggy cursor — can never turn one query
  * into an unbounded request storm.
  */
 export const YIELD_FEED_MAX_PAGES = 25;
@@ -100,10 +100,9 @@ export type DrainedYieldFeed<TPage, TRow> = {
 };
 
 /**
- * Fetches feed pages until caught-up: an EMPTY page is the only data-driven
- * stop (a "short page < page size" heuristic would drop rows if the server
- * ever shrank its page size), guarded by a non-advancing-cursor check and the
- * YIELD_FEED_MAX_PAGES cap. Also compatible with the pre-pagination protocol
+ * Fetches feed pages until caught-up: the page's `hasMore` when the ASP sends
+ * it, otherwise an empty or short page (see the loop), guarded by a
+ * non-advancing-cursor check and the YIELD_FEED_MAX_PAGES cap. Also compatible with the pre-pagination protocol
  * (one all-rows page whose lastSyncedId is the head): the follow-up request
  * comes back empty and the drain stops. Errors (including the dormant-feed
  * 404) propagate to the caller — run the drain inside loadYieldFeed().
@@ -112,6 +111,8 @@ export async function drainYieldFeedPages<TPage, TRow>(params: {
   fetchPage: (sinceId: string | undefined) => Promise<TPage>;
   rowsOf: (page: TPage) => readonly TRow[];
   cursorOf: (page: TPage) => string;
+  /** The page's `hasMore`, or undefined from an ASP that predates it. */
+  hasMoreOf?: (page: TPage) => boolean | undefined;
   /** Resume point from a previous drain; omit to bootstrap from the start. */
   sinceId?: string;
   maxPages?: number;
@@ -125,8 +126,11 @@ export async function drainYieldFeedPages<TPage, TRow>(params: {
   let pages = 1;
   let reason: YieldFeedDrainReason = 'complete';
   while (pageRows.length > 0) {
-    // Post-5f6b522 protocol: pages are capped at YIELD_FEED_PAGE_SIZE rows and
-    // a SHORT page means caught up — stopping here (rather than probing for an
+    // An ASP that answers `hasMore` settles it, whatever the page size.
+    const hasMore = params.hasMoreOf?.(page);
+    if (hasMore === false) break;
+    // Otherwise the post-5f6b522 protocol: pages are capped at
+    // YIELD_FEED_PAGE_SIZE rows and a SHORT page means caught up — stopping here (rather than probing for an
     // empty page) both saves a request per drain and, more importantly, means
     // a transient failure on that pointless probe can no longer throw away a
     // fully drained feed. A page LARGER than the cap can only be the old
@@ -135,7 +139,7 @@ export async function drainYieldFeedPages<TPage, TRow>(params: {
     // (If the server ever REDUCES its page size, a full mid-feed page would
     // read as short and end the drain early — that is a protocol change and
     // gets caught by the backend mirror tests, not silently papered over.)
-    if (pageRows.length !== YIELD_FEED_PAGE_SIZE) break;
+    if (hasMore === undefined && pageRows.length !== YIELD_FEED_PAGE_SIZE) break;
     const next = params.cursorOf(page);
     // A non-advancing or REGRESSING cursor can only be a server bug; keeping
     // going would refetch the same rows forever (or ping-pong between two

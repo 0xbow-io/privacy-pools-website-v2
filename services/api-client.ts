@@ -99,6 +99,12 @@ function aspEntrypoint(entrypoint: string | undefined): string | undefined {
 // and on Android Chrome that took 45 s, so they were aborted just after sending.
 const ASP_REQUEST_TIMEOUT_MS = 45_000;
 
+/**
+ * The page size both yield feeds ask for: a build constant and the ASP's
+ * maximum, never one a caller chooses. An ASP that predates `limit` ignores it.
+ */
+const YIELD_FEED_REQUEST_LIMIT = 5000;
+
 class APIClient {
   constructor(private baseUrl: string = ASP_URL) {}
 
@@ -301,7 +307,7 @@ class APIClient {
   // `sinceId` resumes from that cursor.
 
   getYieldDeposits(chainId: string | number, sinceId?: string): Promise<YieldDepositsResponse> {
-    const query = this.buildQuery({ sinceId });
+    const query = this.buildQuery({ sinceId, limit: YIELD_FEED_REQUEST_LIMIT });
     return this.request<YieldDepositsResponse>(`/${chainId}/public/yield-deposits${query}`);
   }
 
@@ -311,7 +317,7 @@ class APIClient {
    * the user's. Omitted, the server answers for its default share.
    */
   getPpUsdcRateHistory(chainId: string | number, sinceId?: string, asset?: string): Promise<PpUsdcRateHistoryResponse> {
-    const query = this.buildQuery({ asset: asset?.toLowerCase(), sinceId });
+    const query = this.buildQuery({ asset: asset?.toLowerCase(), sinceId, limit: YIELD_FEED_REQUEST_LIMIT });
     return this.request<PpUsdcRateHistoryResponse>(`/${chainId}/public/ppusdc-rate-history${query}`);
   }
 
