@@ -3,7 +3,7 @@
 // button puts the cursor in the Shield widget (Pat, 2026-12-02).
 import { useCallback, type ReactNode } from 'react';
 import { Platform, Pressable, Text, View, useWindowDimensions } from 'react-native';
-import { useRouter } from 'expo-router';
+import { usePathname, useRouter } from 'expo-router';
 import { AppIcon, type IconName as AppIconName } from '@/components/ui/app-icon';
 import { ACTION_CARD_LABEL_TYPE, NEUTRAL_CONTROL_FACE, buttonInk, buttonSurface, COMPACT_BUTTON_FACE, BUTTON_LABEL } from '@/components/ui/action-card-styles';
 import { SPLIT_MIN_WIDTH } from '@/components/home/explore-panel-context';
@@ -18,13 +18,16 @@ import { requestShieldFocus } from '@/services/shield-focus';
  */
 export function useStartShielding(): () => void {
   const router = useRouter();
+  const pathname = usePathname();
   const { width } = useWindowDimensions();
   return useCallback(() => {
-    const beside = Platform.OS === 'web' && width >= SPLIT_MIN_WIDTH;
+    // Only the home screen shows the widget beside the cards. Elsewhere (Portfolio)
+    // a kept-alive home widget would take the request out of sight.
+    const beside = Platform.OS === 'web' && width >= SPLIT_MIN_WIDTH && pathname === '/';
     if (beside && requestShieldFocus()) return;
     router.push({ pathname: '/', params: { action: 'shield' } });
     requestShieldFocus();
-  }, [router, width]);
+  }, [router, width, pathname]);
 }
 
 /** A rounded square holding one icon, the cards' leading mark. */

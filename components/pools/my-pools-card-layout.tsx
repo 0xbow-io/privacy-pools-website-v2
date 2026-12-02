@@ -37,21 +37,38 @@ const BALANCE_COLUMNS = {
 
 export function MyPoolsAssetYield({ chainId, tokenAddress }: { chainId: number; tokenAddress: string }) {
   const { yield: live, loading } = useShareYield({ chainId, tokenAddress });
-  return <Text testID="balance-metric-value" className={`font-pp-sans-medium text-[16px] leading-[22px] ${live ? 'text-text' : 'text-text-secondary'}`}>
-    <FigureText text={live ? `${formatApyPercent(live.netApyPercent)}%` : loading ? '…' : ''} />
-  </Text>;
+  if (!live) return <Text testID="balance-metric-value" className="font-pp-sans-medium text-[14px] leading-[20px] text-text-secondary"><FigureText text={loading ? '…' : '—'} /></Text>;
+  return <View className="rounded-control border border-accent bg-accent-soft px-[8px] py-[2px]">
+    <Text testID="balance-metric-value" className="font-pp-sans-medium text-[13px] leading-[18px] text-accent">
+      <FigureText text={`${formatApyPercent(live.netApyPercent)}%`} />
+    </Text>
+  </View>;
 }
+
+const BALANCE_COLUMN_LABELS = { identity: 'Asset', yield: 'APY', earned: 'Yield earned', amount: 'Balance' } as const;
 
 function BalanceColumnLabel({ column }: { column: keyof typeof BALANCE_COLUMN_LABELS }) {
   return <MetricLabel dense>{BALANCE_COLUMN_LABELS[column]}</MetricLabel>;
 }
-const BALANCE_COLUMN_LABELS = { identity: 'Asset', yield: 'APY', earned: 'Yield earned', amount: 'Balance' } as const;
 
-export function MyPoolsBalanceColumns() {
-  return <View testID="balance-column-headings" className={`${BALANCE_COLUMNS.row} pb-[2px]`}>
-    {(['identity', 'yield', 'earned', 'amount'] as const).map(column => <View key={column} className={BALANCE_COLUMNS[column]}>
-      <BalanceColumnLabel column={column} />
-    </View>)}
+/** The holdings table: one bordered box, a header bar and divided rows. */
+export function MyPoolsBalanceTable({ header, children }: { header: boolean; children: React.ReactNode }) {
+  return <View testID="balance-table" className="overflow-hidden rounded-inner border border-border">
+    {header && <View testID="balance-column-headings" className={`${BALANCE_COLUMNS.row} items-center border-b border-border bg-background-secondary px-[16px] py-[10px]`}>
+      {(['identity', 'yield', 'earned', 'amount'] as const).map(column => <View key={column} className={BALANCE_COLUMNS[column]}>
+        <Text className="font-pp-sans-medium text-[11px] leading-[16px] tracking-[0.6px] text-text-muted">{BALANCE_COLUMN_LABELS[column].toUpperCase()}</Text>
+      </View>)}
+    </View>}
+    {children}
+  </View>;
+}
+
+/** Yield earned on a row: the coin figure in the accent, its dollars under it. */
+function EarnedValue({ earned }: { earned?: { quantity: string; value: string } }) {
+  if (!earned) return <Text className="font-pp-sans text-[13px] leading-[18px] text-text-muted">No yield</Text>;
+  return <View className="items-end gap-[2px]">
+    <Text className="font-pp-sans-medium text-[14px] leading-[20px] text-accent"><FigureText loadingWidth={56} text={cardAmount(earned.quantity)} /></Text>
+    <Text className="font-pp-sans text-[12px] leading-[16px] text-text-secondary"><FigureText loadingWidth={40} text={cardAmount(earned.value)} /></Text>
   </View>;
 }
 
@@ -59,23 +76,23 @@ export function MyPoolsBalanceRow({ symbol, name, chainId, chain, amount, usd, a
   symbol: string; name: string; chainId: number; chain: string; amount: string; usd: string;
   apy: React.ReactNode; earned?: { quantity: string; value: string }; stackMetrics?: boolean; onPress: () => void; testID: string;
 }) {
-  const earnedValue = earned ? <AssetValue dense loadingLabel="Loading yield earned" quantity={earned.quantity} value={earned.value} /> : null;
-  return <View testID="balance-ledger-row" className="relative -mx-[12px] gap-[8px] rounded-control px-[12px] py-[10px]">
+  const earnedValue = <EarnedValue earned={earned} />;
+  return <View testID="balance-ledger-row" className="relative gap-[8px] border-t border-border px-[16px] py-[12px] first:border-t-0">
     <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={`View ${name} pool`} testID={testID}
-        className="interaction-surface absolute inset-0 rounded-control" />
-    <View pointerEvents="none" className={BALANCE_COLUMNS.row}>
+        className="interaction-surface absolute inset-0" />
+    <View pointerEvents="none" className={`${BALANCE_COLUMNS.row} items-center`}>
       <View className={stackMetrics ? 'min-w-0 flex-1' : BALANCE_COLUMNS.identity}>
         <AssetIdentity dense symbol={symbol} name={name} chain={chain} chainId={chainId} />
       </View>
       {!stackMetrics && <>
-        <View testID="balance-yield-column" className={BALANCE_COLUMNS.yield}>{apy}</View>
+        <View testID="balance-yield-column" className={BALANCE_COLUMNS.yield}>{apy ?? <Text className="font-pp-sans text-[14px] leading-[20px] text-text-muted">—</Text>}</View>
         <View testID="balance-earned-column" className={BALANCE_COLUMNS.earned}>{earnedValue}</View>
       </>}
       <View testID="balance-amount-column" className={stackMetrics ? 'max-w-[50%] min-w-0' : BALANCE_COLUMNS.amount}>
         <AssetValue dense value={cardAmount(usd)} quantity={cardAmount(amount)} />
       </View>
     </View>
-    {stackMetrics && (apy || earned) && <View pointerEvents="box-none" testID="balance-mobile-metrics" className="flex-row flex-wrap items-start justify-between gap-x-[16px] gap-y-[8px]">
+    {stackMetrics && (apy || earned) && <View pointerEvents="box-none" testID="balance-mobile-metrics" className="flex-row flex-wrap items-center justify-between gap-x-[16px] gap-y-[8px]">
       {earned && <View className="min-w-0 flex-row items-start gap-[8px]">
         <BalanceColumnLabel column="earned" />
         {earnedValue}
@@ -88,6 +105,34 @@ export function MyPoolsBalanceRow({ symbol, name, chainId, chain, amount, usd, a
   </View>;
 }
 
+const ALLOCATION_HUES: Record<string, string> = { ETH: 'bg-hue-eth', WETH: 'bg-hue-eth', USDC: 'bg-hue-usdc', USDT: 'bg-hue-usdt', DAI: 'bg-hue-dai' };
+const ALLOCATION_FALLBACK = ['bg-warning', 'bg-success', 'bg-accent', 'bg-text-muted'];
+
+/** How the balance splits across assets, by dollar value. */
+export function MyPoolsAllocation({ parts, hideSmall, onToggleSmall, canHideSmall }: {
+  parts: { key: string; label: string; symbol: string; usd: number }[];
+  hideSmall: boolean; onToggleSmall: () => void; canHideSmall: boolean;
+}) {
+  const total = parts.reduce((sum, part) => sum + part.usd, 0);
+  if (!(total > 0) || parts.length < 2) return null;
+  let fallback = 0;
+  const hued = parts.filter(part => part.usd > 0).map(part => ({ ...part, hue: ALLOCATION_HUES[part.symbol.toUpperCase()] ?? ALLOCATION_FALLBACK[fallback++ % ALLOCATION_FALLBACK.length], share: part.usd / total }));
+  const percent = (share: number) => share >= 0.001 ? `${(share * 100).toFixed(1)}%` : '<0.1%';
+  return <View testID="balance-allocation" className="gap-[8px]">
+    <View className="h-[6px] flex-row gap-[2px] overflow-hidden rounded-pill">
+      {hued.map(part => <View key={part.key} className={`h-full ${part.hue}`} style={/* nw-keep(measured-or-inset): segment width is the asset's share of the balance. */ { flexGrow: Math.max(part.share, 0.004), flexBasis: 0 }} />)}
+    </View>
+    <View className="flex-row flex-wrap items-center gap-x-[14px] gap-y-[4px]">
+      {hued.map(part => <View key={part.key} className="flex-row items-center gap-[6px]">
+        <View className={`h-[8px] w-[8px] rounded-pill ${part.hue}`} />
+        <Text className="font-pp-sans text-[12px] leading-[16px] text-text-secondary">{part.label} {percent(part.share)}</Text>
+      </View>)}
+      {canHideSmall && <Pressable accessibilityRole="button" onPress={onToggleSmall} className="ml-auto">
+        <Text className="font-pp-sans text-[12px] leading-[16px] text-text-secondary underline">{hideSmall ? 'Show all' : 'Hide <$10'}</Text>
+      </Pressable>}
+    </View>
+  </View>;
+}
 
 export function MyPoolsTransactionRow({ width, date, time, title, route, status, network, amount, pair, detailsLabel, details, detailsAddress, menu, onOpen }: {
   width: number; date: string; time: string; title: string; route: string; network: string; status: LedgerStatus | null;
@@ -107,14 +152,18 @@ export function MyPoolsTransactionRow({ width, date, time, title, route, status,
     </View> : <TransactionStatusMark status={status} />}
     <View pointerEvents={summary ? "none" : "auto"} testID="transaction-identity" className="min-w-0 flex-1 gap-[3px]">
       <Text numberOfLines={summary ? undefined : 1} className={transactionValueType}>{title}</Text>
-      {!!route && <Text numberOfLines={summary ? 2 : 1} className="font-pp-sans text-[12px] leading-[18px] text-text-secondary">{route}</Text>}
+      {!!route && <View className="flex-row">
+        <Text numberOfLines={1} className="rounded-[6px] border border-border bg-background-secondary px-[6px] py-[1px] font-pp-sans text-[11px] leading-[16px] text-text-secondary">{route}</Text>
+      </View>}
       {summary && <Text testID="transaction-date-time" className="-mr-[12px] font-pp-sans text-[12px] leading-[16px] text-text-secondary">{dateTime}</Text>}
     </View>
   </View>;
   const detailValue = <><FigureText text={details} />{detailsAddress && <CopyIconButton value={detailsAddress} size={12} />}</>;
-  const detail = <View className="gap-[3px] min-w-0 shrink">
-    <SupportingText muted testID="transaction-detail-label">{detailsLabel}</SupportingText>
-    <SupportingText testID="transaction-detail-value">{detailValue}</SupportingText>
+  const detail = <View className="min-w-0 shrink flex-row">
+    <View className="min-w-0 shrink gap-[1px] rounded-[8px] border border-border bg-background-secondary px-[8px] py-[4px]">
+      <SupportingText muted testID="transaction-detail-label">{detailsLabel}</SupportingText>
+      <SupportingText testID="transaction-detail-value">{detailValue}</SupportingText>
+    </View>
   </View>;
   const amountTrack = { width: myPoolsSummaryAmountWidth(width) };
   return <View testID="my-pools-transaction-row" className="transaction-ledger-row relative -mx-[12px] rounded-control px-[12px] py-[10px] gap-[8px]">

@@ -823,6 +823,9 @@ function TransactionDetailsHost({ ref, data, phoneRows, rowActions, scope }: {
   );
 }
 
+/** The My Pools quick type filter: same values as the Transaction column filter. */
+const MY_POOLS_TYPE_PILLS: [string, string][] = [['All', 'All'], ['Shield', 'Deposit'], ['Withdraw', 'Withdrawal'], ['Send', 'Transfer'], ['Swap', 'Swap']];
+
 function TransactionCount({ count, unavailable }: { count: number | null; unavailable: boolean }) {
   const [lastSettled, setLastSettled] = useState<number | null>(null);
   if (count !== null && count !== lastSettled) setLastSettled(count);
@@ -1477,8 +1480,17 @@ export function Transactions({
         </View>
         )}
         {myPoolsLayout && !ledgerCard && <LedgerHeadingRow>
-          {heading && <View className="flex-row items-center gap-[8px]">{heading}{countBadge}</View>}
+          {heading && <View className="flex-row items-center gap-[8px]">{heading}
+            <View className="rounded-pill border border-border bg-background-secondary px-[8px] py-[1px]">{countBadge}</View>
+          </View>}
           <View className="ml-auto flex-row items-center gap-[6px]">
+          {!compactFilters && !lockedEmpty && <View testID="my-pools-type-pills" className="flex-row items-center gap-[2px]">
+            {MY_POOLS_TYPE_PILLS.map(([label, value]) => <Pressable key={value} accessibilityRole="button" accessibilityState={{ selected: typeFilter === value }}
+              onPress={() => setTypeFilter(value)}
+              className={`rounded-control px-[10px] py-[4px] interaction-surface ${typeFilter === value ? 'bg-control-surface border border-border' : 'border border-transparent'}`}>
+              <Text className={`font-pp-sans-medium text-[13px] leading-[18px] ${typeFilter === value ? 'text-text' : 'text-text-secondary'}`}>{label}</Text>
+            </Pressable>)}
+          </View>}
           {filterButton}
           {(detailsSearch || dateFilter !== 'All' || typeFilter !== 'All' || statusFilter !== 'All' || amountFilter !== 'All' || chainFilter.size > 0) &&
             <ClearFiltersButton testID="my-pools-clear-filters" onPress={() => { setDetailsSearch(''); setDateFilter('All'); setTypeFilter('All'); setStatusFilter('All'); setAmountFilter('All'); setChainFilter(new Set()); }} />}

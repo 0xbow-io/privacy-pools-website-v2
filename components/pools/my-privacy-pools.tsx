@@ -5,7 +5,7 @@ import { ACTION_CARD_LABEL_TYPE, COMPACT_INK_BUTTON, NEUTRAL_CONTROL_FACE } from
 import { metricStackGap } from '@/components/ui/asset-ledger';
 import { AppIcon } from '@/components/ui/app-icon';
 import { CARD_SHADOW } from '@/components/ui/web-style-shims';
-import { BALANCE_LEDGER_MIN_WIDTH, myPoolsCardInset, MyPoolsAssetYield, MyPoolsBalanceRow, MyPoolsBalanceColumns } from '@/components/pools/my-pools-card-layout';
+import { BALANCE_LEDGER_MIN_WIDTH, myPoolsCardInset, MyPoolsAllocation, MyPoolsAssetYield, MyPoolsBalanceRow, MyPoolsBalanceTable } from '@/components/pools/my-pools-card-layout';
 import { MY_POOLS_BALANCE_METRICS_WIDTH } from '@/services/my-pools-layout';
 import { yieldEarnedKey, yieldEarnedRow } from '@/services/yield-earned';
 import { cardYieldEarned, largestHoldings } from '@/services/my-pools-display';
@@ -43,6 +43,7 @@ import { consolidatableNotesOn } from '@/components/consolidation-asset-list';
 import type { Note } from '@/services/sdk-types';
 import { FinishSetupBanner } from '@/components/home/finish-setup-banner';
 import { LOADING_FIGURE } from '@/services/token-format';
+import { formatUsd } from '@/services/format-fiat';
 import { AccountUnlockNotice } from '@/components/account-unlock-help';
 
 /**
@@ -239,10 +240,35 @@ export function MyPrivacyPools() {
 
   const router = useRouter();
   const startShielding = useStartShielding();
+  const [hideSmall, setHideSmall] = useState(false);
   // Nothing in the pools, settled: show how they work and the first shield.
   const identityIncompatible = !isSui && !isStellar && activeChainId === sessionChainId && !isInitializing && !sessionResuming && keysReady && keystoreIdentityStatus === 'incompatible';
-  const noHoldings = pools.length === 0 && !holdingsLoading && !figuresPending && !identityIncompatible;
+  const noHoldings = pools.length === 0 && !holdingsLoading && !figuresPending && !identityIncompatible && !sessionLocked;
   const nativeSymbol = getChainConfig(activeChainId)?.nativeCurrency?.symbol;
+
+  // Each holding's figures once, for the table, the yield total and the split.
+  const holdingRows = visiblePools.map(pool => {
+    const { balanceText, balanceUsdText, underlyingPrice } = holdingFigures(pool);
+    const earnedRow = isShareSymbol(pool.name) ? yieldEarnedRow(
+      yieldEarned.get(yieldEarnedKey(pool.chainId, pool.tokenAddress)),
+      displayTokenSymbol(pool.name), Number(pool.balanceTokenExact) > 0 || Number(pool.pendingTokenExact) > 0,
+    ) : undefined;
+    const earned = earnedRow && !(sessionLocked && earnedRow.state !== 'ok') ? {
+      quantity: earnedRow.state === 'ok' ? earnedRow.display.text : earnedRow.state === 'loading' ? '…' : '—',
+      value: earnedRow.state === 'ok' && (underlyingPrice > 0 || (earnedRow.display.amount === 0 && !earnedRow.display.lowerBound)) ? cardYieldEarned(earnedRow, underlyingPrice) : earnedRow.state === 'loading' || (earnedRow.state === 'ok' && data.pricesLoading) ? '…' : '—',
+    } : undefined;
+    const earnedUsd = earnedRow?.state === 'ok' && underlyingPrice > 0 ? earnedRow.display.amount * underlyingPrice : 0;
+    return { pool, balanceText, balanceUsdText, earned, earnedUsd, usd: Number.isFinite(pool.balanceUsd) ? pool.balanceUsd! : 0 };
+  });
+  const smallRows = holdingRows.filter(row => row.usd < 10).length;
+  const tableRows = hideSmall && smallRows < holdingRows.length ? holdingRows.filter(row => row.usd >= 10) : holdingRows;
+  const yieldUsd = holdingRows.reduce((sum, row) => sum + row.earnedUsd, 0);
+  // Same asset on two chains is one slice of the split.
+  const allocation = Object.values(holdingRows.reduce<Record<string, { key: string; label: string; symbol: string; usd: number }>>((parts, row) => {
+    const label = displayTokenSymbol(row.pool.name);
+    parts[label] = { key: label, label, symbol: label, usd: (parts[label]?.usd ?? 0) + row.usd };
+    return parts;
+  }, {})).sort((a, b) => b.usd - a.usd);
 
   // Routes to the ROW's own chain: with multichain balances a Citrea row used
   // to open the ACTIVE chain's page for that symbol (kimi review, finding 8).
@@ -301,14 +327,25 @@ export function MyPrivacyPools() {
               <Text testID="private-balance-total" numberOfLines={1} className="font-pp-sans-semi-bold text-[30px] leading-[38px] min-[640px]:text-[36px] min-[640px]:leading-[44px] tracking-[-1px] text-text">
                 {shownFigure}
               </Text>
+              {yieldUsd >= 0.01 && <View testID="private-balance-yield" className="flex-row items-center gap-[6px] rounded-control border border-accent bg-accent-soft px-[10px] py-[3px]">
+                {/* nw-keep(data-color): icon color is a theme token into the AppIcon sink (no className path) */}
+                <AppIcon name="trending-up" size={14} color={colors.accent} />
+                <Text className="font-pp-sans-medium text-[13px] leading-[18px] text-accent">+{formatUsd(yieldUsd)} yield</Text>
+              </View>}
               {!sessionLocked && syncingLatched && sessionExpected ? (
                 <View className="flex-row items-center gap-[8px]">
                   <ProgressIndicator color={colors.textSecondary} />
                   <Text className="font-pp-sans-medium text-[13px] leading-[18px] text-text-secondary">Syncing</Text>
                 </View>
               ) : null}
+              {holdingRows.length > 0 && <View className="ml-auto items-end">
+                <Text className="font-pp-sans text-[12px] leading-[16px] text-text-secondary">Shielded pools</Text>
+                <Text className="font-pp-sans-semi-bold text-[14px] leading-[20px] text-text">{holdingRows.length} {holdingRows.length === 1 ? 'asset' : 'assets'}</Text>
+              </View>}
             </View>
           )}
+          {showFigure && <MyPoolsAllocation parts={allocation} hideSmall={hideSmall} onToggleSmall={() => setHideSmall(value => !value)}
+            canHideSmall={smallRows > 0 && smallRows < holdingRows.length} />}
           {noHoldings && !sessionLocked && (
             <View className="flex-row pt-[4px]">
               <PrimaryAction icon="shield" testID="shield-first" onPress={startShielding}
@@ -339,25 +376,15 @@ export function MyPrivacyPools() {
           </View>
         )}
 
-        {!stackBalanceMetrics && visiblePools.length > 0 && <MyPoolsBalanceColumns />}
-        {/* Table Rows */}
-        {visiblePools.map(pool => {
-          const { balanceText, balanceUsdText, underlyingPrice } = holdingFigures(pool);
-          const earnedRow = isShareSymbol(pool.name) ? yieldEarnedRow(
-            yieldEarned.get(yieldEarnedKey(pool.chainId, pool.tokenAddress)),
-            displayTokenSymbol(pool.name), Number(pool.balanceTokenExact) > 0 || Number(pool.pendingTokenExact) > 0,
-          ) : undefined;
-          const earned = earnedRow && !(sessionLocked && earnedRow.state !== 'ok') ? {
-            quantity: earnedRow.state === 'ok' ? earnedRow.display.text : earnedRow.state === 'loading' ? '…' : '—',
-            value: earnedRow.state === 'ok' && (underlyingPrice > 0 || (earnedRow.display.amount === 0 && !earnedRow.display.lowerBound)) ? cardYieldEarned(earnedRow, underlyingPrice) : earnedRow.state === 'loading' || (earnedRow.state === 'ok' && data.pricesLoading) ? '…' : '—',
-          } : undefined;
-          return <MyPoolsBalanceRow key={pool.id} symbol={pool.name} name={poolDisplayLabel(pool.name, pool.chainId)} chainId={pool.chainId}
-            chain={getChainConfig(pool.chainId)?.displayName ?? String(pool.chainId)}
-            amount={balanceText} usd={balanceUsdText} stackMetrics={stackBalanceMetrics}
-            testID={`my-pool-row-${pool.id}`} onPress={() => router.push(getPoolRoute(pool.name, pool.chainId))}
-            apy={isShareSymbol(pool.name) ? <MyPoolsAssetYield chainId={pool.chainId} tokenAddress={pool.tokenAddress} /> : null}
-            earned={earned} />;
-        })}
+        {tableRows.length > 0 && <MyPoolsBalanceTable header={!stackBalanceMetrics}>
+          {tableRows.map(({ pool, balanceText, balanceUsdText, earned }) =>
+            <MyPoolsBalanceRow key={pool.id} symbol={pool.name} name={poolDisplayLabel(pool.name, pool.chainId)} chainId={pool.chainId}
+              chain={getChainConfig(pool.chainId)?.displayName ?? String(pool.chainId)}
+              amount={balanceText} usd={balanceUsdText} stackMetrics={stackBalanceMetrics}
+              testID={`my-pool-row-${pool.id}`} onPress={() => router.push(getPoolRoute(pool.name, pool.chainId))}
+              apy={isShareSymbol(pool.name) ? <MyPoolsAssetYield chainId={pool.chainId} tokenAddress={pool.tokenAddress} /> : null}
+              earned={earned} />)}
+        </MyPoolsBalanceTable>}
         <PendingHoldings testID="balance-pending-summary" dense
           rows={pendingPools.map(pool => pendingRow(pool, 'approval'))}
           registrationRows={registrationPools.map(pool => pendingRow(pool, 'registration'))}
