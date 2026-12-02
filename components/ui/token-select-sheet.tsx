@@ -836,7 +836,7 @@ export function TokenSelectSheet({
           {balanceMode === 'wallet' && row.balance == null && (row.custom ? customBalanceLoading : isSui ? suiBalanceLoading : walletBalancesLoading) && <Skeleton width={72} height={24} accessibilityLabel="Loading wallet balance" />}
           {balanceMode !== 'none' && row.balance != null ? (
             <Text pointerEvents="none" className="font-pp-sans-medium text-[18px] leading-[24px] text-text">
-              {formatTokenBalance(row.balance, row.symbol)}
+              {localizeFigures(formatTokenBalance(row.balance, row.symbol))}
             </Text>
           ) : null}
           {balanceMode === 'wallet' && row.usdValue != null && (

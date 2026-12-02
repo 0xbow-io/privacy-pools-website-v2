@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 
-import { displayNumberLocale, localizeFigures, setDisplayNumberLocaleForTests } from '@/services/number-locale';
+import { displayNumberLocale, localizeFigures, readTypedAmount, setDisplayNumberLocaleForTests } from '@/services/number-locale';
+import { amountInputDisplay } from '@/services/token-format';
 
 afterEach(() => setDisplayNumberLocaleForTests(undefined));
 
@@ -60,6 +61,11 @@ describe('localizeFigures', () => {
     expect(localizeFigures('1,234.5 USDC')).toBe('1,234.5 USDC');
   });
 
+  test('en-IN groups in lakhs like the browser does (Matthew on #152)', () => {
+    setDisplayNumberLocaleForTests('en-IN');
+    expect(localizeFigures('1234567.50 USDC')).toBe('12,34,567.50 USDC');
+  });
+
   test('a sentence-ending dot is not read as decimals', () => {
     setDisplayNumberLocaleForTests('de-DE');
     expect(localizeFigures('You can shield up to 1,250.00 USDC.')).toBe('You can shield up to 1.250,00 USDC.');
@@ -74,5 +80,52 @@ describe('localizeFigures', () => {
   test('a malformed locale falls back to en-US separators', () => {
     setDisplayNumberLocaleForTests('not a locale!!');
     expect(localizeFigures('12368.19')).toBe('12,368.19');
+  });
+});
+
+describe('readTypedAmount (Matthew on #152: "12,50" typed in de-DE must not become 1250)', () => {
+  test('en-US: commas are thousands, as before', () => {
+    setDisplayNumberLocaleForTests('en-US');
+    expect(readTypedAmount('4,526.50')).toBe('4526.50');
+    expect(readTypedAmount('12.50')).toBe('12.50');
+  });
+
+  test('de-DE: the comma is the decimal mark', () => {
+    setDisplayNumberLocaleForTests('de-DE');
+    expect(readTypedAmount('12,50')).toBe('12.50');
+    expect(readTypedAmount('1.250,50')).toBe('1250.50');
+    expect(readTypedAmount('12.368,19')).toBe('12368.19');
+    expect(readTypedAmount('1.000.000')).toBe('1000000');
+  });
+
+  test('de-DE: a pasted English figure keeps its value, a lone dot is a decimal', () => {
+    setDisplayNumberLocaleForTests('de-DE');
+    expect(readTypedAmount('1,250.50')).toBe('1250.50');
+    expect(readTypedAmount('0.5')).toBe('0.5');
+    expect(readTypedAmount('1.250')).toBe('1.250');
+  });
+
+  test('fr-FR: spaces between thousands are dropped', () => {
+    setDisplayNumberLocaleForTests('fr-FR');
+    expect(readTypedAmount('12 368,19')).toBe('12368.19');
+    expect(readTypedAmount('12 368,19')).toBe('12368.19');
+  });
+
+  test('canonical text from code reads back unchanged in every locale', () => {
+    for (const locale of ['en-US', 'de-DE', 'fr-FR']) {
+      setDisplayNumberLocaleForTests(locale);
+      for (const canonical of ['0', '12.5', '1.234', '0.000001', '4526.']) expect(readTypedAmount(canonical)).toBe(canonical);
+    }
+  });
+});
+
+describe('amountInputDisplay', () => {
+  test('shows the resting value in the reader format and keeps a trailing mark', () => {
+    setDisplayNumberLocaleForTests('de-DE');
+    expect(amountInputDisplay('4526.5', false)).toBe('4.526,5');
+    expect(amountInputDisplay('4526.', false)).toBe('4.526,');
+    expect(amountInputDisplay('4526.5', true)).toBe('4526.5');
+    setDisplayNumberLocaleForTests('en-US');
+    expect(amountInputDisplay('4526.', false)).toBe('4,526.');
   });
 });

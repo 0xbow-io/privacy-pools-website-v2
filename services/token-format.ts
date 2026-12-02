@@ -7,6 +7,8 @@
 // for real money on Citrea. config/tokens.ts re-exports these, so every existing
 // caller is unchanged.
 
+import { displayDecimalMark, localizeFigures, readTypedAmount } from '@/services/number-locale';
+
 const STABLECOIN_SYMBOLS = new Set(['USDC', 'USDT', 'DAI', 'USDE', 'USDS', 'FRAX', 'LUSD', 'PYUSD', 'TUSD', 'FDUSD', 'U', 'USDG', 'PPUSDC', 'PPUSDT']);
 
 export function isStablecoin(symbol: string | undefined | null): boolean {
@@ -220,16 +222,21 @@ export function compactAmountLabel(text: string): string {
  */
 export function amountInputDisplay(raw: string, focused: boolean): string {
   if (focused || !/^\d+\.?\d*$/.test(raw)) return raw;
-  return groupThousands(raw);
+  // Shown in the reader's format ("4.526,5" in de-DE). A trailing "4526." keeps
+  // its mark, which localizeFigures would not see as part of the figure.
+  const trailing = raw.endsWith('.');
+  const shown = localizeFigures(groupThousands(trailing ? raw.slice(0, -1) : raw));
+  return trailing ? `${shown}${displayDecimalMark()}` : shown;
 }
 
 /**
- * What a typed or pasted amount means: separators dropped, nothing else
- * changed, so "4,526.50" reads as "4526.50". The only place display commas turn
- * back into an amount.
+ * What a typed or pasted amount means, as a plain decimal: "4,526.50" reads as
+ * "4526.50", and in a decimal-comma locale "12,50" reads as "12.50"
+ * (readTypedAmount). The only place display separators turn back into an
+ * amount: every field the user types an amount into goes through it.
  */
 export function stripAmountSeparators(text: string): string {
-  return text.replace(/,/g, '');
+  return readTypedAmount(text);
 }
 
 /**

@@ -94,7 +94,7 @@ import { useActiveEvmChain } from '@/hooks/use-active-evm-chain';
 import { useOpLock } from '@/hooks/use-op-lock';
 import { getDepositableTokens, getDepositComingSoonTokens, getKnownTokenMetadata, getTokenMetadataBySymbol, type TokenMetadata } from '@/config/tokens';
 import { comingSoonDepositMessage, displayTokenSymbol, tokenAmountLabel } from '@/services/share-display';
-import { compactAmountLabel, formatTokenBalanceDown } from '@/services/token-format';
+import { compactAmountLabel, formatTokenBalanceDown, stripAmountSeparators } from '@/services/token-format';
 import { useSuiSession } from '@/hooks/use-sui-session';
 import { SUI_SUPPORTED_TOKENS } from '@/config/sui-tokens';
 import { useSuiClientQuery } from '@mysten/dapp-kit';
@@ -4063,7 +4063,7 @@ export function DepositModalProvider({ children }: { children: React.ReactNode }
   // --- Amount change handler ---
 
   const handleAmountChange = useCallback((text: string) => {
-    const sanitized = sanitizeAmountInput(text, selectedToken.decimals);
+    const sanitized = sanitizeAmountInput(stripAmountSeparators(text), selectedToken.decimals);
     setAmount(sanitized);
   }, [selectedToken.decimals]);
 

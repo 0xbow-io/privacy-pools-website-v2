@@ -14,6 +14,7 @@ import { SelectionMark } from '@/components/ui/selection-mark';
 import { SupportingText } from '@/components/ui/typography';
 import { AmountPanel, AmountPanelHeader, AmountPanelLabel, ActionButton, AmountInput } from '@/components/ui/action-controls';
 import { getEntrypointDepositableTokens, getTokenMetadata } from '@/config/tokens';
+import { stripAmountSeparators } from '@/services/token-format';
 
 import { copyText } from '@/services/copy-text';
 import { AppIcon } from '@/components/ui/app-icon';
@@ -4213,7 +4214,7 @@ export function PaymentRequestModalProvider({ children }: { children: React.Reac
                   <AmountPanel compact={compact} className="w-full" focusWithin><AmountPanelHeader><AmountPanelLabel>You request</AmountPanelLabel><Text className="font-pp-sans-medium text-[15px] text-text">{displayTokenSymbol(requestTokenSymbol)}</Text></AmountPanelHeader>
                   <AmountInput
                     value={amountInput}
-                    onChangeText={(text) => setAmountInput(sanitizeAmountInput(text, requestTokenDecimals))}
+                    onChangeText={(text) => setAmountInput(sanitizeAmountInput(stripAmountSeparators(text), requestTokenDecimals))}
 
                     // nw-keep(data-color): placeholder color is a TextInput sink (theme token, no className path)
 

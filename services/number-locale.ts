@@ -60,6 +60,11 @@ function currentNumberFormat(): { locale: string; separators: Separators } {
   return cached;
 }
 
+/** The reader's decimal mark ("." or ","). */
+export function displayDecimalMark(): string {
+  return currentNumberFormat().separators.decimal;
+}
+
 /** Tests only: draw figures as `locale` would (null = the browser's). */
 export function setDisplayNumberLocaleForTests(locale: string | null | undefined): void {
   override = locale;
@@ -87,7 +92,57 @@ export function localizeFigures(text: string): string {
     const digits = whole.replace(/,/g, '');
     const alreadyGrouped = digits !== whole;
     if (!fraction && !alreadyGrouped && digits.length <= 4) return match;
-    const grouped = digits.length > 3 ? digits.replace(/\B(?=(\d{3})+(?!\d))/g, '\u0000') : digits;
-    return `${grouped.replace(/\u0000/g, separators.group)}${fraction ? `${separators.decimal}${fraction.slice(1)}` : ''}`;
+    return `${groupWhole(digits)}${fraction ? `${separators.decimal}${fraction.slice(1)}` : ''}`;
   });
+}
+
+/**
+ * The integer digits grouped the way the reader's locale groups them: threes
+ * in most places, "12,34,567" in en-IN, no group under 10,000 in es. Exact for
+ * any length (BigInt, never a float). A locale whose digits are not Latin, or
+ * an engine without BigInt formatting, groups in threes.
+ */
+function groupWhole(digits: string): string {
+  if (digits.length <= 3) return digits;
+  const { locale, separators } = currentNumberFormat();
+  try {
+    const parts = new Intl.NumberFormat(locale, { useGrouping: true }).formatToParts(BigInt(digits));
+    if (parts.every((p) => p.type === 'group' || (p.type === 'integer' && /^[0-9]+$/.test(p.value)))) {
+      return parts.map((p) => (p.type === 'group' ? separators.group : p.value)).join('');
+    }
+  } catch {
+    // No BigInt support in Intl: fall through to threes.
+  }
+  return digits.replace(/\B(?=(\d{3})+(?!\d))/g, separators.group);
+}
+
+/**
+ * What an amount the user TYPED or PASTED means, as a plain decimal ("1250.5").
+ * The only place the reader's separators are read back; everything after it
+ * (sanitizeAmountInput, parseUnits) sees canonical text.
+ *
+ * Where the decimal mark is '.', commas are thousands separators, as before.
+ * Where it is ',' (de-DE, fr-FR, ...), the reader writes "12,50" for twelve
+ * and a half, so:
+ * - with both marks, the LAST one is the decimal ("1.250,50", or a pasted
+ *   "1,250.50", both 1250.50);
+ * - a lone comma is the decimal ("12,50" is 12.50), several are groups;
+ * - dots alone stay decimals ("0.5", "12.50"), several are groups. A pasted
+ *   English figure is then never read a thousand times larger.
+ */
+export function readTypedAmount(text: string): string {
+  const { separators } = currentNumberFormat();
+  if (separators.decimal === '.') return text.replace(/,/g, '');
+  const t = text.replace(/[\s  '’]/g, '');
+  const commas = (t.match(/,/g) ?? []).length;
+  const dots = (t.match(/\./g) ?? []).length;
+  if (commas > 0 && dots > 0) {
+    const decimal = t.lastIndexOf(',') > t.lastIndexOf('.') ? ',' : '.';
+    const group = decimal === ',' ? '.' : ',';
+    return t.split(group).join('').replace(decimal, '.');
+  }
+  if (commas === 1) return t.replace(',', '.');
+  if (commas > 1) return t.replace(/,/g, '');
+  if (dots > 1) return t.replace(/\./g, '');
+  return t;
 }

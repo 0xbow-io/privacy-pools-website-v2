@@ -9,7 +9,7 @@ import { AmountMetadata, AmountPanel, AmountPanelLabel, AmountPanelHeader, Actio
 import { AssetSelector } from '@/components/ui/asset-selector';
 import { AppIcon } from '@/components/ui/app-icon';
 import { lifiFeeText } from '@/services/lifi-fee-display';
-import { displayFractionDigits, costView } from '@/services/token-format';
+import { displayFractionDigits, costView, stripAmountSeparators } from '@/services/token-format';
 import { formatUnits } from 'viem';
 import { ownRegistrationRefusal } from '@/services/keystore-identity-status';
 // RULE (Pat 2026-10-21): underlying is DISPLAY ONLY. All maths, MAX,
@@ -1525,7 +1525,7 @@ export function SwapModalProvider({ children }: { children: React.ReactNode }) {
   const toShares = amountField.toShares;
   const editAmount = useCallback((v: string) => {
     invalidateQuoteRequests();
-    setAmount(sanitizeAmountInput(toShares(v), fromToken.decimals));
+    setAmount(sanitizeAmountInput(toShares(stripAmountSeparators(v)), fromToken.decimals));
   }, [invalidateQuoteRequests, toShares, fromToken.decimals]);
 
   const editFromToken = useCallback((t: SwapTokenInfo) => {

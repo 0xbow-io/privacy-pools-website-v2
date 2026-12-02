@@ -158,7 +158,7 @@ import { SHIELDED_TRANSFER_GAS } from '@/services/transfer-fee-estimate';
 import { useShareNameText, useShareRates } from '@/hooks/use-share-rates';
 import { useTorOperation } from '@/hooks/use-tor-operation';
 import { costShareText, relayFeeText, shareWeiText, type ShareRate } from '@/services/share-rates';
-import { formatTokenBalanceDown, isStablecoin } from '@/services/token-format';
+import { formatTokenBalanceDown, isStablecoin, stripAmountSeparators } from '@/services/token-format';
 
 /** Every send path records the payee in the sent-transfers store AND the recipient history (backed up, feeds the autocomplete). */
 function recordSentTransfer(tx: SentTransfer): void {
@@ -3915,7 +3915,7 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
                       // nw-keep(platform-css): web-only outlineStyle:none removes the focus ring; empty on native
 
                       value={amountField.value}
-                      onChangeText={(text) => setAmount(sanitizeAmountInput(amountField.toShares(text), selectedDecimals))}
+                      onChangeText={(text) => setAmount(sanitizeAmountInput(amountField.toShares(stripAmountSeparators(text)), selectedDecimals))}
                       testID="transfer-amount-input"
                       // The exact amount the send prepares (shares for a share),
                       // for the browser smoke to check against the rate. Web only.
