@@ -28,6 +28,7 @@ import { useAccount, useBalance, useReadContracts } from 'wagmi';
 import { erc20Abi, formatUnits } from 'viem';
 import type { Address } from 'viem';
 import { getConfiguredDepositRouteForPayToken, getPinnedYieldDeployments } from '@/config/yield';
+import { isSupersededLegacyPool } from '@/config/pool-paths';
 import apiClient from '@/services/api-client';
 import { buildPaidRequestTxHashSet } from '@/services/paid-requests-store';
 import { buildSentTxHashSet, readAllSentTransfers } from '@/services/sent-transfers-store';
@@ -1527,6 +1528,8 @@ export function PoolsProvider({ children }: { children: ReactNode }) {
       const cid = Number(row.asset?.chainId);
       const token = String(row.asset?.tokenAddress ?? '');
       if (!Number.isFinite(cid) || !token || getChainConfig(cid)?.chainType !== 'evm') return row;
+      // Only a plain pool a share REPLACED: an open plain pool keeps its rows.
+      if (!isSupersededLegacyPool(resolveTokenSymbol(token, cid), cid)) return row;
       const route = getConfiguredDepositRouteForPayToken(cid, {
         address: token,
         isNative: token.toLowerCase() === NATIVE_ASSET_ADDRESS.toLowerCase(),
