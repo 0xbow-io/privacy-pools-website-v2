@@ -9,7 +9,7 @@ import { DialogActions, UtilityDialog } from '@/components/ui/utility-dialog';
 import { AppIcon } from '@/components/ui/app-icon';
 import { useLayoutEffect, createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { dropStaleWcSession } from '@/services/wc-stale-session';
-import { isWalletTileDisabled, primaryMobileWalletIds, walletListMaxHeight, WALLET_OPEN_CHECK_MS, isTilePending, mobileOsFromUserAgent, mobileWalletLinksFor, shareablePageUrl, type MobileOs } from '@/services/wc-mobile-links';
+import { isTelegramInAppBrowser, telegramOpenHint, isWalletTileDisabled, primaryMobileWalletIds, walletListMaxHeight, WALLET_OPEN_CHECK_MS, isTilePending, mobileOsFromUserAgent, mobileWalletLinksFor, shareablePageUrl, type MobileOs } from '@/services/wc-mobile-links';
 import { View, Text, Pressable, Platform, Linking, ScrollView, useWindowDimensions } from 'react-native';
 import { useAccount, useChainId, useConnect, useConnectionEffect } from 'wagmi';
 import type { Connector } from 'wagmi';
@@ -71,7 +71,7 @@ function openWalletLink(href: string): void {
 function isTelegramWebView(): boolean {
   if (typeof window === 'undefined') return false;
   const w = window as unknown as { TelegramWebviewProxy?: unknown; navigator?: Navigator };
-  return typeof w.TelegramWebviewProxy !== 'undefined' || /Telegram/i.test(w.navigator?.userAgent ?? '');
+  return isTelegramInAppBrowser(w.navigator?.userAgent, typeof w.TelegramWebviewProxy !== 'undefined');
 }
 
 interface WalletConnectModalContextValue {
@@ -536,7 +536,9 @@ export function WalletPickerBody({ picker, showAccountKey, setShowAccountKey, on
   picker: ReturnType<typeof useWalletPicker>; showAccountKey: boolean; setShowAccountKey: (show: boolean) => void;
   onClose: () => void; error?: string | null;
 }) {
-  const { options, shownOptions, moreCount, moreLabel, expandMore, preparingLinks, wcUri, wcView, showQr, reset, isMobile, select, isOptionPending, isOptionDisabled, notOpened } = picker;
+  const { options, shownOptions, moreCount, moreLabel, expandMore, preparingLinks, wcUri, wcView, showQr, reset, isMobile, select, isOptionPending, isOptionDisabled, notOpened, prepare } = picker;
+  const hasLinks = options.some((o) => o.kind === 'wc-link');
+  const inTelegram = useMemo(() => isTelegramWebView(), []);
   const { colorScheme } = useTheme();
   const colors = Colors[colorScheme];
   const mobileAccountKeys = useMobileAccountKeys();
@@ -596,6 +598,9 @@ export function WalletPickerBody({ picker, showAccountKey, setShowAccountKey, on
           </ScrollView>
           {moreCount > 0 && <MoreWalletsButton label={moreLabel} onPress={expandMore} />}
           {notOpened && <WalletNotOpened {...notOpened} />}
+          {hasLinks && inTelegram && (
+            <Text className="font-pp-regular text-[12px] leading-[17px] text-text-secondary">{telegramOpenHint(mobileOs())}</Text>
+          )}
         </View>
       )}
 
@@ -630,6 +635,10 @@ export function WalletPickerBody({ picker, showAccountKey, setShowAccountKey, on
 
       {error && (
         <Text className="font-pp-regular text-[12px] text-danger">{error}</Text>
+      )}
+      {/* The pairing failed or timed out: the wallet tiles need a new one. */}
+      {error && hasLinks && !wcUri && !showAccountKey && !preparingLinks && (
+        <View className="items-start"><InlineAction onPress={prepare}>Try again</InlineAction></View>
       )}
     </View>
   );
