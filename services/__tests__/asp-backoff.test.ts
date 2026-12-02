@@ -508,7 +508,7 @@ describe('production ASP pacing and fixed-grid recovery', () => {
       const next = transport.policedFetch('asp', ASP, `${ASP}/public-key`);
       await clock.advance(ASP_PACE_MS);
       expect((await next).ok).toBe(true);
-      expect(sent.map(s => s.at)).toEqual([0, 15_000, 30_000, 30_150]);
+      expect(sent.map(s => s.at)).toEqual([0, 15_000, 30_000, 30_050]);
     } finally {
       transport.stopAspRequests(); b.reset(); globalThis.fetch = original;
     }
@@ -530,7 +530,7 @@ describe('production ASP pacing and fixed-grid recovery', () => {
       expect(clock.pending()).toBe(0);
       transport.startAspRequests();
       const next = transport.policedFetch('asp', ASP, `${ASP}/public-key`);
-      await clock.advance(149);
+      await clock.advance(ASP_PACE_MS - 1);
       expect(sent).toBe(1);
       await clock.advance(1);
       await next;

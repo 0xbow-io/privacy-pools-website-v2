@@ -53,16 +53,18 @@ export const ASP_BACKOFF_PROBE_MS = 15_000;
 
 /**
  * Minimum spacing between ASP requests from this client. The ASP blocks an IP
- * for 5 minutes past 20 requests in one second (asp-v2 rate-limiter.service,
- * ipOnlyRateLimiter), and every feed of every chain lands on the same grid
- * instant, so with 7 chains a 10-minute instant (or the page-load bootstrap)
- * put ~80 requests on the wire at once. Spacing them keeps the grid (the set
- * and the instants are unchanged, a tick just drains over a few seconds) and
- * caps the burst under 7 a second, a third of the limit. One queue for every
- * chain and every feed, so a feed added per chain shares this budget instead
- * of adding its own burst. Recovery probes share it too.
+ * for 5 minutes (10 on its strict routes) past 60 requests in one second
+ * (asp-v2 rate-limiter.service, ipOnlyRateLimiter; api-dev runs 10x that), and
+ * every feed of every chain lands on the same grid instant, so with 7 chains a
+ * 10-minute instant (or the page-load bootstrap) put ~80 requests on the wire
+ * at once. Spacing them keeps the grid (the set and the instants are
+ * unchanged, a tick just drains over a few seconds) and caps the burst at 20 a
+ * second, a third of the limit, so three tabs or people behind one address (a
+ * VPN or Tor exit) stay under it. One queue for every chain and every feed, so
+ * a feed added per chain shares this budget instead of adding its own burst.
+ * Recovery probes share it too.
  */
-export const ASP_PACE_MS = 150;
+export const ASP_PACE_MS = 50;
 /** A stalled/background tab must not retain an unlimited promise chain. */
 export const ASP_MAX_PENDING = 128;
 
