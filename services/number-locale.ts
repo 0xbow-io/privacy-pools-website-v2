@@ -35,10 +35,12 @@ function browserLocale(): string | undefined {
 function separatorsOf(locale: string): Separators {
   try {
     const parts = new Intl.NumberFormat(locale, { useGrouping: true, minimumFractionDigits: 1 }).formatToParts(1234567.5);
+    // A locale with its own digits (ar-EG, fa) would put its separators around
+    // Latin digits ("1٬234٫5"): keep the canonical ones there.
+    if (parts.some((p) => p.type === 'integer' && !/^[0-9]+$/.test(p.value))) return CANONICAL;
     const group = parts.find((p) => p.type === 'group')?.value;
     const decimal = parts.find((p) => p.type === 'decimal')?.value;
-    // A locale that groups with its own digits or not at all keeps the canonical
-    // separators: the figure must stay readable as Latin digits.
+    // A locale that does not group keeps the canonical separators.
     if (!decimal || !group || group === decimal) return CANONICAL;
     return { group, decimal };
   } catch {
@@ -66,9 +68,10 @@ export function setDisplayNumberLocaleForTests(locale: string | null | undefined
 
 // A canonical figure: grouped ("12,368.19", "1,000") or plain ("12368.19",
 // "0.05", "2026"). It never starts after a letter, digit or separator (hex,
-// "v1.8.0", an id) and never stops inside a longer figure. A unit may follow
-// directly ("$10.82k", "3.08%").
-const FIGURE = /(?<![\dA-Za-z_.,])(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?(?!\d|[.,]\d)/g;
+// "v1.8.0", an id, the tail of a shortened hash "…12345abc") and never stops
+// inside a longer figure or a word. Only a scale letter may follow directly
+// ("$10.82k", "$1.5M"), and a sign ("3.08%").
+const FIGURE = /(?<![\dA-Za-z_.,…])(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?(?!\d|[.,]\d|(?![kMBT]\b)[A-Za-z])/g;
 
 /**
  * Canonical figures in display text, grouped and written with the reader's

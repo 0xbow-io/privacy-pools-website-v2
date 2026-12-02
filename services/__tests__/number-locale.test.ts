@@ -44,6 +44,22 @@ describe('localizeFigures', () => {
     expect(localizeFigures('PR #151')).toBe('PR #151');
   });
 
+  test('the tail of a shortened hash is never grouped (claude review on #152)', () => {
+    for (const locale of ['en-US', 'de-DE']) {
+      setDisplayNumberLocaleForTests(locale);
+      expect(localizeFigures('0xabcdef12…12345abc')).toBe('0xabcdef12…12345abc');
+      expect(localizeFigures('12345abc')).toBe('12345abc');
+      expect(localizeFigures('12345Bf')).toBe('12345Bf');
+    }
+    setDisplayNumberLocaleForTests('de-DE');
+    expect(localizeFigures('$1.5M')).toBe('$1,5M');
+  });
+
+  test('a locale with its own digits keeps Latin separators', () => {
+    setDisplayNumberLocaleForTests('ar-EG');
+    expect(localizeFigures('1,234.5 USDC')).toBe('1,234.5 USDC');
+  });
+
   test('a sentence-ending dot is not read as decimals', () => {
     setDisplayNumberLocaleForTests('de-DE');
     expect(localizeFigures('You can shield up to 1,250.00 USDC.')).toBe('You can shield up to 1.250,00 USDC.');
