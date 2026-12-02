@@ -2388,7 +2388,9 @@ export function PoolsProvider({ children }: { children: ReactNode }) {
       });
       depositCandidatesByChain.set(cid, pool);
     };
-    for (const note of notes) addDepositCandidate(sessionChainId, note);
+    // Same rule as the balance loop: while the session switches, its live
+    // notes belong to no known chain, so they are not filed under the route's.
+    for (const note of liveNotesChainId === null ? [] : notes) addDepositCandidate(sessionChainId, note);
     if (!nonEvmAsset && exportIdentity) {
       for (const cid of supportedChainIds) {
         // Session chain NOT skipped, for the same reason as the identity
