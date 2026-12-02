@@ -232,9 +232,7 @@ test('public price and gas price feeds register every build-supported EVM chain 
     fetchAssetStatisticsFeed: async (chain: number) => `asset-statistics-fetch:${chain}`,
     FEED_ASP_PUBLIC_KEY: 'asp-public-key', ASP_PUBLIC_KEY_INTERVAL_MS: 1_800_000, ASP_PUBLIC_KEY_RETRY_MS: 15_000,
     fetchAspPublicKey: () => 'asp-public-key-fetch',
-    feedPpUsdcRateHistory: (chain: number | string) => `ppusdc-rate-history:${chain}`,
     feedPpUsdcVaultMetrics: (chain: number | string) => `ppusdc-vault-metrics:${chain}`,
-    fetchPpUsdcRateHistoryFeed: (chain: number) => `rate-history-fetch:${chain}`,
     fetchPpUsdcVaultMetricsFeed: (chain: number) => `vault-metrics-fetch:${chain}`,
     FULL_RESYNC_INTERVAL_MS: 300_000,
     VIEWING_KEY_REGISTRY_MAX_AGE_MS: 660_000,
@@ -314,13 +312,12 @@ test('public price and gas price feeds register every build-supported EVM chain 
       expect(feeds).toHaveLength(1);
       expect(await feeds[0].fetch()).toBe(result);
     }
-    // The yield feeds ride the same static scope set. They are registered for
-    // EVERY supported chain, including ones with no yield deployment, because
-    // registering only the configured ones would make a client's request set
-    // change the day a deployment lands — and because the three of them used
-    // to be fetched from a component, where the rate history and deposit facts
-    // had exactly one trigger: expanding a position's yield row.
-    expect(registrations.filter((f) => f.key === `ppusdc-rate-history:${chain}`).map((f) => f.fetch())).toEqual([`rate-history-fetch:${chain}`]);
+    // The vault metrics feed rides the same static scope set. It is registered
+    // for EVERY supported chain, including ones with no yield deployment,
+    // because registering only the configured ones would make a client's
+    // request set change the day a deployment lands. No feed asks for the
+    // rate history without naming a share: nothing reads that answer.
+    expect(registrations.some((f) => f.key.startsWith('ppusdc-rate-history:'))).toBe(false);
     expect(registrations.filter((f) => f.key === `ppusdc-vault-metrics:${chain}`).map((f) => f.fetch())).toEqual([`vault-metrics-fetch:${chain}`]);
     // The viewing-key registry's full re-pull rides the grid too, not a
     // per-lookup trigger — see services/viewing-key-cache.ts (review of #130).
