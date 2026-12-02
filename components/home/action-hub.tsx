@@ -139,6 +139,7 @@ import { buildFeeBreakdown, gasCostUsd, type FeeGasReading } from '@/services/fe
 import { AddressAutocomplete } from '@/components/contacts/address-autocomplete';
 import { shieldElsewhere } from '@/services/shield-elsewhere';
 import { pagerResyncTarget } from '@/services/hub-pager-sync';
+import { onShieldFocusRequest } from '@/services/shield-focus';
 
 // Shared content-zone floor = the tallest tab's natural height, so every tab
 // lands on the same card height. Keep this in step with the real tallest tab:
@@ -438,6 +439,14 @@ export function ActionHub({
     amountFieldFocused.current = false;
     onInputBlurRef.current?.();
   }, []);
+  // The Shield page's own field, for "Start shielding" elsewhere on the page
+  // (services/shield-focus.ts). Every tab renders a field for the swipe
+  // previews, so the Shield one keeps its own stable ref.
+  const shieldFieldNode = useRef<{ focus?: () => void } | null>(null);
+  const shieldFieldRef = useCallback((node: unknown) => {
+    amountFieldRef(node);
+    shieldFieldNode.current = (node as { focus?: () => void } | null) ?? null;
+  }, [amountFieldRef]);
   // Each page's amount field width, so a long exact figure (Max on an
   // 18-decimals pool) shrinks to fit beside the pool pill instead of clipping.
 
@@ -538,6 +547,12 @@ export function ActionHub({
       : livePanel ? { action: a, hubAction: undefined, panel: livePanel } : { action: a, hubAction: undefined });
   };
   useLayoutEffect(() => { setActionRef.current = setAction; });
+  // "Start shielding" on the My Pools cards: select Shield, then focus its
+  // amount once the pager has settled on that page.
+  useEffect(() => onShieldFocusRequest(() => {
+    setActionRef.current('shield');
+    setTimeout(() => shieldFieldNode.current?.focus?.(), 350);
+  }), []);
   const panel = useExplorePanel();
   // Unified chain/wallet routing: the hub must treat a connected Sui wallet as
   // connected (wagmi alone reports Sui-only users as disconnected) and offer
@@ -3714,7 +3729,7 @@ export function ActionHub({
             // mode for the rest of the visit. A stable ref callback is the
             // node's own lifecycle: React calls it with null exactly once, on
             // unmount, so an input that dies focused still reports its blur.
-            ref={amountFieldRef}
+            ref={a === 'shield' ? shieldFieldRef : amountFieldRef}
             onFocus={() => { amountFieldFocused.current = true; setAmountFocused(true); onEngage?.(); onInputFocus?.(); }}
             onBlur={() => { amountFieldFocused.current = false; setAmountFocused(false); onInputBlur?.(); setCtaRevealTick((n) => n + 1); }}
 

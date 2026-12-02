@@ -1,12 +1,13 @@
 import { useMeasuredWidth } from '@/hooks/use-measured-width';
 import { memo, useMemo } from 'react';
 import { Text, View } from 'react-native';
-import { Card, CardTitle } from '@/components/ui/card';
+import { Card } from '@/components/ui/card';
 import { Transactions } from '@/components/pools/transactions';
 import { MyPrivacyPools } from '@/components/pools/my-privacy-pools';
 import { myPoolsCardInset } from '@/components/pools/my-pools-card-layout';
 import { useLayoutWidth } from '@/components/home/explore-panel-context';
 import { PaymentRequestsCard } from '@/components/payment-requests-card';
+import { ArrowAction, CardHeading, NoPrivateActivity, useStartShielding } from '@/components/pools/my-pools-onboarding';
 
 /** Which exploratory surface the user asked for. */
 /**
@@ -76,11 +77,13 @@ export function MyTransactionsSection() {
   const availableWidth = useLayoutWidth();
   const { width, ref, onLayout } = useMeasuredWidth(availableWidth);
   const inset = myPoolsCardInset(width);
+  const startShielding = useStartShielding();
   return (
     <Card noPadding testID="my-transactions-card" ref={ref} onLayout={onLayout} className="rounded-card z-[101]" style={/* nw-keep(forwarded-style-contract): Override the shared card surface for embedded content or unclipped menus. */ { overflow: 'visible' }}>
       <View className={`${inset} pb-[12px]`}>
-        <Transactions layoutWidth={width} mode="full" embedded compactMyPools hideScopeToggle
-          heading={<CardTitle>My transactions</CardTitle>} />
+        <Transactions layoutWidth={width} mode="full" embedded compactMyPools hideScopeToggle hideSignIn
+          heading={<CardHeading icon="list" title="My transactions" />}
+          emptyState={<NoPrivateActivity action={<ArrowAction testID="start-shielding" label="Start shielding" onPress={startShielding} />} />} />
       </View>
     </Card>
   );

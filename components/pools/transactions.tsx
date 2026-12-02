@@ -848,7 +848,13 @@ export function Transactions({
   compactMyPools = false,
   layoutWidth,
   heading,
+  emptyState,
+  hideSignIn = false,
 }: {
+  /** The host shows one sign-in banner for the page; drop this card's own button. */
+  hideSignIn?: boolean;
+  /** Shown in place of the plain empty line when the scope has no rows at all. */
+  emptyState?: React.ReactNode;
   mode?: TransactionsMode;
   /** Use the polished ledger without changing feed ownership or scope. */
   activityCard?: boolean;
@@ -1402,7 +1408,7 @@ export function Transactions({
   // once for the new view, after its scope and pagination agree.
   if (!onCurrentView || (embedded && collapsed)) return null;
 
-  const signInAction = scopeTab === 'mine' && sessionLocked && (
+  const signInAction = !hideSignIn && scopeTab === 'mine' && sessionLocked && (
     <CardSignInButton retry={keyInitFailed} onPress={() => keyInitFailed ? retryKeyInit() : openSeedDerivationModal()} />
   );
   const lockedEmpty = scopeTab === 'mine' && sessionLocked && scopedTransactions.length === 0;
@@ -1698,7 +1704,7 @@ export function Transactions({
                 </View>
               </View>
             ) : scopedTransactions.length === 0 ? (
-              <Text className="font-pp-regular text-[13px] text-text-muted">
+              emptyState ?? <Text className="font-pp-regular text-[13px] text-text-muted">
                 {EMPTY_STATE_COPY.transactions}
               </Text>
             ) : (

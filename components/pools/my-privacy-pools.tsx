@@ -3,7 +3,6 @@ import { PendingHoldings } from '@/components/ui/pending-holdings';
 import { useMeasuredWidth } from '@/hooks/use-measured-width';
 import { ACTION_CARD_LABEL_TYPE, COMPACT_INK_BUTTON, NEUTRAL_CONTROL_FACE } from '@/components/ui/action-card-styles';
 import { metricStackGap } from '@/components/ui/asset-ledger';
-import { EMPTY_STATE_COPY } from '@/constants/empty-state-copy';
 import { AppIcon } from '@/components/ui/app-icon';
 import { CARD_SHADOW } from '@/components/ui/web-style-shims';
 import { BALANCE_LEDGER_MIN_WIDTH, myPoolsCardInset, MyPoolsAssetYield, MyPoolsBalanceRow, MyPoolsBalanceColumns } from '@/components/pools/my-pools-card-layout';
@@ -16,9 +15,9 @@ import { View, Text, Pressable } from 'react-native';
 import { useLayoutWidth } from '@/components/home/explore-panel-context';
 import { useChainRouter } from '@/hooks/use-chain-router';
 import { useRouter, type Href } from 'expo-router';
-import { Card, CardTitle } from '@/components/ui/card';
+import { Card } from '@/components/ui/card';
 import { ProgressIndicator } from '@/components/ui/progress-indicator';
-import { CardSignInButton } from '@/components/ui/action-controls';
+import { ArrowAction, CardHeading, PrimaryAction, PrivacyPoolsSteps, UnlockBanner, useStartShielding } from '@/components/pools/my-pools-onboarding';
 import { Skeleton } from '@/components/ui/skeleton';
 import { approxUnderlyingText, displayTokenSymbol, isShareSymbol } from '@/services/share-display';
 import { underlyingPriceFor } from '@/services/share-rates';
@@ -239,6 +238,11 @@ export function MyPrivacyPools() {
   const showFigure = Boolean(shownFigure && shownFigure !== '—' && shownFigure !== LOADING_FIGURE);
 
   const router = useRouter();
+  const startShielding = useStartShielding();
+  // Nothing in the pools, settled: show how they work and the first shield.
+  const identityIncompatible = !isSui && !isStellar && activeChainId === sessionChainId && !isInitializing && !sessionResuming && keysReady && keystoreIdentityStatus === 'incompatible';
+  const noHoldings = pools.length === 0 && !holdingsLoading && !figuresPending && !identityIncompatible;
+  const nativeSymbol = getChainConfig(activeChainId)?.nativeCurrency?.symbol;
 
   // Routes to the ROW's own chain: with multichain balances a Citrea row used
   // to open the ACTIVE chain's page for that symbol (kimi review, finding 8).
@@ -254,6 +258,7 @@ export function MyPrivacyPools() {
         <AccountUnlockNotice network={getChainConfig(sessionChainId)?.displayName ?? 'this network'} />
       ) : null}
       <FinishSetupBanner />
+      {sessionLocked && <UnlockBanner retry={keyInitFailed} onPress={() => keyInitFailed ? retryKeyInit() : openSeedDerivationModal()} />}
       {showUnanchored && (
         <View
           testID="unanchored-callout"
@@ -283,9 +288,11 @@ export function MyPrivacyPools() {
       ) : null}
       <View testID="private-balance-card" style={/* nw-keep(forwarded-style-contract): Override the shared card surface for embedded content or unclipped menus. */ CARD_SHADOW[colorScheme]} className={`rounded-card border border-border bg-card-background ${myPoolsCardInset(width)} pt-[20px] pb-[16px]`}>
         <View className={`${metricStackGap} pb-[16px]`}>
-          <View className="flex-row items-center justify-between gap-[12px]">
-            <CardTitle>My private balance</CardTitle>
-            {sessionLocked && <CardSignInButton retry={keyInitFailed} onPress={() => keyInitFailed ? retryKeyInit() : openSeedDerivationModal()} />}
+          <View className="flex-row flex-wrap items-center justify-between gap-[12px]">
+            <CardHeading icon="shield-check" accent title="My private balance" subtitle="Zero-knowledge shielded assets" />
+            <View className="flex-row flex-wrap items-center justify-end gap-[8px]">
+              {!isSui && !isStellar && <ArrowAction label="View portfolio" onPress={() => router.push('/portfolio')} />}
+            </View>
           </View>
           {figuresPending ? (
             <BalanceTotalSkeleton />
@@ -302,7 +309,14 @@ export function MyPrivacyPools() {
               ) : null}
             </View>
           )}
+          {noHoldings && !sessionLocked && (
+            <View className="flex-row pt-[4px]">
+              <PrimaryAction icon="shield" testID="shield-first" onPress={startShielding}
+                label={nativeSymbol ? `Shield your first ${displayTokenSymbol(nativeSymbol)}` : 'Start shielding'} />
+            </View>
+          )}
         </View>
+        {noHoldings && <PrivacyPoolsSteps compact={width < 640} />}
 
       <View ref={ledgerRef} onLayout={measureLedger} className="w-full">
       {/* Shared asset rows; the summary uses spacing rather than separators. */}
@@ -315,14 +329,12 @@ export function MyPrivacyPools() {
             deposits / pending notes yet. Text only: the action bar that used to
             follow it is gone (see below), so the next step comes from the
             shield widget / bottom bar rather than from inside this card. */}
-        {pools.length === 0 && !sessionLocked && (
+        {pools.length === 0 && !sessionLocked && (holdingsLoading || identityIncompatible) && (
           <View className="min-h-[48px] justify-center">
             {holdingsLoading ? (
               <View accessible accessibilityRole="progressbar" accessibilityLabel="Loading private assets"><AssetRowSkeleton /></View>
             ) : <Text className="py-[8px] font-pp-regular text-[13px] text-center text-text-secondary">
-              {!isSui && !isStellar && activeChainId === sessionChainId && !isInitializing && !sessionResuming && keysReady && keystoreIdentityStatus === 'incompatible'
-                ? 'Use your original unlock to see this account’s assets.'
-                : EMPTY_STATE_COPY.assets}
+              Use your original unlock to see this account’s assets.
             </Text>}
           </View>
         )}
@@ -358,13 +370,9 @@ export function MyPrivacyPools() {
           </Text>}
         </PendingHoldings>
       </Card>
-      {!isSui && !isStellar && <View className="mt-[8px] flex-row flex-wrap items-center justify-end gap-[8px]">
-        {keysReady && sessionAddress && fundedPools.length > 0 && <ConsolidationAction pools={fundedPools.filter(pool => supportedEvmChainIds.includes(pool.chainId))}
-          activeChainId={activeChainId} activeNotes={notes} owner={sessionAddress} onPress={openConsolidation} />}
-        <Pressable accessibilityRole="button" accessibilityLabel="View portfolio" className={`directional-action ${NEUTRAL_CONTROL_FACE} gap-[6px]`} onPress={() => router.push('/portfolio')}>
-          <Text className={`${ACTION_CARD_LABEL_TYPE} text-text`}>View portfolio</Text>
-          <Text accessible={false} aria-hidden className="directional-action-arrow font-pp-sans-medium text-[18px] leading-[20px] text-text">→</Text>
-        </Pressable>
+      {!isSui && !isStellar && keysReady && sessionAddress && fundedPools.length > 0 && <View className="mt-[8px] flex-row flex-wrap items-center justify-end gap-[8px]">
+        <ConsolidationAction pools={fundedPools.filter(pool => supportedEvmChainIds.includes(pool.chainId))}
+          activeChainId={activeChainId} activeNotes={notes} owner={sessionAddress} onPress={openConsolidation} />
       </View>}
       </View>
       </View>
