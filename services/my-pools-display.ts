@@ -99,7 +99,7 @@ export function cardYieldEarned(earned: YieldEarnedRow, price: number): string {
   if (!(price > 0) || !Number.isFinite(price)) return text;
   const usd = amount * price;
   const value = lowerBound && usd < 0.01 ? '$0.00' : formatUsd(usd);
-  return `${value}${lowerBound ? '+' : ''}`;
+  return value;
 }
 
 /** Rank only known, unrounded USD values; unknowns retain their source order. */
