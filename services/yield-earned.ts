@@ -281,6 +281,11 @@ export function missingSectionDrops(payload: {
 
 /** The SDK's answer reduced to what the portfolio keeps. */
 export function toYieldEarnedEntry(result: YieldEarned, assetDecimals: number): YieldEarnedEntry {
+  // Right after a withdrawal the note is SPENT locally while the event snapshot,
+  // read on the feed grid, does not hold the spend yet. The SDK answers
+  // exit-timestamp-missing until the next snapshot carries it: that is a wait,
+  // not "Unavailable" (QA 2026-12-02, USDC row after a 20 USDC withdrawal).
+  if (result.status !== 'ok' && result.reason === 'exit-timestamp-missing') return { status: 'loading', reason: result.reason };
   if (result.status !== 'ok') return { status: 'unavailable', reason: result.reason };
   return {
     status: 'ok',
@@ -325,7 +330,7 @@ export type YieldEarnedDisplay = {
  * The SDK's figure can understate by up to `maxUnderstatement`. When that
  * rounds to zero at display precision the figure prints as is. When it does
  * not, the figure is printed as a lower bound: rounded DOWN to display
- * precision and marked with a trailing "+", as the tile marks its own. It used
+ * precision, with no extra marker since the floor never overstates. It used
  * to print "—" instead, and that hid every large position: a flow valued off
  * the hourly rate history carries one hour of rate drift as its bound, about
  * 4e-6 of the flow, which on 1762 USDC is 0.007 USDC, over the half cent
@@ -343,7 +348,8 @@ export function yieldEarnedDisplay(entry: YieldEarnedEntry | undefined, symbol: 
     const floored = value - (value % step);
     const amount = Number(formatUnits(floored, entry.assetDecimals));
     const formatted = formatTokenBalance(amount, symbol);
-    return { text: `${floored > 0n ? '+' : ''}${formatted}+ ${symbol}`, amount, lowerBound: true };
+    // No trailing "+": the floor already never overstates, and "+15.95+ USDC" read as a typo.
+    return { text: `${floored > 0n ? '+' : ''}${formatted} ${symbol}`, amount, lowerBound: true };
   }
   const amount = Number(formatUnits(value, entry.assetDecimals));
   const digits = displayFractionDigits(symbol);
