@@ -306,6 +306,8 @@ export function DebugProvider({ children }: { children: ReactNode }) {
       const { safe, debug: queryEnabled } = resolveDebugSafe(window.location.search, localStorage.getItem(DEBUG_SAFE_STORAGE_KEY) === '1');
       if (safe) localStorage.setItem(DEBUG_SAFE_STORAGE_KEY, '1');
       else localStorage.removeItem(DEBUG_SAFE_STORAGE_KEY);
+      // Hydrate the browser debug bridge after mount, alongside its storage write.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setIsSafeExport(safe);
       if (queryEnabled || storedEnabled) {
         // Persist query-param activation so every debug reader (this provider
@@ -316,8 +318,6 @@ export function DebugProvider({ children }: { children: ReactNode }) {
         if (queryEnabled && !storedEnabled) {
           localStorage.setItem(DEBUG_STORAGE_KEY, '1');
         }
-        // Hydrate the browser debug bridge after mount, alongside its storage write.
-        // eslint-disable-next-line react-hooks/set-state-in-effect
         setIsDebugEnabled(true);
         setIsOverlayVisible(true);
         setIsOverlayCollapsed(true);
