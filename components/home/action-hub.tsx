@@ -4397,7 +4397,7 @@ export function ActionHub({
         pointerEvents={pickerOpen ? 'none' : 'auto'}
         aria-hidden={pickerOpen}
         ref={bindFormFace}
-        className={`w-full ${shortPhone && action === 'shield' ? 'gap-[4px] px-[12px] pt-[4px] pb-[14px]' : tight ? 'gap-[8px] px-[14px] pt-[8px] pb-[14px]' : 'gap-[12px] px-[20px] pt-[12px] pb-[20px]'}${pickerOpen ? ' absolute inset-0 overflow-hidden opacity-0' : ''}`}
+        className={`w-full ${tight ? shortPhone ? 'px-[12px]' : 'px-[14px]' : 'px-[20px]'} ${shortPhone && action === 'shield' ? 'gap-[4px] pt-[4px] pb-[14px]' : tight ? 'gap-[8px] pt-[8px] pb-[14px]' : 'gap-[12px] pt-[12px] pb-[20px]'}${pickerOpen ? ' absolute inset-0 overflow-hidden opacity-0' : ''}`}
       >
       {/* Action tabs — selection follows the pager; pointer feedback uses the
           same inset as the selected surface without moving the labels. */}
