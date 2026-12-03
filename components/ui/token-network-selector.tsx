@@ -1,3 +1,4 @@
+import { CARD_SURFACE } from '@/components/ui/card';
 import { SearchField } from '@/components/ui/form-controls';
 import { displayTokenSymbol } from '@/services/share-display';
 import React, { useState } from 'react';
@@ -73,7 +74,7 @@ export function TokenNetworkSelector({
   const picker = (
     <View className="absolute inset-0 z-[1000000] items-center justify-center bg-overlay p-[20px]">
       <Pressable className="absolute inset-0" onPress={onClose} />
-      <View role="dialog" accessibilityViewIsModal aria-label={tokenTitle} className={`h-[600px] max-h-[90%] w-full max-w-[760px] overflow-hidden rounded-card border border-border bg-card-background ${stacked ? 'flex-col' : 'flex-row'}`}>
+      <View role="dialog" accessibilityViewIsModal aria-label={tokenTitle} className={`h-[600px] max-h-[90%] w-full max-w-[760px] overflow-hidden ${CARD_SURFACE} ${stacked ? 'flex-col' : 'flex-row'}`}>
         {/* Left: token list */}
         <View className={`flex-1 px-[16px] pb-[16px] ${DIALOG_HEADER_TOP}`}>
           <View className={`flex-row items-center justify-between ${DIALOG_HEADER_BOTTOM}`}>
