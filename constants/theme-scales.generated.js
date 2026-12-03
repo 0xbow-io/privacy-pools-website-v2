@@ -6,6 +6,10 @@ module.exports = {
   colors: {
     'accent': 'var(--pp-accent)',
     'accent-soft': 'var(--pp-accent-soft)',
+    'action-danger-bg': 'var(--pp-action-danger-bg)',
+    'action-danger-icon': 'var(--pp-action-danger-icon)',
+    'action-success-bg': 'var(--pp-action-success-bg)',
+    'action-warning-bg': 'var(--pp-action-warning-bg)',
     'background': 'var(--pp-background)',
     'background-secondary': 'var(--pp-background-secondary)',
     'border': 'var(--pp-border)',

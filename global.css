@@ -36,6 +36,10 @@
   --pp-radius-pill: 999px;
   --pp-accent: #0074E8;
   --pp-accent-soft: rgba(0, 116, 232, 0.10);
+  --pp-action-danger-bg: #FFE6E4;
+  --pp-action-danger-icon: #B3402F;
+  --pp-action-success-bg: #E4F6DC;
+  --pp-action-warning-bg: #FFF1BF;
   --pp-background: #FAFAF9;
   --pp-background-secondary: #EDEDEB;
   --pp-border: #E4E4E2;
@@ -91,6 +95,10 @@
 :root.dark {
   --pp-accent: #4DA6FF;
   --pp-accent-soft: rgba(77, 166, 255, 0.12);
+  --pp-action-danger-bg: #4B2326;
+  --pp-action-danger-icon: #F25951;
+  --pp-action-success-bg: #203C20;
+  --pp-action-warning-bg: #453711;
   --pp-background: #181818;
   --pp-background-secondary: #181818;
   --pp-border: rgba(255, 255, 255, 0.07);

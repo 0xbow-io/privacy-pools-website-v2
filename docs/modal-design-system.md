@@ -22,6 +22,8 @@ Use `DialogActions` for a pinned footer. Place Cancel before the primary task ac
 
 Use `DialogNotice` for a consequence or status that needs emphasis. The icon and semantic fill convey the tone. Supply a title for a longer notice. Use ordinary supporting text for prerequisites, field instructions and empty states. Describe essential privacy and recovery consequences once. Keep actionable errors with the field or operation.
 
+Action-widget flows use `ActionNotice` and `ActionNoticeText`. A titled notice puts the icon beside the title and lets the body and actions use the full width below. Use a compact secondary `DialogButton` for an alternative or recovery action. Keep amount and recipient errors next to their fields.
+
 ## Dismissal and focus
 
 Keep Close, Cancel, Escape and system back consistent with the active operation’s dismissal policy. A web dialog owns focus while open and returns it on dismissal. In a stack, the frontmost dialog handles Escape, including during its entrance. Web pickers using `PickerSheetFrame` accept Escape from their first visible frame. Ledger column filters use a compact utility dialog on native and an anchored menu on web. Both presentations share the options and selection handlers. [Dropdown interaction](DROPDOWN_ZINDEX_PATTERN.md)
