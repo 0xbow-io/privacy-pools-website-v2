@@ -2,32 +2,21 @@
 // pools work, a first-shield call to action and an empty activity state whose
 // button puts the cursor in the Shield widget (Pat, 2026-12-02).
 import { useCallback, type ReactNode } from 'react';
-import { Platform, Pressable, Text, View, useWindowDimensions } from 'react-native';
-import { usePathname, useRouter } from 'expo-router';
+import { Pressable, Text, View } from 'react-native';
+import { useRouter } from 'expo-router';
 import { AppIcon, type IconName as AppIconName } from '@/components/ui/app-icon';
 import { ACTION_CARD_LABEL_TYPE, NEUTRAL_CONTROL_FACE, buttonInk, buttonSurface, COMPACT_BUTTON_FACE, BUTTON_LABEL } from '@/components/ui/action-card-styles';
-import { SPLIT_MIN_WIDTH } from '@/components/home/explore-panel-context';
 import { Colors } from '@/constants/theme';
 import { useTheme } from '@/components/theme-provider';
 import { requestShieldFocus } from '@/services/shield-focus';
 
-/**
- * Select Shield and focus its amount. Beside the widget (split view) the
- * widget takes the request directly. Elsewhere (phones, where the cards sit
- * over the widget) open the widget first; the request waits for it to listen.
- */
-export function useStartShielding(): () => void {
+/** Focus the home widget directly, or carry the request to it through navigation. */
+export function useStartShielding(symbol?: string): () => void {
   const router = useRouter();
-  const pathname = usePathname();
-  const { width } = useWindowDimensions();
   return useCallback(() => {
-    // Only the home screen shows the widget beside the cards. Elsewhere (Portfolio)
-    // a kept-alive home widget would take the request out of sight.
-    const beside = Platform.OS === 'web' && width >= SPLIT_MIN_WIDTH && pathname === '/';
-    if (beside && requestShieldFocus()) return;
-    router.push({ pathname: '/', params: { action: 'shield' } });
-    requestShieldFocus();
-  }, [router, width, pathname]);
+    if (requestShieldFocus(symbol)) return;
+    router.navigate({ pathname: '/', params: { action: 'shield' } });
+  }, [router, symbol]);
 }
 
 /** A rounded square holding one icon, the cards' leading mark. */

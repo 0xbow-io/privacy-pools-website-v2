@@ -27,7 +27,7 @@ import { ENS_UNSUPPORTED_MESSAGE, isPotentialEnsName } from '@/services/ens';
 import { ReceiptExplorerLink } from '@/components/ui/explorer-privacy-hint';
 import { getPoolPath, isSupersededLegacyPool, poolDisplayLabel } from '@/config/pool-paths';
 import { mustLeavePoolPageToSwitch } from '@/services/pool-page-chain-switch';
-import { poolHubTabPath, registerPoolHubHandoff, takePoolHubHandoff, type PoolHubHandoff } from '@/services/pool-hub-handoff';
+import { poolHubTabPath, registerPoolHubHandoff, peekPoolHubHandoff, takePoolHubHandoff, type PoolHubHandoff } from '@/services/pool-hub-handoff';
 import { presetExceedsWithdrawMax } from '@/services/withdraw-preset-guard';
 import { shieldHeadroomRoomText } from '@/services/shield-headroom-copy';
 import { policedHttp } from '@/services/egress-transport';
@@ -400,7 +400,7 @@ export function ActionHub({
   const params = useLocalSearchParams<{ action?: string | string[]; hubAction?: string | string[]; hubHandoff?: string | string[] }>();
   const rawHubAction = Array.isArray(params.hubAction) ? params.hubAction[0] : params.hubAction;
   const rawHandoffId = Array.isArray(params.hubHandoff) ? params.hubHandoff[0] : params.hubHandoff;
-  const handoffId = Platform.OS === 'web' ? getUiParam('hubHandoff') : rawHandoffId ?? null;
+  const handoffId = rawHandoffId ?? (Platform.OS === 'web' ? getUiParam('hubHandoff') : null);
   const rawAction = Array.isArray(params.action) ? params.action[0] : params.action;
   // expo-router hydrates search params ASYNC on a (re)mount: browser-back to
   // /?action=withdraw rendered one Shield frame first, then slid to Withdraw
@@ -440,14 +440,12 @@ export function ActionHub({
     amountFieldFocused.current = false;
     onInputBlurRef.current?.();
   }, []);
-  // The Shield page's own field, for "Start shielding" elsewhere on the page
-  // (services/shield-focus.ts). Every tab renders a field for the swipe
-  // previews, so the Shield one keeps its own stable ref.
-  const shieldFieldNode = useRef<{ focus?: () => void } | null>(null);
-  const shieldFieldRef = useCallback((node: unknown) => {
+  // Swipe previews keep every field mounted. Focus the selected tab's own input.
+  const amountNodes = useRef<Partial<Record<Action, { focus: () => void } | null>>>({});
+  const amountRefs = useMemo(() => new Map(ACTIONS.map(({ key }) => [key, (node: { focus: () => void } | null) => {
     amountFieldRef(node);
-    shieldFieldNode.current = (node as { focus?: () => void } | null) ?? null;
-  }, [amountFieldRef]);
+    amountNodes.current[key] = node;
+  }] as const)), [amountFieldRef]);
   // Each page's amount field width, so a long exact figure (Max on an
   // 18-decimals pool) shrinks to fit beside the pool pill instead of clipping.
 
@@ -548,12 +546,6 @@ export function ActionHub({
       : livePanel ? { action: a, hubAction: undefined, panel: livePanel } : { action: a, hubAction: undefined });
   };
   useLayoutEffect(() => { setActionRef.current = setAction; });
-  // "Start shielding" on the My Pools cards: select Shield, then focus its
-  // amount once the pager has settled on that page.
-  useEffect(() => onShieldFocusRequest(() => {
-    setActionRef.current('shield');
-    setTimeout(() => shieldFieldNode.current?.focus?.(), 350);
-  }), []);
   const panel = useExplorePanel();
   // Unified chain/wallet routing: the hub must treat a connected Sui wallet as
   // connected (wagmi alone reports Sui-only users as disconnected) and offer
@@ -641,13 +633,11 @@ export function ActionHub({
   // this tab. Reapplying the panel's raw route symbol would replace Shield's
   // USDC pay token with PPUSDC and trigger its fallback to ETH.
   const panelSelection = pool ? null : (panel?.selection ?? null);
-  const [assetSelection, setAssetSelection] = useState(() => ({
-    byAction: {
-      shield: 'ETH',
-      ...(panelSelection?.assetSymbol ? { [action]: panelSelection.assetSymbol } : {}),
-    } as Partial<Record<Action, string>>,
-    panelSelection,
-  }));
+  const [assetSelection, setAssetSelection] = useState(() => {
+    const incoming = !pool && handoffId ? peekPoolHubHandoff(pathname, activeChainId, handoffId) : null;
+    const initialSymbol = incoming?.kind === 'pay' && incoming.focusAction === action ? incoming.symbol : panelSelection?.assetSymbol;
+    return { byAction: { shield: 'ETH', ...(initialSymbol ? { [action]: initialSymbol } : {}) } as Partial<Record<Action, string>>, panelSelection };
+  });
   if (panelSelection !== assetSelection.panelSelection) {
     setAssetSelection({
       byAction: panelSelection?.assetSymbol
@@ -1411,11 +1401,16 @@ export function ActionHub({
   const [payPick, setPayPick] = useState<{ address: string; chainId: number } | null>(null);
   // A pool page changes route before its chain can change. Apply the token or
   // request selected on the previous page once this page owns that chain.
+  // Retain a manual destination while reachable; otherwise use the default pool.
+  const [shieldPoolPick, setShieldPoolPick] = useState<{ chainId: number; symbol: string } | null>(null);
+  const [pendingPortfolioFocus, setPendingPortfolioFocus] = useState<Action | null>(null);
   useEffect(() => {
-    if (!isFocused) return;
-    const timer = setTimeout(() => {
+    if (!isFocused || !handoffId) return;
+    const apply = () => {
       const selection = takePoolHubHandoff(pathname, chainId, handoffId);
       if (!selection) return;
+      setPendingPortfolioFocus(selection.focusAction ?? null);
+      if (selection.kind === 'current') return;
       if (selection.kind === 'request') {
         syncRequestForm({ tokenAddress: selection.address as `0x${string}`, tokenChainId: chainId });
         return;
@@ -1433,10 +1428,15 @@ export function ActionHub({
         setPastedTokens((prev) => prev.some((e) => e.chainId === chainId && e.token.address === pasted.address)
           ? prev : [...prev, { chainId, token: pasted }]);
       }
-      setPayPick({ address: selection.address, chainId });
+      if (!selection.focusAction || selection.focusAction === 'shield') {
+        setPayPick({ address: selection.address, chainId });
+        if (selection.focusAction === 'shield') setShieldPoolPick(null);
+      }
       setToken(selection.symbol);
-      setAmountFor('shield', sanitizeAmountInput(selection.amount, selection.decimals));
-    }, 0);
+      setAmountFor(selection.focusAction ?? 'shield', sanitizeAmountInput(selection.amount, selection.decimals));
+    };
+    if (pathname === '/') { apply(); return; }
+    const timer = setTimeout(apply, 0);
     return () => clearTimeout(timer);
   }, [isFocused, pathname, chainId, handoffId, setToken, setAmountFor, syncRequestForm]);
   // A wallet token OUTSIDE the configured pool assets, when picked as the
@@ -1490,8 +1490,6 @@ export function ActionHub({
   // eslint-disable-next-line react-hooks/exhaustive-deps -- verified routes change when the vault probe completes.
   }, [chainId, payTokenAddr, identityMode, hubYieldProbeVersion]);
 
-  // Retain a manual destination while reachable; otherwise use the default pool.
-  const [shieldPoolPick, setShieldPoolPick] = useState<{ chainId: number; symbol: string } | null>(null);
   // With the intent surface locked (config/intent-lockdown.ts) the destination
   // cannot be chosen: picking any pool other than the pay token's own is a
   // cross-asset or cross-chain conversion, and both are off. The pool follows
@@ -2816,6 +2814,42 @@ export function ActionHub({
     }
   }, [action, visibleActions]);
 
+  useLayoutEffect(() => {
+    if (!isFocused || pendingPortfolioFocus !== action || tabsDisabled) return;
+    const field = amountNodes.current[action];
+    if (!field) return;
+    field.focus();
+    setPendingPortfolioFocus(null);
+  }, [action, pendingPortfolioFocus, isFocused, tabsDisabled, visibleActions]);
+
+  const pendingShieldFocus = useRef(false);
+  useLayoutEffect(() => {
+    if (!isFocused) return;
+    return onShieldFocusRequest(symbol => {
+      if (tabsDisabled) return;
+      if (symbol) {
+        setPayPick(null);
+        setShieldPoolPick(null);
+        setAssetSelection(previous => previous.byAction.shield === symbol ? previous : {
+          ...previous, byAction: { ...previous.byAction, shield: symbol },
+        });
+        if (assetSelection.byAction.shield !== symbol || payPick || shieldPoolPick) setAmountFor('shield', '');
+      }
+      if (action === 'shield' && amountNodes.current.shield && !(depositFlow.inlineActive && depositFlow.step === 'success')) {
+        amountNodes.current.shield.focus?.();
+        return;
+      }
+      pendingShieldFocus.current = true;
+      setActionRef.current('shield');
+    });
+  }, [isFocused, pool, action, tabsDisabled, depositFlow.inlineActive, depositFlow.step, assetSelection.byAction.shield, payPick, shieldPoolPick, setAmountFor]);
+  useLayoutEffect(() => {
+    if (isFocused && action === 'shield' && pendingShieldFocus.current && amountNodes.current.shield) {
+      pendingShieldFocus.current = false;
+      amountNodes.current.shield.focus?.();
+    }
+  });
+
   // Web onLayout is asynchronous. Resolve the initial pager and active face
   // before paint so the card never displays its tabs-only intermediate height.
   // Each write re-runs this effect before paint, and width and height can feed
@@ -3730,7 +3764,7 @@ export function ActionHub({
             // mode for the rest of the visit. A stable ref callback is the
             // node's own lifecycle: React calls it with null exactly once, on
             // unmount, so an input that dies focused still reports its blur.
-            ref={a === 'shield' ? shieldFieldRef : amountFieldRef}
+            ref={amountRefs.get(a)}
             onFocus={() => { amountFieldFocused.current = true; setAmountFocused(true); onEngage?.(); onInputFocus?.(); }}
             onBlur={() => { amountFieldFocused.current = false; setAmountFocused(false); onInputBlur?.(); setCtaRevealTick((n) => n + 1); }}
 
@@ -4230,7 +4264,9 @@ export function ActionHub({
            the form then drew into a display:none screen (codex). */
         <>
           <ActiveInlineOpHost needsConnection={needsConnection} />
-          {needsConnection && <ActionButton onPress={launch} testID={`hub-cta-${a}`}>Connect wallet</ActionButton>}
+          {needsConnection && <ActionButton onPress={launch} testID={`hub-cta-${a}`}>
+            Connect wallet
+          </ActionButton>}
         </>
       ) : shieldBusy ? (
         /* The locked quote replaces entry while the deposit provider runs. */
