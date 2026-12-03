@@ -6,6 +6,7 @@ import type { StatsAssetRow } from '@/hooks/use-global-statistics';
 import { StatGrid, type StatItem } from '@/components/pools/stat-display';
 
 type Props = {
+  apy?: { value: string; loading: boolean };
   publicStats?: StatsAssetRow;
   loading?: boolean;
   /**
@@ -19,22 +20,20 @@ type Props = {
   tvlToken: string;
   totalDeposited: string;
   depositCount: number;
-  averageDeposit: { token: string; usd: number | null; loading: boolean } | null;
-  averagePending?: boolean;
+  assetStatsPending?: boolean;
   withdrawalCount: number;
   transferCount: number;
 };
 
 /** Pool-scoped figures in the shared responsive statistics layout. */
 export function PoolPageStatsCard({
-  publicStats,
+  apy, publicStats,
   loading = false,
   tvlUsd,
   tvlToken,
   totalDeposited,
   depositCount,
-  averageDeposit,
-  averagePending = false,
+  assetStatsPending = false,
   withdrawalCount,
   transferCount,
   assetStats = null,
@@ -58,37 +57,30 @@ export function PoolPageStatsCard({
       sub: publicStats?.depositsUsd != null ? formatUsd(publicStats.depositsUsd) : totalDeposited,
       subLoading: loading && publicStats?.depositsUsd == null,
     },
-    {
-      label: 'Average deposit',
-      value: averageDeposit?.token ?? '—',
-      sub: averageDeposit?.usd != null ? formatUsd(averageDeposit.usd) : averagePending ? '…' : undefined,
-      loading: averageDeposit?.loading || (!averageDeposit && (averagePending || loading)),
-      subLoading: averageDeposit?.usd == null && (averagePending || loading),
-    },
+    { label: 'APY', value: apy?.value ?? '—', loading: apy?.loading },
     {
       label: 'Deposits',
-      loading: (averagePending || loading) && scoped?.totalDepositsCount == null && publicStats?.depositsCount == null,
+      loading: (assetStatsPending || loading) && scoped?.totalDepositsCount == null && publicStats?.depositsCount == null,
       value: (scoped?.totalDepositsCount ?? publicStats?.depositsCount ?? depositCount).toLocaleString('en-US'),
     },
     {
       label: 'Withdrawals',
-      loading: (averagePending || loading) && scoped?.totalWithdrawalsCount == null && publicStats?.withdrawalsCount == null,
+      loading: (assetStatsPending || loading) && scoped?.totalWithdrawalsCount == null && publicStats?.withdrawalsCount == null,
       value: (scoped?.totalWithdrawalsCount ?? publicStats?.withdrawalsCount ?? withdrawalCount).toLocaleString('en-US'),
     },
     {
       label: 'Transfers',
-      loading: (averagePending || loading) && scoped?.totalTransfersCount == null && publicStats?.transfersCount == null,
+      loading: (assetStatsPending || loading) && scoped?.totalTransfersCount == null && publicStats?.transfersCount == null,
       value: (scoped?.totalTransfersCount ?? publicStats?.transfersCount ?? transferCount).toLocaleString('en-US'),
     },
   ];
 
   return (
-    <Card noPadding className="w-full">
+    <Card noPadding className="w-full" testID="pool-statistics">
       <View className={`${CARD_CONTENT_INSET} pt-[20px]`}>
         <CardTitle>Statistics</CardTitle>
       </View>
       <StatGrid columns={3} items={items} />
-
     </Card>
   );
 }

@@ -254,6 +254,9 @@ html .interaction-focus-border:focus-visible { border-color: var(--pp-text-secon
   --pp-interaction-control-hover: #555555;
 }
 @media (hover: hover) and (pointer: fine) {
+  .onboarding-tile:hover {
+    background-color: color-mix(in srgb, var(--pp-interaction-hover) 35%, var(--pp-background-secondary));
+  }
   .interaction-surface:not(:disabled):not([aria-disabled="true"]):hover {
     background-color: var(--pp-interaction-hover);
   }
@@ -269,7 +272,7 @@ html .interaction-focus-border:focus-visible { border-color: var(--pp-text-secon
 }
 @media (prefers-reduced-motion: no-preference) {
   .hover-hint-surface { transition: opacity var(--pp-interaction-duration) ease; }
-  .interaction-surface, .interaction-control, .interaction-action {
+  .onboarding-tile, .interaction-surface, .interaction-control, .interaction-action {
     transition: background-color var(--pp-interaction-duration) ease-out;
   }
   .amount-preset.interaction-control {
