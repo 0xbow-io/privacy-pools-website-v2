@@ -89,7 +89,7 @@ import { getUiParam, pushUiParamEntry, retireUiParamEntry, rebaseUiParamEntry, s
 import { useShareYield } from '@/hooks/use-share-yield';
 import { useYieldVaultProbeVersion } from '@/hooks/use-yield-vault-probe';
 import { displayTokenSymbol, isShareSymbol, presetChipLabel } from '@/services/share-display';
-import { activeChipTarget, shareChip, shareChips, withdrawChipShares, type ShareChip, type ShareChipTarget } from '@/services/share-chips';
+import { activeChipTarget, SHARE_CHIP_HINT, shareChip, shareChips, withdrawChipShares, type ShareChip, type ShareChipTarget } from '@/services/share-chips';
 import { sameSymbol } from '@/services/symbol-match';
 import { amountInputDisplay, compactAmountLabel, formatCopyAmount, formatTokenBalance, groupThousands, isStablecoin, stripAmountSeparators } from '@/services/token-format';
 import { conversionFundingToken, intentTargetRefusal, targetAcceptsConversion } from '@/config/intent-targets';
@@ -3889,7 +3889,7 @@ export function ActionHub({
                 <View className={`w-full flex-row flex-wrap items-center ${winWidth <= 360 ? 'gap-[3px]' : 'gap-[6px]'}`}>
                   {presetChips}
                   <HoverHint
-                    hint="Common amounts can help you blend in. Timing and activity also matter."
+                    hint={chipItems.some((item) => item.chip) ? SHARE_CHIP_HINT : 'Common amounts can help you blend in. Timing and activity also matter.'}
                     wrap
                     testID="hub-recommended-amounts-hint"
                   >

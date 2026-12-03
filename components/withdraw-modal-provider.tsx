@@ -245,7 +245,7 @@ import { buildFeeBreakdown, gasCostUsd, tokenUsd, quoteGas, splitRelayerFee, swa
 import { AddressAutocomplete } from '@/components/contacts/address-autocomplete';
 import { confirmedRegistration } from '@/services/keystore-registry-events';
 import { useShareNameText, useShareRates } from '@/hooks/use-share-rates';
-import { shareChip, withdrawChipShares, type ShareChip } from '@/services/share-chips';
+import { SHARE_CHIP_HINT, shareChip, withdrawChipShares, type ShareChip } from '@/services/share-chips';
 import { useTorOperation } from '@/hooks/use-tor-operation';
 import { shareNumberAsUnderlying } from '@/services/share-rates';
 
@@ -5474,6 +5474,12 @@ export function WithdrawModalProvider({ children }: { children: React.ReactNode 
                           </AmountPreset>
                         );
                       })}
+                      {withdrawChipFor(QUICK_AMOUNTS_NATIVE[0]) ? (
+                        <HoverHint hint={SHARE_CHIP_HINT} wrap testID="withdraw-recommended-amounts-hint">
+                          {/* nw-keep(data-color): shared theme ink for an informational control */}
+                          <AppIcon name="info-circle-filled" size={16} color={colors.textSecondary} />
+                        </HoverHint>
+                      ) : null}
                     </View>
                   </AmountPanel>
                   )}

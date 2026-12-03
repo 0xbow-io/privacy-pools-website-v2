@@ -89,7 +89,9 @@ import { recordSwap } from '@/services/swap-records-store';
 import { pendingDepositRow, swapDepositPendingAsset } from '@/services/feed-reconciliation';
 import { addPendingOwnRow, removePendingOwnRow } from '@/services/pending-own-rows-store';
 import { useShareNameText, useShareRates } from '@/hooks/use-share-rates';
-import { activeChipTarget, chipShareCountText, shareChips, sizeChipSpendCap, type ShareChipTarget } from '@/services/share-chips';
+import { activeChipTarget, chipShareCountText, SHARE_CHIP_HINT, shareChips, sizeChipSpendCap, type ShareChipTarget } from '@/services/share-chips';
+import { HoverHint } from '@/components/ui/hover-hint';
+import { AppIcon } from '@/components/ui/app-icon';
 import { useChainRouter } from '@/hooks/use-chain-router';
 import { useActiveEvmChain } from '@/hooks/use-active-evm-chain';
 import { useOpLock } from '@/hooks/use-op-lock';
@@ -4352,7 +4354,7 @@ export function DepositModalProvider({ children }: { children: React.ReactNode }
                     <AmountMetadata><FigureText text={dollarValue} /></AmountMetadata>
                     <View className="flex-row items-center gap-[4px]"><AmountMetadata>Wallet balance</AmountMetadata>{walletBalanceLoading ? <Skeleton width={96} height={20} accessibilityLabel="Loading wallet balance" /> : <AmountMetadata primary>{walletBalanceFormatted}</AmountMetadata>}</View>
                   </View>
-                  <View className="flex-row flex-wrap gap-[6px]">
+                  <View className="flex-row flex-wrap items-center gap-[6px]">
                     {yieldChips && chipShare
                       ? yieldChips.map((chip) => (
                         <AmountPreset key={chip.shares} onPress={() => {
@@ -4369,6 +4371,12 @@ export function DepositModalProvider({ children }: { children: React.ReactNode }
                           {compactAmountLabel(preset)}
                         </AmountPreset>
                       ))}
+                    {yieldChips && chipShare ? (
+                      <HoverHint hint={SHARE_CHIP_HINT} wrap testID="deposit-recommended-amounts-hint">
+                        {/* nw-keep(data-color): shared theme ink for an informational control */}
+                        <AppIcon name="info-circle-filled" size={16} color={colors.textSecondary} />
+                      </HoverHint>
+                    ) : null}
                   </View>
                 </AmountPanel>
                 {validationError && !checkingMinimum ? <FieldFeedback className="w-full">{shareText(validationError)}</FieldFeedback> : null}

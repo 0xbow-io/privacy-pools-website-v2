@@ -8,9 +8,10 @@
 // public value, so on a yield pool:
 //
 // - a Shield chip IS a share count (0.1 / 1 / 5 / 10 / 100, or 100 / 1,000 /
-//   ... for a stablecoin). It reads as its current underlying cost
-//   ("≈ 1.0009 ETH"), fills that cost into the amount field, and hands the
-//   deposit the exact share target. The deposit quotes the router for exactly
+//   ... for a stablecoin). It reads as the round figure in the coin
+//   ("1 ETH"), fills its current cost into the amount field (1.00087), and
+//   hands the deposit the exact share target. The ⓘ beside the chips says the
+//   figures follow the pool shares (SHARE_CHIP_HINT). The deposit quotes the router for exactly
 //   those shares and sends the quote plus headroom; the router refunds the rest.
 // - a rate tick between the chip and the signature keeps the share count. The
 //   headroom absorbs it (it costs nothing, it is refunded). Only a move past the
@@ -52,7 +53,7 @@ export type ShareChip = {
   costWei: bigint;
   /** The amount field's text for this chip: `costWei` rounded UP to the field's precision. */
   amount: string;
-  /** The chip's text: "≈ 1.0009 ETH". */
+  /** The chip's text: the round figure in the coin ("1 ETH"). */
   label: string;
 };
 
@@ -78,10 +79,9 @@ function trimZeros(text: string): string {
   return text.includes('.') ? text.replace(/0+$/, '').replace(/\.$/, '') : text;
 }
 
-/** Fraction digits a chip's cost keeps: cents for a stablecoin, otherwise 6 in the field and 4 on the chip. */
-function digitsFor(stable: boolean, purpose: 'field' | 'label'): number {
-  if (stable) return 2;
-  return purpose === 'field' ? 6 : 4;
+/** Fraction digits a chip's cost keeps in the field: cents for a stablecoin, otherwise 6. */
+function fieldDigits(stable: boolean): number {
+  return stable ? 2 : 6;
 }
 
 /**
@@ -95,14 +95,17 @@ export function chipCostWei(sharesWei: bigint, rate: Pick<ChipRate, 'assetsPerSh
   return ceilDiv(gross * rate.assetsPerShare, 10n ** BigInt(rate.shareDecimals));
 }
 
-/** "≈ 1.0009 ETH" for an underlying amount in base units. */
-export function chipCostLabel(costWei: bigint, rate: Pick<ChipRate, 'underlyingDecimals' | 'underlyingSymbol'>, stable: boolean): string {
-  const digits = digitsFor(stable, 'label');
-  const rounded = formatUnits(ceilToDigits(costWei, rate.underlyingDecimals, digits), rate.underlyingDecimals);
-  const [whole, fraction = ''] = rounded.split('.');
-  const shown = stable ? `${whole}.${fraction.padEnd(2, '0')}` : trimZeros(rounded);
-  return `≈ ${groupThousands(shown)} ${rate.underlyingSymbol}`;
+/**
+ * The chip's text: the round figure in the coin ("0.1 ETH", "1,000 USDC"),
+ * never the cost digits (Mike on #158). The cost goes into the field on tap,
+ * and SHARE_CHIP_HINT says why it is not round.
+ */
+export function shareChipLabel(preset: string, coin: string): string {
+  return `${groupThousands(preset)} ${coin}`;
 }
+
+/** The ⓘ beside yield-pool chips, verbatim (Mike on #158). */
+export const SHARE_CHIP_HINT = 'Recommended amounts are based on fluctuating Privacy Pools pool shares and are not rounded numbers';
 
 /** One chip for a round share count at the live rate, or null when it cannot be priced. */
 export function shareChip(preset: string, rate: ChipRate, opts: { stable: boolean; vettingFeeBps?: bigint }): ShareChip | null {
@@ -115,10 +118,10 @@ export function shareChip(preset: string, rate: ChipRate, opts: { stable: boolea
   const costWei = chipCostWei(sharesWei, rate, opts.vettingFeeBps ?? 0n);
   if (costWei <= 0n) return null;
   const amount = trimZeros(formatUnits(
-    ceilToDigits(costWei, rate.underlyingDecimals, digitsFor(opts.stable, 'field')),
+    ceilToDigits(costWei, rate.underlyingDecimals, fieldDigits(opts.stable)),
     rate.underlyingDecimals,
   ));
-  return { shares: preset, sharesWei, costWei, amount, label: chipCostLabel(costWei, rate, opts.stable) };
+  return { shares: preset, sharesWei, costWei, amount, label: shareChipLabel(preset, rate.underlyingSymbol) };
 }
 
 /** The Shield chips for a yield pool, or null when the rate is not in yet (the caller keeps its plain chips). */
@@ -193,7 +196,7 @@ export function withdrawChipShares(preset: string, shareDecimals: number): strin
   }
 }
 
-/** Withdraw chip text on a yield pool: the share count's current underlying value. */
+/** Withdraw chip text on a yield pool: the same round label as Shield. */
 export function withdrawChipLabel(preset: string, rate: ChipRate | undefined, stable: boolean): string | null {
   if (!rate) return null;
   const chip = shareChip(preset, rate, { stable });

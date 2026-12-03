@@ -14,6 +14,7 @@ import {
   ShareChipBalanceError,
   ShareChipRateMovedError,
   sizeChipSpendCap,
+  SHARE_CHIP_HINT,
   withdrawChipLabel,
   withdrawChipShares,
 } from '@/services/share-chips';
@@ -39,11 +40,18 @@ describe('a Shield chip on a yield pool is a round share count', () => {
     expect(later.costWei).toBeGreaterThan(a.costWei);
   });
 
-  test('the chip reads as its current cost in the coin, rounded up', () => {
-    expect(shareChip('1', ETH_RATE, { stable: false })!.label).toBe('≈ 1.0009 ETH');
-    expect(shareChip('0.1', ETH_RATE, { stable: false })!.label).toBe('≈ 0.1001 ETH');
-    expect(shareChip('1000', USDC_RATE, { stable: true })!.label).toBe('≈ 1,002.35 USDC');
-    expect(shareChip('100', USDC_RATE, { stable: true })!.label).toBe('≈ 100.24 USDC');
+  test('the chip reads as the round figure in the coin, never the cost digits', () => {
+    const eth = shareChips(['0.1', '1', '5', '10', '100'], ETH_RATE, { stable: false })!.map((c) => c.label);
+    expect(eth).toEqual(['0.1 ETH', '1 ETH', '5 ETH', '10 ETH', '100 ETH']);
+    const usdc = shareChips(['100', '1000', '5000', '10000', '100000'], USDC_RATE, { stable: true })!.map((c) => c.label);
+    expect(usdc).toEqual(['100 USDC', '1,000 USDC', '5,000 USDC', '10,000 USDC', '100,000 USDC']);
+    expect(shareChip('1000', { ...USDC_RATE, underlyingSymbol: 'USDT' }, { stable: true })!.label).toBe('1,000 USDT');
+    // The cost still goes into the field on tap: "0.1 ETH" enters 0.100087.
+    expect(shareChip('0.1', ETH_RATE, { stable: false })!.amount).toBe('0.100087');
+  });
+
+  test('the ⓘ beside the chips reads exactly as Mike wrote it', () => {
+    expect(SHARE_CHIP_HINT).toBe('Recommended amounts are based on fluctuating Privacy Pools pool shares and are not rounded numbers');
   });
 
   test('the amount it fills covers the cost (rounded up to the field precision)', () => {
@@ -119,8 +127,9 @@ describe('a Withdraw chip on a yield pool spends exactly its share count', () =>
     expect(withdrawChipShares('abc', 18)).toBeNull();
   });
 
-  test('it reads as the share count\'s current value in the coin', () => {
-    expect(withdrawChipLabel('1', ETH_RATE, false)).toBe('≈ 1.0009 ETH');
+  test('it reads as the same round label as the Shield chip', () => {
+    expect(withdrawChipLabel('1', ETH_RATE, false)).toBe('1 ETH');
+    expect(withdrawChipLabel('100000', USDC_RATE, true)).toBe('100,000 USDC');
     expect(withdrawChipLabel('1', undefined, false)).toBeNull();
   });
 });
@@ -148,5 +157,11 @@ describe('the flows are wired to the exact share count', () => {
     const src = read('components/withdraw-modal-provider.tsx');
     expect(src).toContain('withdrawChipShares(preset, selectedTokenDecimals)');
     expect(src).toContain('applyShareAmount(exact ?? amountField.toShares(value));');
+  });
+
+  test('the hub and both modals show the share hint beside yield-pool chips', () => {
+    expect(read('components/home/action-hub.tsx')).toContain('hint={chipItems.some((item) => item.chip) ? SHARE_CHIP_HINT :');
+    expect(read('components/deposit-modal-provider.tsx')).toContain('<HoverHint hint={SHARE_CHIP_HINT} wrap testID="deposit-recommended-amounts-hint">');
+    expect(read('components/withdraw-modal-provider.tsx')).toContain('<HoverHint hint={SHARE_CHIP_HINT} wrap testID="withdraw-recommended-amounts-hint">');
   });
 });
