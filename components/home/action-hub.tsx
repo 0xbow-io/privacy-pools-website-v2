@@ -3774,7 +3774,7 @@ export function ActionHub({
               chainId={chainId}
               logoUri={payMeta.logoUrl}
               onPress={() => setTokenSheetOpen(true)}
-              accessibilityLabel={`Pay token: ${displayTokenSymbol(payMeta.symbol)}`}
+              accessibilityLabel={`Pay token: ${displayTokenSymbol(payMeta.symbol)} on ${getChainConfig(chainId)?.displayName ?? chainId}`}
               testID="hub-shield-pay-token"
             />
           ) : a === 'request' && !isSui ? (
@@ -3783,7 +3783,7 @@ export function ActionHub({
               chainId={requestToken.chainId}
               onPress={() => setRequestSheetOpen(true)}
               disabled={requestOverlayOwns}
-              accessibilityLabel={`Request in ${displayTokenSymbol(requestToken.symbol)}`}
+              accessibilityLabel={`Request in ${displayTokenSymbol(requestToken.symbol)} on ${getChainConfig(requestToken.chainId)?.displayName ?? requestToken.chainId}`}
               testID="hub-request-token"
             />
           ) : null}
