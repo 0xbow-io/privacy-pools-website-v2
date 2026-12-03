@@ -179,3 +179,5 @@ export const Glow = { light: '#9A9A96', dark: '#FFFFFF' };
 
 /** Yield is a brand accent; success indicators retain the separate positive palette. */
 export const YieldColors = BrandColors;
+// Darker shade of the light chart stroke (#0074E8) for small labels on its tint.
+export const ChartPillInk = { light: '#0052A4', dark: BrandColors.dark };
