@@ -1,3 +1,4 @@
+import { LedgerMessage } from '@/components/ui/account-empty-row';
 import { FilterIndicator } from '@/components/ui/selector-trigger';
 import { useMeasuredWidth } from '@/hooks/use-measured-width';
 import { COMPACT_INK_BUTTON } from '@/components/ui/action-card-styles';
@@ -19,7 +20,7 @@ import { MY_POOLS_PAGE_SIZE, transactionPage } from '@/services/my-pools-paginat
 import { LedgerFilterButton } from '@/components/ui/ledger-header';
 import { MY_POOLS_SUMMARY_WIDTH } from '@/services/my-pools-layout';
 import { PoolAssetLink } from './pool-asset-link';
-import { myPoolsCardPadding, MyPoolsSwapAmounts, MyPoolsColumnFilters, MyPoolsTransactionRow } from '@/components/pools/my-pools-card-layout';
+import { EmptyTransactionHeader, myPoolsCardPadding, MyPoolsSwapAmounts, MyPoolsColumnFilters, MyPoolsTransactionRow } from '@/components/pools/my-pools-card-layout';
 import { cardAmount, myPoolsTransactionTitle, receiptClaimAvailable, transactionFundsStatus, transactionLedgerStatus, transactionParty, transactionPrivacyRoute } from '@/services/my-pools-display';
 import { formatUnits } from 'viem';
 // RULE (Pat 2026-10-21): underlying is DISPLAY ONLY. All maths, MAX,
@@ -94,7 +95,7 @@ import { ExplorerPrivacyHint, explorerPrivacyText } from '@/components/ui/explor
 import { claimedNetAmount, classifyTransfer, computeUserTransferAmount, mergeMyTransactions, withLineageTransfers } from '@/services/transfer-direction';
 import { findPaidRequest } from '@/services/paid-requests-store';
 import { priceFromMap } from '@/services/price-map-merge';
-import { phoneTransactionRows } from '@/services/header-nav';
+import { compactPhoneLayout, phoneTransactionRows } from '@/services/header-nav';
 import { findWithdrawFee } from '@/services/withdraw-fees-store';
 import { relayerFeeFor, relayerFeeUsdNote } from '@/services/relayer-fee-row';
 import { formatFeeUnits } from '@/services/relay-fee-split';
@@ -823,9 +824,6 @@ function TransactionDetailsHost({ ref, data, phoneRows, rowActions, scope }: {
   );
 }
 
-/** The My Pools quick type filter: same values as the Transaction column filter. */
-const MY_POOLS_TYPE_PILLS: [string, string][] = [['All', 'All'], ['Shield', 'Deposit'], ['Withdraw', 'Withdrawal'], ['Send', 'Transfer'], ['Swap', 'Swap']];
-
 function TransactionCount({ count, unavailable }: { count: number | null; unavailable: boolean }) {
   const [lastSettled, setLastSettled] = useState<number | null>(null);
   if (count !== null && count !== lastSettled) setLastSettled(count);
@@ -835,6 +833,15 @@ function TransactionCount({ count, unavailable }: { count: number | null; unavai
 }
 
 export type TransactionsMode = 'compact' | 'full';
+
+  // The public feed carries no review verdicts (DEV-587) and none of a stranger's note states, so offer only the
+  // statuses a row in this scope can match.
+function useTransactionStatusOptions(scopedTransactions: Transaction[], statusFilter: string, isDepositFullySpent: (tx: Transaction) => boolean) {
+  return useMemo(() => STATUS_FILTER_OPTIONS.filter((option) => option === 'All' || option === statusFilter
+    || scopedTransactions.some((tx) => matchesStatusFilter(option, tx, option === 'Fully spent' && isDepositFullySpent(isSwapRow(tx) ? swapOutputDepositView(tx) : tx)))),
+  [scopedTransactions, statusFilter, isDepositFullySpent]);
+}
+
 
 export function Transactions({
   mode = 'compact',
@@ -849,15 +856,18 @@ export function Transactions({
   collapsed: collapsedProp,
   hideScopeToggle = false,
   compactMyPools = false,
-  layoutWidth,
+  contentWidth,
+  outsetEmptyHeader = false,
   heading,
   emptyState,
+  minePlaceholder,
   hideSignIn = false,
 }: {
   /** The host shows one sign-in banner for the page; drop this card's own button. */
   hideSignIn?: boolean;
   /** Shown in place of the plain empty line when the scope has no rows at all. */
   emptyState?: React.ReactNode;
+  minePlaceholder?: React.ReactNode;
   mode?: TransactionsMode;
   /** Use the polished ledger without changing feed ownership or scope. */
   activityCard?: boolean;
@@ -865,8 +875,9 @@ export function Transactions({
   /** Optional host title, sharing the row with filter reset. */
   heading?: React.ReactNode;
   compactMyPools?: boolean;
-  /** Actual outer width supplied by a personal card host. */
-  layoutWidth?: number;
+  /** Measured inside the personal card’s horizontal padding. */
+  contentWidth?: number;
+  outsetEmptyHeader?: boolean;
   /**
    * Drop the "Mine | All" scope toggle and pin the table to the user's own
    * rows. For a host whose own title already fixes the scope: the My balances
@@ -941,14 +952,13 @@ export function Transactions({
   // split screen this component renders into ~55% of the viewport. Falls back
   // to the window width outside a panel shell (Classic pools page).
   const availableWidth = useLayoutWidth();
-  const { width: measuredCardWidth, ref: cardRef, onLayout: measureCard } = useMeasuredWidth(layoutWidth || availableWidth);
+  const { width: measuredCardWidth, ref: cardRef, onLayout: measureCard } = useMeasuredWidth(availableWidth);
   const cardPadding = measuredCardWidth < MY_POOLS_SUMMARY_WIDTH
     ? myPoolsCardPadding(measuredCardWidth)
     : { pixels: 24, className: 'px-[24px]' };
-  const parentWidth = layoutWidth ?? availableWidth;
   const width = ledgerCard ? measuredCardWidth - 2 * cardPadding.pixels
-    : personalLedger ? parentWidth - 2 * myPoolsCardPadding(parentWidth).pixels : parentWidth;
-  const { data, activityUnavailable } = usePools();
+    : contentWidth ?? availableWidth;
+  const { data, activityUnavailable, publicHistoryStatus } = usePools();
   // Live USDC-per-ppUSDC: a share row prints the USDC it is worth, share named in a hint.
   const { rateFor } = useShareRates();
   const balanceDisplay = useBalanceDisplay();
@@ -1086,8 +1096,11 @@ export function Transactions({
   const [typeFilter, setTypeFilter] = useState('All');
   // Chain filter (Mike): empty set = All chains. Only shown with 2+ chains.
   const [chainFilter, setChainFilter] = useState<Set<number>>(new Set());
-  const [selectedScope, setScopeTab] = useState<'all' | 'mine'>(() => hideScopeToggle ? 'mine' : defaultScope ?? (ownAddress ? 'mine' : 'all'));
-  const scopeTab = fixedScope ?? selectedScope;
+  // Follow the available history until the user chooses a scope for this account and pool.
+  const scopeKey = JSON.stringify([ownAddress, chainScope, assetFilterUpper, sessionLocked, hideScopeToggle]);
+  const [choice, setChoice] = useState<{ key: string; scope: 'mine' | 'all' } | null>(null);
+  if (choice && choice.key !== scopeKey) setChoice(null);
+  const scopeTab = fixedScope ?? (hideScopeToggle ? 'mine' : choice?.scope ?? defaultScope ?? (ownAddress ? 'mine' : 'all'));
   // A row narrower than this cannot fit the type, the amount, the status column
   // and the menu: "Withdrawal" was cut to "With…" on a phone. There the status
   // moves to the start of the date line, shown only when it is not plain
@@ -1106,11 +1119,6 @@ export function Transactions({
   // a page's own Transactions card is always open, like its other cards.
   const collapsed = collapsedProp ?? false;
 
-  const [scopeOwner, setScopeOwner] = useState({ ownAddress, defaultScope, hideScopeToggle });
-  if (scopeOwner.ownAddress !== ownAddress || scopeOwner.defaultScope !== defaultScope || scopeOwner.hideScopeToggle !== hideScopeToggle) {
-    setScopeOwner({ ownAddress, defaultScope, hideScopeToggle });
-    setScopeTab(hideScopeToggle ? 'mine' : defaultScope ?? (ownAddress ? 'mine' : 'all'));
-  }
   // A Swap row is listed under either of its legs, so scoping runs on the
   // merged rows, after each swap has folded in the rows it explains.
   /* eslint-disable react-hooks/preserve-manual-memoization -- chainScope is an immutable number prop. Keep the explicitly keyed row memoization to avoid feed flicker. */
@@ -1246,11 +1254,7 @@ export function Transactions({
     if (next.size !== chainFilter.size) setChainFilter(next);
   }
 
-  // The public feed carries no review verdicts (DEV-587) and none of a stranger's note states, so offer only the
-  // statuses a row in this scope can match.
-  const statusOptions = useMemo(() => STATUS_FILTER_OPTIONS.filter((option) => option === 'All' || option === statusFilter
-    || scopedTransactions.some((tx) => matchesStatusFilter(option, tx, option === 'Fully spent' && isDepositFullySpent(isSwapRow(tx) ? swapOutputDepositView(tx) : tx)))),
-  [scopedTransactions, statusFilter, isDepositFullySpent]);
+  const statusOptions = useTransactionStatusOptions(scopedTransactions, statusFilter, isDepositFullySpent);
 
   // My own transfer's amount, decoded from local notes (recipient: their note
   // value; sender: spent inputs − their change). The feed's amount is only the
@@ -1367,7 +1371,12 @@ export function Transactions({
   const remainingRows = filteredTransactions.length - transactions.length;
   const historyPending = useActivityPending({ personal: scopeTab === 'mine', chainIds: chainFilter });
   const previewing = scopeTab === 'all' && data.recentPublicTransactions !== undefined;
-  const emptyFeedLoading = (scopedTransactions.length === 0 && historyPending) || (previewing && !filteredTransactions.length);
+  const protocolFeed = fixedScope === 'all' && !assetFilter && chainScope === undefined;
+  const protocolWithoutRows = protocolFeed && scopedTransactions.length === 0;
+  const publicFeedUnavailable = protocolWithoutRows && publicHistoryStatus === 'unavailable';
+  const emptyFeedLoading = protocolWithoutRows
+    ? publicHistoryStatus === 'loading' || publicHistoryStatus === 'available'
+    : ((scopedTransactions.length === 0 && historyPending) || (previewing && !filteredTransactions.length));
   const personalCount = scopeTab === 'mine';
   const countChains = heading ? undefined : chainFilter;
   const privateCountPending = personalCount && (sessionLocked || sdkInitializing || sdkResuming || !data.holdingsReady
@@ -1411,32 +1420,29 @@ export function Transactions({
   // once for the new view, after its scope and pagination agree.
   if (!onCurrentView || (embedded && collapsed)) return null;
 
-  const signInAction = !hideSignIn && scopeTab === 'mine' && sessionLocked && (
-    <CardSignInButton retry={keyInitFailed} onPress={() => keyInitFailed ? retryKeyInit() : openSeedDerivationModal()} />
+  const mineBody = scopeTab === 'mine' && scopedTransactions.length === 0 && (minePlaceholder ||
+    (personalLedger && sessionLocked && <LedgerMessage>Your transactions will appear after sign-in.</LedgerMessage>));
+  const showScopeToggle = (!!ownAddress || !!assetFilter) && !collapsed && !hideScopeToggle && !fixedScope;
+  const compactScope = width > 0 && width < 500;
+  const signInAction = !mineBody && !hideSignIn && scopeTab === 'mine' && sessionLocked && (
+    <View className="-my-[9px]"><CardSignInButton retry={keyInitFailed} onPress={() => keyInitFailed ? retryKeyInit() : openSeedDerivationModal()} /></View>
   );
   const lockedEmpty = scopeTab === 'mine' && sessionLocked && scopedTransactions.length === 0;
-  const countBadge = <TransactionCount key={`${viewKey}|${personalCount ? keyFingerprint ?? '' : ''}`}
-    count={headerCount ?? savedCount} unavailable={activityUnavailable || (personalCount && sessionLocked)} />;
+  const countBadge = mineBody ? null : <TransactionCount key={`${viewKey}|${personalCount ? keyFingerprint ?? '' : ''}`}
+    count={protocolWithoutRows ? (publicHistoryStatus === 'empty' ? 0 : null) : headerCount ?? savedCount} unavailable={(publicFeedUnavailable || activityUnavailable || (personalCount && sessionLocked))} />;
+  const showFilterControls = !compactPhoneLayout(windowWidth);
   const compactFilters = myPoolsLayout && width < MY_POOLS_SUMMARY_WIDTH;
-  const filterButton = !lockedEmpty && compactFilters && <LedgerFilterButton label="Transaction filters" expanded={filtersExpanded}
+  const emptyPersonalHeader = !!mineBody || personalLedger && scopedTransactions.length === 0 && (lockedEmpty || !emptyFeedLoading);
+  const filterButton = showFilterControls && !emptyPersonalHeader && !lockedEmpty && compactFilters && <LedgerFilterButton label="Transaction filters" expanded={filtersExpanded}
     activeCount={[dateFilter !== 'All', statusFilter !== 'All', typeFilter !== 'All', amountFilter !== 'All', chainFilter.size > 0 || !!detailsSearch.trim()].filter(Boolean).length}
     onPress={() => setFiltersExpanded(value => !value)} />;
+  const Frame = embedded ? View : Card;
   return (<>
-    <Card
-      noPadding
+    <Frame
+      {...(embedded ? {} : { noPadding: true, overflowVisible: true })}
       className={ledgerCard ? `z-[80] ${cardPadding.className} pt-[14px] pb-[8px]` : "z-[80]"}
       ref={ledgerCard ? cardRef : undefined}
       onLayout={ledgerCard ? measureCard : undefined}
-      // nw-keep(forwarded-style-contract): caller-last overflow:visible must beat Card's base
-      // overflow-hidden so the dropdown/backdrop layers escape the card (DROPDOWN_ZINDEX_PATTERN.md);
-      // className overflow can't reliably win the web cascade against Card's own class.
-      // Embedded rides the same contract to erase the card entirely: the host
-      // already draws one, and a card inside a card is the nested border the
-      // panel is meant to avoid.
-      style={{
-        overflow: 'visible',
-        ...(embedded ? { borderWidth: 0, backgroundColor: 'transparent', borderRadius: 0, boxShadow: 'none' } : null),
-      }}
     >
       {/* Header. Embedded: no divider and no horizontal padding, so the scope
           toggle and filters line up with the host's own header text. */}
@@ -1450,7 +1456,7 @@ export function Transactions({
         {/* Skipped entirely when it would be empty (embedded host, toggle
             hidden): an empty row still costs the header's 16px gap above the
             filters. */}
-        {(!embedded || (ledgerCard && compactFilters) || (ownAddress && !collapsed && !hideScopeToggle && !fixedScope)) && (
+        {(!embedded || (ledgerCard && compactFilters && showFilterControls) || showScopeToggle) && (
         <View className={`${ledgerCard ? CARD_TOOLBAR_ROW : 'flex-row flex-wrap items-center'} gap-[8px]`}>
           {!embedded && (
             <View className="flex-row items-center gap-[6px]">
@@ -1462,15 +1468,10 @@ export function Transactions({
           {ledgerCard && filterButton}
           {ledgerCard && (detailsSearch || dateFilter !== 'All' || typeFilter !== 'All' || statusFilter !== 'All' || amountFilter !== 'All' || chainFilter.size > 0) &&
             <View><ClearFiltersButton testID="my-pools-clear-filters" onPress={() => { setDetailsSearch(''); setDateFilter('All'); setTypeFilter('All'); setStatusFilter('All'); setAmountFilter('All'); setChainFilter(new Set()); }} /></View>}
-          {ownAddress && !collapsed && !hideScopeToggle && !fixedScope && (
-            // "All | Mine" rather than "All | My Transactions": the word is
-            // already in the heading above these tabs, and a tab pair reads as
-            // one choice — the shorter label makes the contrast the point.
-            // Mine sits first (DEV-350): it is the default and the reason most
-            // users open the table, so it takes the reading-order lead.
-            <SegmentedTabGroup accessibilityLabel="Transaction scope">
-              {(['mine', 'all'] as const).map(scope => <ActionTabButton key={scope} staticThumb dense compact={false} narrow={false} selected={scopeTab === scope}
-                onPress={() => setScopeTab(scope)} accessibilityLabel={scope === 'mine' ? 'My transactions' : 'All transactions'}>
+          {showScopeToggle && (
+            <SegmentedTabGroup accessibilityLabel="Transaction scope" className="gap-[4px]">
+              {(['mine', 'all'] as const).map(scope => <ActionTabButton key={scope} staticThumb dense compact={compactScope} narrow={compactScope} roomy={!compactScope} selected={scopeTab === scope}
+                onPress={() => setChoice({ key: scopeKey, scope })} accessibilityLabel={scope === 'mine' ? 'My transactions' : 'All transactions'}>
                 {scope === 'mine' ? 'Mine' : 'All'}
               </ActionTabButton>)}
             </SegmentedTabGroup>
@@ -1480,24 +1481,16 @@ export function Transactions({
         </View>
         )}
         {myPoolsLayout && !ledgerCard && <LedgerHeadingRow>
-          {heading && <View className="flex-row items-center gap-[8px]">{heading}
-            <View className="rounded-pill border border-border bg-background-secondary px-[8px] py-[1px]">{countBadge}</View>
-          </View>}
+          {heading && <View className="flex-row items-center gap-[8px]">{heading}{countBadge}</View>}
           <View className="ml-auto flex-row items-center gap-[6px]">
-          {!compactFilters && !lockedEmpty && <View testID="my-pools-type-pills" className="flex-row items-center gap-[2px]">
-            {MY_POOLS_TYPE_PILLS.map(([label, value]) => <Pressable key={value} accessibilityRole="button" accessibilityState={{ selected: typeFilter === value }}
-              onPress={() => setTypeFilter(value)}
-              className={`rounded-control px-[10px] py-[4px] interaction-surface ${typeFilter === value ? 'bg-control-surface border border-border' : 'border border-transparent'}`}>
-              <Text className={`font-pp-sans-medium text-[13px] leading-[18px] ${typeFilter === value ? 'text-text' : 'text-text-secondary'}`}>{label}</Text>
-            </Pressable>)}
-          </View>}
           {filterButton}
           {(detailsSearch || dateFilter !== 'All' || typeFilter !== 'All' || statusFilter !== 'All' || amountFilter !== 'All' || chainFilter.size > 0) &&
             <ClearFiltersButton testID="my-pools-clear-filters" onPress={() => { setDetailsSearch(''); setDateFilter('All'); setTypeFilter('All'); setStatusFilter('All'); setAmountFilter('All'); setChainFilter(new Set()); }} />}
           {embedded && signInAction}
           </View>
         </LedgerHeadingRow>}
-        {myPoolsLayout && !lockedEmpty && (!compactFilters || filtersExpanded) && <MyPoolsColumnFilters width={width} search={detailsSearch} onSearch={setDetailsSearch}
+        {emptyPersonalHeader && <EmptyTransactionHeader width={width} outset={outsetEmptyHeader} />}
+        {showFilterControls && !emptyPersonalHeader && myPoolsLayout && !lockedEmpty && (!compactFilters || filtersExpanded) && <MyPoolsColumnFilters width={width} search={detailsSearch} onSearch={setDetailsSearch}
           groups={[
             { label: 'Time', active: dateFilter !== 'All', groups: [{ label: 'Period', value: dateFilter, options: ['All', 'Today', 'Last 7 days', 'This Month', 'This Year'], onChange: setDateFilter }] },
             { label: 'Status', active: statusFilter !== 'All', groups: [{ label: 'Status', value: statusFilter, options: statusOptions, onChange: setStatusFilter }] },
@@ -1676,7 +1669,7 @@ export function Transactions({
       </View>
 
       {/* Table */}
-      {collapsed ? null : (
+      {collapsed ? null : mineBody || (
       <View className={`z-[1] overflow-visible ${myPoolsLayout ? (width < MY_POOLS_SUMMARY_WIDTH ? 'py-0' : 'pt-[6px] pb-0') : 'py-[8px]'} ${myPoolsLayout ? 'px-0' : 'px-[16px]'}`}>
         {/* No column headers: the activity feed is a LIST, not a table — each
             row is self-describing (type + direction glyph, asset mark, amount),
@@ -1706,7 +1699,7 @@ export function Transactions({
             apply AFTER scoping, so "no transactions for this wallet" would be
             wrong when the wallet has history the filters exclude. */}
         {transactions.length === 0 && !(scopeTab === 'mine' && sessionLocked) && (
-          <View className="min-h-[88px] items-center justify-center gap-[8px] py-[28px]">
+          <View className={emptyState && !emptyFeedLoading && !publicFeedUnavailable && scopedTransactions.length === 0 ? 'w-full' : 'min-h-[88px] items-center justify-center gap-[8px] py-[28px]'}>
             {emptyFeedLoading ? (
               <View accessible accessibilityRole="progressbar" accessibilityLabel="Loading transaction history" className="w-full">
                 <View aria-hidden importantForAccessibility="no-hide-descendants" className="flex-row items-center gap-[12px]">
@@ -1715,6 +1708,8 @@ export function Transactions({
                   <View className="items-end gap-[8px]"><Skeleton width={72} height={12} /><Skeleton width={48} height={8} /></View>
                 </View>
               </View>
+            ) : publicFeedUnavailable ? (
+              <Text className="font-pp-sans text-[13px] text-text-secondary">Transaction history is temporarily unavailable.</Text>
             ) : scopedTransactions.length === 0 ? (
               emptyState ?? <Text className="font-pp-regular text-[13px] text-text-muted">
                 {EMPTY_STATE_COPY.transactions}
@@ -2060,7 +2055,7 @@ export function Transactions({
         )}
       </View>
       )}
-    </Card>
+    </Frame>
     <TransactionDetailsHost scope={scopeTab} ref={detailHost} data={data} phoneRows={phoneRows} rowActions={rowActions} />
   </>
   );

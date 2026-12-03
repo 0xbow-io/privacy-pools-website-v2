@@ -64,7 +64,7 @@ export function TransactionRowMenu({ getItems }: TransactionRowMenuProps) {
         {...getReferenceProps()}
         type="button"
         aria-label="Transaction actions"
-        className="interaction-surface inline-flex items-center justify-center rounded-card bg-background-secondary p-[4px]"
+        className="interaction-surface inline-flex items-center justify-center rounded-card bg-transparent p-[4px]"
         // nw-keep(platform-css): web-only reset of the UA button chrome — no border, pointer cursor
         style={{ border: 'none', cursor: 'pointer' }}
       >

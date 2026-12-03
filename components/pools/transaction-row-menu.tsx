@@ -43,7 +43,7 @@ export function TransactionRowMenu({ getItems }: TransactionRowMenuProps) {
   return (
     <>
       <Pressable accessibilityRole="button" accessibilityLabel="Transaction actions"
-        className="interaction-feedback rounded-card bg-background-secondary p-[4px] active:bg-control-pressed" onPress={() => setOpen(true)}>
+        className="interaction-feedback rounded-card bg-transparent p-[4px] active:bg-control-pressed" onPress={() => setOpen(true)}>
         {/* nw-keep(data-color): muted glyph color (theme token) into the icon color prop (non-class sink) */}
         <MenuDotsIcon color={colors.textSecondary} />
       </Pressable>

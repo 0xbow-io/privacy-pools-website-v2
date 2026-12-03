@@ -1,6 +1,7 @@
-import { LedgerColumnFilter, type FilterColumn } from '@/components/ui/ledger-column-filter';
-import { LedgerHeader } from '@/components/ui/ledger-header';
-import { AssetIdentity, AssetValue, LedgerAmount, LedgerSwapPair, LedgerTimestamp, MetricLabel } from '@/components/ui/asset-ledger';
+import { useCompactPhoneLayout } from '@/hooks/use-window-layout';
+import { LedgerColumnLabel, LedgerColumnFilter, type FilterColumn } from '@/components/ui/ledger-column-filter';
+import { LedgerHeader, LedgerHeadingCell } from '@/components/ui/ledger-header';
+import { LedgerFigure, AssetIdentity, AssetValue, LedgerAmount, LedgerSwapPair, LedgerTimestamp, MetricLabel } from '@/components/ui/asset-ledger';
 import { TokenNetworkIcon } from '@/components/ui/token-network-icon';
 import { SupportingText, transactionValueType } from '@/components/ui/typography';
 import { TransactionStatusMark } from './transaction-status-mark';
@@ -143,39 +144,38 @@ export function MyPoolsTransactionRow({ width, date, time, title, route, status,
   const DesktopContent = Platform.OS === 'web' ? View : Pressable;
   const dateTime = [date, time].filter(Boolean).join(' ') || 'Time unavailable';
   const accessibleRowName = date && time ? `${title} on ${date} at ${time}` : `${title}, ${dateTime}`;
-  const separateAmount = width < 264 || (pair && myPoolsSwapNeedsOwnLine(width));
-  const summaryTracks = width < 320 ? 'gap-[4px] pr-[4px]' : 'gap-[8px] pr-[6px]';
-  const type = <View pointerEvents={summary ? "box-none" : "auto"} className={`min-w-0 flex-row items-center ${summary ? '-ml-[6px] gap-[16px]' : ''}`} style={/* nw-keep(measured-or-inset): the desktop type starts at the matching header slot. */ summary ? undefined : { gap: columns.network ? columns.gap : columns.status + columns.gap - 20 }}>
+  const phone = useCompactPhoneLayout();
+  const separateAmount = width < 264 || (!phone && pair && myPoolsSwapNeedsOwnLine(width));
+  const summaryTracks = phone ? 'gap-[6px]' : width < 320 ? 'gap-[4px] pr-[4px]' : 'gap-[8px] pr-[6px]';
+  const type = <View pointerEvents={summary ? "box-none" : undefined} className={`min-w-0 flex-row items-center ${summary ? '-ml-[6px] gap-[16px] max-[540px]:ml-0 max-[540px]:gap-[10px]' : ''}`} style={/* nw-keep(measured-or-inset): the desktop type starts at the matching header slot. */ summary ? undefined : { gap: columns.network ? columns.gap : columns.status + columns.gap - 20 }}>
     {columns.network > 0 ? <View style={{ width: columns.status }} className="flex-row items-center gap-[6px]">
       <TransactionStatusMark status={status} />
       {status && <View className="min-w-0 shrink"><SupportingText>{status.label}</SupportingText></View>}
     </View> : <TransactionStatusMark status={status} />}
-    <View pointerEvents={summary ? "none" : "auto"} testID="transaction-identity" className="min-w-0 flex-1 gap-[3px]">
+    <View pointerEvents="none" testID="transaction-identity" className="min-w-0 flex-1 gap-[3px]">
       <Text numberOfLines={summary ? undefined : 1} className={transactionValueType}>{title}</Text>
-      {!!route && <View className="flex-row">
-        <Text numberOfLines={1} className="rounded-[6px] border border-border bg-background-secondary px-[6px] py-[1px] font-pp-sans text-[11px] leading-[16px] text-text-secondary">{route}</Text>
-      </View>}
+      {!!route && <Text numberOfLines={summary ? 2 : 1} className="font-pp-sans text-[12px] leading-[18px] text-text-secondary">{route}</Text>}
       {summary && <Text testID="transaction-date-time" className="-mr-[12px] font-pp-sans text-[12px] leading-[16px] text-text-secondary">{dateTime}</Text>}
     </View>
   </View>;
-  const detailValue = <><FigureText text={details} />{detailsAddress && <CopyIconButton value={detailsAddress} size={12} />}</>;
-  const detail = <View className="min-w-0 shrink flex-row">
-    <View className="min-w-0 shrink gap-[1px] rounded-[8px] border border-border bg-background-secondary px-[8px] py-[4px]">
-      <SupportingText muted testID="transaction-detail-label">{detailsLabel}</SupportingText>
-      <SupportingText testID="transaction-detail-value">{detailValue}</SupportingText>
+  const detail = <View className="min-w-0 gap-[3px]">
+    <SupportingText muted testID="transaction-detail-label">{detailsLabel}</SupportingText>
+    <View className="min-w-0 flex-row items-center gap-[4px]">
+      <SupportingText className="min-w-0 shrink" numberOfLines={detailsAddress ? 1 : undefined} testID="transaction-detail-value"><LedgerFigure text={details} /></SupportingText>
+      {detailsAddress && <CopyIconButton value={detailsAddress} size={12} leading="" />}
     </View>
   </View>;
-  const amountTrack = { width: myPoolsSummaryAmountWidth(width) };
-  return <View testID="my-pools-transaction-row" className="transaction-ledger-row relative -mx-[12px] rounded-control px-[12px] py-[10px] gap-[8px]">
+  const amountTrack = { width: phone ? Math.max(132, Math.round(width * 0.38)) : myPoolsSummaryAmountWidth(width) };
+  return <View testID="my-pools-transaction-row" className="ledger-action-row relative -mx-[12px] rounded-control px-[12px] py-[10px] gap-[8px]">
     <Pressable accessibilityRole="button" accessibilityLabel={`View details for ${accessibleRowName}`}
       onPress={onOpen} className="interaction-surface absolute inset-0 rounded-control" />
     {summary ? <>
       <View pointerEvents="box-none" className={`min-h-[44px] flex-row items-center ${summaryTracks}`}>
         <View pointerEvents="box-none" className="flex-1 min-w-0">{type}</View>
-        {!separateAmount && <View pointerEvents="none" style={/* nw-keep(measured-or-inset): Size the amount track from the available ledger width. */ amountTrack} className="min-w-0 shrink flex-row items-center">{amount}</View>}
-        <View className={`w-[28px] items-center ${width < 320 ? 'ml-[8px]' : 'ml-[12px]'}`}>{menu}</View>
+        {!separateAmount && <View pointerEvents="none" style={/* nw-keep(measured-or-inset): Size the amount track from the available ledger width. */ amountTrack} className={phone && pair ? 'min-w-0 shrink self-start flex-row' : 'min-w-0 shrink flex-row items-center'}>{amount}</View>}
+        <View className={`w-[28px] items-center max-[540px]:ml-0 ${width < 320 ? 'ml-[8px]' : 'ml-[12px]'}`}>{menu}</View>
       </View>
-      {separateAmount && <View pointerEvents="none" className="min-w-0">{amount}</View>}
+      {separateAmount && <View pointerEvents="none" className="min-w-0 max-[540px]:pl-[30px]">{amount}</View>}
     </> : <DesktopContent accessible={false} onPress={Platform.OS === 'web' ? undefined : onOpen} className="flex-row items-center" style={/* nw-keep(measured-or-inset): Shared card grid or measured available space determines this layout. */ { gap: columns.gap }}>
       <View style={/* nw-keep(measured-or-inset): Shared card grid or measured available space determines this layout. */ { width: columns.time }} className="gap-[3px]"><LedgerTimestamp date={date || 'Time unavailable'} time={time} testID="transaction" /></View>
       <View style={/* nw-keep(measured-or-inset): Shared card grid or measured available space determines this layout. */ { width: columns.transaction }}>{type}</View>
@@ -205,12 +205,32 @@ export function MyPoolsColumnFilters({ width, groups, search, onSearch }: {
     ] : [column];
   });
   useBackHandler(open !== null, () => onOpen(null));
-  return <LedgerHeader testID="my-pools-filters" className={summary ? '' : '-mx-[12px]'} style={/* nw-keep(measured-or-inset): Shared card grid or measured available space determines this layout. */ { columnGap: summary ? 24 : columns.gap, rowGap: 4 }}>
-    {visibleGroups.map((column) => <View key={column.label}
-      style={/* nw-keep(measured-or-inset): Shared card grid or measured available space determines this layout. */ summary ? { flexShrink: 0 } : column.label === 'Time' ? { width: columns.time } : column.label === 'Status' ? { width: columns.status } : column.label === 'Transaction' ? { width: columns.transaction - columns.status - columns.gap } : column.label === 'Network' ? { width: columns.network } : column.label === 'Details' ? { width: columns.details + columns.actions + columns.gap } : { flex: 1 }}
-      className={`relative overflow-visible ${open === column.label ? 'z-[99999]' : 'z-[1]'}`}>
-      <LedgerColumnFilter column={column} open={open === column.label} onOpen={onOpen}
-        compactTrigger={!summary} iconOnly={column.label === 'Status' && !columns.network} alignEnd={column.label === 'Details'} width={width} search={search} onSearch={onSearch} />
+  return <TransactionHeader width={width} labels={visibleGroups.map(column => column.label)} open={open}
+    renderLabel={(_, index, iconOnly) => {
+      const column = visibleGroups[index];
+      return <LedgerColumnFilter column={column} open={open === column.label} onOpen={onOpen}
+        compactTrigger={!summary} iconOnly={iconOnly} alignEnd={column.label === 'Details'} width={width} search={search} onSearch={onSearch} />;
+    }} />;
+}
+
+export function EmptyTransactionHeader({ width, outset = false }: { width: number; outset?: boolean }) {
+  const labels = width < MY_POOLS_SUMMARY_WIDTH ? ['Transaction', 'Amount']
+    : ['Time', 'Status', 'Transaction', 'Amount', ...(myPoolsLedgerColumns(width).network ? ['Network'] : []), 'Details'];
+  return <TransactionHeader width={width} labels={labels} outset={outset} renderLabel={(label, _, iconOnly) =>
+    <View className="min-h-[28px] justify-center"><LedgerColumnLabel label={label} iconOnly={iconOnly} /></View>} />;
+}
+
+function TransactionHeader({ width, labels, open, outset = false, renderLabel }: {
+  width: number; labels: string[]; open?: string | null; outset?: boolean; renderLabel: (label: string, index: number, iconOnly: boolean) => React.ReactNode;
+}) {
+  const summary = width < MY_POOLS_SUMMARY_WIDTH;
+  const columns = myPoolsLedgerColumns(width);
+  return <LedgerHeader testID={open === undefined ? 'transaction-headings' : 'my-pools-filters'} className={`${!summary || outset ? '-mx-[12px]' : ''} ${summary && open === undefined ? 'justify-between' : ''}`}
+    style={/* nw-keep(measured-or-inset): align the heading strip with the transaction row tracks. */ { columnGap: summary ? 24 : columns.gap, rowGap: 4 }}>
+    {labels.map((label, index) => <View key={label}
+      style={/* nw-keep(measured-or-inset): Shared card grid or measured available space determines this layout. */ summary ? { flexShrink: 0 } : label === 'Time' ? { width: columns.time } : label === 'Status' ? { width: columns.status } : label === 'Transaction' ? { width: columns.transaction - columns.status - columns.gap } : label === 'Network' ? { width: columns.network } : label === 'Details' ? { width: columns.details + columns.actions + columns.gap } : { flex: 1 }}
+      className={`relative overflow-visible ${open === label ? 'z-[99999]' : 'z-[1]'}`}>
+      {renderLabel(label, index, label === 'Status' && !columns.network)}
     </View>)}
   </LedgerHeader>;
 }
@@ -222,10 +242,15 @@ export function MyPoolsSwapAmounts({ from, to, width }: { from: LedgerLeg; to: L
   const summary = width < MY_POOLS_SUMMARY_WIDTH;
   const cellWidth = summary ? myPoolsSummaryAmountWidth(width) : width - columns.time - columns.transaction - columns.details - columns.network - columns.actions - columns.gap * (columns.network ? 5 : 4);
   const compact = summary || cellWidth < 328;
+  const phone = useCompactPhoneLayout();
   const leg = (value: LedgerLeg) => {
-    const mark = <TokenNetworkIcon symbol={value.asset} chainId={value.chainId} size={compact ? 18 : 32} />;
+    const mark = <TokenNetworkIcon symbol={value.asset} chainId={value.chainId} size={phone ? 18 : compact ? 18 : 32} />;
     const icon = summary ? mark : <PoolAssetLink asset={value.asset} chainId={value.chainId} walletTokenAddress={value.walletTokenAddress}>{mark}</PoolAssetLink>;
-    return <LedgerAmount intrinsic compact={compact} icon={icon} amount={value.amount} usd={value.usd} />;
+    return <LedgerAmount swapLeg={phone} summaryColumn={phone} intrinsic compact={compact} icon={icon} amount={value.amount} usd={value.usd} />;
   };
-  return <View className={summary ? 'w-full max-w-[244px]' : compact ? 'w-full max-w-[256px]' : 'w-full max-w-[360px]'}><LedgerSwapPair aligned compact={compact} from={leg(from)} to={leg(to)} /></View>;
+  if (phone) return <View className="w-full gap-[4px]">
+    <View testID="swap-input" accessibilityLabel={`Swap input: ${from.amount}`}>{leg(from)}</View>
+    <View testID="swap-output" accessibilityLabel={`Swap output: ${to.amount}`}>{leg(to)}</View>
+  </View>;
+  return <View className={summary ? 'w-full max-w-[244px] max-[540px]:max-w-full' : compact ? 'w-full max-w-[256px]' : 'w-full max-w-[360px]'}><LedgerSwapPair compact={compact} from={leg(from)} to={leg(to)} /></View>;
 }

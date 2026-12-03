@@ -416,10 +416,10 @@ html .interaction-focus-border:focus-visible { border-color: var(--pp-text-secon
 :root { --pp-dropdown-shadow: 0px 3px 12px rgba(0, 0, 0, 0.06); }
 :root.dark { --pp-dropdown-shadow: 0px 6px 18px rgba(0, 0, 0, 0.12); }
 
-/* The row action sits beneath selectable controls, like the private balance rows. */
-.transaction-ledger-row > :not([role="button"]),
-.transaction-ledger-row > :not([role="button"]) * { pointer-events: none; }
-.transaction-ledger-row :is(button, a, [role="button"], [role="link"], [tabindex="0"]) { pointer-events: auto !important; }
+/* Pass pointer hits through ledger content to the row action. Nested controls keep their own targets. */
+.ledger-action-row > :where(:not([role="button"])),
+.ledger-action-row > :where(:not([role="button"])) * { pointer-events: none !important; }
+.ledger-action-row :is(button, a, [role="button"], [role="link"], [tabindex="0"]) { pointer-events: auto !important; }
 
 /* RN Web owns focus and dismissal at animationend. Adjust its fade in place
    so those callbacks track the same duration as the visible surface. */
