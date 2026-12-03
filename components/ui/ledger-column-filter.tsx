@@ -15,6 +15,14 @@ import { myPoolsMenuPlacement } from '@/services/my-pools-layout';
 
 type FilterGroup = { label: string; value: string; options: readonly string[]; selected?: readonly string[]; onChange: (value: string) => void };
 export type FilterColumn = { label: string; hint?: string; active: boolean; groups: FilterGroup[] };
+export function LedgerColumnLabel({ label, iconOnly = false }: { label: string; iconOnly?: boolean }) {
+  const { colorScheme } = useTheme();
+  if (iconOnly) return <View accessible accessibilityRole="image" accessibilityLabel={label}>
+    <AppIcon name="check" size={18} strokeWidth={2.5} color={Colors[colorScheme].textSecondary} />
+  </View>;
+  return <Text className="font-pp-sans text-[14px] leading-[20px] text-text-secondary">{label}</Text>;
+}
+
 export function LedgerColumnFilter({ column, open, onOpen, alignEnd, width, search = '', onSearch = () => {}, alignLabelEnd = false, iconOnly = false, compactTrigger = false }: {
   column: FilterColumn; open: boolean; onOpen: (value: string | null) => void;
   alignEnd: boolean; width: number; search?: string; onSearch?: (value: string) => void; alignLabelEnd?: boolean; iconOnly?: boolean; compactTrigger?: boolean;
@@ -72,10 +80,7 @@ export function LedgerColumnFilter({ column, open, onOpen, alignEnd, width, sear
     <Pressable ref={trigger} hitSlop={compactTrigger ? 0 : 6} aria-expanded={open} aria-controls={open ? panelId : undefined} accessibilityRole="button" accessibilityLabel={`Filter ${column.label.toLowerCase()}`} accessibilityState={{ expanded: open }}
       onPress={toggle}
       className={`my-pools-filter-control interaction-control active:bg-control-pressed relative z-[99999] min-h-[28px] flex-row items-center rounded-control py-[3px] ${triggerPadding} ${column.active ? 'bg-surface-raised ' : 'bg-transparent'}`}>
-      {iconOnly ? (
-        // nw-keep(data-color): the status filter uses the same neutral ink as the column labels.
-        <AppIcon name="check" size={18} strokeWidth={2.5} color={colors.textSecondary} />
-      ) : <Text className="font-pp-sans text-[14px] leading-[20px] text-text-secondary">{column.label}</Text>}
+      <LedgerColumnLabel label={column.label} iconOnly={iconOnly} />
       <FilterIndicator size={iconOnly || compactTrigger ? 16 : 20} />
     </Pressable>
     {open && Platform.OS !== 'web' && (

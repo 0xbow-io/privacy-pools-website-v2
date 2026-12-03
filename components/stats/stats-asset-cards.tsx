@@ -8,7 +8,7 @@ import { SHEET_MAX_WIDTH } from '@/components/ui/dialog-actions';
 import { LedgerHeader } from '@/components/ui/ledger-header';
 import { PageControls } from '@/components/ui/page-controls';
 import { NavigationAction } from '@/components/ui/navigation-action';
-import { AssetIdentity, CompactMetricGrid, FinancialMetric } from '@/components/ui/asset-ledger';
+import { LedgerPlaceholder, AssetIdentity, CompactMetricGrid, FinancialMetric } from '@/components/ui/asset-ledger';
 import { SupportingText } from '@/components/ui/typography';
 import { memo, useMemo, useState } from 'react';
 import { useWindowDimensions, Pressable, View } from 'react-native';
@@ -65,21 +65,15 @@ function PoolHeadings({ columns, filters, open, onOpen, width, compact }: { colu
   </LedgerHeader>;
 }
 
-// The Chain menu is absolutely positioned inside the card header and has to
-// escape the card's own overflow:hidden. Card applies the caller's `style`
-// last, which is the documented way to override it (DROPDOWN_ZINDEX_PATTERN.md).
-// nw-keep(forwarded-style-contract): caller-last overflow must beat Card's base class
-const CARD_OVERFLOW = { overflow: 'visible' } as const;
-
 /** Pool rows keep all published statistics visible in aligned, compact columns. */
 const AssetRow = memo(function AssetRow({ row, columns, wideColumns, compact, gridColumns }: { row: StatsAssetRow | null; columns: StatColumn[]; wideColumns: StatColumn[]; compact: boolean; gridColumns: 2 | 3 }) {
   const router = useRouter();
   const symbol = row ? displayTokenSymbol(row.symbol) : '';
   const chainLabel = row ? getChainConfig(row.chainId)?.displayName ?? `Chain ${row.chainId}` : '';
   const phone = compact && gridColumns === 2;
-  const yieldMetric = row ? <LiveYieldMetric heading={compact} compact denseValue={phone} align="end" chainId={row.chainId} tokenAddress={row.tokenAddress} testID={`stats-pool-apy-${row.chainId}-${row.symbol}`} /> : <FinancialMetric compact denseValue={phone} align="end" label={compact ? "APY" : ""} loading value={null} />;
-  const tvl = <FinancialMetric compact denseValue={phone} reserveDetail={compact} align={compact ? 'start' : 'end'} label={compact ? 'Pool TVL' : ''} value={row?.tvlTokenText ?? null} loading={!row || row.tokenLoading} detailLoading={!row} detail={!row ? LOADING_FIGURE : row.tvlUsd !== null ? formatUsd(row.tvlUsd) : undefined} />;
-  const metric = (column: StatColumn) => <FinancialMetric key={column.key} compact denseValue={phone} align={compact && !(phone && column.key === 'transfers') ? 'start' : 'end'} label={compact ? column.label : ''}
+  const yieldMetric = row ? <LiveYieldMetric heading={compact} compact denseValue={phone} align="end" chainId={row.chainId} tokenAddress={row.tokenAddress} testID={`stats-pool-apy-${row.chainId}-${row.symbol}`} /> : <FinancialMetric emptyValue="—" compact denseValue={phone} align="end" label={compact ? "APY" : ""} loading value={null} />;
+  const tvl = <FinancialMetric emptyValue="—" compact denseValue={phone} reserveDetail={compact} align={compact ? 'start' : 'end'} label={compact ? 'Pool TVL' : ''} value={row?.tvlTokenText ?? null} loading={!row || row.tokenLoading} detailLoading={!row} detail={!row ? LOADING_FIGURE : row.tvlUsd !== null ? formatUsd(row.tvlUsd) : undefined} />;
+  const metric = (column: StatColumn) => <FinancialMetric emptyValue="—" key={column.key} compact denseValue={phone} align={compact && !(phone && column.key === 'transfers') ? 'start' : 'end'} label={compact ? column.label : ''}
     value={!row ? null : column.key === 'deposited' ? row.totalDepositedTokenText ?? null : column.key === 'avgDeposit' ? row.avgDepositTokenText ?? null : column.key === 'medianDeposit' ? row.medianDepositTokenText ?? null : column.get(row)}
     loading={!row || (wideStat(column) && row.tokenLoading)} detailLoading={!row} detail={wideStat(column) && (row ? column.get(row) : LOADING_FIGURE)} />;
   return <View testID={row ? "explore-pool-ledger-row" : "explore-pool-loading-row"} className={`relative ${CARD_CONTENT_INSET} py-[12px]`}>
@@ -114,7 +108,7 @@ const AssetRow = memo(function AssetRow({ row, columns, wideColumns, compact, gr
       </CompactMetricGrid> : <View className="flex-1 flex-row gap-[20px]">
         <View className="min-w-[80px] flex-1 basis-[80px]">{yieldMetric}</View>
         <View className="min-w-[136px] flex-1 basis-[136px]">{tvl}</View>
-        {wideColumns.map(column => <View key={column.key} className={statColumnClass(column)}>{columns.includes(column) && metric(column)}</View>)}
+        {wideColumns.map(column => <View key={column.key} className={statColumnClass(column)}>{columns.includes(column) ? metric(column) : <View className="items-end"><LedgerPlaceholder /></View>}</View>)}
       </View>}
     </View>
   </View>;
@@ -244,7 +238,7 @@ export function StatsAssetCards({ stats, clipOffscreen }: { stats: GlobalStatist
     return (
       // Same overflow contract as the populated card below, so the message and
       // the table are the same shape.
-      <Card noPadding style={CARD_OVERFLOW} ref={ref} onLayout={onLayout}>
+      <Card noPadding overflowVisible ref={ref} onLayout={onLayout}>
         {header}
         <View className="p-[20px]">
           <SupportingText size="small" muted>
@@ -264,7 +258,7 @@ export function StatsAssetCards({ stats, clipOffscreen }: { stats: GlobalStatist
     //
     // z-[90] beats the transactions card's z-[80] below: the Chain menu opens
     // downward, over that card (DROPDOWN_ZINDEX_PATTERN.md).
-    <Card noPadding removeClippedSubviews={clipRows} className="z-[90]" style={CARD_OVERFLOW} ref={ref} onLayout={onLayout}>
+    <Card noPadding removeClippedSubviews={clipRows} className="z-[90]" overflowVisible ref={ref} onLayout={onLayout}>
       {header}
       {/* Below the header's stacking context, so the row borders cannot paint
           over an open Chain menu (DROPDOWN_ZINDEX_PATTERN.md §6). */}

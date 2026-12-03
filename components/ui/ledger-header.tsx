@@ -2,12 +2,18 @@ import { useState, type ReactNode } from 'react';
 import { Pressable, Text, View, type ViewProps } from 'react-native';
 import { useTheme } from '@/components/theme-provider';
 import { Colors } from '@/constants/theme';
+import { MetricLabel } from './asset-ledger';
 import { AppIcon } from './app-icon';
 
 /** Shared recessed strip for aligned ledger headings and filter controls. */
 export function LedgerHeader({ className = '', ...props }: ViewProps) {
   // nw-keep(forwarded-style-contract): callers supply measured column gaps and header handlers.
   return <View {...props} className={`relative z-[99999] flex-row flex-wrap items-center rounded-control bg-background-secondary px-[12px] py-[2px] overflow-visible ${className}`} />;
+}
+
+/** The column owns its width and alignment; every label shares the same line box. */
+export function LedgerHeadingCell({ label, hint, className = '' }: { label: string; hint?: string; className?: string }) {
+  return <View className={`min-h-[28px] justify-center ${className}`}><MetricLabel dense hint={hint}>{label}</MetricLabel></View>;
 }
 
 /** Keep filters within reach on phones without covering the first rows of data. */
