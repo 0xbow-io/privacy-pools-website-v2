@@ -311,7 +311,7 @@ function RequestShell({
     if (!isOpen) return null;
     return (
       <InlineOpPortal>
-        <View className="relative w-full grow gap-[16px]">{children}</View>
+        <View className="relative w-full grow gap-[16px] max-[540px]:gap-[12px]">{children}</View>
       </InlineOpPortal>
     );
   }
@@ -4152,7 +4152,7 @@ export function PaymentRequestModalProvider({ children }: { children: React.Reac
               <ActionNotice tone="danger"><ActionNoticeText>{shareText(errorMessage)}</ActionNoticeText></ActionNotice>
             ) : null}
 
-            <ScrollView ref={requestBodyRef} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" className={inlineHubActive ? "flex-1" : "min-h-0 shrink"} contentContainerClassName="gap-[16px] justify-start pb-[4px]">
+            <ScrollView ref={requestBodyRef} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" className={inlineHubActive ? "flex-1" : "min-h-0 shrink"} contentContainerClassName={inlineHubActive ? "gap-[16px] justify-start pb-[4px] max-[540px]:gap-[12px] max-[540px]:pb-0" : "gap-[16px] justify-start pb-[4px]"}>
               {mode === 'request' && !!outputPayload && (
                 <OperationSummary receipt label="Request created" amount={previewCardProps.amountLabel} />
               )}

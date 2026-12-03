@@ -3625,7 +3625,7 @@ export function ActionHub({
       ) : (
       /* The zone hugs its content (the equal-height-across-tabs requirement
          was dropped 2026-08-18): the CTA sits right below the last row. */
-      <View className={shortPhone && a === 'shield' ? 'gap-[4px]' : 'gap-[8px]'}>
+      <View className={shortPhone && a === 'shield' ? 'gap-[4px]' : a === 'request' ? 'gap-[8px] max-[540px]:gap-[12px]' : 'gap-[8px]'}>
       {!zoneBusy && !(isRequestCard && requestInline && requestFrozen) && <AmountPanel compact={tight} className={shortPhone && a === 'shield' ? '!gap-[4px] !py-[5px] !px-[10px]' : undefined} focused={amountFocused && a === action}>
           {/* Role first; presets live below the amount and its metadata. */}
           <AmountPanelHeader>

@@ -2898,7 +2898,7 @@ export function SwapModalProvider({ children }: { children: React.ReactNode }) {
         >
           {isOpen && <>
             {step === 'input' && (
-              <ScrollView className="w-full" contentContainerClassName="gap-[14px]" keyboardShouldPersistTaps="handled">
+              <ScrollView className="w-full" contentContainerClassName={inlineHubActive ? "gap-[14px] max-[540px]:gap-[12px]" : "gap-[14px]"} keyboardShouldPersistTaps="handled">
                 {/* Inline, the hub card is the title and the inputs: only
                     what the card does not show (mode, slippage, review CTA)
                     draws here. */}
@@ -3220,7 +3220,7 @@ export function SwapModalProvider({ children }: { children: React.ReactNode }) {
             {step === 'review' && <PendingRelayNotice chainId={chainId} owner={sessionAddress ?? address} />}
 
             {step === 'review' && isReshield && reshieldSnapshot && (
-              <ScrollView className="w-full" contentContainerClassName="gap-[14px]">
+              <ScrollView className="w-full" contentContainerClassName={inlineHubActive ? "gap-[14px] max-[540px]:gap-[12px]" : "gap-[14px]"}>
                 {!inlineHubActive && <ModalTitle>Review swap</ModalTitle>}
                 <View className="w-full">
                   <OperationSummary input label="You swap" amount={balanceDisplay(formatUnits(reshieldSnapshot.grossWei, reshieldSnapshot.fromToken.decimals), reshieldSnapshot.fromToken.symbol, chainId).text} />
@@ -3326,7 +3326,7 @@ export function SwapModalProvider({ children }: { children: React.ReactNode }) {
             )}
 
             {step === 'review' && !isReshield && snapshot && (
-              <ScrollView className="w-full" contentContainerClassName="gap-[14px]">
+              <ScrollView className="w-full" contentContainerClassName={inlineHubActive ? "gap-[14px] max-[540px]:gap-[12px]" : "gap-[14px]"}>
                 {!inlineHubActive && <ModalTitle>Review swap</ModalTitle>}
                 <View className="w-full">
                   <OperationSummary input label="You swap" amount={balanceDisplay(snapshot.amountText, snapshot.fromToken.symbol, chainId).text} />
