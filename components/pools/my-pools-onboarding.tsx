@@ -1,6 +1,8 @@
 // The My Pools cards for an account with nothing in the pools yet: how the
 // pools work, a first-shield call to action and an empty activity state whose
 // button puts the cursor in the Shield widget (Pat, 2026-12-02).
+import { AccountEmptyRow, type AccountEmptyLayout } from '@/components/ui/account-empty-row';
+import { useConnectActiveWallet } from '@/hooks/use-connect-active-wallet';
 import { useCallback, type ReactNode } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
@@ -127,4 +129,35 @@ export function UnlockBanner({ retry, onPress }: { retry: boolean; onPress: () =
       <PrimaryAction testID="unlock-banner-action" label={retry ? 'Retry' : 'Sign in'} onPress={onPress} />
     </View>
   );
+}
+
+export function EmptyTransactionRow({ scope, onSignIn, onStartShielding, layout = 'compact' }: { scope: 'mine' | 'all'; onSignIn?: () => void; onStartShielding?: () => void; layout?: AccountEmptyLayout }) {
+  const startShielding = useStartShielding();
+  return <AccountEmptyRow layout={layout}
+    icon="list"
+    title={onSignIn ? 'Sign in to view your account activity' : scope === 'mine' ? 'No transactions yet' : 'No pool activity yet'}
+    description={scope === 'mine' ? 'Your deposits, transfers, and withdrawals will appear here.' : 'Activity across Privacy Pools will appear here.'}
+    action={onSignIn ? 'Sign in' : 'Start shielding'}
+    onPress={onSignIn ?? onStartShielding ?? startShielding}
+    testID="empty-transaction-row"
+    actionID={onSignIn ? 'activity-sign-in' : 'start-shielding'}
+    personal={scope === 'mine'}
+  />;
+}
+
+export function DisconnectedAccountRow({ description, testID, actionID }: {
+  description: string; testID: string; actionID: string;
+}) {
+  const connectWallet = useConnectActiveWallet();
+  return <AccountEmptyRow layout="text" icon="wallet" title="No wallet connected" description={description}
+    action="Connect wallet" onPress={connectWallet} testID={testID} actionID={actionID} />;
+}
+
+export function AwaitingSignInRow({ subject, retry = false, onPress, testID, actionID }: {
+  subject: string; retry?: boolean; onPress: () => void; testID: string; actionID: string;
+}) {
+  return <AccountEmptyRow layout="text" icon="lock"
+    title={retry ? 'Could not load your account' : `Sign in to view your ${subject}`}
+    description={retry ? 'Try again to load your balance and activity.' : 'Unlock your account with a wallet signature.'}
+    action={retry ? 'Retry' : 'Sign in'} onPress={onPress} testID={testID} actionID={actionID} />;
 }
