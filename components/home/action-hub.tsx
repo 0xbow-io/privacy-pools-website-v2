@@ -237,8 +237,8 @@ const ActionPagerPage = memo(function ActionPagerPage({ page, action, pagerW, pa
     <View
       testID={`hub-page-${page}`}
       ref={pageRefs.get(page)}
-      /* nw-keep(measured-or-inset): each page is exactly one measured pager width */
-      style={{ width: pageStride(pagerW), paddingLeft: PAGE_EDGE, paddingRight: PAGE_GUTTER, alignSelf: 'flex-start' }}
+      /* nw-keep(measured-or-inset): retain each swipe target’s width; only the active web page contributes height. */
+      style={{ width: pageStride(pagerW), paddingLeft: PAGE_EDGE, paddingRight: PAGE_GUTTER, alignSelf: 'flex-start', height: WEB && page !== action ? 0 : undefined }}
       onLayout={WEB ? undefined : (event) => {
         const height = event.nativeEvent.layout.height;
         if (height <= 0) return;
@@ -2895,24 +2895,6 @@ export function ActionHub({
       }
     }
   }, [pagerW, winWidth, isFocused]);
-  useLayoutEffect(() => {
-    if (!WEB || !isFocused) return;
-    const frame = pagerFrameNode.current as unknown as HTMLElement | null;
-    const page = pageNodes.current[action] as unknown as HTMLElement | null;
-    if (!frame || !page) return;
-    // The browser lays out the active page before paint. Keep its clip frame in
-    // sync without sending measurements of all five forms back through React.
-    const fit = (height: number) => {
-      if (height > 0 && frame.style.height !== `${height}px`) frame.style.setProperty('height', `${height}px`);
-    };
-    // The initial observation also runs before paint and uses the completed layout.
-    const observer = new ResizeObserver(([entry]) => {
-      fit(entry.borderBoxSize?.[0]?.blockSize ?? page.offsetHeight);
-    });
-    observer.observe(page, { box: 'border-box' });
-    return () => observer.disconnect();
-  }, [pagerW, action, isFocused]);
-
   // Any usable account acquired elsewhere in the app closes this picker too.
   const pickerAccountReady = walletConnected || (!isSui && identityMode === 'key');
   const resetPicker = picker.reset;
