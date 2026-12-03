@@ -19,6 +19,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useCurrentAccount, useSuiClient } from '@mysten/dapp-kit';
 import { useChainRouter } from '@/hooks/use-chain-router';
 import {
+  beginSuiNoteDiscovery,
   loadSuiNotes,
   upsertSuiNote,
   subscribeSuiNotes,
@@ -146,6 +147,7 @@ export function useSuiNotes(): UseSuiNotesResult {
       if (!isSui || !ownerAddress) return [];
       const contracts = activeChain?.suiContracts;
       if (!contracts) return [];
+      const completeDiscovery = beginSuiNoteDiscovery(ownerAddress);
       setDiscovering(true);
       setDiscoverError(null);
       try {
@@ -180,6 +182,7 @@ export function useSuiNotes(): UseSuiNotesResult {
           verified.push(d);
         }
         if (verified.length > 0) refetch();
+        completeDiscovery();
         return verified;
       } catch (err) {
         setDiscoverError(err instanceof Error ? err.message : String(err));
