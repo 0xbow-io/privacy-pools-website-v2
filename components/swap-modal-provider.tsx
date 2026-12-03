@@ -1,5 +1,5 @@
+import { ActionNotice, ActionNoticeText } from '@/components/ui/dialog-notice';
 import { TEST_MODE } from '@/config/env';
-import { NoticeSurface } from '@/components/ui/notice-surface';
 import { ChoiceButton , FieldFeedback, RecipientField } from '@/components/ui/form-controls';
 import { PairOutput } from '@/components/ui/pair-arrow';
 import { OperationActions } from '@/components/ui/dialog-actions';
@@ -2916,16 +2916,16 @@ export function SwapModalProvider({ children }: { children: React.ReactNode }) {
                 {/* No mode toggle: this surface has one mode. See openSwapModal. */}
 
                 {swapUnavailable && (
-                  <NoticeSurface tone="warning" className="w-full px-[12px] py-[10px]">
-                    <FieldFeedback tone="warning">
-                      Swaps aren&apos;t available on this network. The relayer isn&apos;t serving swap quotes here. No funds were moved.
-                    </FieldFeedback>
-                  </NoticeSurface>
+                  <ActionNotice tone="warning">
+                    <ActionNoticeText>
+                      Swaps are unavailable on this network. No funds were moved.
+                    </ActionNoticeText>
+                  </ActionNotice>
                 )}
                 {swapError && !swapUnavailable && (
-                  <NoticeSurface tone="danger" className="w-full px-[12px] py-[10px]">
-                    <FieldFeedback testID="swap-error">{shareText(swapError)}</FieldFeedback>
-                  </NoticeSurface>
+                  <ActionNotice tone="danger">
+                    <ActionNoticeText testID="swap-error">{shareText(swapError)}</ActionNoticeText>
+                  </ActionNotice>
                 )}
 
                 {!inlineHubActive && (<>
@@ -3240,23 +3240,22 @@ export function SwapModalProvider({ children }: { children: React.ReactNode }) {
                     address on that chain. Saying this at Review is the only
                     place it can still change the decision. */}
                 {reshieldSnapshot.destinationChainId !== chainId && (
-                  <NoticeSurface tone="warning" className="w-full gap-[6px] px-[12px] py-[10px]">
-                    <FieldFeedback tone="warning">Public fallback</FieldFeedback>
-                    <Text className="text-[14px] leading-[20px] text-text-secondary font-pp-regular">
-                      The new note lands in the {getChainConfig(reshieldSnapshot.destinationChainId)?.displayName ?? `chain ${reshieldSnapshot.destinationChainId}`} pool. This chain&apos;s transaction confirms first; the deposit over there follows and can take a few minutes.
-                    </Text>
+                  <ActionNotice tone="warning" title="Public fallback">
+                    <ActionNoticeText>
+                      The new note lands in the {getChainConfig(reshieldSnapshot.destinationChainId)?.displayName ?? `chain ${reshieldSnapshot.destinationChainId}`} pool. The deposit can take a few minutes after this transaction confirms.
+                    </ActionNoticeText>
                     {reshieldSnapshot.fallbackAddress && (
-                      <Text className="text-[14px] leading-[20px] text-text-secondary font-pp-regular">
-                        If the far side cannot deposit, the funds are paid to {reshieldSnapshot.fallbackAddress.slice(0, 6)}…{reshieldSnapshot.fallbackAddress.slice(-4)} on that chain as an ordinary transfer, which is public.
-                      </Text>
+                      <ActionNoticeText>
+                        If the deposit fails, the funds go to {reshieldSnapshot.fallbackAddress.slice(0, 6)}…{reshieldSnapshot.fallbackAddress.slice(-4)} on that chain as a public transfer.
+                      </ActionNoticeText>
                     )}
-                  </NoticeSurface>
+                  </ActionNotice>
                 )}
 
                 {swapError && (
-                  <NoticeSurface tone="danger" className="w-full px-[12px] py-[10px]">
-                    <Text className="text-[14px] leading-[20px] text-danger font-pp-medium" testID="swap-error">{shareText(swapError)}</Text>
-                  </NoticeSurface>
+                  <ActionNotice tone="danger">
+                    <ActionNoticeText testID="swap-error">{shareText(swapError)}</ActionNoticeText>
+                  </ActionNotice>
                 )}
 
                 {/* Fees retain their own token units; the sized note is shown below. */}
@@ -3337,9 +3336,9 @@ export function SwapModalProvider({ children }: { children: React.ReactNode }) {
                 </View>
 
                 {swapError && (
-                  <NoticeSurface tone="danger" className="w-full px-[12px] py-[10px]">
-                    <Text className="text-[14px] leading-[20px] text-danger font-pp-medium" testID="swap-error">{shareText(swapError)}</Text>
-                  </NoticeSurface>
+                  <ActionNotice tone="danger">
+                    <ActionNoticeText testID="swap-error">{shareText(swapError)}</ActionNoticeText>
+                  </ActionNotice>
                 )}
 
                 <SummaryDetails>
@@ -3521,11 +3520,11 @@ export function SwapModalProvider({ children }: { children: React.ReactNode }) {
                   </Text>
                 )}
                 {swapResultIndicator(delivery, reshieldSyncWarning).showNoteSyncWarning && (
-                  <NoticeSurface tone="warning" className="w-full px-[12px] py-[10px]">
-                    <FieldFeedback tone="warning">
-                      The transaction succeeded, but this device couldn&apos;t record the new note. Your funds are safe. Reload or re-sync to pick the balance up.
-                    </FieldFeedback>
-                  </NoticeSurface>
+                  <ActionNotice tone="warning">
+                    <ActionNoticeText>
+                      The transaction succeeded. This device couldn’t save the new note. Reload or re-sync to update your balance.
+                    </ActionNoticeText>
+                  </ActionNotice>
                 )}
                 {explorerUrl && (
                   <ReceiptExplorerLink url={explorerUrl} label="View transaction"
