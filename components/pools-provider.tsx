@@ -398,6 +398,8 @@ type PoolsContextType = {
    * exit from local notes instead (DEV-808).
    */
   activityUnavailable?: boolean;
+  /** Whether the protocol feed can establish zero activity across every visible chain. */
+  publicHistoryStatus: 'loading' | 'empty' | 'available' | 'unavailable';
   /** Entrypoint contract address scoping the events feed ('' = all pools). */
 };
 
@@ -789,7 +791,7 @@ export function PoolsProvider({ children }: { children: ReactNode }) {
   const totalsScope = feedChainIds.join(',');
   const [indexedTotals, setIndexedTotals] = useState<{ scope: string; totals: Record<number, number>; recent?: GlobalEvent[] } | null>(null);
   const globalEventsKey = ['globalEvents', feedChainIds.join(',')];
-  const { data: eventsResponse, error: eventsError } = useQuery({
+  const { data: eventsResponse, error: eventsError, isFetching: fetchingEvents } = useQuery({
     queryKey: globalEventsKey,
     queryFn: async () => {
       // A tab that loaded with nobody looking fetches when someone arrives.
@@ -1311,6 +1313,14 @@ export function PoolsProvider({ children }: { children: ReactNode }) {
     snapshotLoaded: eventSnapshot !== undefined,
     snapshotFailed: eventSnapshotFailed,
   });
+
+  const publicHistoryStatus = eventsResponse?.events.length ? 'available'
+    : fetchingEvents ? 'loading'
+    : eventsError ? 'unavailable'
+    : !eventsResponse ? 'loading'
+    : feedChainIds.length > 0 && indexedTotals?.scope === totalsScope && feedChainIds.every(cid =>
+      eventsResponse.completeByChain?.[cid] && indexedTotals.totals[cid] === 0)
+      ? 'empty' : 'unavailable';
 
   const supportedTokenPrices = useMemo(
     // Guard against ASP price rows with a missing tokenSymbol — they'd
@@ -3116,7 +3126,7 @@ export function PoolsProvider({ children }: { children: ReactNode }) {
   });
 
   return (
-    <PoolsContext.Provider value={{ data, yieldEarned, walletShareBalances, statistics: statistics || null, isLoading, error, activityUnavailable }}>
+    <PoolsContext.Provider value={{ data, yieldEarned, walletShareBalances, statistics: statistics || null, isLoading, error, activityUnavailable, publicHistoryStatus }}>
       {children}
     </PoolsContext.Provider>
   );
