@@ -366,6 +366,7 @@ export function ActionHub({
   // button lands above the fold at 360x740 and up (Ameen, 2026-10-15).
   // Desktop and native keep their spacing.
   const tight = compactPhoneLayout(winWidth);
+  const shortPhone = useWindowLayout(size => compactPhoneLayout(size.width) && size.height <= 600, isFocused);
   const { openWithdrawModal, closeWithdrawModal, inlineActive: withdrawInline, isOpen: withdrawIsOpen, inlineStep: withdrawStep, syncInlineAmount: syncWithdrawAmount, inlineAmount: withdrawAmount, inlineToken: withdrawToken, syncInlineToken: syncWithdrawToken, spendabilityLoading: withdrawSpendabilityLoading, spendabilityError: withdrawSpendabilityError, retrySpendability, getSpendableBalanceWei: getWithdrawSpendableBalanceWei, getWithdrawMaxWei } = useWithdrawModal();
   const { openTransferModal, closeTransferModal, inlineActive: transferInline, isOpen: transferIsOpen, syncInlineAmount: syncTransferAmount, getTransferMaxWei, inlineStep: transferStep, inlineAmount: transferAmount, inlineToken: transferToken, syncInlineToken: syncTransferToken } = useTransferModal();
   const { openSwapModal, closeSwapModal, isOpen: swapIsOpen, inlineActive: swapInline, inlineStep: swapStep, inlineIsQuoting: swapIsQuoting, inlineSend: swapInlineSend, inlineRecipientRegistration: swapRecipientRegistration, syncInlineForm: syncSwapForm, inlineQuotedNet: swapQuotedNetRaw, inlineSlippage: swapSlippage } = useSwapModal();
@@ -3608,8 +3609,8 @@ export function ActionHub({
       ) : (
       /* The zone hugs its content (the equal-height-across-tabs requirement
          was dropped 2026-08-18): the CTA sits right below the last row. */
-      <View className="gap-[8px]">
-      {!zoneBusy && !(isRequestCard && requestInline && requestFrozen) && <AmountPanel compact={tight} focused={amountFocused && a === action}>
+      <View className={shortPhone && a === 'shield' ? 'gap-[4px]' : 'gap-[8px]'}>
+      {!zoneBusy && !(isRequestCard && requestInline && requestFrozen) && <AmountPanel compact={tight} className={shortPhone && a === 'shield' ? '!gap-[4px] !py-[5px] !px-[10px]' : undefined} focused={amountFocused && a === action}>
           {/* Role first; presets live below the amount and its metadata. */}
           <AmountPanelHeader>
             <AmountPanelLabel>
@@ -3856,7 +3857,7 @@ export function ActionHub({
                     testID="hub-recommended-amounts-hint"
                   >
                     {/* nw-keep(data-color): shared theme ink for an informational control */}
-                    <AppIcon name="info-circle-filled" size={16} color={colors.textSecondary} />
+                    <View className="items-center justify-center max-[540px]:h-[32px] max-[540px]:w-[32px]"><AppIcon name="info-circle-filled" size={16} color={colors.textSecondary} /></View>
                   </HoverHint>
                 </View>
           ) : null}
@@ -3934,7 +3935,7 @@ export function ActionHub({
           Picking a pool on another chain switches the chain first. */}
       {a === 'shield' && !shieldBusy && !isSuiChain && shieldDisplayPool && (
         <PairOutput precedingGap={8}>
-          <AmountPanel compact={tight} output>
+          <AmountPanel compact={tight} output className={shortPhone ? '!gap-[4px] !py-[5px] !px-[10px]' : undefined}>
             {/* Recipient control, matched amount/selector row, then value and balance. */}
             <AmountPanelHeader trailingAction={
               <RecipientToggle
@@ -4380,7 +4381,7 @@ export function ActionHub({
         pointerEvents={pickerOpen ? 'none' : 'auto'}
         aria-hidden={pickerOpen}
         ref={bindFormFace}
-        className={`w-full ${tight ? 'gap-[8px] px-[14px] pt-[8px] pb-[14px]' : 'gap-[12px] px-[20px] pt-[12px] pb-[20px]'}${pickerOpen ? ' absolute inset-0 overflow-hidden opacity-0' : ''}`}
+        className={`w-full ${shortPhone && action === 'shield' ? 'gap-[4px] px-[12px] pt-[4px] pb-[14px]' : tight ? 'gap-[8px] px-[14px] pt-[8px] pb-[14px]' : 'gap-[12px] px-[20px] pt-[12px] pb-[20px]'}${pickerOpen ? ' absolute inset-0 overflow-hidden opacity-0' : ''}`}
       >
       {/* Action tabs — selection follows the pager; pointer feedback uses the
           same inset as the selected surface without moving the labels. */}
