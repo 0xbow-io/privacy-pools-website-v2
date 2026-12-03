@@ -1,5 +1,5 @@
+import { ActionNotice, ActionNoticeText } from '@/components/ui/dialog-notice';
 import { estimatedUsdLabel } from '@/services/estimated-usd';
-import { NoticeSurface } from '@/components/ui/notice-surface';
 import { useWindowLayout } from '@/hooks/use-window-layout';
 import { cardAmount } from '@/services/my-pools-display';
 import { DialogTitle } from '@/components/ui/dialog-typography';
@@ -3927,19 +3927,16 @@ export function ActionHub({
         </AmountPanel>}
 
       {a === 'request' && walletConnected && !isSui && receivePartial && canFinishSetup ? (
-        <NoticeSurface
-          testID="request-finish-setup-warning"
-          tone="warning" inset className="flex-row items-center gap-[8px] px-[12px] py-[10px]"
-        >
-          <Text className="min-w-0 flex-1 font-pp-sans text-[12px] leading-[17px] text-text">{RECEIVE_WARNING}</Text>
+        <ActionNotice testID="request-finish-setup-warning" tone="warning">
+          <ActionNoticeText>{RECEIVE_WARNING}</ActionNoticeText>
           <ActionButton
-            compact
+            compact className="self-start"
             accessibilityRole="button"
             onPress={() => openFinishSetup()}
           >
             {FINISH_SETUP_PRIMARY}
           </ActionButton>
-        </NoticeSurface>
+        </ActionNotice>
       ) : null}
 
       {/* Quick presets — the modal's amounts, native vs stable scale. EVM
@@ -4321,9 +4318,10 @@ export function ActionHub({
               backup, the user decides. Without this the inline flow would hang
               on the parked promise with no visible way to answer it. */}
           {depositFlow.storageConsent ? (
-            <NoticeSurface tone="warning" inset className="w-full gap-[10px] p-[14px]">
-              <FieldFeedback tone="warning">{UNSAVED_CLAIM_WARNING.title}</FieldFeedback>
-              <Text className="font-pp-sans text-[12px] leading-[17px] text-text-secondary">{UNSAVED_CLAIM_WARNING.body}</Text>
+            <View className="w-full gap-[12px]">
+              <ActionNotice tone="warning" title={UNSAVED_CLAIM_WARNING.title}>
+                <ActionNoticeText>{UNSAVED_CLAIM_WARNING.body}</ActionNoticeText>
+              </ActionNotice>
               <View className="flex-row justify-end gap-[8px]">
                 <SecondaryButton
                   onPress={depositFlow.storageConsent.decline}
@@ -4338,7 +4336,7 @@ export function ActionHub({
                   {UNSAVED_CLAIM_WARNING.proceed}
                 </ActionButton>
               </View>
-            </NoticeSurface>
+            </View>
           ) : null}
         </View>
       ) : (

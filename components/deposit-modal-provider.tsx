@@ -1,5 +1,5 @@
+import { ActionNotice, ActionNoticeText } from '@/components/ui/dialog-notice';
 import { LazyModalBody } from '@/components/ui/lazy-modal-body';
-import { NoticeSurface } from '@/components/ui/notice-surface';
 import { compactPhoneLayout } from '@/services/header-nav';
 import { useWindowLayout } from '@/hooks/use-window-layout';
 import { FieldFeedback } from '@/components/ui/form-controls';
@@ -4459,9 +4459,10 @@ export function DepositModalProvider({ children }: { children: React.ReactNode }
                     recipient's claim link. The chain has the backup; the user
                     decides whether to go on without the local copy. */}
                 {storageConfirm ? (
-                  <NoticeSurface tone="warning" className="w-full gap-[10px] p-[16px]">
-                    <FieldFeedback tone="warning">{UNSAVED_CLAIM_WARNING.title}</FieldFeedback>
-                    <Text className="text-[12px] leading-[16px] text-text-secondary font-pp-regular">{UNSAVED_CLAIM_WARNING.body}</Text>
+                  <View className="w-full gap-[12px]">
+                    <ActionNotice tone="warning" title={UNSAVED_CLAIM_WARNING.title}>
+                      <ActionNoticeText>{UNSAVED_CLAIM_WARNING.body}</ActionNoticeText>
+                    </ActionNotice>
                     <OperationActions className="flex-row flex-wrap gap-[10px]">
                       <SecondaryButton
                         compact
@@ -4476,7 +4477,7 @@ export function DepositModalProvider({ children }: { children: React.ReactNode }
                         {UNSAVED_CLAIM_WARNING.proceed}
                       </ActionButton>
                     </OperationActions>
-                  </NoticeSurface>
+                  </View>
                 ) : null}
 
                 {txHash && explorerUrl ? (
