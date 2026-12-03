@@ -1,4 +1,4 @@
-import { useEffect, type ReactNode } from 'react';
+import { useLayoutEffect, type ReactNode } from 'react';
 import { useKeyboardViewport } from '@/hooks/use-keyboard-viewport';
 import { Platform, Pressable, View, useWindowDimensions, type PressableProps, type ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -29,7 +29,7 @@ export function PickerSheetFrame({ title, closeLabel, testID, onClose, onEscape 
   const narrow = width < 560;
   const insets = useSafeAreaInsets();
   const viewport = useKeyboardViewport(Platform.OS === 'web');
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (Platform.OS !== 'web') return;
     const dismiss = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || event.isComposing) return;
