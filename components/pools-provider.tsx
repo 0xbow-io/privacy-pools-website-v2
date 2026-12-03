@@ -138,6 +138,8 @@ export type MyPool = {
   /** Full-precision decimal balance (no rounding) — safe for max-fill. */
   balanceTokenExact: string;
   pending: string;
+  pendingUsd?: number;
+  totalTokenExact?: string;
   pendingToken: string;
   /** Full-precision decimal pending balance (no rounding). */
   pendingTokenExact: string;
@@ -2291,6 +2293,8 @@ export function PoolsProvider({ children }: { children: ReactNode }) {
         // rounded for layout, but a tap-to-max must never overshoot the
         // spendable balance, so it consumes this string.
         balanceTokenExact: formatUnits(BigInt(entry.balance), decimals),
+        totalTokenExact: formatUnits(BigInt(entry.balance) + BigInt(entry.pending), decimals),
+        pendingUsd: missingPending ? undefined : pendingUsdValue,
         pending: missingPending ? missingValue : formatUsd(pendingUsdValue),
         pendingToken: `${formatTokenBalance(pendingNum, entry.symbol)} ${entry.symbol}`, // raw-data: parsed as a number (action-hub); renders apply approxUnderlyingText
         pendingTokenExact: formatUnits(BigInt(entry.pending), decimals),
