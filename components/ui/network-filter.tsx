@@ -74,7 +74,6 @@ export function NetworkFilter<Key extends string | number>({ networks, selected,
 
   const all = [...networks.keys()];
   const isAll = selected.length === 0;
-  const preview = isAll ? all : selected;
   const label = isAll ? ALL : selected.length === 1 ? networks.get(selected[0]) ?? String(selected[0]) : `${selected.length} networks`;
   const needle = query.trim().toLowerCase();
   const matches = all.filter(key => !needle || (networks.get(key) ?? String(key)).toLowerCase().includes(needle));
@@ -126,9 +125,8 @@ export function NetworkFilter<Key extends string | number>({ networks, selected,
       aria-expanded={open} aria-controls={open ? panelId : undefined} testID="network-filter-trigger"
       onPress={() => open ? close() : onOpen('Networks')}
       className={`interaction-control interaction-focus-border h-[34px] flex-row items-center gap-[8px] rounded-control border border-control-border px-[10px] active:bg-control-pressed ${isAll ? 'bg-transparent' : 'bg-surface-raised'} ${open ? 'z-[99999]' : ''}`}>
-      <MarkStack networks={preview} />
+      {!isAll && <MarkStack networks={selected} />}
       <Text numberOfLines={1} className="max-w-[160px] font-pp-sans-medium text-[14px] leading-[20px] text-text">{label}</Text>
-      {preview.length > PREVIEW_ICONS && isAll && <Text className="font-pp-sans text-[13px] text-text-secondary">{all.length}</Text>}
       <FilterIndicator expanded={open} />
     </Pressable>
     {open && touch && <UtilityDialog visible onClose={close} title="Networks" size="compact" dismissOnBackdrop bodyTestID="network-filter-menu">
