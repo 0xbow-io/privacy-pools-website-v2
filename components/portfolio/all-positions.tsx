@@ -1,6 +1,6 @@
 import { compactPhoneLayout } from '@/services/header-nav';
 import { memo, useState } from 'react';
-import { ActionTabButton, SegmentedTabGroup } from '@/components/ui/action-controls';
+import { LedgerColumnFilter, type FilterColumn } from '@/components/ui/ledger-column-filter';
 import { useMeasuredWidth } from '@/hooks/use-measured-width';
 import { LedgerHeader, LedgerHeadingCell } from '@/components/ui/ledger-header';
 import { PAGE_CONTENT_MAX_WIDTH } from '@/services/page-layout';
@@ -106,11 +106,12 @@ export type Position = {
   withdrawEnabled?: boolean;
 };
 
-// Align every trailing column on the same right-edge interval. The Actions
-// cell also fits its 152px menu without covering the balance.
+// Align every trailing column on the same right-edge interval. The row menu
+// is a single icon button, so its column only needs the button's width.
 const EARNED_COLUMN = 'min-w-[122px] flex-[1.02] items-end';
 const BALANCE_COLUMN = 'min-w-[132px] flex-[1.1] items-end';
-const ACTION_COLUMN = 'ml-[16px] w-[108px] items-end';
+const ACTION_COLUMN = 'ml-[4px] w-[32px] items-end';
+const ALL_NETWORKS = 'All networks';
 const ALLOCATION_COLUMN = 'min-w-[142px] flex-[1.45]';
 const APY_COLUMN = 'min-w-[56px] flex-[0.5] items-end';
 const EMPTY_BODY = `items-center gap-[20px] ${CARD_CONTENT_INSET} py-[32px]`;
@@ -183,7 +184,7 @@ const PositionRow = memo(function PositionRow({ position, phone, compact, locked
   const actions = <PositionActions asset={position.poolName} chain={position.chainName} getActions={getActions} />;
   return <View className={`relative py-[10px] gap-[8px] max-[540px]:py-[14px] max-[540px]:gap-[12px] min-[640px]:py-[12px] min-[640px]:gap-[12px] z-[1]`} testID="position-ledger-row">
     <View className="relative gap-[12px]">
-      <Pressable onPress={openPool} accessibilityRole="button" accessibilityLabel={`Open ${position.poolName} pool on ${position.chainName}`} className={`absolute rounded-control interaction-surface ${compact ? '-inset-y-[8px] -left-[12px] -right-[12px]' : '-inset-y-[12px] -left-[16px] right-[116px]'}`} />
+      <Pressable onPress={openPool} accessibilityRole="button" accessibilityLabel={`Open ${position.poolName} pool on ${position.chainName}`} className={`absolute rounded-control interaction-surface ${compact ? '-inset-y-[8px] -left-[12px] -right-[12px]' : '-inset-y-[12px] -left-[16px] right-[40px]'}`} />
       <View pointerEvents="box-none" className={compact ? 'ledger-row-content flex-row flex-wrap items-start gap-[12px]' : 'ledger-row-content flex-row items-start gap-[16px]'}>
         <View className={POSITION_IDENTITY}>
           <AssetIdentity dense symbol={position.canonicalPoolSymbol ?? position.poolName} name={position.poolName} chain={position.chainName} chainId={position.chainId ?? 1} />
@@ -234,11 +235,29 @@ export function AllPositions({
   const router = useRouter();
 
   const chains = new Map(positions.map(position => [positionChainKey(position), position.chainName]));
-  const [chain, setChain] = useState<number | string | null>(null);
+  // Empty selection means every network. A dropdown keeps the heading one line long however many chains hold funds.
+  const [picked, setPicked] = useState<readonly (number | string)[]>([]);
+  const [filterOpen, setFilterOpen] = useState<string | null>(null);
   const phone = compactPhoneLayout(viewport.width);
   const showFilter = !phone && hasPositions && !locked && chains.size > 1;
-  if (chain !== null && (!showFilter || !chains.has(chain))) setChain(null);
-  const filtered = chain === null ? positions : positions.filter(position => positionChainKey(position) === chain);
+  const selected = showFilter ? picked.filter(key => chains.has(key)) : [];
+  if (selected.length !== picked.length) setPicked(selected);
+  const shown = (position: Position) => selected.length === 0 || selected.includes(positionChainKey(position));
+  const filtered = positions.filter(shown);
+  const chainKeyByName = new Map([...chains.entries()].map(([key, name]) => [name, key]));
+  const networkFilter: FilterColumn = {
+    label: 'Networks', active: selected.length > 0,
+    groups: [{
+      label: 'Networks', value: '', options: [ALL_NETWORKS, ...chains.values()],
+      selected: selected.length === 0 ? [ALL_NETWORKS] : selected.map(key => chains.get(key) ?? String(key)),
+      onChange: (name: string) => {
+        const key = chainKeyByName.get(name);
+        if (key === undefined) return setPicked([]);
+        const next = selected.includes(key) ? selected.filter(item => item !== key) : [...selected, key];
+        setPicked(next.length === chains.size ? [] : next);
+      },
+    }],
+  };
   const pendingRows = filtered.flatMap(position => position.pendingLabel ? [{
     id: position.id, name: position.poolName, chain: position.chainName, chainId: position.chainId ?? 1,
     symbol: position.canonicalPoolSymbol ?? position.poolName, quantity: position.pendingLabel, usd: position.pendingUsd ?? '—',
@@ -253,27 +272,25 @@ export function AllPositions({
       <View className={CARD_CONTENT_INSET}><LedgerHeadingRow><View className="flex-row items-center gap-[10px]">
         <CardHeading title="All positions" />
         {loading && !hasPositions ? <Skeleton testID="positions-loading" width={20} height={20} accessibilityLabel="Loading position count" /> : (locked || firstDeposit) && !hasPositions ? null
-          : <CardCount>{chain === null ? positionsCount : filtered.length}</CardCount>}
+          : <CardCount>{selected.length === 0 ? positionsCount : filtered.length}</CardCount>}
       </View>
-      {showFilter && <SegmentedTabGroup accessibilityLabel="Filter positions by chain" className={compact ? "ml-auto gap-[4px]" : "ml-auto -mr-[12px] gap-[4px]"}>
-        {[...chains.entries(), [null, 'All'] as const].map(([key, label]) => (
-          <ActionTabButton key={key ?? 'all'} selected={chain === key} compact={width < 640} narrow={width < 640}
-            roomy={width >= 640} dense staticThumb onPress={() => setChain(key)}>{label}</ActionTabButton>
-        ))}
-      </SegmentedTabGroup>}
+      {showFilter && <View testID="positions-network-filter" className={`ml-auto ${filterOpen ? 'z-[99999]' : 'z-[1]'}`}>
+        <LedgerColumnFilter column={networkFilter} open={filterOpen === networkFilter.label} onOpen={setFilterOpen}
+          alignEnd alignLabelEnd width={width} />
+      </View>}
       </LedgerHeadingRow></View>
-      {(!hasPositions || (!compact && heldPositions.some(position => chain === null || positionChainKey(position) === chain))) &&
+      {(!hasPositions || (!compact && heldPositions.some(shown))) &&
         <View className={CARD_CONTENT_INSET}>
           <LedgerHeader testID="position-headings" className="-mx-[12px] gap-[16px]">
-            {(compact ? [[POSITION_IDENTITY, 'Asset'], [ACTION_COLUMN, 'Actions']] :
+            {(compact ? [[POSITION_IDENTITY, 'Asset'], [ACTION_COLUMN, '']] :
               [[POSITION_IDENTITY, 'Asset'], [ALLOCATION_COLUMN, 'Allocation'], [APY_COLUMN, 'APY'],
-               [EARNED_COLUMN, 'Yield earned'], [BALANCE_COLUMN, 'Balance'], [ACTION_COLUMN, 'Actions']]).map(([slot, label]) =>
-              <LedgerHeadingCell key={label} label={label} className={slot} />)}
+               [EARNED_COLUMN, 'Yield earned'], [BALANCE_COLUMN, 'Balance'], [ACTION_COLUMN, '']]).map(([slot, label]) =>
+              <LedgerHeadingCell key={label || 'actions'} label={label} className={slot} />)}
           </LedgerHeader>
         </View>}
       {hasPositions ? <View className={`${CARD_CONTENT_INSET} pb-[16px]`}>
         {heldPositions.map(position =>
-          <View key={position.id} className={chain !== null && positionChainKey(position) !== chain ? 'hidden' : undefined}>
+          <View key={position.id} className={shown(position) ? undefined : 'hidden'}>
             <PositionRow phone={phone} position={position} compact={compact} locked={locked} refreshing={refreshing} />
           </View>
         )}
