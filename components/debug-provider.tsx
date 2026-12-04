@@ -896,7 +896,7 @@ function DebugOverlay({ collapsed, onToggleCollapsed }: { collapsed: boolean; on
                 accessibilityRole="button"
                 accessibilityLabel="Clear search"
                 hitSlop={8}
-                className="interaction-feedback rounded-control p-[4px]"
+                className="dismiss-icon rounded-control p-[4px]"
               >
                 <AppIcon name="x" size={14} color={colors.textSecondary} />
               </Pressable>
