@@ -17,7 +17,7 @@ export function ArrowAction({ label, phoneLabel, onPress, testID, primary = fals
   // nw-keep(data-color): AppIcon takes the same themed ink as the button label.
   const iconColor = disabled ? colors.buttonDisabledText : primary ? colors.buttonActionText : colors.text;
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={phoneLabel ? label : undefined} testID={testID} onPress={onPress}
+    <Pressable hitSlop={5} accessibilityRole="button" accessibilityLabel={phoneLabel ? label : undefined} testID={testID} onPress={onPress}
       disabled={disabled} accessibilityState={{ disabled }}
       className={`directional-action ${BUTTON_HEIGHT} ${short ? 'px-[8px] gap-[4px]' : 'px-[12px] gap-[6px]'} ${surface}`}>
       {leadingIcon && <AppIcon name={leadingIcon} size={16} color={iconColor} />}

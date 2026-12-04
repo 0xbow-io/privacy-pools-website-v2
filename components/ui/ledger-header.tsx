@@ -1,3 +1,4 @@
+import { CONTROL_HEIGHT } from './action-card-styles';
 import { FilterIndicator } from '@/components/ui/selector-trigger';
 import { useState, type ReactNode } from 'react';
 import { Pressable, Text, View, type ViewProps } from 'react-native';
@@ -34,7 +35,7 @@ export function LedgerFilterButton({ label, activeCount, expanded, onPress }: {
   const { colorScheme } = useTheme();
   const color = Colors[colorScheme].textSecondary;
   return <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ expanded }} aria-expanded={expanded} onPress={onPress}
-    className="interaction-control self-start h-[38px] px-[10px] flex-row items-center gap-[6px] rounded-control">
+    className={`interaction-control self-start ${CONTROL_HEIGHT} px-[10px] flex-row items-center gap-[6px] rounded-control`}>
     <AppIcon name="adjustments-horizontal" size={18} color={color} />
     <Text className="font-pp-sans-medium text-[14px] text-text-secondary">Filters{activeCount ? ` · ${activeCount}` : ''}</Text>
     <FilterIndicator expanded={expanded} size={16} color={color} />
