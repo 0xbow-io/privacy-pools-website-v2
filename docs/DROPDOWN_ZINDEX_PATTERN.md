@@ -1,25 +1,15 @@
 # Dropdown stacking and interaction
 
-Use the shared filter components in `components/pools/my-pools-card-layout.tsx` for My Pools column menus. Their spacing, colours, corner radii and selection behavior are defined in [the design system](design-system.md). Other menus should follow the same surface and interaction rules.
+Use `LedgerColumnFilter` in `components/ui/ledger-column-filter.tsx` for ledger filters. It renders an anchored menu on web and a compact utility dialog on native. Use `MenuSurface` and `MenuOption` for other anchored choices. [Design system](design-system.md) · [Utility modals](modal-design-system.md)
 
-## Stacking ownership
+## Placement
 
-The open menu's host must paint above competing sibling content. Elevate the containing card only while a menu is open; a permanently elevated card can hide an upward-opening menu from the following card. Preserve overflow visibility along the menu's ancestor path. An ancestor with clipping cannot be repaired by increasing the child's z-index.
+The menu needs a visible path through its ancestors and a host above competing siblings. Use `<Card overflowVisible>` for a card that hosts an anchored menu. Keep intermediate containers unclipped and elevate the active host when needed. Raising a child’s z-index cannot escape a clipping ancestor. Keep the trigger above its own click-away surface so a second activation closes the menu.
 
-Inspect the actual stacking contexts before adding z-index. Not every ancestor needs an elevated value, and ordinary borders and dividers do not inherently require negative z-index. Existing negative-layer decorative borders solve specific local paint ordering; do not generalize them to every surface.
+Measure space on both sides of the trigger. Flip the menu when it fits better above, clamp it to the viewport and scroll the option list within the available height. Account for fixed navigation. For a raw DOM portal, use the shared menu surface class and web shadow while retaining the existing positioning and focus refs.
 
-The shared column filter currently uses a menu/trigger layer of `99999` and a click-away layer of `9998`. The trigger stays above its own backdrop so clicking it again closes the menu. Menus and their hosting column get the active layer; sibling cards return to their normal layer when closed. Keep native elevation and web stacking aligned with the existing shared implementation.
+## Selection and focus
 
-## Surface and placement
+Label the trigger, expose its expanded state and associate it with the panel. Use radio semantics for single-choice groups and checkboxes for multiple selections. Single choices commit and close. Multiple choices can stay open.
 
-Use `MenuSurface` from `components/ui/menu-controls.tsx`; it owns the 12px radius, control border, theme surface and shared shadow. Portaled raw DOM menus use `MENU_SURFACE_CLASS` with `border-solid` and `DROPDOWN_SHADOW_WEB` so they retain their Floating UI refs and focus behavior. The opaque shell supplies the background; rows need fills only for hover, press or selection. Use `rounded-control` on rows and search inputs. Avoid local shadow values, colour literals and duplicated menu shells.
-
-Measure available space using the shared placement logic. Check upward and downward openings, scrolling, narrow screens and neighboring cards. Do not add paint containment or overflow clipping to a menu host as a performance shortcut.
-
-## Keyboard and dismissal
-
-`useFilterPopoverFocus` handles the nonmodal column-filter focus lifecycle. Label the trigger, expose `aria-expanded` and connect it to the panel with `aria-controls`. Give single-choice groups radio semantics and explicit checked state; arrow keys and Home/End move and select within the group. Multi-choice groups use checkboxes.
-
-Focus the selected option or search field on open. Escape and selection return focus to the trigger. Tab leaves a nonmodal menu and closes it without trapping focus. Backdrops are not focusable or announced as buttons. Keep visible keyboard focus in both themes.
-
-Reference implementations: `MyPoolsColumnFilter` in `components/pools/my-pools-card-layout.tsx`, row-action menus in `components/pools/my-privacy-pools.tsx`, and `components/portfolio/all-positions.tsx`.
+On web, `useFilterPopoverFocus` moves focus into the opened filter. Escape and selection restore focus to the trigger. Tab can leave the nonmodal menu. Keep the click-away layer outside the tab order and accessibility tree. Test openings near the viewport edges and from adjacent stacked cards.

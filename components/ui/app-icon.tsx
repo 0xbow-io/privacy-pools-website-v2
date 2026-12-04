@@ -27,10 +27,9 @@ import IconCheck from '@tabler/icons-react-native/IconCheck';
 import IconCoinOff from '@tabler/icons-react-native/IconCoinOff';
 import IconChecks from '@tabler/icons-react-native/IconChecks';
 import IconSelector from '@tabler/icons-react-native/IconSelector';
-import IconChevronDown from '@tabler/icons-react-native/IconChevronDown';
+import { ChevronDown, ChevronUp } from './geist-chevron';
 import IconChevronLeft from '@tabler/icons-react-native/IconChevronLeft';
 import IconChevronRight from '@tabler/icons-react-native/IconChevronRight';
-import IconChevronUp from '@tabler/icons-react-native/IconChevronUp';
 import IconCircle from '@tabler/icons-react-native/IconCircle';
 import IconCircleArrowDownFilled from '@tabler/icons-react-native/IconCircleArrowDownFilled';
 import IconCircleArrowUpFilled from '@tabler/icons-react-native/IconCircleArrowUpFilled';
@@ -140,10 +139,10 @@ const icons = {
   'checks': IconChecks,
   'coin-off': IconCoinOff,
   'selector': IconSelector,
-  'chevron-down': IconChevronDown,
+  'chevron-down': ChevronDown,
   'chevron-left': IconChevronLeft,
   'chevron-right': IconChevronRight,
-  'chevron-up': IconChevronUp,
+  'chevron-up': ChevronUp,
   'circle': IconCircle,
   'circle-arrow-down-filled': IconCircleArrowDownFilled,
   'circle-arrow-up-filled': IconCircleArrowUpFilled,

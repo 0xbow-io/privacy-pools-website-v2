@@ -1,3 +1,5 @@
+import { DOCS_URL } from '../config/support';
+
 // The line under "Deposit to" while an address is being entered.
 //
 // Depositing to an address that has not registered works (a blind deposit
@@ -10,7 +12,7 @@
 export type RecipientRegistrationState = 'idle' | 'checking' | 'registered' | 'unregistered' | 'unknown';
 
 /** The user-facing docs page that explains the claim-link flow end to end. */
-export const UNREGISTERED_DEPOSIT_DOCS_URL = 'https://privacy-pools-v2-docs.vercel.app/using/deposit-to-unregistered';
+export const UNREGISTERED_DEPOSIT_DOCS_URL = `${DOCS_URL}/using/deposit-to-unregistered`;
 
 export const LEARN_MORE_UNREGISTERED_LABEL = 'Learn more about deposits to unregistered addresses';
 

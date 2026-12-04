@@ -146,6 +146,7 @@ function ToastItem({ entry: t, colors, onDismiss }: { entry: ToastEntry; colors:
           onPress={onDismiss}
           accessibilityRole="button"
           accessibilityLabel="Dismiss notification"
+          className="dismiss-icon"
           hitSlop={8}
         >
           {/* nw-keep(data-color): muted glyph color (theme token) into the icon color prop */}

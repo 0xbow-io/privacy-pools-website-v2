@@ -5,7 +5,7 @@ import { PickerRow, PickerSheetFrame } from '@/components/ui/picker-sheet-frame'
 import { FigureText } from '@/components/ui/share-figure';
 import { SearchField } from '@/components/ui/form-controls';
 import { AssetIdentity, MetricLabel } from '@/components/ui/asset-ledger';
-import { BlockchainFilter } from './blockchain-filter';
+import { NetworkFilter } from '@/components/ui/network-filter';
 import { getChainConfig } from '@/config/chains';
 import { poolDisplayLabel } from '@/config/pool-paths';
 import type { PoolOption } from './pool-page-shared';
@@ -13,22 +13,22 @@ import type { PoolOption } from './pool-page-shared';
 /** Public catalog only: no wallet discovery, price queries, or custom-token lookups. */
 export function PoolSelectSheet({ pools, selectedId, onSelect, onClose }: { pools: PoolOption[]; selectedId: string; onSelect: (pool: PoolOption) => void; onClose: () => void }) {
   const [search, setSearch] = useState('');
-  const [chainId, setChainId] = useState<number | null>(null);
-  const [chainOpen, setChainOpen] = useState(false);
+  const [selected, setSelected] = useState<number[]>([]);
+  const [chainOpen, setChainOpen] = useState<string | null>(null);
   const catalog = useMemo(() => pools.map(pool => ({
     pool,
     name: poolDisplayLabel(pool.name, pool.chainId),
     chain: getChainConfig(pool.chainId)?.displayName ?? pool.chainKey,
   })), [pools]);
-  const options = useMemo(() => [...new Set(pools.map(pool => pool.chainId))].map(id => ({ id, label: getChainConfig(id)?.displayName ?? `Chain ${id}`, chainType: getChainConfig(id)?.chainType ?? 'evm' })), [pools]);
+  const networks = useMemo(() => new Map(catalog.map(({ pool, chain }) => [pool.chainId, chain])), [catalog]);
   const query = search.trim().toLowerCase();
-  const rows = useMemo(() => catalog.filter(({ pool, name, chain }) => (chainId === null || pool.chainId === chainId) && (!query || `${name} ${chain}`.toLowerCase().includes(query))), [catalog, chainId, query]);
-  return <Modal transparent visible animationType="none" onRequestClose={chainOpen ? () => setChainOpen(false) : onClose}>
-    <PickerSheetFrame title="Select a pool" closeLabel="Close pool selector" testID="pool-select-sheet" onClose={onClose}>
+  const rows = useMemo(() => catalog.filter(({ pool, name, chain }) => (!selected.length || selected.includes(pool.chainId)) && (!query || `${name} ${chain}`.toLowerCase().includes(query))), [catalog, selected, query]);
+  const dismiss = chainOpen ? () => setChainOpen(null) : onClose;
+  return <Modal transparent visible animationType="none" onRequestClose={dismiss}>
+    <PickerSheetFrame modalOwnsEscape title="Select a pool" closeLabel="Close pool selector" testID="pool-select-sheet" onClose={onClose} onEscape={dismiss}>
       <View className="z-[20] flex-row items-center gap-[8px] px-[16px] pb-[16px]">
-        <SearchField className="min-w-0 flex-1" placeholder="Search pools" accessibilityLabel="Search pools" value={search} onChangeText={setSearch} onFocus={() => setChainOpen(false)} autoCapitalize="none" autoCorrect={false} autoFocus={Platform.OS === 'web' && typeof window !== 'undefined' && window.matchMedia?.('(pointer: fine)').matches} />
-        <BlockchainFilter open={chainOpen} onToggle={() => setChainOpen(!chainOpen)} onClose={() => setChainOpen(false)} closeOnSelect
-          options={options} selected={new Set(chainId === null ? [] : [chainId])} onChange={next => setChainId([...next].at(-1) ?? null)} align="end" />
+        <SearchField picker className="min-w-0 flex-1" placeholder="Search pools" accessibilityLabel="Search pools" value={search} onChangeText={setSearch} onFocus={() => setChainOpen(null)} autoCapitalize="none" autoCorrect={false} autoFocus={Platform.OS === 'web' && typeof window !== 'undefined' && window.matchMedia?.('(pointer: fine)').matches} />
+        <NetworkFilter picker networks={networks} selected={selected} onChange={setSelected} open={!!chainOpen} onOpen={setChainOpen} />
       </View>
       <FlatList data={rows} keyExtractor={({ pool }) => pool.id} keyboardShouldPersistTaps="handled" className="flex-1" contentContainerClassName="px-[16px] pb-[16px]"
         ListHeaderComponent={<View className="flex-row items-center justify-between px-[12px] pb-[12px] pt-[4px]"><MetricLabel>Asset</MetricLabel><MetricLabel>Pool TVL</MetricLabel></View>}

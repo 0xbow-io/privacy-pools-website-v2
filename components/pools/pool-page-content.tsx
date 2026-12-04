@@ -1,12 +1,19 @@
+import { useDebug } from '@/components/debug-provider';
+import { compactPhoneLayout } from '@/services/header-nav';
+import { hasCompletedSuiDiscovery, subscribeSuiNotes } from '@/services/sui-witness/note-store';
+import { ArrowAction } from '@/components/ui/card-action';
+import { PrivateBalanceTotal } from './my-pools-card-layout';
+import { useStellarSession } from '@/hooks/use-stellar-session';
+import { useWalletUnlockGate } from '@/hooks/use-wallet-unlock-gate';
 import { RouteScrollView } from '@/components/ui/route-scroll-view';
 import { useMeasuredWidth } from '@/hooks/use-measured-width';
-import { isStablecoin, LOADING_FIGURE } from '@/services/token-format';
+import { LOADING_FIGURE } from '@/services/token-format';
 import { PAGE_CONTENT_TOP_GAP } from '@/services/page-layout';
-import { CompactMetricGrid, FinancialMetric } from '@/components/ui/asset-ledger';
+import { AssetValue } from '@/components/ui/asset-ledger';
 import { yieldEarnedKey, yieldEarnedRow } from '@/services/yield-earned';
 import { cardYieldEarned } from '@/services/my-pools-display';
 import { PENDING_BALANCE_HINT } from '@/services/funds-state';
-import { SecondaryButton } from '@/components/ui/action-controls';
+import { CardSignInButton, SecondaryButton } from '@/components/ui/action-controls';
 import { useTabBarClearance } from '@/hooks/use-tab-bar-clearance';
 // RULE (Pat 2026-10-21): underlying is DISPLAY ONLY. All maths, MAX,
 // amounts, validation, quotes, relayer and on-chain values stay in shares
@@ -20,7 +27,7 @@ import { useTabBarClearance } from '@/hooks/use-tab-bar-clearance';
 // in that same boundary. No other operation converts display back.
 import { poolVisible } from '@/services/pool-visibility-rule';
 import { isSupersededLegacyPool, poolSymbolFromRoute } from '@/config/pool-paths';
-import { useState, useMemo, useEffect, useRef, useCallback } from 'react';
+import { useState, useMemo, useEffect, useRef, useCallback, useSyncExternalStore } from 'react';
 import { View, Text, Platform, useWindowDimensions } from 'react-native';
 import { myActivityCells } from '@/services/pool-my-activity';
 import { useIsFocused, useLocalSearchParams, useRouter } from 'expo-router';
@@ -29,7 +36,7 @@ import { usePoolSession } from '@/hooks/use-pool-session';
 
 import { Header } from '@/components/ui/header';
 import { Footer } from '@/components/ui/footer';
-import { Card } from '@/components/ui/card';
+import { Card, CardHeading } from '@/components/ui/card';
 import { ActionHub } from '@/components/home/action-hub';
 import { HubErrorBoundary } from '@/components/home/hub-error-boundary';
 import {
@@ -54,7 +61,7 @@ import { useShareRates } from '@/hooks/use-share-rates';
 import { shareNumberAsUnderlying, underlyingPriceFor } from '@/services/share-rates';
 import { formatCompactTokenAmount } from '@/services/explore-pools';
 import { shareBalanceDisplay } from '@/services/share-balance-display';
-import { YieldMetric } from '@/components/yield/yield-metric';
+import { formatApyPercent } from '@/services/share-yield';
 import { useOpenDepositModal } from '@/components/deposit-modal-provider';
 import { useOpenWithdrawModal } from '@/components/withdraw-modal-provider';
 import { useTransferActions } from '@/components/transfer-modal-provider';
@@ -71,7 +78,7 @@ import { buildOutgoingDepositTxHashSet } from '@/services/outgoing-deposits-stor
 import { isInternalSpendRow, mergeMyTransactions } from '@/services/transfer-direction';
 import { anyLeg, isSwapRow } from '@/services/swap-rows';
 import { useAllChainsPriceMap } from '@/hooks/use-all-chains-price-map';
-import { defaultChainId, getChainConfig, getSupportedChains, STELLAR_TESTNET_ID, SUI_TESTNET_ID } from '@/config/chains';
+import { defaultChainId, getChainConfig, getSupportedChains, isChainSelectable, supportedChainIds, STELLAR_TESTNET_ID, SUI_TESTNET_ID } from '@/config/chains';
 import { useChainRouter } from '@/hooks/use-chain-router';
 import { getConfiguredYieldDeployments, VAULT_DEPOSITS_PAUSED_MESSAGE, YIELD_APY_PERCENT } from '@/config/yield';
 import { useShareYield } from '@/hooks/use-share-yield';
@@ -79,6 +86,10 @@ import {
   tokenIconFor,
   type PoolOption,
 } from './pool-page-shared';
+import { AccountEmptyRow, LedgerMessage } from '@/components/ui/account-empty-row';
+import { PrivacyPoolsSteps, AwaitingSignInRow, DisconnectedAccountRow, EmptyTransactionRow, useStartShielding } from './my-pools-onboarding';
+import { useSeedDerivationModal } from '@/components/seed-derivation-modal-provider';
+import { LedgerHeader, LedgerHeadingCell } from '@/components/ui/ledger-header';
 import { PoolPageHeader } from './pool-page-header';
 import { useGlobalStatistics } from '@/hooks/use-global-statistics';
 import { PoolTvlChart } from './pool-tvl-chart';
@@ -90,13 +101,26 @@ import { Transactions } from './transactions';
 // The transfer modal's prefill only accepts these three symbols (EVM); a pool
 // page for anything else simply doesn't pre-select a token.
 
+function PhonePoolWidget({ pool }: { pool: { symbol: string; chainId: number } }) {
+  const { activeChainId, selectChain } = useChainRouter();
+  const [ready, setReady] = useState(activeChainId === pool.chainId);
+  if (!ready && activeChainId === pool.chainId) setReady(true);
+  if (!ready) return <SecondaryButton onPress={() => void selectChain(pool.chainId)}>
+    Switch to {getChainConfig(pool.chainId)?.displayName}
+  </SecondaryButton>;
+  return <HubErrorBoundary><ActionHub pool={pool} /></HubErrorBoundary>;
+}
+
 export function PoolPageContent({ forcedPoolAsset }: { forcedPoolAsset?: string } = {}) {
   const tabClearance = useTabBarClearance();
   const focused = useIsFocused();
   const { width } = useWindowDimensions();
   const { address, isConnected, status: walletStatus } = useAccount();
   const router = useRouter();
-  const { identityMode, sessionAddress, keysReady, isInitializing, sessionResuming } = usePoolSession();
+  const { identityMode, sessionAddress, keysReady, isInitializing, sessionResuming, isSyncing, error: sessionError } = usePoolSession();
+  const stellar = useStellarSession();
+  const { requiresWalletUnlock, stellarLocked, unlockStellar } = useWalletUnlockGate();
+  const { openSeedDerivationModal } = useSeedDerivationModal();
   const { connectWallet } = useSupportedWalletConnection();
   // isSui reflects the ACTIVE chain, which this page selects to be the pool's
   // chain (below). The connect gate is EVM-specific (connectWallet opens the
@@ -120,7 +144,7 @@ export function PoolPageContent({ forcedPoolAsset }: { forcedPoolAsset?: string 
     action();
   };
 
-  const { data, yieldEarned, isLoading: poolsLoading } = usePools();
+  const { data, yieldEarned, activityUnavailable, isLoading: poolsLoading } = usePools();
   const { assets: publicPools, isAssetsLoading: publicStatsLoading } = useGlobalStatistics();
   // Live USDC-per-ppUSDC: a share pool prints the USDC it is worth (Pat, 2026-09-05).
   const { rateFor } = useShareRates();
@@ -155,6 +179,8 @@ export function PoolPageContent({ forcedPoolAsset }: { forcedPoolAsset?: string 
   // Same shape as the vault home: action widget on the left, the pool's data
   // in a column on the right. There is no open/close transition here because
   // nothing opens — on a pool page the data is the page.
+  const phone = compactPhoneLayout(width);
+  const { isDebugEnabled } = useDebug();
   const splitLayout = Platform.OS === 'web' && width >= SPLIT_MIN_WIDTH;
   // Measured width of the data column, so the tables inside size to IT and not
   // to the window (see explore-panel-context).
@@ -193,6 +219,7 @@ export function PoolPageContent({ forcedPoolAsset }: { forcedPoolAsset?: string 
   // Single-asset non-EVM pools map straight to their chain.
   const nonEvmPoolChainId = currentPoolToken === 'SUI' ? SUI_TESTNET_ID : currentPoolToken === 'XLM' ? STELLAR_TESTNET_ID : null;
   const poolChainId = nonEvmPoolChainId ?? (routeChain?.id ?? defaultChainId);
+  const poolSelectable = activeChainId === poolChainId || (supportedChainIds.includes(poolChainId) && isChainSelectable(poolChainId, isDebugEnabled));
   const hubPool = useMemo(() => ({ symbol: currentPoolToken, chainId: poolChainId }), [currentPoolToken, poolChainId]);
   // Unknown chain segment, or an asset this chain has no token for: a
   // not-found state (rendered below, and the deep link stays inert), never a
@@ -248,8 +275,10 @@ export function PoolPageContent({ forcedPoolAsset }: { forcedPoolAsset?: string 
   // spendable; sub-display dust still counts), loading balances never
   // disable, and the connection check is the active-chain one so Sui
   // sessions gate too. Request needs no funds and stays active.
-  const { isConnected: activeChainConnected } = useMultiChainWallet();
-  const { isLoading: notesLoading } = useNotes();
+  const { isConnected: activeChainConnected, address: activeWalletAddress } = useMultiChainWallet();
+  const suiDiscoveryComplete = useSyncExternalStore(subscribeSuiNotes,
+    () => phone && isSuiChain && !!activeWalletAddress && hasCompletedSuiDiscovery(activeWalletAddress), () => false);
+  const { notes, isLoading: notesLoading } = useNotes();
   const personalPoolLoading = isInitializing || sessionResuming || (keysReady && (!data.holdingsReady || notesLoading)) || (!!sessionAddress && poolsLoading);
   const actionsDisabled = fundedActionsDisabled({
     connected: activeChainConnected,
@@ -261,7 +290,6 @@ export function PoolPageContent({ forcedPoolAsset }: { forcedPoolAsset?: string 
       .filter((pool) => pool.chainId === activeChainId)
       .map((pool) => pool.balanceTokenExact),
   });
-  // (Second useNotes() call below reuses the same provider-backed state.)
 
   const userPoolBalance = useMemo(() => {
     // Chain-matched (myPools spans chains): this page is about ONE pool on
@@ -352,7 +380,6 @@ export function PoolPageContent({ forcedPoolAsset }: { forcedPoolAsset?: string 
     return { tvlUsd, tvlToken, totalDeposited, pendingUsd, pendingToken, depositCount, withdrawalCount, transferCount, isSui };
   }, [currentPoolToken, poolChainId, isPoolTx, data.allPools, data.transactions, rateFor]);
 
-  const { notes } = useNotes();
 
   // Aave yield (A5, flag-gated): quiet APY chip in the header + accrued yield
   // under the balance. Active only when this pool's asset is the configured
@@ -495,25 +522,13 @@ export function PoolPageContent({ forcedPoolAsset }: { forcedPoolAsset?: string 
   // card must never read transfers from the global payload — that is
   // the protocol-wide aggregate and would render the same figure on every
   // pool page. 404s today; every dependent row is omitted until it deploys.
-  const { assetStats, isPending: averagePending } = useAssetStatistics({
+  const { assetStats, isPending: assetStatsPending } = useAssetStatistics({
     // The ROUTE's chain, not the app chain: the first render happens before
     // the chain-pin effect runs, and asking the ASP for another chain's asset
     // is a guaranteed 404 (mainnet has no statistics registration).
     chainId: poolChainId,
     tokenAddress: poolSpecificStats.isSui ? undefined : currentPoolMetadata.address,
   });
-
-  const averageDeposit = useMemo(() => {
-    const raw = assetStats?.allTime.avgDepositSize;
-    if (!raw || !/^\d+$/.test(raw) || !assetStats?.allTime.totalDepositsCount) return null;
-    const symbol = currentPoolMetadata.symbol;
-    const rate = rateFor(poolChainId, currentPoolMetadata.address);
-    const view = shareBalanceDisplay({ sharesExact: formatUnits(BigInt(raw), currentPoolMetadata.decimals), shareSymbol: symbol, rate, priceMap,
-      fallbackPrice: priceMap[currentPoolMetadata.address.toLowerCase()] || priceMap[symbol] || (isStablecoin(symbol) ? 1 : 0) });
-    const reportedUsd = Number(assetStats.allTime.avgDepositSizeUsd);
-    return { token: view.loading ? view.text : formatCompactTokenAmount(view.amount, view.symbol),
-      usd: view.usd > 0 ? view.usd : reportedUsd > 0 && Number.isFinite(reportedUsd) ? reportedUsd : null, loading: view.loading };
-  }, [assetStats, currentPoolMetadata, poolChainId, rateFor, priceMap]);
 
   // Pool ids are `${chainId}:${symbol}`, so the route's bare symbol is matched
   // on (name, chain) here; falling back to poolOptions[0] would show the first
@@ -585,6 +600,7 @@ export function PoolPageContent({ forcedPoolAsset }: { forcedPoolAsset?: string 
     }
   };
 
+  const startShielding = useStartShielding(displayTokenSymbol(currentPoolToken));
   if (!poolRouteKnown) {
     const chainLabel = routeChain?.displayName ?? routeChainName ?? getChainConfig(poolChainId)?.displayName ?? 'this chain';
     return (
@@ -604,14 +620,60 @@ export function PoolPageContent({ forcedPoolAsset }: { forcedPoolAsset?: string 
   }
 
   const compactOverview = (splitLayout ? dataColumnWidth : width - 40) < 540;
-  const phoneYield = width <= 540 && poolYieldActive;
-  const earned = phoneYield && keysReady && routeTokenAddress
+  const earned = poolYieldActive && (keysReady || yieldEarned.size > 0) && routeTokenAddress
     ? yieldEarnedRow(yieldEarned.get(yieldEarnedKey(poolChainId, routeTokenAddress)), displayTokenSymbol(currentPoolMetadata.symbol), userPoolBalance.totalNum > 0) : undefined;
-  const OverviewMetrics = compactOverview ? CompactMetricGrid : View;
-  const metricAlign = compactOverview ? 'start' : 'end';
-  const activity = myActivityCells(myPoolActivity, isConnected || !!sessionAddress).map(({ label, value }) => (
-    <View key={label} className={compactOverview ? 'min-w-0' : 'min-w-[72px] flex-1'}><FinancialMetric compact denseValue={phoneYield} align={phoneYield && label === "Transfers" ? "end" : metricAlign} label={label} value={value} loading={personalPoolLoading} /></View>
-  ));
+  const personalHistoryReady = keysReady && !personalPoolLoading && !isSyncing && !sessionError && !activityUnavailable
+    && data.portfolioClassification === 'ready' && !data.spendClassificationPending && !data.historyPendingChainIds.includes(poolChainId)
+    && !data.ownTransfersPendingChainIds.includes(poolChainId);
+  const noPoolActivity = userPoolBalance.totalNum === 0 && Object.values(myPoolActivity).every(count => count === 0);
+  let state: 'visitor' | 'unsigned' | 'onboarding' | undefined;
+  if (!state && !isSui && activeChainId === poolChainId) {
+    if (walletStatus === 'disconnected' && !sessionAddress && identityMode !== 'key') state = 'visitor';
+    else if (requiresWalletUnlock && noPoolActivity) state = 'unsigned';
+    else if (personalHistoryReady && noPoolActivity) state = 'onboarding';
+  }
+  if (!state && isSui && activeChainId === poolChainId) {
+    if (!activeChainConnected) state = 'visitor';
+    else if (stellarLocked && noPoolActivity) state = 'unsigned';
+    else if (phone && isSuiChain && suiDiscoveryComplete && !notes.length && noPoolActivity) state = 'onboarding';
+    else if (isStellar && stellar.unlocked && stellar.address === stellar.wallet.address &&
+      stellar.lastSyncedAt && !stellar.error && noPoolActivity && !stellar.notes.length) state = 'onboarding';
+  }
+  const unlockPool = isStellar ? unlockStellar : () => openSeedDerivationModal();
+  const signedInAccount = isStellar ? stellar.wallet.isConnected && stellar.unlocked && stellar.address === stellar.wallet.address
+    : !isSuiChain && keysReady && !!sessionAddress && (identityMode === 'key' || (isConnected && address?.toLowerCase() === sessionAddress.toLowerCase()));
+  const defaultToMine = signedInAccount && !noPoolActivity;
+  const showSync = (requiresWalletUnlock || stellarLocked) && activeChainId === poolChainId && !noPoolActivity;
+  const statsApy = poolYieldActive ? {
+    value: (poolShareYield.yield?.netApyPercent ?? YIELD_APY_PERCENT) != null ? formatApyPercent((poolShareYield.yield?.netApyPercent ?? YIELD_APY_PERCENT)!) + '%' : '—',
+    loading: poolShareYield.loading && !poolShareYield.yield,
+  } : undefined;
+  const token = displayTokenSymbol(currentPoolToken);
+  const balanceMetric = (label: string, balance: typeof userPoolBalance.activeView) => ({
+    label, flex: 2, value: personalPoolLoading ? '…' : balance.text,
+    detail: personalPoolLoading || balance.loading ? '…' : balance.amount > 0 && balance.usd <= 0
+      ? data.pricesLoading ? '…' : undefined : formatUsdBalance(balance.usd),
+  });
+  const metrics = [
+    balanceMetric('My pool balance', userPoolBalance.activeView),
+    ...(poolYieldActive ? [{ label: 'Yield earned', flex: 1.7,
+      value: personalPoolLoading || earned?.state === 'loading' ? '…' : earned?.state === 'ok' ? earned.display.text : '—',
+      detail: earned?.state === 'ok' && userPoolBalance.price > 0 ? cardYieldEarned(earned, userPoolBalance.price) : undefined }] : []),
+    ...(userPoolBalance.pendingNum > 0 ? [balanceMetric('Pending', userPoolBalance.pendingView)] : []),
+    ...myActivityCells(myPoolActivity, isConnected || !!sessionAddress).map(({ label, value }) => ({
+      label, value: personalPoolLoading ? '…' : value || '—', detail: undefined, flex: 1,
+    })),
+  ];
+  const metricGroups = compactOverview || metrics.length > 5
+    ? [metrics.slice(0, -3), metrics.slice(-3)] : [metrics];
+  const depositNotice = currentPoolMetadata.depositPaused ? VAULT_DEPOSITS_PAUSED_MESSAGE
+    : comingSoonDepositMessage(currentPoolToken, getChainConfig(poolChainId)?.displayName);
+  const closedOnboarding = state === 'onboarding' && depositComingSoon;
+  const prompt = state === 'onboarding' && !depositComingSoon ? {
+    icon: 'shield' as const, title: 'No deposits in this pool yet',
+    detail: `Shield ${token} to add to your private balance.`, action: `Shield your first ${token}`,
+    onPress: splitLayout || (phone && poolChainId === activeChainId) ? startShielding : () => launchPanelAction('deposit', ''),
+  } : null;
   return (
     <ExplorePanelProvider
       // 'page' keeps the data components on their normal table layouts; only
@@ -666,47 +728,58 @@ export function PoolPageContent({ forcedPoolAsset }: { forcedPoolAsset?: string 
               noPadding
               testID="pool-balance-card"
               className="w-full z-[100]"
-              // nw-keep(forwarded-style-contract): caller-last style overrides Card's overflow:hidden (dropdown stacking) — no reliable className override path
-              style={{ overflow: 'visible' }}
+              overflowVisible
             >
-              <PoolPageHeader activePool={activePool} poolOptions={poolOptions} selectedChain={routeSelectorChain} />
-              <View className="gap-[16px] px-[16px] min-[541px]:px-[24px] pb-[20px]">
-              <OverviewMetrics {...(phoneYield ? { columns: 3 as const, tight: true, tracks: 'balance' as const } : {})} className="flex-row flex-wrap items-start gap-x-[24px] gap-y-[16px]">
-                <View className={compactOverview ? 'min-w-0' : 'min-w-[160px]'} testID="pool-private-balance">
-                  <FinancialMetric compact denseValue={phoneYield} label="My pool balance" value={userPoolBalance.activeView.text}
-                    loading={personalPoolLoading || userPoolBalance.activeView.loading}
-                    detail={userPoolBalance.activeView.loading ? '…' : userPoolBalance.activeView.amount > 0 && userPoolBalance.activeView.usd <= 0 ? data.pricesLoading ? '…' : undefined : formatUsdBalance(userPoolBalance.activeView.usd)} />
+              <PoolPageHeader activePool={activePool} poolOptions={poolOptions} selectedChain={routeSelectorChain}
+                action={showSync && <CardSignInButton retry={false} onPress={unlockPool} />} />
+              {phone && prompt ? <View testID="pool-account-row" className="px-[16px] pb-[16px] gap-[12px]">
+                <CardHeading title="My pool balance" />
+                <PrivateBalanceTotal>$0.00</PrivateBalanceTotal>
+                <View className="items-start"><ArrowAction primary disabled={!poolSelectable} label={prompt.action} testID="pool-account-action" onPress={prompt.onPress} /></View>
+                <PrivacyPoolsSteps compact />
+              </View> : (state === 'visitor' || state === 'unsigned' || state === 'onboarding') ? <View testID="pool-account-empty" className="px-[16px] min-[541px]:px-[24px] pb-[12px]">
+                <LedgerHeader testID="pool-account-thumb" className="-mx-[8px] justify-between gap-x-[8px]">
+                  {(compactOverview ? ['My pool balance', 'My activity'] : ['My pool balance', ...(poolYieldActive ? ['Yield earned'] : []), 'Deposits', 'Withdrawals', 'Transfers']).map(label =>
+                    <LedgerHeadingCell key={label} label={label} />)}
+                </LedgerHeader>
+                <View className="pt-[6px]">
+                  {closedOnboarding ? <LedgerMessage>{depositNotice}</LedgerMessage> : state === 'unsigned' ? <AwaitingSignInRow subject="pool balance" onPress={unlockPool}
+                    testID="pool-account-row" actionID="pool-account-action" /> : prompt ? <AccountEmptyRow icon={prompt.icon} title={prompt.title} description={prompt.detail} action={prompt.action}
+                  primary={state === 'onboarding'} onPress={prompt.onPress} testID="pool-account-row" actionID="pool-account-action" /> :
+                    <DisconnectedAccountRow description="Connect your wallet to see your balance and activity in this pool."
+                      testID="pool-account-row" actionID="pool-account-action" />}
                 </View>
-                {poolYieldActive && poolShareYield.loading && !poolShareYield.yield ? <FinancialMetric compact align={metricAlign} label="APY" value={null} loading /> : poolYieldActive && (poolShareYield.yield?.netApyPercent ?? YIELD_APY_PERCENT) != null &&
-                  <YieldMetric compact denseValue={phoneYield} align={metricAlign} percent={(poolShareYield.yield?.netApyPercent ?? YIELD_APY_PERCENT)!} testID="pool-apy-chip" />}
-                {phoneYield && <FinancialMetric compact denseValue align="end" label="Yield earned" testID="pool-yield-earned"
-                  loading={personalPoolLoading || earned?.state === 'loading'} value={earned?.state === 'ok' ? earned.display.text : null}
-                  detail={earned?.state === 'ok' && userPoolBalance.price > 0 ? cardYieldEarned(earned, userPoolBalance.price) : undefined} />}
-                {userPoolBalance.pendingNum > 0 && <View className={compactOverview ? 'min-w-0' : 'min-w-[130px]'}>
-                  <FinancialMetric compact align={metricAlign} label="Pending" hint={PENDING_BALANCE_HINT} value={userPoolBalance.pendingView.text}
-                    loading={personalPoolLoading || userPoolBalance.pendingView.loading}
-                    detail={userPoolBalance.pendingView.loading ? '…' : userPoolBalance.pendingView.amount > 0 && userPoolBalance.pendingView.usd <= 0 ? data.pricesLoading ? '…' : undefined : formatUsdBalance(userPoolBalance.pendingView.usd)} />
-                </View>}
-                {!compactOverview && <View testID="pool-my-activity" accessibilityLabel="My activity" className="min-w-[216px] flex-1 flex-row flex-wrap gap-[20px]">{activity}</View>}
-              </OverviewMetrics>
-              {compactOverview && <CompactMetricGrid columns={3} tight tracks={phoneYield ? 'balance' : 'equal'}>{activity}</CompactMetricGrid>}
-              </View>
+              </View> : <View testID="pool-active-position" className="px-[16px] min-[541px]:px-[24px] pb-[20px] gap-[12px]">
+                {metricGroups.map(group =>
+                  <View key={group[0].label} className="gap-[12px]">
+                    <LedgerHeader className="-mx-[8px] gap-[8px]">
+                      {group.map(metric => <LedgerHeadingCell key={metric.label} label={metric.label}
+                        className={metric.flex === 2 ? 'flex-[2]' : metric.flex === 1.7 ? 'flex-[1.7]' : 'flex-1'}
+                        hint={metric.label === 'Pending' ? PENDING_BALANCE_HINT : undefined} />)}
+                    </LedgerHeader>
+                    <View className="px-[4px] flex-row gap-[8px]">
+                      {group.map(metric => <View key={metric.label} testID={metric.label === 'My pool balance' ? 'pool-private-balance' : metric.label === 'Yield earned' ? 'pool-yield-earned' : undefined} className={metric.flex === 2 ? 'flex-[2]' : metric.flex === 1.7 ? 'flex-[1.7]' : 'flex-1'}>
+                        <AssetValue dense align="left" quantity={metric.detail ? metric.value : undefined} value={metric.detail ?? metric.value} />
+                      </View>)}
+                    </View>
+                  </View>)}
+              </View>}
               {/* The pool exists and holds notes — only the way IN is not open
                   yet. Say so under the actions rather than leaving a dead
                   button unexplained. */}
-              {!splitLayout && depositComingSoon && (
+              {!splitLayout && depositComingSoon && !closedOnboarding && (
                 <Text
                   testID="pool-deposit-coming-soon"
                   className="px-[12px] pb-[12px] text-[12px] text-center text-text-muted font-pp-regular"
                 >
-                  {currentPoolMetadata.depositPaused
-                    ? VAULT_DEPOSITS_PAUSED_MESSAGE
-                    : comingSoonDepositMessage(currentPoolToken, getChainConfig(poolChainId)?.displayName)}
+                  {depositNotice}
                 </Text>
               )}
             </Card>
 
+            {phone && poolSelectable && <PhonePoolWidget key={activePool.id} pool={hubPool} />}
             <PoolPageStatsCard
+              apy={statsApy}
               loading={poolsLoading || publicStatsLoading}
               publicStats={publicPools.find(pool => sameSymbol(pool.symbol, currentPoolToken) && pool.chainId === poolChainId)}
               assetStats={poolSpecificStats.isSui ? null : assetStats}
@@ -714,8 +787,7 @@ export function PoolPageContent({ forcedPoolAsset }: { forcedPoolAsset?: string 
               tvlToken={poolSpecificStats.tvlToken}
               totalDeposited={poolSpecificStats.totalDeposited}
               depositCount={poolSpecificStats.depositCount}
-              averageDeposit={averageDeposit}
-              averagePending={averagePending}
+              assetStatsPending={assetStatsPending}
               withdrawalCount={poolSpecificStats.withdrawalCount}
               transferCount={poolSpecificStats.transferCount}
             />
@@ -724,9 +796,8 @@ export function PoolPageContent({ forcedPoolAsset }: { forcedPoolAsset?: string 
           <PoolTvlChart key={`${poolChainId}:${currentPoolMetadata.address}`} chainId={poolChainId} asset={currentPoolMetadata.address}
             decimals={currentPoolMetadata.decimals} symbol={currentPoolMetadata.symbol} supported={poolChainId !== SUI_TESTNET_ID} />
 
-          {/* On compact pages the pool-specific preparer retains its existing
-              handoff and chain gates; desktop uses the shared action widget. */}
-          {splitLayout ? null : (
+          {/* Mid-sized layouts retain the existing pool-specific preparer. */}
+          {splitLayout || phone ? null : (
             <View className="overflow-visible z-[10]">
               <PoolActionPanel
                 poolToken={currentPoolToken}
@@ -745,7 +816,12 @@ export function PoolPageContent({ forcedPoolAsset }: { forcedPoolAsset?: string 
             {/* DEV-220: removed the "Portfolio Net Value" chart + "My Assets"
                 accounts grid from the pool-specific page. Portfolio-level
                 content doesn't belong here. */}
-            <Transactions mode="full" activityCard assetFilter={currentPoolToken} chainFilter={poolChainId} />
+            <Transactions mode="full" activityCard assetFilter={currentPoolToken} chainFilter={poolChainId}
+              hideSignIn={state === 'unsigned' || showSync}
+              defaultScope={defaultToMine ? 'mine' : 'all'}
+              minePlaceholder={state === 'visitor' ? <LedgerMessage>Connect your wallet to see your transactions in this pool.</LedgerMessage> : state === 'unsigned' ?
+                <LedgerMessage>Your transactions will appear after sign-in.</LedgerMessage> : closedOnboarding ? <LedgerMessage>No transactions yet.</LedgerMessage> : prompt ?
+                <EmptyTransactionRow scope="mine" layout="text" onStartShielding={prompt.onPress} /> : undefined} />
           </View>
         </View>
         </View>
