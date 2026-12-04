@@ -115,7 +115,7 @@ Selection uses a recessed surface and accessible selected state without a traili
 
 ## Balances, positions and transactions
 
-Use `LedgerHeadingRow` for the title band and `LedgerHeader` for the recessed column strip. `LedgerHeadingCell` and the corresponding value share their column width and alignment. Use `LedgerColumnFilter` for interactive headings. Keep Status on one line. Separate rows through alignment and spacing. The whole disclosure header toggles, while its chevron has its own hover feedback.
+Use `LedgerHeadingRow` for the title band and `LedgerHeader` for the recessed column strip. `LedgerHeadingCell` and the corresponding value share their column width and alignment. Use `LedgerColumnFilter` for interactive headings. Ledger filters pair a 16px Geist Select chevron with a 5px label gap and a 28px minimum trigger height. Networks and Show more share a 34px button with 8px side padding and a 6px label gap. Show more and card disclosures use the same 16px glyph, pointing up when expanded. Stateful chevrons and the wallet dropdown arrow share a 90ms half-turn. Reduced motion applies the new orientation immediately. Keep Status on one line. Separate rows through alignment and spacing. The whole disclosure header toggles, while its chevron has its own hover feedback.
 
 **My Pools.** Place the ledger inside a single `Card`. Use `BalanceHeaderActions` for the trailing balance controls. Use `PrivateBalanceTotal` for the 30/38 compact or 36/44 wide total. Show the five largest known holdings by unrounded USD value. Present registration-gated and pending quantities separately from spendable funds. Keep the register action with its affected assets. Use `CardDisclosureHeader` on the supporting Chain registration and Payment requests cards.
 

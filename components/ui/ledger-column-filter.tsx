@@ -1,5 +1,6 @@
+import { DisclosureButton } from './disclosure-button';
 import { FilterIndicator } from './selector-trigger';
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useLayoutEffect, useId, useRef, useState } from 'react';
 import { View, Text, Pressable, ScrollView, Platform, useWindowDimensions } from 'react-native';
 import { useTheme } from '@/components/theme-provider';
 import { Colors } from '@/constants/theme';
@@ -23,9 +24,9 @@ export function LedgerColumnLabel({ label, iconOnly = false }: { label: string; 
   return <Text className="font-pp-sans text-[14px] leading-[20px] text-text-secondary">{label}</Text>;
 }
 
-export function LedgerColumnFilter({ column, open, onOpen, alignEnd, width, search = '', onSearch = () => {}, alignLabelEnd = false, iconOnly = false, compactTrigger = false }: {
+export function LedgerColumnFilter({ column, open, onOpen, alignEnd, width, search = '', onSearch = () => {}, alignLabelEnd = false, iconOnly = false, toolbar = false }: {
   column: FilterColumn; open: boolean; onOpen: (value: string | null) => void;
-  alignEnd: boolean; width: number; search?: string; onSearch?: (value: string) => void; alignLabelEnd?: boolean; iconOnly?: boolean; compactTrigger?: boolean;
+  alignEnd: boolean; width: number; search?: string; onSearch?: (value: string) => void; alignLabelEnd?: boolean; iconOnly?: boolean; toolbar?: boolean;
 }) {
   const { colorScheme } = useTheme();
   const colors = Colors[colorScheme];
@@ -38,25 +39,19 @@ export function LedgerColumnFilter({ column, open, onOpen, alignEnd, width, sear
   const close = useCallback(() => onOpen(null), [onOpen]);
   useFilterPopoverFocus(open, trigger, panel, close);
   const [placement, setPlacement] = useState({ width: 220, left: 8, upwards: false, maxHeight: 320 });
-  const measurePlacement = useCallback((afterMeasure?: () => void) => {
-    anchor.current?.measureInWindow((x, y, anchorWidth, anchorHeight) => {
-      const next = myPoolsMenuPlacement({ x: x + 8, y, anchorWidth: anchorWidth - 16, anchorHeight,
-        viewportWidth: viewport.width, viewportHeight: viewport.height,
-        menuWidth: Math.min(220, width - 32), bottomInset: Math.max(16, bottomClearance),
-      }, alignEnd);
-      setPlacement({ ...next, left: next.left + 8 });
-      afterMeasure?.();
-    });
-  }, [alignEnd, bottomClearance, viewport.width, viewport.height, width]);
-  // Reposition on resize (including the software keyboard), preserving search focus.
-  useEffect(() => {
-    if (open && Platform.OS === 'web') measurePlacement();
-  }, [open, measurePlacement]);
-  const toggle = () => {
-    if (open) onOpen(null);
-    else if (Platform.OS !== 'web') onOpen(column.label);
-    else measurePlacement(() => onOpen(column.label));
-  };
+  // Measure once before paint on open, and again if the viewport or card changes.
+  useLayoutEffect(() => {
+    if (!open || Platform.OS !== 'web') return;
+    const element = anchor.current as unknown as HTMLElement | null;
+    if (!element) return;
+    const rect = element.getBoundingClientRect();
+    const next = myPoolsMenuPlacement({ x: rect.left + 8, y: rect.top, anchorWidth: rect.width - 16, anchorHeight: rect.height,
+      viewportWidth: viewport.width, viewportHeight: viewport.height,
+      menuWidth: Math.min(220, width - 32), bottomInset: Math.max(16, bottomClearance),
+    }, alignEnd);
+    setPlacement({ ...next, left: next.left + 8 });
+  }, [open, alignEnd, bottomClearance, viewport.width, viewport.height, width]);
+  const toggle = () => onOpen(open ? null : column.label);
   const hasSearch = column.label === 'Details';
   const inputs = open && <>
     {column.hint && <View className="flex-row items-center justify-between px-[10px]"><Text className="font-pp-sans-medium text-[13px] text-text-secondary">{column.label}</Text><InfoHint hint={column.hint} accessibilityLabel={`${column.label} explained`} /></View>}
@@ -75,14 +70,17 @@ export function LedgerColumnFilter({ column, open, onOpen, alignEnd, width, sear
     })}
   </View>);
   // Keep the ink aligned to the data while leaving a gap between adjacent hover surfaces.
-  const triggerPadding = compactTrigger ? 'gap-[2px] px-[4px]' : iconOnly ? 'gap-[2px]' : 'gap-[6px] px-[10px]';
-  return <View ref={anchor} collapsable={false} className={`relative ${compactTrigger ? '-mx-[4px]' : iconOnly ? '' : '-mx-[10px]'} ${alignLabelEnd ? 'self-end' : 'self-start'}`}>
-    <Pressable ref={trigger} hitSlop={compactTrigger ? 0 : 6} aria-expanded={open} aria-controls={open ? panelId : undefined} accessibilityRole="button" accessibilityLabel={`Filter ${column.label.toLowerCase()}`} accessibilityState={{ expanded: open }}
+  return <View ref={anchor} collapsable={false} className={`relative ${toolbar ? '' : '-mx-[4px]'} ${alignLabelEnd ? 'self-end' : 'self-start'}`}>
+    {toolbar ? <DisclosureButton ref={trigger} label={column.label} expanded={open} active={column.active} alignEnd
+      style={open ? { zIndex: 99999 } : undefined}
+      accessibilityLabel={`Filter ${column.label.toLowerCase()}`} accessibilityState={{ expanded: open }}
+      aria-expanded={open} aria-controls={open ? panelId : undefined} onPress={toggle} /> :
+    <Pressable ref={trigger} aria-expanded={open} aria-controls={open ? panelId : undefined} accessibilityRole="button" accessibilityLabel={`Filter ${column.label.toLowerCase()}`} accessibilityState={{ expanded: open }}
       onPress={toggle}
-      className={`my-pools-filter-control interaction-control active:bg-control-pressed relative z-[99999] min-h-[28px] flex-row items-center rounded-control py-[3px] ${triggerPadding} ${column.active ? 'bg-surface-raised ' : 'bg-transparent'}`}>
+      className={`my-pools-filter-control interaction-control active:bg-control-pressed relative z-[99999] min-h-[28px] flex-row items-center rounded-control py-[3px] gap-[5px] px-[4px] ${column.active ? 'bg-surface-raised ' : 'bg-transparent'}`}>
       <LedgerColumnLabel label={column.label} iconOnly={iconOnly} />
-      <FilterIndicator expanded={open} size={iconOnly || compactTrigger ? 16 : 20} />
-    </Pressable>
+      <FilterIndicator expanded={open} />
+    </Pressable>}
     {open && Platform.OS !== 'web' && (
       <UtilityDialog visible onClose={close} title={`Filter ${column.label.toLowerCase()}`} size="compact"
         dismissOnBackdrop bodyTestID="my-pools-filter-menu">

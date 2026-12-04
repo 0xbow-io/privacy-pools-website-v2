@@ -1,6 +1,6 @@
 import { compactPhoneLayout } from '@/services/header-nav';
 import { memo, useState } from 'react';
-import { LedgerColumnFilter, type FilterColumn } from '@/components/ui/ledger-column-filter';
+import { NetworkFilter } from '@/components/ui/network-filter';
 import { useMeasuredWidth } from '@/hooks/use-measured-width';
 import { LedgerHeader, LedgerHeadingCell } from '@/components/ui/ledger-header';
 import { PAGE_CONTENT_MAX_WIDTH } from '@/services/page-layout';
@@ -111,7 +111,6 @@ export type Position = {
 const EARNED_COLUMN = 'min-w-[122px] flex-[1.02] items-end';
 const BALANCE_COLUMN = 'min-w-[132px] flex-[1.1] items-end';
 const ACTION_COLUMN = 'ml-[4px] w-[32px] items-end';
-const ALL_NETWORKS = 'All networks';
 const ALLOCATION_COLUMN = 'min-w-[142px] flex-[1.45]';
 const APY_COLUMN = 'min-w-[56px] flex-[0.5] items-end';
 const EMPTY_BODY = `items-center gap-[20px] ${CARD_CONTENT_INSET} py-[32px]`;
@@ -244,20 +243,6 @@ export function AllPositions({
   if (selected.length !== picked.length) setPicked(selected);
   const shown = (position: Position) => selected.length === 0 || selected.includes(positionChainKey(position));
   const filtered = positions.filter(shown);
-  const chainKeyByName = new Map([...chains.entries()].map(([key, name]) => [name, key]));
-  const networkFilter: FilterColumn = {
-    label: 'Networks', active: selected.length > 0,
-    groups: [{
-      label: 'Networks', value: '', options: [ALL_NETWORKS, ...chains.values()],
-      selected: selected.length === 0 ? [ALL_NETWORKS] : selected.map(key => chains.get(key) ?? String(key)),
-      onChange: (name: string) => {
-        const key = chainKeyByName.get(name);
-        if (key === undefined) return setPicked([]);
-        const next = selected.includes(key) ? selected.filter(item => item !== key) : [...selected, key];
-        setPicked(next.length === chains.size ? [] : next);
-      },
-    }],
-  };
   const pendingRows = filtered.flatMap(position => position.pendingLabel ? [{
     id: position.id, name: position.poolName, chain: position.chainName, chainId: position.chainId ?? 1,
     symbol: position.canonicalPoolSymbol ?? position.poolName, quantity: position.pendingLabel, usd: position.pendingUsd ?? '—',
@@ -269,14 +254,13 @@ export function AllPositions({
     <Card noPadding testID="portfolio-positions" ref={ref} onLayout={onLayout}
       className="z-[1]"
       overflowVisible>
-      <View className={CARD_CONTENT_INSET}><LedgerHeadingRow><View className="flex-row items-center gap-[10px]">
+      <View className={`${CARD_CONTENT_INSET} ${filterOpen ? 'z-[99999]' : ''}`}><LedgerHeadingRow><View className="flex-row items-center gap-[10px]">
         <CardHeading title="All positions" />
         {loading && !hasPositions ? <Skeleton testID="positions-loading" width={20} height={20} accessibilityLabel="Loading position count" /> : (locked || firstDeposit) && !hasPositions ? null
           : <CardCount>{selected.length === 0 ? positionsCount : filtered.length}</CardCount>}
       </View>
       {showFilter && <View testID="positions-network-filter" className={`ml-auto ${filterOpen ? 'z-[99999]' : 'z-[1]'}`}>
-        <LedgerColumnFilter column={networkFilter} open={filterOpen === networkFilter.label} onOpen={setFilterOpen}
-          alignEnd alignLabelEnd width={width} />
+        <NetworkFilter networks={chains} selected={selected} onChange={setPicked} open={filterOpen === 'Networks'} onOpen={setFilterOpen} width={width} />
       </View>}
       </LedgerHeadingRow></View>
       {(!hasPositions || (!compact && heldPositions.some(shown))) &&

@@ -14,7 +14,7 @@ import { memo, useMemo, useState } from 'react';
 import { useWindowDimensions, Pressable, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { CARD_CONTENT_INSET, Card, CardTitle, CardCount, CARD_TOOLBAR_ROW } from '@/components/ui/card';
-import { BlockchainFilter } from '@/components/pools/blockchain-filter';
+import { NetworkFilter } from '@/components/ui/network-filter';
 import { getChainConfig } from '@/config/chains';
 import { getPoolPath, isSupersededLegacyPool } from '@/config/pool-paths';
 import { LOADING_FIGURE } from '@/services/token-format';
@@ -52,7 +52,7 @@ function PoolHeadings({ columns, filters, open, onOpen, width, compact }: { colu
     </LedgerHeader>;
   }
   return <LedgerHeader testID="explore-pool-headings" className="mx-[12px] mb-[4px] gap-[20px]">
-    <View className={`w-[176px] min-h-[32px] justify-center ${open === 'Asset' ? 'z-[99999]' : 'z-[1]'}`}>{control(filters[0], 0)}</View>
+    <View className={`w-[176px] justify-center ${open === 'Asset' ? 'z-[99999]' : 'z-[1]'}`}>{control(filters[0], 0)}</View>
     <View className="flex-1 flex-row items-center gap-[20px]">
       {['APY', 'Pool TVL', ...columns.map(column => column.label)].map((label, index) => {
         const filter = filters.find(item => item.label === label);
@@ -126,9 +126,7 @@ const AssetRow = memo(function AssetRow({ row, columns, wideColumns, compact, gr
  *
  * EVERY CHAIN THE BUILD SERVES, not the selected one: Explore is the protocol
  * page, so a viewer standing on Citrea should still see the mainnet and
- * Optimism pools. The table's own Chain control (top right) narrows it, and it
- * is the SAME BlockchainFilter the transactions feed below uses, so the two
- * controls behave identically instead of being two dropdowns that look alike.
+ * Optimism pools. The Networks menu narrows this table to the selected chains.
  *
  * All of the arithmetic (scope, order, window) lives in services/explore-pools.ts:
  * CI runs `bun test services scripts` and never renders a component.
@@ -157,7 +155,6 @@ export function StatsAssetCards({ stats, clipOffscreen }: { stats: GlobalStatist
   const gridColumns = cardWidth >= 540 ? 3 : 2;
 
   const [chainFilter, setChainFilter] = useState<Set<number>>(new Set());
-  const [filterOpen, setFilterOpen] = useState(false);
   // A plain pool a share replaced (legacy ETH once ppETH opened) is not a pool
   // to explore: two rows named ETH with the closed one on top by TVL was the
   // reading this avoids (Pat, 2026-09-18). Its notes stay reachable from My
@@ -208,7 +205,7 @@ export function StatsAssetCards({ stats, clipOffscreen }: { stats: GlobalStatist
   const visible = rows.slice(win.start, win.end);
 
   // Keep dropdowns free to extend past their rows while open.
-  const clipRows = clipOffscreen && !filterOpen && openColumn === null;
+  const clipRows = clipOffscreen && openColumn === null;
   const header = (
     <View className={`z-[99999] ${CARD_TOOLBAR_ROW} min-[541px]:min-h-[62px] justify-between gap-[10px] overflow-visible ${CARD_CONTENT_INSET} pt-[14px] pb-0 min-[541px]:pb-[10px]`}>
       <View className="flex-row items-baseline gap-[6px]">
@@ -219,16 +216,9 @@ export function StatsAssetCards({ stats, clipOffscreen }: { stats: GlobalStatist
         {(hasColumnFilters || chainFilter.size > 0) && <ClearFiltersButton testID="pools-clear-filters" onPress={() => { setColumnValues({}); setChainFilter(new Set()); setOpenColumn(null); }} />}
         {/* Only worth a control when there is something to choose between. */}
         {chainOptions.length >= 2 ? (
-          <BlockchainFilter
-            closeOnSelect
-            open={filterOpen}
-            onToggle={() => { setOpenColumn(null); setFilterOpen(!filterOpen); }}
-            onClose={() => setFilterOpen(false)}
-            options={chainOptions}
-            selected={chainFilter}
-            onChange={setChainFilter}
-            align="end"
-          />
+          <NetworkFilter networks={new Map(chainOptions.map(chain => [chain.id, chain.label]))}
+            selected={[...chainFilter]} onChange={keys => setChainFilter(new Set(keys))}
+            open={openColumn === 'Networks'} onOpen={setOpenColumn} width={cardWidth} />
         ) : null}
       </View>
     </View>
@@ -263,7 +253,7 @@ export function StatsAssetCards({ stats, clipOffscreen }: { stats: GlobalStatist
       {/* Below the header's stacking context, so the row borders cannot paint
           over an open Chain menu (DROPDOWN_ZINDEX_PATTERN.md §6). */}
       <View removeClippedSubviews={clipRows} className="z-[1] pb-[8px]">
-        {viewport.width > SHEET_MAX_WIDTH && <PoolHeadings columns={wideColumns} filters={columnFilters} open={openColumn} onOpen={value => { setFilterOpen(false); setOpenColumn(value); }} width={cardWidth} compact={compact} />}
+        {viewport.width > SHEET_MAX_WIDTH && <PoolHeadings columns={wideColumns} filters={columnFilters} open={openColumn} onOpen={setOpenColumn} width={cardWidth} compact={compact} />}
         {rows.length === 0 && !isAssetsLoading ? (
           <View className="p-[20px]">
             <SupportingText size="small" muted>

@@ -1,20 +1,18 @@
 import { BUTTON_HEIGHT } from './action-card-styles';
-import { AppIcon } from './app-icon';
-import { useTheme } from '@/components/theme-provider';
-import { Colors } from '@/constants/theme';
+import { DisclosureButton } from './disclosure-button';
 // nw-keep(forwarded-style-contract): preserve caller Pressable handlers, accessibility and native style props.
 import { Pressable, Text, type PressableProps } from 'react-native';
 
 /** A prominent card destination; quiet inline utilities keep using InlineAction.
  * alignEnd aligns the glyph with the content edge, retaining 12px padding + 1px focus border. */
 export function NavigationAction({ label, alignEnd = false, expanded, ...props }: Omit<PressableProps, 'children' | 'className'> & { label: string; alignEnd?: boolean; expanded?: boolean }) {
-  const { colorScheme } = useTheme();
+  if (expanded !== undefined) return <DisclosureButton {...props} label={label} expanded={expanded} alignEnd={alignEnd} hitSlop={props.hitSlop ?? 6} />;
   return <Pressable hitSlop={6} {...props} accessibilityRole="button" accessibilityLabel={props.accessibilityLabel ?? label}
-    className={`${expanded === undefined ? 'directional-action ' : ''}interaction-surface ${BUTTON_HEIGHT} flex-row items-center justify-center gap-[10px] rounded-control border border-transparent interaction-focus-border px-[12px] ${alignEnd ? '-mr-[13px]' : ''}`}>
+    className={`directional-action interaction-surface ${BUTTON_HEIGHT} flex-row items-center justify-center gap-[10px] rounded-control border border-transparent interaction-focus-border px-[12px] ${alignEnd ? '-mr-[13px]' : ''}`}>
     <Text className="font-pp-sans-medium text-[16px] leading-[24px] text-text">{label}</Text>
-    {expanded !== undefined ? <AppIcon name={expanded ? 'chevron-up' : 'chevron-down'} size={16} color={Colors[colorScheme].textSecondary} /> : <Text className="directional-action-arrow w-[20px] text-center font-pp-sans-medium text-[20px] leading-[24px] text-text" testID="navigation-action-arrow" accessible={false} aria-hidden>
+    <Text className="directional-action-arrow w-[20px] text-center font-pp-sans-medium text-[20px] leading-[24px] text-text" testID="navigation-action-arrow" accessible={false} aria-hidden>
       →
-    </Text>}
+    </Text>
   </Pressable>;
 }
 

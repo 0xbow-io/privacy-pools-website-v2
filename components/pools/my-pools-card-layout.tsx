@@ -182,7 +182,6 @@ export function MyPoolsColumnFilters({ width, groups, search, onSearch }: {
   groups: FilterColumn[]; search: string; onSearch: (value: string) => void;
 }) {
   const [open, onOpen] = useState<string | null>(null);
-  const summary = width < MY_POOLS_SUMMARY_WIDTH;
   const columns = myPoolsLedgerColumns(width);
   const visibleGroups = !columns.network ? groups : groups.flatMap(column => {
     if (column.label !== 'Details') return [column];
@@ -197,7 +196,7 @@ export function MyPoolsColumnFilters({ width, groups, search, onSearch }: {
     renderLabel={(_, index, iconOnly) => {
       const column = visibleGroups[index];
       return <LedgerColumnFilter column={column} open={open === column.label} onOpen={onOpen}
-        compactTrigger={!summary} iconOnly={iconOnly} alignEnd={column.label === 'Details'} width={width} search={search} onSearch={onSearch} />;
+        iconOnly={iconOnly} alignEnd={column.label === 'Details'} width={width} search={search} onSearch={onSearch} />;
     }} />;
 }
 
