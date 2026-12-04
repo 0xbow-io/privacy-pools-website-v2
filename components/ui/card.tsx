@@ -1,4 +1,4 @@
-import { AppIcon } from './app-icon';
+import { FilterIndicator } from '@/components/ui/selector-trigger';
 import { useTheme } from '@/components/theme-provider';
 import { Colors } from '@/constants/theme';
 import { Pressable, Text, View, ViewProps } from 'react-native';
@@ -67,7 +67,7 @@ export function DisclosureChevron({ expanded, testID }: { expanded: boolean; tes
   return <View pointerEvents="none" testID={testID}
     className="h-[28px] w-[28px] shrink-0 items-center justify-center rounded-control interaction-control active:bg-selection-surface">
     {/* nw-keep(data-color): chevron uses the active theme's secondary text color. */}
-    <AppIcon name={expanded ? 'chevron-up' : 'chevron-down'} size={16} color={Colors[colorScheme].textSecondary} />
+    <FilterIndicator expanded={expanded} size={16} color={Colors[colorScheme].textSecondary} />
   </View>;
 }
 

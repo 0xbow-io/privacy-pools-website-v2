@@ -81,7 +81,7 @@ export function LedgerColumnFilter({ column, open, onOpen, alignEnd, width, sear
       onPress={toggle}
       className={`my-pools-filter-control interaction-control active:bg-control-pressed relative z-[99999] min-h-[28px] flex-row items-center rounded-control py-[3px] ${triggerPadding} ${column.active ? 'bg-surface-raised ' : 'bg-transparent'}`}>
       <LedgerColumnLabel label={column.label} iconOnly={iconOnly} />
-      <FilterIndicator size={iconOnly || compactTrigger ? 16 : 20} />
+      <FilterIndicator expanded={open} size={iconOnly || compactTrigger ? 16 : 20} />
     </Pressable>
     {open && Platform.OS !== 'web' && (
       <UtilityDialog visible onClose={close} title={`Filter ${column.label.toLowerCase()}`} size="compact"

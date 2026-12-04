@@ -1,3 +1,4 @@
+import { FilterIndicator } from '@/components/ui/selector-trigger';
 import { ActionNotice, ActionNoticeText } from '@/components/ui/dialog-notice';
 import { TEST_MODE } from '@/config/env';
 import { ChoiceButton , FieldFeedback, RecipientField } from '@/components/ui/form-controls';
@@ -3139,7 +3140,7 @@ export function SwapModalProvider({ children }: { children: React.ReactNode }) {
                       <View className="flex-row items-center gap-[4px]">
                         <Text className="text-[13px] text-text font-pp-medium">{slippageLabel(slippage)}</Text>
                         {/* nw-keep(data-color): glyph colour is a runtime theme token (vector-icon sink) */}
-                        <AppIcon name={slippageOpen || customSlippageError ? 'chevron-up' : 'chevron-down'} size={14} color={colors.textMuted} />
+                        <FilterIndicator expanded={slippageOpen || Boolean(customSlippageError)} size={14} color={colors.textMuted} />
                       </View>
                     </Pressable>
                   ) : (

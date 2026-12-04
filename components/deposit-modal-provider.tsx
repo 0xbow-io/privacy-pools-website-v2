@@ -1,3 +1,4 @@
+import { FilterIndicator } from '@/components/ui/selector-trigger';
 import { ActionNotice, ActionNoticeText } from '@/components/ui/dialog-notice';
 import { LazyModalBody } from '@/components/ui/lazy-modal-body';
 import { compactPhoneLayout } from '@/services/header-nav';
@@ -37,7 +38,6 @@ import { formatDepositMinimum, friendlyDepositError, PREVIEW_MINT_ABI, requiredU
 import { sdkErrorText } from '@/services/sdk-error-amounts';
 import { decodeRevertPayload } from '@/services/revert-decode';
 import { truncateAddress } from '@/services/hex-format';
-import { CaretDownIcon } from '@/components/ui/modal-icons';
 import { WEB_FIXED_POSITION } from '@/components/ui/web-style-shims';
 import { useBackHandler } from '@/hooks/use-back-handler';
 import { FeeWarning } from '@/components/fee-warning';
@@ -4331,7 +4331,7 @@ export function DepositModalProvider({ children }: { children: React.ReactNode }
                           </Text>
                         )}
                       </View>
-                      <CaretDownIcon color={colors.text} />
+                      <FilterIndicator expanded={payDropdownOpen} size={16} color={colors.text} />
                     </Pressable>
                     {swapDepositActive && payToken && (
                       <Text className="text-[12px] leading-[17px] text-text-secondary font-pp-regular">

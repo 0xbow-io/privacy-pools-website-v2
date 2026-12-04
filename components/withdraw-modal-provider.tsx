@@ -1,3 +1,4 @@
+import { FilterIndicator } from '@/components/ui/selector-trigger';
 import { ActionNotice, ActionNoticeText } from '@/components/ui/dialog-notice';
 import { estimatedUsdLabel } from '@/services/estimated-usd';
 import { OutputAmount } from '@/components/ui/output-usd';
@@ -54,7 +55,7 @@ import {
   WITHDRAW_MAX_INPUTS,
   selectWithdrawInputs,
 } from '@/services/withdraw-note-selection';
-import { CaretDownIcon, CaretUpIcon, ModalInfoIcon } from '@/components/ui/modal-icons';
+import { ModalInfoIcon } from '@/components/ui/modal-icons';
 
 import { useActiveEvmChain } from '@/hooks/use-active-evm-chain';
 import { useOpLock } from '@/hooks/use-op-lock';
@@ -5761,7 +5762,7 @@ export function WithdrawModalProvider({ children }: { children: React.ReactNode 
                       className="flex-row items-center gap-[4px]" onPress={() => setRelayerSelectorOpen(v => !v)}>
                       <Text className="font-pp-sans-medium text-[14px] text-text">{selectedRelayer.name}</Text>
                       {/* nw-keep(data-color): vector icon uses the current theme token */}
-                      <AppIcon name={relayerSelectorOpen ? 'chevron-up' : 'chevron-down'} size={14} color={colors.textSecondary} />
+                      <FilterIndicator expanded={relayerSelectorOpen} size={14} color={colors.textSecondary} />
                     </Pressable>
                   </SummaryRow>}
                   {!isSui && <SummaryRow label="Quote expires">
@@ -5887,7 +5888,7 @@ export function WithdrawModalProvider({ children }: { children: React.ReactNode 
                       <Text className="text-[14px] text-text-secondary font-pp-regular">
                         {selectedRelayer.name}
                       </Text>
-                      {relayerSelectorOpen ? <CaretUpIcon color={colors.text} /> : <CaretDownIcon color={colors.text} />}
+                      <FilterIndicator expanded={relayerSelectorOpen} size={16} color={colors.text} />
                     </Pressable>
                   </SummaryRow>
                   {relayerSelectorOpen && (

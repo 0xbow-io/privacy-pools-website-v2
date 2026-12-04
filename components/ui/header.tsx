@@ -1,3 +1,4 @@
+import { SelectorArrow } from './selector-trigger';
 import { HeaderMenu } from './header-menu';
 import { useTabBarClearance } from '@/hooks/use-tab-bar-clearance';
 import { InlineFigureSkeleton } from '@/components/ui/share-figure';
@@ -646,9 +647,7 @@ export function Header({ overlay = false }: { overlay?: boolean }) {
                 </Text>
               )}
               {menuActive && (
-                <Text accessible={false} testID="account-menu-arrow" className={`menu-state-arrow ${actionsDropdownOpen ? 'menu-state-arrow-open' : ''} w-[16px] text-center font-pp-sans text-[18px] leading-[24px] text-text`}>
-                  {Platform.OS === 'web' ? '↓' : actionsDropdownOpen ? '↑' : '↓'}
-                </Text>
+                <SelectorArrow compact expanded={actionsDropdownOpen} testID="account-menu-arrow" />
               )}
               {menuActive && showFinishSetup ? (
                 <View

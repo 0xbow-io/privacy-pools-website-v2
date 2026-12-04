@@ -1,3 +1,4 @@
+import { FilterIndicator } from '@/components/ui/selector-trigger';
 import { MenuOption, optionLabelColor } from '@/components/ui/menu-controls';
 import { NEUTRAL_CONTROL_SURFACE } from '@/components/ui/action-card-styles';
 import { DialogTitle } from '@/components/ui/dialog-typography';
@@ -864,7 +865,7 @@ function DebugOverlay({ collapsed, onToggleCollapsed }: { collapsed: boolean; on
             className="interaction-feedback rounded-control p-[4px]"
             testID="debug-collapse-toggle"
           >
-            <AppIcon name={collapsed ? 'chevron-up' : 'chevron-down'} size={16} color={colors.textSecondary} />
+            <FilterIndicator expanded={collapsed} size={16} color={colors.textSecondary} />
           </Pressable>
           <ModalCloseButton onPress={toggleOverlay} accessibilityLabel="Close debug logs" />
         </View>

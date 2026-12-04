@@ -222,13 +222,13 @@ html .interaction-focus-border:focus-visible { border-color: var(--pp-text-secon
 
 /* ANIMATION STORYBOARD — dropdown state arrows
  *   0ms: menu state changes immediately; arrow turns from its current angle.
- * 160ms: half-turn settles, without bounce or movement of adjacent content.
+ *  90ms: half-turn settles, without bounce or movement of adjacent content.
  * Reduced motion: state changes instantly.
  */
 .menu-state-arrow { transform: rotate(0deg); transform-origin: center; }
 .menu-state-arrow-open { transform: rotate(180deg); }
 @media (prefers-reduced-motion: no-preference) {
-  .menu-state-arrow { transition: transform 160ms cubic-bezier(.2, .8, .2, 1); }
+  .menu-state-arrow { transition: transform 90ms cubic-bezier(.2, .8, .2, 1); }
 }
 
 /* COPY FEEDBACK: keep both glyphs mounted. After the 1500ms confirmation,

@@ -1543,7 +1543,7 @@ export function Transactions({
                 <Pressable className="interaction-feedback -mx-[6px] flex-row items-center gap-[4px] rounded-control px-[6px]" onPress={() => setOpenFilter(openFilter === 'date' ? null : 'date')}>
                   <Text className="font-pp-regular text-[12px] text-text-secondary">Date: {dateFilter}</Text>
                   {/* nw-keep(data-color): chevron glyph color is a theme token into the SVG-icon color prop (no className path) */}
-                  <FilterIndicator color={colors.textSecondary} />
+                  <FilterIndicator expanded={openFilter === 'date'} color={colors.textSecondary} />
                 </Pressable>
                 {openFilter === 'date' && (
                   <>
@@ -1568,7 +1568,7 @@ export function Transactions({
                 <Pressable className="interaction-feedback -mx-[6px] flex-row items-center gap-[4px] rounded-control px-[6px]" onPress={() => setOpenFilter(openFilter === 'type' ? null : 'type')}>
                   <Text className="font-pp-regular text-[12px] text-text-secondary">Type: {typeFilter}</Text>
                   {/* nw-keep(data-color): chevron glyph color is a theme token into the SVG-icon color prop (no className path) */}
-                  <FilterIndicator color={colors.textSecondary} />
+                  <FilterIndicator expanded={openFilter === 'type'} color={colors.textSecondary} />
                 </Pressable>
                 {openFilter === 'type' && (
                   <>
@@ -1593,7 +1593,7 @@ export function Transactions({
                 <Pressable className="interaction-feedback -mx-[6px] flex-row items-center gap-[4px] rounded-control px-[6px]" onPress={() => setOpenFilter(openFilter === 'amount' ? null : 'amount')}>
                   <Text className="font-pp-regular text-[12px] text-text-secondary">Amount: {amountFilter}</Text>
                   {/* nw-keep(data-color): chevron glyph color is a theme token into the SVG-icon color prop (no className path) */}
-                  <FilterIndicator color={colors.textSecondary} />
+                  <FilterIndicator expanded={openFilter === 'amount'} color={colors.textSecondary} />
                 </Pressable>
                 {openFilter === 'amount' && (
                   <>
@@ -1618,7 +1618,7 @@ export function Transactions({
                 <Pressable className="interaction-feedback -mx-[6px] flex-row items-center gap-[4px] rounded-control px-[6px]" onPress={() => setOpenFilter(openFilter === 'status' ? null : 'status')}>
                   <Text className="font-pp-regular text-[12px] text-text-secondary">Status: {statusFilter}</Text>
                   {/* nw-keep(data-color): chevron glyph color is a theme token into the SVG-icon color prop (no className path) */}
-                  <FilterIndicator color={colors.textSecondary} />
+                  <FilterIndicator expanded={openFilter === 'status'} color={colors.textSecondary} />
                 </Pressable>
                 {openFilter === 'status' && (
                   <>

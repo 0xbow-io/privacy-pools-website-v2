@@ -1,3 +1,4 @@
+import { FilterIndicator } from '@/components/ui/selector-trigger';
 import { useState, type ReactNode } from 'react';
 import { Pressable, Text, View, type ViewProps } from 'react-native';
 import { useTheme } from '@/components/theme-provider';
@@ -36,6 +37,6 @@ export function LedgerFilterButton({ label, activeCount, expanded, onPress }: {
     className="interaction-control self-start h-[38px] px-[10px] flex-row items-center gap-[6px] rounded-control">
     <AppIcon name="adjustments-horizontal" size={18} color={color} />
     <Text className="font-pp-sans-medium text-[14px] text-text-secondary">Filters{activeCount ? ` · ${activeCount}` : ''}</Text>
-    <AppIcon name={expanded ? 'chevron-up' : 'chevron-down'} size={16} color={color} />
+    <FilterIndicator expanded={expanded} size={16} color={color} />
   </Pressable>;
 }
