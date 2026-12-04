@@ -117,7 +117,7 @@ import { buildOwnedNoteKey, buildSentPaymentKey, buildOriginProofForTarget, canP
 import { useAuditExport } from '@/components/audit-export-modal-provider';
 import { useOriginProof } from '@/components/origin-proof-modal-provider';
 import { getTokenMetadata, formatTokenBalance } from '@/config/tokens';
-import { consolidationHeadline, isFeeAmountRow } from '@/services/self-transfer-row';
+import { consolidationHeadline, incompleteActionHint, isFeeAmountRow } from '@/services/self-transfer-row';
 
 // Same base the payment-request modal uses for its share links: the brand
 // domain when configured, else this session's own origin.
@@ -610,6 +610,8 @@ export function TransactionDetailModal({ tx, onClose, onCloseForAction, actions,
   // row carries no address): the output is a note in a pool, which the card
   // already shows.
   if (deliveryText) detailRows.push({ label: 'Delivery', value: deliveryText });
+  // DEV-432: an action this device submitted that only paid the relayer.
+  if (tx.incompleteAction) detailRows.push({ label: 'What happened', value: incompleteActionHint(tx.incompleteAction) });
   if (fundedBySwapRow) detailRows.push({ label: 'Funded by', value: 'A swap from another network' });
   if (party) {
     if (party.address) detailRows.push({ label: party.label, value: party.address, mono: true, singleLine: true, copy: true });
