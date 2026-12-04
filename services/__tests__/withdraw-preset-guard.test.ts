@@ -92,8 +92,9 @@ test('the hub evaluates share presets against the pre-clamp verdict and leaves o
   const source = readFileSync(new URL('../../components/home/action-hub.tsx', import.meta.url), 'utf8');
   const expression = source.match(/const outOfReach = ([\s\S]*?);\n/)?.[1];
   expect(expression).toBeDefined();
-  const evaluate = (a: string, preset: string, rate: ShareRate | null = RATE, blocked = false, max: bigint | null = ETH_MAX) => {
-    const env = { a, preset, withdrawBalanceBlocked: blocked, withdrawPresetMaxWei: max, tokenMeta: { decimals: 18 },
+  // `chip`: a DEV-550 round share chip (yield pool, rate known), compared with the share ceiling as is.
+  const evaluate = (a: string, preset: string, rate: ShareRate | null = RATE, blocked = false, max: bigint | null = ETH_MAX, chip: object | null = null) => {
+    const env = { a, preset, chip, withdrawBalanceBlocked: blocked, withdrawPresetMaxWei: max, tokenMeta: { decimals: 18 },
       presetExceedsWithdrawMax, amountField: { presetExceedsMax: (text: string) => rate
         ? shareAmountFromUnderlying({ text, rate, maxSharesExact: '0.014', displayedMax: '0.028', preview: true }).exceedsMax
         : null } };
@@ -106,4 +107,8 @@ test('the hub evaluates share presets against the pre-clamp verdict and leaves o
   expect(evaluate('withdraw', '0.1', RATE, true)).toBe(false);
   expect(evaluate('withdraw', '0.1', RATE, false, null)).toBe(false);
   for (const a of ['shield', 'send', 'swap', 'request']) expect(evaluate(a, '0.1')).toBe(false);
+  // A share chip is a share count: 0.014 shares fit a 0.014 ceiling, 0.02 do not
+  // (as an underlying literal 0.02 would have fit at the non-par rate).
+  expect(evaluate('withdraw', '0.014', RATE, false, ETH_MAX, {})).toBe(false);
+  expect(evaluate('withdraw', '0.02', RATE, false, ETH_MAX, {})).toBe(true);
 });
