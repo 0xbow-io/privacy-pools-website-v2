@@ -78,7 +78,7 @@ export function TvlHistoryChart({ history, pending, symbol = '', supported = tru
   const loadingPlot = plotState === 'loading';
   const drawValues = plotState === 'ready';
   const selectedIndex = inspection?.points === points ? inspection.index : null;
-  const inspectingEnd = pool && selectedIndex === points.length - 1;
+  const inspectingEnd = selectedIndex === points.length - 1;
   const selected = selectedIndex === null ? last : points[Math.min(selectedIndex, points.length - 1)];
   const clearInspection = () => { if (frame.current !== null) cancelAnimationFrame(frame.current); frame.current = null; setInspection(null); };
   useEffect(() => { return () => { if (frame.current !== null) cancelAnimationFrame(frame.current); frame.current = null; }; }, [points]);
@@ -152,7 +152,7 @@ export function TvlHistoryChart({ history, pending, symbol = '', supported = tru
         // nw-keep(measured-or-inset): labels align to chart scale coordinates.
         style={{ top: y(value) - 8 }}>{axisFormat.format(value).replace('K', 'k')}</Text>)}
       {drawValues && first && last && <View className="relative h-[18px]">
-        <View style={/* nw-keep(measured-or-inset): date labels follow the measured plot width. */ pool ? { width: plotWidth } : undefined} className="flex-row justify-between">
+        <View style={/* nw-keep(measured-or-inset): date labels follow the measured plot width. */ { width: plotWidth }} className="flex-row justify-between">
           <SupportingText size="small" muted className={selectedIndex === null ? '' : 'opacity-0'}>{axisDateFormat.format(start ?? first.time)}</SupportingText>
           <SupportingText size="small" muted className={selectedIndex === null || inspectingEnd ? '' : 'opacity-0'}>{axisDateFormat.format(last.time)}</SupportingText>
         </View>
