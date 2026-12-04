@@ -1,17 +1,14 @@
 import { useRef, useState } from 'react';
 import { Pressable, ScrollView, Text, View, useWindowDimensions } from 'react-native';
 import { MenuOption, MenuSurface, optionLabelColor } from '@/components/ui/menu-controls';
-import { AppIcon } from '@/components/ui/app-icon';
+import { RowMenuIcon, rowMenuTriggerClass } from '@/components/ui/row-menu-icon';
 import { controlAriaState } from '@/components/ui/control-accessibility';
-import { useTheme } from '@/components/theme-provider';
-import { Colors } from '@/constants/theme';
 import { Modal } from '@/components/ui/modal';
 
 type PositionAction = { label: string; disabled: boolean; onPress: () => void };
 
 export function PositionActions({ asset, chain, getActions }: { asset: string; chain: string; getActions: () => PositionAction[] }) {
   const { width, height } = useWindowDimensions();
-  const { colorScheme } = useTheme();
   const trigger = useRef<View>(null);
   const [open, setOpen] = useState(false);
   const [anchor, setAnchor] = useState({ right: 0, top: 0, bottom: 0 });
@@ -31,8 +28,8 @@ export function PositionActions({ asset, chain, getActions }: { asset: string; c
     {/* One icon per row: a labelled button on every row crowded the ledger once several networks hold funds. */}
     <Pressable ref={trigger} hitSlop={6} accessibilityRole="button" accessibilityLabel={title} accessibilityState={{ expanded: open }}
       {...controlAriaState({ expanded: open })} testID="position-actions-trigger" onPress={() => measure(true)}
-      className={`interaction-control h-[32px] w-[32px] items-center justify-center rounded-control active:bg-control-pressed ${open ? 'bg-surface-raised' : ''}`}>
-      <AppIcon name="dots" size={20} strokeWidth={2} color={Colors[colorScheme].textSecondary} />
+      className={rowMenuTriggerClass(open)}>
+      <RowMenuIcon />
     </Pressable>
     <Modal visible={open} transparent animationType="none" onRequestClose={close}>
       <View className="flex-1" onLayout={() => measure()}>

@@ -161,7 +161,7 @@ export function MyPoolsTransactionRow({ width, date, time, title, route, status,
       <View pointerEvents="box-none" className={`min-h-[44px] flex-row items-center ${summaryTracks}`}>
         <View pointerEvents="box-none" className="flex-1 min-w-0">{type}</View>
         {!separateAmount && <View pointerEvents="none" style={/* nw-keep(measured-or-inset): Size the amount track from the available ledger width. */ amountTrack} className={phone && pair ? 'min-w-0 shrink self-start flex-row' : 'min-w-0 shrink flex-row items-center'}>{amount}</View>}
-        <View className={`w-[28px] items-center max-[540px]:ml-0 ${width < 320 ? 'ml-[8px]' : 'ml-[12px]'}`}>{menu}</View>
+        <View className={`w-[32px] items-center max-[540px]:ml-0 ${width < 320 ? 'ml-[8px]' : 'ml-[12px]'}`}>{menu}</View>
       </View>
       {separateAmount && <View pointerEvents="none" className="min-w-0 max-[540px]:pl-[30px]">{amount}</View>}
     </> : <DesktopContent accessible={false} onPress={Platform.OS === 'web' ? undefined : onOpen} className="flex-row items-center" style={/* nw-keep(measured-or-inset): Shared card grid or measured available space determines this layout. */ { gap: columns.gap }}>

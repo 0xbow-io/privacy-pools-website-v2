@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { View, Pressable, Text } from 'react-native';
 
 import { Modal } from '@/components/ui/modal';
-import Svg, { Circle } from 'react-native-svg';
+import { RowMenuIcon, rowMenuTriggerClass } from '@/components/ui/row-menu-icon';
 import { Colors } from '@/constants/theme';
 import { useTheme } from '@/components/theme-provider';
 import { WarningTriangleHint } from '@/components/ui/explorer-privacy-hint';
@@ -22,17 +22,6 @@ export type TransactionRowMenuProps = {
   getItems: () => TransactionRowMenuItem[];
 };
 
-function MenuDotsIcon({ color }: { color: string }) {
-  return (
-    // nw-keep(svg-or-canvas): dot glyph fills fed the caller's color into the SVG circles (no className path)
-    <Svg width={16} height={16} viewBox="0 0 16 16" fill="none">
-      <Circle cx={8} cy={3} r={1.5} fill={color} />
-      <Circle cx={8} cy={8} r={1.5} fill={color} />
-      <Circle cx={8} cy={13} r={1.5} fill={color} />
-    </Svg>
-  );
-}
-
 // Native uses a full-screen Modal so the menu renders above anything else
 // without worrying about parent stacking contexts.
 export function TransactionRowMenu({ getItems }: TransactionRowMenuProps) {
@@ -43,9 +32,8 @@ export function TransactionRowMenu({ getItems }: TransactionRowMenuProps) {
   return (
     <>
       <Pressable accessibilityRole="button" accessibilityLabel="Transaction actions"
-        className="interaction-feedback rounded-card bg-transparent p-[4px] active:bg-control-pressed" onPress={() => setOpen(true)}>
-        {/* nw-keep(data-color): muted glyph color (theme token) into the icon color prop (non-class sink) */}
-        <MenuDotsIcon color={colors.textSecondary} />
+        accessibilityState={{ expanded: open }} hitSlop={6} className={rowMenuTriggerClass(open)} onPress={() => setOpen(true)}>
+        <RowMenuIcon />
       </Pressable>
       <Modal visible={open} transparent animationType="fade" onRequestClose={() => setOpen(false)}>
         <Pressable className="absolute inset-0 bg-overlay" onPress={() => setOpen(false)} />
