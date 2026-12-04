@@ -953,7 +953,10 @@ export function Transactions({
   // to the window width outside a panel shell (Classic pools page).
   const availableWidth = useLayoutWidth();
   const { width: measuredCardWidth, ref: cardRef, onLayout: measureCard } = useMeasuredWidth(availableWidth);
-  const cardPadding = measuredCardWidth < MY_POOLS_SUMMARY_WIDTH
+  const { width: windowWidth } = useWindowDimensions();
+  const cardPadding = activityCard && fixedScope === 'all' && compactPhoneLayout(windowWidth)
+    ? { pixels: 16, className: 'px-[16px]' }
+    : measuredCardWidth < MY_POOLS_SUMMARY_WIDTH
     ? myPoolsCardPadding(measuredCardWidth)
     : { pixels: 24, className: 'px-[24px]' };
   const width = ledgerCard ? measuredCardWidth - 2 * cardPadding.pixels
@@ -1110,7 +1113,6 @@ export function Transactions({
   // first paint is already right.
   const personalHeader = useRef<View>(null);
   const [rowWidth, setRowWidth] = useState(0);
-  const { width: windowWidth } = useWindowDimensions();
   const compactRows = rowWidth > 0 ? rowWidth < 360 : windowWidth < 480;
   // DEV-553: phone web rows are one line, no menu; a tap opens the details,
   // which list every action the menu had. Desktop and native are unchanged.
