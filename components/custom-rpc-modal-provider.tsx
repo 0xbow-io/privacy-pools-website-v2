@@ -171,7 +171,7 @@ function TorSection({
             {torEnabled && (
               <View className="gap-[6px]">
                 {/* The anon-rpc network the client runs on (config/tor.ts
-                    TOR_PROVIDERS). Nothing is picked for the user: tor-js is
+                    TOR_PROVIDERS). Nothing is picked for the user: TOR_OFF sets
                     only the starting chip, and nothing runs until Test or Save. On a
                     device only Tor (Arti) is listed. */}
                 <View className="flex-row flex-wrap items-center gap-[6px]" testID="custom-rpc-tor-provider">
@@ -245,7 +245,7 @@ function TorSection({
                     {TOR_ON_DEVICE
                       ? 'Tor runs on this device. No gateway needed.'
                       : needsGateway
-                        ? 'tor-js needs a gateway to connect from your browser. Enter its ip:port:certhash address or accept the suggested gateway. The gateway sees your connection, not your requests. Our RPC endpoints work with either choice.'
+                        ? `tor-js needs a gateway to connect from your browser. Enter its ip:port:certhash address${SUGGESTED_TOR_GATEWAY ? ' or accept the suggested gateway' : ''}. The gateway sees your connection, not your requests. Our RPC endpoints work with ${SUGGESTED_TOR_GATEWAY ? 'either choice' : 'any gateway'}.`
                         : 'Works with our endpoints. No gateway needed.'}
                   </DialogText>
                   <Pressable

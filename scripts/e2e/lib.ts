@@ -8,7 +8,7 @@
 // auto-connects it, and every signature and broadcast happens node-side with
 // viem. That makes a run frictionless: no wallet popups to drive, nothing to
 // click except the app's own UI.
-import { type Browser, type Page } from 'playwright';
+import { type Browser, type Page, type Request as PageRequest } from 'playwright';
 import { relayerRateLimitedMessage } from '../../services/transfer-outcome';
 import { launchChrome } from '../lib/chrome.mjs';
 import type { CapturedRequest } from './network-privacy';
@@ -34,6 +34,8 @@ const shareGuards = new WeakMap<Page, ShareNameGuard>();
 export async function shareNameStep(page: Page, step: string): Promise<void> {
   await shareGuards.get(page)?.checkpoint(step);
 }
+
+const pageRequests = new WeakMap<Page, Set<PageRequest>>();
 
 export const ROOT = new URL('../..', import.meta.url).pathname.replace(/\/$/, '');
 // The relayer's CORS allowlist contains http://localhost:8081 and no other local
@@ -140,6 +142,13 @@ export async function openApp(
     }, hex);
   }
   const page = await context.newPage();
+  // Tracked from creation, because a listener added later can't see a request already on the wire.
+  const inFlight = new Set<PageRequest>();
+  page.on('request', (request) => inFlight.add(request));
+  page.on('requestfinished', (request) => inFlight.delete(request));
+  page.on('requestfailed', (request) => inFlight.delete(request));
+  page.on('framenavigated', (frame) => { if (frame === page.mainFrame()) inFlight.clear(); });
+  pageRequests.set(page, inFlight);
   const debugClose = page.getByRole('button', { name: 'Close debug logs', exact: true });
   // Instrumentation can sit behind the unlock modal; a forced pointer click
   // would hit that modal instead. Dismiss only the debug control directly.
@@ -788,9 +797,21 @@ async function waitForAspTransaction(hash: string, timeoutMs = 90_000): Promise<
   console.log(`  the ASP did not list ${hash.slice(0, 10)}… within ${timeoutMs / 1000}s; opening the detail anyway`);
 }
 
+/**
+ * A navigation cancels the requests still in flight. Playwright reports no end
+ * for those, so an open network capture waits on them until its flush times out.
+ */
+async function waitForIdleRequests(page: Page, timeoutMs = 10_000): Promise<void> {
+  const inFlight = pageRequests.get(page);
+  const deadline = Date.now() + timeoutMs;
+  while (inFlight?.size && Date.now() < deadline) await sleep(100);
+  if (inFlight?.size) console.log(`  ${inFlight.size} request(s) still in flight after ${timeoutMs / 1000}s; navigating anyway`);
+}
+
 /** Reloaded activity needs an explicit signing session before reconstruction. */
 export async function openTransactionDetail(page: Page, hash: string) {
   await waitForAspTransaction(hash);
+  await waitForIdleRequests(page);
   await page.goto(`${BASE}/chains/sepolia/eth`, { waitUntil: 'domcontentloaded' });
   await sleep(9000);
   await unlockIfPrompted(page);

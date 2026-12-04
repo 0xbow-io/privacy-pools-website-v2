@@ -31,6 +31,9 @@ function accountingPriority(path: string) {
   if (pathname.endsWith('/public/event-snapshot/payload') && params.get('include') === 'deposits,transacts,ragequits,notes') return 'basis';
   if (pathname.endsWith('/public/ppusdc-rate-history') && params.has('asset')) return 'history';
   if (pathname === '/global/public/events' && params.get('page') !== '1') return 'basis';
+  // The association set's leaves decide which notes can be withdrawn. They are asked for only after
+  // the root answers, so as ordinary traffic they wait behind everything queued at page load.
+  if (pathname === '/association-set/leaves') return 'basis';
   return 'ordinary';
 }
 

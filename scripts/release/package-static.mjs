@@ -12,7 +12,7 @@ const toolchain = {
   kubo: execFileSync('ipfs', ['version', '--number'], { encoding: 'utf8' }).trim(),
   builderDockerfileSha256: input.builderDockerfileSha256,
 };
-if (toolchain.node !== 'v22.23.4' || toolchain.bun !== '1.4.4' || toolchain.kubo !== '0.43.1') throw new Error('Unexpected release toolchain');
+if (toolchain.node !== 'v22.23.5' || toolchain.bun !== '1.4.5' || toolchain.kubo !== '0.43.1') throw new Error('Unexpected release toolchain');
 await verifyCircuits('/src/dist/artifacts', input.circuits);
 mkdirSync('/output', { recursive: true });
 mkdirSync('/src/.static-package', { recursive: true });
