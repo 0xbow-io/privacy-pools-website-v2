@@ -125,3 +125,19 @@ describe('cubic review on #295 (picker)', () => {
     expect(isWalletTileDisabled({ pendingId: 'x', prepareUid: '__prepare__', isLink: false, needsUri: true })).toBe(true);
   });
 });
+
+describe('Telegram in-app browser (DEV-414)', () => {
+  test('detected by the iOS webview proxy or the Android UA', async () => {
+    const { isTelegramInAppBrowser } = await import('../wc-mobile-links');
+    expect(isTelegramInAppBrowser(IOS_UA, true)).toBe(true);
+    expect(isTelegramInAppBrowser(`${ANDROID_UA} Telegram-Android/11.2.0`, false)).toBe(true);
+    expect(isTelegramInAppBrowser(IOS_UA, false)).toBe(false);
+    expect(isTelegramInAppBrowser(undefined, false)).toBe(false);
+  });
+  test('hint names Safari on iOS and the browser elsewhere, no em dashes', async () => {
+    const { telegramOpenHint } = await import('../wc-mobile-links');
+    expect(telegramOpenHint('ios')).toContain('Open in Safari');
+    expect(telegramOpenHint('android')).toContain('Open in browser');
+    for (const os of ['ios', 'android', 'other'] as const) expect(telegramOpenHint(os)).not.toContain('—');
+  });
+});
