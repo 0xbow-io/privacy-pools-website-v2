@@ -1964,6 +1964,7 @@ export function ActionHub({
         .map((id) => ({ id, name: getChainConfig(id)?.displayName ?? `Chain ${id}` })),
       selectedAddress: isStellar ? stellarPools[0]?.address ?? '' : extPayToken?.address ?? getTokenMetadataBySymbol(tokenMeta.symbol, chainId)?.address ?? '',
       selectedChainId: chainId,
+      multiNetworkFilter: true,
       activeNetworkId: payNetwork,
       chainId,
       isSui,
@@ -2176,6 +2177,7 @@ export function ActionHub({
       // The selection's own chain: an address alone is ambiguous across chains
       // (shared native sentinel), so the sheet needs this to tick the right row.
       selectedChainId: requestToken.chainId,
+      multiNetworkFilter: true,
       activeNetworkId: requestSheetNetwork,
       chainId: requestSheetNetwork ?? chainId,
       isSui,
@@ -2292,6 +2294,7 @@ export function ActionHub({
       // The selection's own chain: an address alone is ambiguous across chains
       // (shared native sentinel), so the sheet needs this to check the right row.
       selectedChainId: spendMode ? chainId : shieldPool?.chainId ?? chainId,
+      multiNetworkFilter: true,
       activeNetworkId: sheetNetwork,
       // On-chain reads + the swap gate still need a concrete chain; with the
       // filter cleared that is the chain the app is acting on.
