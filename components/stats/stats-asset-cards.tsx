@@ -13,7 +13,7 @@ import { SupportingText } from '@/components/ui/typography';
 import { memo, useMemo, useState } from 'react';
 import { useWindowDimensions, Pressable, View } from 'react-native';
 import { useRouter } from 'expo-router';
-import { CARD_CONTENT_INSET, Card, CardTitle, CardCount, CARD_TOOLBAR_ROW } from '@/components/ui/card';
+import { CARD_CONTENT_INSET, Card, CardTitle, CardCount } from '@/components/ui/card';
 import { NetworkFilter } from '@/components/ui/network-filter';
 import { getChainConfig } from '@/config/chains';
 import { getPoolPath, isSupersededLegacyPool } from '@/config/pool-paths';
@@ -207,13 +207,13 @@ export function StatsAssetCards({ stats, clipOffscreen }: { stats: GlobalStatist
   // Keep dropdowns free to extend past their rows while open.
   const clipRows = clipOffscreen && openColumn === null;
   const header = (
-    <View className={`z-[99999] ${CARD_TOOLBAR_ROW} min-[541px]:min-h-[62px] justify-between gap-[10px] overflow-visible ${CARD_CONTENT_INSET} pt-[14px] pb-0 min-[541px]:pb-[10px]`}>
+    <View className={`z-[99999] min-h-[32px] flex-row items-center max-[440px]:flex-col max-[440px]:items-stretch min-[541px]:min-h-[62px] justify-between gap-[10px] overflow-visible ${CARD_CONTENT_INSET} pt-[14px] pb-0 min-[541px]:pb-[10px]`}>
       <View className="flex-row items-baseline gap-[6px]">
         <CardTitle>Pools</CardTitle>
         {loadingDirectory ? <View aria-hidden accessibilityElementsHidden importantForAccessibility="no-hide-descendants"><Skeleton width={20} height={20} /></View> : !(error && assets.length === 0) && <CardCount>{rows.length}</CardCount>}
       </View>
-      <View className="flex-row flex-wrap items-center gap-[14px] overflow-visible">
-        {(hasColumnFilters || chainFilter.size > 0) && <ClearFiltersButton testID="pools-clear-filters" onPress={() => { setColumnValues({}); setChainFilter(new Set()); setOpenColumn(null); }} />}
+      <View className="ml-auto min-w-0 shrink flex-row items-center gap-[4px] overflow-visible">
+        {(hasColumnFilters || chainFilter.size > 0) && <ClearFiltersButton toolbar testID="pools-clear-filters" onPress={() => { setColumnValues({}); setChainFilter(new Set()); setOpenColumn(null); }} />}
         {/* Only worth a control when there is something to choose between. */}
         {chainOptions.length >= 2 ? (
           <NetworkFilter networks={new Map(chainOptions.map(chain => [chain.id, chain.label]))}

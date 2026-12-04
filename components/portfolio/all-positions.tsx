@@ -254,12 +254,12 @@ export function AllPositions({
     <Card noPadding testID="portfolio-positions" ref={ref} onLayout={onLayout}
       className="z-[1]"
       overflowVisible>
-      <View className={`${CARD_CONTENT_INSET} ${filterOpen ? 'z-[99999]' : ''}`}><LedgerHeadingRow><View className="flex-row items-center gap-[10px]">
+      <View className={`${CARD_CONTENT_INSET} ${filterOpen ? 'z-[99999]' : ''}`}><LedgerHeadingRow keepActionsInline><View className="flex-row items-center gap-[10px]">
         <CardHeading title="All positions" />
         {loading && !hasPositions ? <Skeleton testID="positions-loading" width={20} height={20} accessibilityLabel="Loading position count" /> : (locked || firstDeposit) && !hasPositions ? null
           : <CardCount>{selected.length === 0 ? positionsCount : filtered.length}</CardCount>}
       </View>
-      {showFilter && <View testID="positions-network-filter" className={`ml-auto ${filterOpen ? 'z-[99999]' : 'z-[1]'}`}>
+      {showFilter && <View testID="positions-network-filter" className={`ml-auto min-w-0 shrink ${filterOpen ? 'z-[99999]' : 'z-[1]'}`}>
         <NetworkFilter networks={chains} selected={selected} onChange={setPicked} open={filterOpen === 'Networks'} onOpen={setFilterOpen} width={width} />
       </View>}
       </LedgerHeadingRow></View>

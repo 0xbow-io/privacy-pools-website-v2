@@ -1,4 +1,5 @@
-import { useId, useLayoutEffect, useRef, useState } from 'react';
+import { ACTION_CARD_LABEL_TYPE, BUTTON_HEIGHT } from './action-card-styles';
+import { useCallback, useId, useLayoutEffect, useRef, useState } from 'react';
 import { Platform, Pressable, ScrollView, Text, View, useWindowDimensions } from 'react-native';
 import { useTheme } from '@/components/theme-provider';
 import { Colors } from '@/constants/theme';
@@ -37,15 +38,16 @@ function MarkStack<Key extends string | number>({ networks }: { networks: readon
 
 /**
  * Network selector shared by the ledgers. Empty selection means every network.
- * Rows toggle; "Only" (on hover, always on touch) keeps one network and drops the rest.
+ * The first selection narrows to one network. Further selections toggle membership.
  */
-export function NetworkFilter<Key extends string | number>({ networks, selected, onChange, open, onOpen, width }: {
+export function NetworkFilter<Key extends string | number>({ networks, selected, onChange, open, onOpen, width, picker = false }: {
   networks: ReadonlyMap<Key, string>;
   selected: readonly Key[];
   onChange: (next: Key[]) => void;
   open: boolean;
   onOpen: (label: string | null) => void;
-  width: number;
+  width?: number;
+  picker?: boolean;
 }) {
   const { colorScheme } = useTheme();
   const colors = Colors[colorScheme];
@@ -56,8 +58,7 @@ export function NetworkFilter<Key extends string | number>({ networks, selected,
   const panel = useRef<View>(null);
   const panelId = useId();
   const [query, setQuery] = useState('');
-  const [hovered, setHovered] = useState<Key | null>(null);
-  const close = () => { onOpen(null); setQuery(''); };
+  const close = useCallback(() => { onOpen(null); setQuery(''); }, [onOpen]);
   useFilterPopoverFocus(open, trigger, panel, close);
   const [placement, setPlacement] = useState({ width: MENU_WIDTH, left: 0, upwards: false, maxHeight: 360 });
   useLayoutEffect(() => {
@@ -67,7 +68,7 @@ export function NetworkFilter<Key extends string | number>({ networks, selected,
     const rect = element.getBoundingClientRect();
     const next = myPoolsMenuPlacement({ x: rect.left, y: rect.top, anchorWidth: rect.width, anchorHeight: rect.height,
       viewportWidth: viewport.width, viewportHeight: viewport.height,
-      menuWidth: Math.min(MENU_WIDTH, width - 32), bottomInset: Math.max(16, bottomClearance),
+      menuWidth: Math.min(MENU_WIDTH, (width ?? viewport.width) - 32), bottomInset: Math.max(16, bottomClearance),
     }, true);
     setPlacement(next);
   }, [open, bottomClearance, viewport.width, viewport.height, width]);
@@ -78,14 +79,13 @@ export function NetworkFilter<Key extends string | number>({ networks, selected,
   const needle = query.trim().toLowerCase();
   const matches = all.filter(key => !needle || (networks.get(key) ?? String(key)).toLowerCase().includes(needle));
   const toggle = (key: Key) => {
-    const next = isAll ? all.filter(item => item !== key) : selected.includes(key) ? selected.filter(item => item !== key) : [...selected, key];
+    const next = selected.includes(key) ? selected.filter(item => item !== key) : [...selected, key];
     onChange(next.length === 0 || next.length === all.length ? [] : next);
   };
-  const only = (key: Key) => onChange(all.length === 1 ? [] : [key]);
   const touch = Platform.OS !== 'web';
 
   const body = open && <>
-    <SearchField compact accessibilityLabel="Search networks" placeholder="Search networks" placeholderTextColor={colors.textMuted}
+    <SearchField compact accessibilityLabel="Search networks" placeholder="Search networks"
       value={query} onChangeText={setQuery} />
     <ScrollView style={/* nw-keep(measured-or-inset): measured space below the search field. */ { maxHeight: Math.max(80, placement.maxHeight - 76) }} keyboardShouldPersistTaps="handled">
       <View className="gap-[2px]">
@@ -97,22 +97,12 @@ export function NetworkFilter<Key extends string | number>({ networks, selected,
         </MenuOption>}
         {matches.map(key => {
           const name = networks.get(key) ?? String(key);
-          const checked = isAll || selected.includes(key);
-          const showOnly = touch || hovered === key;
+          const checked = selected.includes(key);
           return <MenuOption key={String(key)} accessibilityRole="checkbox" aria-checked={checked} accessibilityState={{ checked }}
-            accessibilityLabel={name} testID="network-filter-option" onPress={() => toggle(key)} className="min-h-[40px]"
-            onHoverIn={() => setHovered(key)} onHoverOut={() => setHovered(current => current === key ? null : current)}
-            onFocus={() => setHovered(key)}>
+            accessibilityLabel={name} testID="network-filter-option" onPress={() => toggle(key)} className="min-h-[40px]">
             <NetworkMark network={key} />
-            <Text numberOfLines={1} className="min-w-0 shrink font-pp-sans text-[14px] text-text">{name}</Text>
-            <View className="ml-auto flex-row items-center gap-[8px]">
-              {showOnly && <Pressable accessibilityRole="button" accessibilityLabel={`Only ${name}`} testID="network-filter-only" hitSlop={4}
-                onPress={event => { event.stopPropagation?.(); only(key); }}
-                className="interaction-control rounded-control px-[6px] py-[2px] active:bg-control-pressed">
-                <Text className="font-pp-sans-medium text-[12px] leading-[16px] text-text-secondary">Only</Text>
-              </Pressable>}
-              <SelectionMark selected={checked} />
-            </View>
+            <Text numberOfLines={1} className="min-w-0 flex-1 font-pp-sans text-[14px] text-text">{name}</Text>
+            <SelectionMark selected={checked} />
           </MenuOption>;
         })}
         {matches.length === 0 && <Text className="px-[10px] py-[8px] font-pp-sans text-[13px] text-text-secondary">No network matches</Text>}
@@ -120,14 +110,14 @@ export function NetworkFilter<Key extends string | number>({ networks, selected,
     </ScrollView>
   </>;
 
-  return <View ref={anchor} collapsable={false} className="relative self-end">
+  return <View ref={anchor} collapsable={false} className={`relative min-w-0 shrink self-end ${picker ? "max-w-[52%]" : "-mr-[13px]"}`}>
     <Pressable ref={trigger} accessibilityRole="button" accessibilityLabel={`Filter networks, ${label}`} accessibilityState={{ expanded: open }}
       aria-expanded={open} aria-controls={open ? panelId : undefined} testID="network-filter-trigger"
       onPress={() => open ? close() : onOpen('Networks')}
-      className={`interaction-control interaction-focus-border h-[34px] flex-row items-center gap-[8px] rounded-control border border-control-border px-[10px] active:bg-control-pressed ${isAll ? 'bg-transparent' : 'bg-surface-raised'} ${open ? 'z-[99999]' : ''}`}>
+      className={`${BUTTON_HEIGHT} menu-option-focus interaction-control flex-row items-center gap-[6px] rounded-control border border-control-border px-[12px] active:bg-control-pressed ${isAll ? 'bg-transparent' : 'bg-surface-raised'} ${open ? 'z-[99999]' : ''}`}>
       {!isAll && <MarkStack networks={selected} />}
-      <Text numberOfLines={1} className="max-w-[160px] font-pp-sans-medium text-[14px] leading-[20px] text-text">{label}</Text>
-      <FilterIndicator expanded={open} />
+      <Text numberOfLines={1} className={`min-w-0 shrink max-w-[160px] ${ACTION_CARD_LABEL_TYPE} text-text`}>{label}</Text>
+      <FilterIndicator expanded={open} color={colors.text} />
     </Pressable>
     {open && touch && <UtilityDialog visible onClose={close} title="Networks" size="compact" dismissOnBackdrop bodyTestID="network-filter-menu">
       {body}

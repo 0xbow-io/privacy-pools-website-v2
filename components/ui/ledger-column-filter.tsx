@@ -1,4 +1,3 @@
-import { DisclosureButton } from './disclosure-button';
 import { FilterIndicator } from './selector-trigger';
 import { useCallback, useLayoutEffect, useId, useRef, useState } from 'react';
 import { View, Text, Pressable, ScrollView, Platform, useWindowDimensions } from 'react-native';
@@ -24,12 +23,10 @@ export function LedgerColumnLabel({ label, iconOnly = false }: { label: string; 
   return <Text className="font-pp-sans text-[14px] leading-[20px] text-text-secondary">{label}</Text>;
 }
 
-export function LedgerColumnFilter({ column, open, onOpen, alignEnd, width, search = '', onSearch = () => {}, alignLabelEnd = false, iconOnly = false, toolbar = false }: {
+export function LedgerColumnFilter({ column, open, onOpen, alignEnd, width, search = '', onSearch = () => {}, alignLabelEnd = false, iconOnly = false }: {
   column: FilterColumn; open: boolean; onOpen: (value: string | null) => void;
-  alignEnd: boolean; width: number; search?: string; onSearch?: (value: string) => void; alignLabelEnd?: boolean; iconOnly?: boolean; toolbar?: boolean;
+  alignEnd: boolean; width: number; search?: string; onSearch?: (value: string) => void; alignLabelEnd?: boolean; iconOnly?: boolean;
 }) {
-  const { colorScheme } = useTheme();
-  const colors = Colors[colorScheme];
   const viewport = useWindowDimensions();
   const bottomClearance = useTabBarClearance();
   const anchor = useRef<View>(null);
@@ -55,7 +52,7 @@ export function LedgerColumnFilter({ column, open, onOpen, alignEnd, width, sear
   const hasSearch = column.label === 'Details';
   const inputs = open && <>
     {column.hint && <View className="flex-row items-center justify-between px-[10px]"><Text className="font-pp-sans-medium text-[13px] text-text-secondary">{column.label}</Text><InfoHint hint={column.hint} accessibilityLabel={`${column.label} explained`} /></View>}
-    {hasSearch && <SearchField compact accessibilityLabel="Search address" placeholder="Search address" placeholderTextColor={colors.textMuted} value={search} onChangeText={onSearch} />}
+    {hasSearch && <SearchField compact accessibilityLabel="Search address" placeholder="Search address" value={search} onChangeText={onSearch} />}
   </>;
   const options = open && column.groups.map((group, index) => <View key={group.label} accessibilityRole={group.selected ? undefined : "radiogroup"} accessibilityLabel={group.label} className={`gap-[3px] ${index > 0 ? 'my-pools-filter-divider mt-[8px] border-t border-control-border pt-[12px]' : ''}`}>
     {(column.groups.length > 1 || group.label !== column.label) && <Text accessibilityRole="header" className="font-pp-sans-medium text-[13px] leading-[18px] text-text-secondary px-[10px] pt-[2px] pb-[6px]">{group.label}</Text>}
@@ -70,17 +67,13 @@ export function LedgerColumnFilter({ column, open, onOpen, alignEnd, width, sear
     })}
   </View>);
   // Keep the ink aligned to the data while leaving a gap between adjacent hover surfaces.
-  return <View ref={anchor} collapsable={false} className={`relative ${toolbar ? '' : '-mx-[4px]'} ${alignLabelEnd ? 'self-end' : 'self-start'}`}>
-    {toolbar ? <DisclosureButton ref={trigger} label={column.label} expanded={open} active={column.active} alignEnd
-      className={open ? 'z-[99999]' : ''}
-      accessibilityLabel={`Filter ${column.label.toLowerCase()}`} accessibilityState={{ expanded: open }}
-      aria-expanded={open} aria-controls={open ? panelId : undefined} onPress={toggle} /> :
+  return <View ref={anchor} collapsable={false} className={`relative -mx-[4px] ${alignLabelEnd ? 'self-end' : 'self-start'}`}>
     <Pressable ref={trigger} aria-expanded={open} aria-controls={open ? panelId : undefined} accessibilityRole="button" accessibilityLabel={`Filter ${column.label.toLowerCase()}`} accessibilityState={{ expanded: open }}
       onPress={toggle}
       className={`my-pools-filter-control interaction-control active:bg-control-pressed relative z-[99999] min-h-[28px] flex-row items-center rounded-control py-[3px] gap-[5px] px-[4px] ${column.active ? 'bg-surface-raised ' : 'bg-transparent'}`}>
       <LedgerColumnLabel label={column.label} iconOnly={iconOnly} />
       <FilterIndicator expanded={open} />
-    </Pressable>}
+    </Pressable>
     {open && Platform.OS !== 'web' && (
       <UtilityDialog visible onClose={close} title={`Filter ${column.label.toLowerCase()}`} size="compact"
         dismissOnBackdrop bodyTestID="my-pools-filter-menu">
