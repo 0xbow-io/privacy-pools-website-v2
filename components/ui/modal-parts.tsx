@@ -27,7 +27,7 @@ export function ModalCloseButton({ floating = false, disabled, accessibilityStat
   const floatingPosition = width <= SHEET_MAX_WIDTH ? 'top-[18px]' : 'top-[26px]';
   return <Pressable accessibilityRole="button" accessibilityLabel="Close" {...props} disabled={disabled}
     accessibilityState={{ ...accessibilityState, disabled: !!disabled }}
-    className={`dismiss-icon h-[44px] w-[44px] shrink-0 items-center justify-center rounded-control bg-transparent ${floating ? `absolute right-[8px] z-[10] ${floatingPosition}` : '-mr-[14px]'}`}>
+    className={`dismiss-icon modal-close-feedback h-[44px] w-[44px] shrink-0 items-center justify-center rounded-control bg-transparent ${floating ? `absolute right-[8px] z-[10] ${floatingPosition}` : '-mr-[14px]'}`}>
     <AppIcon name="x" size={16} strokeWidth={3} color={Colors[colorScheme].text} />
   </Pressable>;
 }

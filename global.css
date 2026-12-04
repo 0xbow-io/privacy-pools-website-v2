@@ -294,14 +294,20 @@ html .interaction-focus-border:focus-visible { border-color: var(--pp-text-secon
   background-color: var(--pp-control-pressed);
 }
 
-/* Dismiss and clear controls keep their full hit target. Only the glyph
-   responds to the pointer. Keyboard focus draws a ring around the glyph. */
-@media (hover: hover) and (pointer: fine) {
-  .dismiss-icon:not(:disabled):not([aria-disabled="true"]):hover svg { opacity: .78; }
+/* Modal close buttons paint the inset face only while hovered or pressed. */
+.modal-close-feedback::before {
+  content: ''; position: absolute; inset: 6px; pointer-events: none;
+  border-radius: inherit; background: var(--pp-interaction-control-hover); opacity: 0;
 }
-.dismiss-icon:not(:disabled):not([aria-disabled="true"]):active svg { opacity: .6; }
+@media (hover: hover) and (pointer: fine) {
+  .modal-close-feedback:not(:disabled):not([aria-disabled="true"]):hover::before { opacity: 1; }
+  .dismiss-icon:not(.modal-close-feedback):not(:disabled):not([aria-disabled="true"]):hover svg { opacity: .78; }
+}
+.modal-close-feedback:not(:disabled):not([aria-disabled="true"]):active::before { opacity: 1; }
+.modal-close-feedback > svg { position: relative; }
+.dismiss-icon:not(.modal-close-feedback):not(:disabled):not([aria-disabled="true"]):active svg { opacity: .6; }
 button.dismiss-icon:focus-visible { outline: none !important; }
-.dismiss-icon:focus-visible::before {
+.dismiss-icon:focus-visible::after {
   content: ''; position: absolute; width: 24px; height: 24px; top: 50%; left: 50%;
   transform: translate(-50%, -50%); border-radius: 50%; pointer-events: none;
   outline: 2px solid var(--pp-focus-ring);
