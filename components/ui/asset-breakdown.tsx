@@ -54,7 +54,7 @@ export function AllocationBar({ assets, position = false }: { assets: Allocation
   return <AllocationHint asset={asset} highlightTrigger={false}>
     <View className="flex-row items-center gap-[10px] py-[3px]">
       <View className="min-w-0 flex-1">{track}</View>
-      <Text className="font-pp-sans text-[13px] leading-[19px] text-text-secondary">{percentageLabel(asset.percentage)}</Text>
+      <Text className="min-w-[44px] shrink-0 text-right font-pp-sans text-[13px] leading-[19px] text-text-secondary">{percentageLabel(asset.percentage)}</Text>
     </View>
   </AllocationHint>;
 }
