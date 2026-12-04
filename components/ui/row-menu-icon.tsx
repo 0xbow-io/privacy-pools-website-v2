@@ -8,5 +8,6 @@ export function rowMenuTriggerClass(open: boolean) {
 
 export function RowMenuIcon() {
   const { colorScheme } = useTheme();
+  // nw-keep(data-color): the SVG dots take the current theme foreground.
   return <AppIcon name="dots" size={20} strokeWidth={2} color={Colors[colorScheme].textSecondary} />;
 }

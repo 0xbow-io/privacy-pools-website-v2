@@ -72,7 +72,7 @@ export function LedgerColumnFilter({ column, open, onOpen, alignEnd, width, sear
   // Keep the ink aligned to the data while leaving a gap between adjacent hover surfaces.
   return <View ref={anchor} collapsable={false} className={`relative ${toolbar ? '' : '-mx-[4px]'} ${alignLabelEnd ? 'self-end' : 'self-start'}`}>
     {toolbar ? <DisclosureButton ref={trigger} label={column.label} expanded={open} active={column.active} alignEnd
-      style={open ? { zIndex: 99999 } : undefined}
+      className={open ? 'z-[99999]' : ''}
       accessibilityLabel={`Filter ${column.label.toLowerCase()}`} accessibilityState={{ expanded: open }}
       aria-expanded={open} aria-controls={open ? panelId : undefined} onPress={toggle} /> :
     <Pressable ref={trigger} aria-expanded={open} aria-controls={open ? panelId : undefined} accessibilityRole="button" accessibilityLabel={`Filter ${column.label.toLowerCase()}`} accessibilityState={{ expanded: open }}
