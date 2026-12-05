@@ -27,7 +27,8 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAccount, useBalance, useReadContracts } from 'wagmi';
 import { erc20Abi, formatUnits } from 'viem';
 import type { Address } from 'viem';
-import { getPinnedYieldDeployments } from '@/config/yield';
+import { getConfiguredDepositRouteForPayToken, getPinnedYieldDeployments } from '@/config/yield';
+import { isSupersededLegacyPool } from '@/config/pool-paths';
 import apiClient from '@/services/api-client';
 import { buildPaidRequestTxHashSet } from '@/services/paid-requests-store';
 import { buildSentTxHashSet, readAllSentTransfers } from '@/services/sent-transfers-store';
@@ -89,7 +90,7 @@ import { LOADING_FIGURE } from '@/services/token-format';
 import { useTxActivity } from '@/components/tx-activity-provider';
 import { useLatchedWhile } from '@/hooks/use-latched-while';
 import { usePendingOwnRows } from '@/hooks/use-pending-own-rows';
-import { expiredPendingOwnRows, reconcileFeedRows } from '@/services/feed-reconciliation';
+import { expiredPendingOwnRows, pendingRowOnShare, reconcileFeedRows } from '@/services/feed-reconciliation';
 import { mergeChainResults, ownTransfersPendingChainIds, pendingHistoryChainIds } from '@/services/per-chain-history';
 import { readAllGlobalEventPages, type ChainEventsRead } from '@/services/global-events-pages';
 import { prunePendingOwnRows } from '@/services/pending-own-rows-store';
@@ -1519,7 +1520,30 @@ export function PoolsProvider({ children }: { children: ReactNode }) {
     // flow injected its optimistic row there. Pool/balance derivations keep
     // reading this; the own-history supplement joins the LIST only, below.
     const publicRows = reconciled.publicRows;
-    const feedEvents = [...reconciled.pendingRows, ...publicRows];
+    // DEV-416: our own pending row on a plain pool a share replaced is a
+    // deposit into that share (the legacy pool takes none), so it is shown on
+    // the share's row and never as "(legacy)". Feed rows are left alone: an old
+    // deposit really is in the legacy pool.
+    const ownPendingRows = reconciled.pendingRows.map((row) => {
+      const cid = Number(row.asset?.chainId);
+      const token = String(row.asset?.tokenAddress ?? '');
+      if (!Number.isFinite(cid) || !token || getChainConfig(cid)?.chainType !== 'evm') return row;
+      // Only a plain pool a share REPLACED: an open plain pool keeps its rows.
+      if (!isSupersededLegacyPool(resolveTokenSymbol(token, cid), cid)) return row;
+      const route = getConfiguredDepositRouteForPayToken(cid, {
+        address: token,
+        isNative: token.toLowerCase() === NATIVE_ASSET_ADDRESS.toLowerCase(),
+      });
+      const shareSymbol = route ? getKnownTokenMetadata(route.ppUSDC, cid)?.symbol : undefined;
+      if (!route || !shareSymbol) return row;
+      return pendingRowOnShare(row, {
+        address: route.ppUSDC,
+        symbol: shareSymbol,
+        decimals: route.ppUSDCDecimals,
+        assetsPerShare: rateFor(cid, route.ppUSDC)?.assetsPerShare,
+      });
+    });
+    const feedEvents = [...ownPendingRows, ...publicRows];
     // The transactions LIST stays a multi-chain aggregate (feedEvents, by
     // product direction), but every POOL/BALANCE derivation below keys its
     // maps by bare token address — and multiple EVM chains share the native
@@ -1850,7 +1874,7 @@ export function PoolsProvider({ children }: { children: ReactNode }) {
     // window. Our pending rows are flagged so a consumer can tell a row the
     // ASP has not confirmed from one it has.
     const feedRows: Transaction[] = [
-      ...reconciled.pendingRows.map((e) => ({ ...mapEventToTransaction(e, priceMap, transferTxHashes, withdrawalRouteTxHashes), isOptimistic: true })),
+      ...ownPendingRows.map((e) => ({ ...mapEventToTransaction(e, priceMap, transferTxHashes, withdrawalRouteTxHashes), isOptimistic: true })),
       ...publicRows.map((e) => mapEventToTransaction(e, priceMap, transferTxHashes, withdrawalRouteTxHashes)),
       ...reconciled.ownRows.map((e) => mapEventToTransaction(e, priceMap, transferTxHashes, withdrawalRouteTxHashes)),
     ];
@@ -2051,16 +2075,24 @@ export function PoolsProvider({ children }: { children: ReactNode }) {
       return storedExportByChain.get(cid) ?? null;
     };
     const storedNotesForChain = (cid: number) => storedExportForChain(cid)?.notes ?? [];
-    const sessionChainId = nonEvmAsset ? nonEvmAsset.chainId : defaultChain.id;
+    // The chain the live `notes` were loaded for (useNotes reads the SESSION
+    // chain), not the route chain: when the two disagreed, live notes got the
+    // route chain's badge, the session chain's stored export was counted again
+    // below, and the leaf gate could read ACTIVE notes as pending (DEV-416).
+    // null = the session is still switching: its live notes belong to no known
+    // chain yet, so the stored exports (every chain) stand in for them, the
+    // same rule as freshSpendNotes above.
+    const liveNotesChainId = nonEvmAsset ? nonEvmAsset.chainId : liveChainId;
+    const sessionChainId = liveNotesChainId ?? defaultChain.id;
     // Keyed by CHAIN + token: the native sentinel 0xeee… is shared by every EVM
     // chain, so a chain-blind key merged ETH and cBTC into one corrupted row.
     // otherLive: a live note that is neither balance nor pending (REJECTED,
     // INACTIVE). Its value is still the user's, so it keeps the row listed.
     const notesByToken = new Map<string, { balance: bigint; pending: bigint; otherLive?: boolean; count: number; symbol: string; tokenAddress: string; chainId: number }>();
-    for (const note of notes) {
+    for (const note of liveNotesChainId === null ? [] : notes) {
       const tokenAddr = String(note.tokenId || '');
       const key = nonEvmAsset ? `${nonEvmAsset.chainId}:${nonEvmAsset.ticker}` : `${sessionChainId}:${tokenAddr.toLowerCase()}`;
-      const symbol = nonEvmAsset ? nonEvmAsset.ticker : resolveTokenSymbol(tokenAddr, defaultChain.id);
+      const symbol = nonEvmAsset ? nonEvmAsset.ticker : resolveTokenSymbol(tokenAddr, sessionChainId);
       const entry = notesByToken.get(key) || { balance: 0n, pending: 0n, count: 0, symbol, tokenAddress: tokenAddr, chainId: sessionChainId };
       const val = BigInt(note.value);
       const status = String(note.status);
@@ -2206,7 +2238,7 @@ export function PoolsProvider({ children }: { children: ReactNode }) {
     // active chain does before leafState is ready.
     if (!nonEvmAsset && exportIdentity) {
       for (const cid of supportedChainIds) {
-        if (cid === sessionChainId) continue;
+        if (cid === liveNotesChainId) continue;
         if (getChainConfig(cid)?.chainType !== 'evm') continue;
         const stored = { notes: storedNotesForChain(cid) };
         for (const note of stored?.notes ?? []) {
@@ -2356,7 +2388,9 @@ export function PoolsProvider({ children }: { children: ReactNode }) {
       });
       depositCandidatesByChain.set(cid, pool);
     };
-    for (const note of notes) addDepositCandidate(sessionChainId, note);
+    // Same rule as the balance loop: while the session switches, its live
+    // notes belong to no known chain, so they are not filed under the route's.
+    for (const note of liveNotesChainId === null ? [] : notes) addDepositCandidate(sessionChainId, note);
     if (!nonEvmAsset && exportIdentity) {
       for (const cid of supportedChainIds) {
         // Session chain NOT skipped, for the same reason as the identity
@@ -2961,6 +2995,7 @@ export function PoolsProvider({ children }: { children: ReactNode }) {
     shareRatesLoading, pendingPriceChains,
     eventSnapshot,
     activeChainId,
+    liveChainId,
     isEvmActive,
     evmIdentity,
     address,
