@@ -481,11 +481,11 @@ export function useNoteImport() {
 
   // Device-only: merge the note into this browser's NoteManager. Fast,
   // no fees — but it lives only here until the user anchors or backs up.
-  const importToDevice = useCallback(async (input: Note | Note[], opts?: { expectedChainId?: number }) => {
+  const importToDevice = useCallback(async (input: Note | Note[], opts?: { expectedChainId?: number }): Promise<boolean> => {
     // Share the anchor path's synchronous lock (codex round 1, P0): a same-
     // tick double press used to run two concurrent merges of the same
     // export blob — last write wins, potentially dropping the other's notes.
-    if (runningRef.current) return;
+    if (runningRef.current) return false;
     runningRef.current = true;
     // A two-lineage transfer emits one note per lineage; the receipt packs
     // them all, and dropping any loses the recipient's funds. Merge every note.
@@ -527,10 +527,12 @@ export function useNoteImport() {
         count: healedNotes.length,
         commitments: healedNotes.map((n) => n.commitment),
       });
+      return true;
     } catch (e) {
       setStatus('error');
       setErrMessage(describeError(e));
       log('error', 'ImportNote', `Device import failed: ${describeError(e)}`, e);
+      return false;
     } finally {
       runningRef.current = false;
     }
