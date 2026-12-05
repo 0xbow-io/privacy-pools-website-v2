@@ -22,8 +22,8 @@ import { useSessionChainId } from '@/hooks/use-session-chain-id';
 import { useReceiptChainSwitch } from '@/hooks/use-receipt-chain-switch';
 import { useShareLinkPayload } from '@/hooks/use-share-link-payload';
 import { useNoteImport } from '@/hooks/use-note-import';
-import { useLinkApproval } from '@/hooks/use-link-approval';
-import { canExitDeclinedLink, DECLINED_LINK_EXIT_COPY, isBlockedApproval, LINK_APPROVAL_COPY } from '@/services/link-approval-rules';
+import { useLinkApprovalDetail } from '@/hooks/use-link-approval';
+import { canExitDeclinedLink, declinedExitLabel, DECLINED_LINK_EXIT_COPY, isBlockedApproval, LINK_APPROVAL_COPY } from '@/services/link-approval-rules';
 import { useRagequitModal } from '@/components/ragequit-modal-provider';
 import { useNotes } from '@/hooks/use-notes';
 import { NoteStatus } from '@/services/sdk-types';
@@ -275,7 +275,7 @@ function EvmImportNoteScreen({ encoded }: { encoded?: string }) {
   // A legacy receipt is read on the default chain but claimed on the session's,
   // whose leaves never answer for it, so there the claim's own check decides.
   const legacyChainScopeMismatch = !!receipt && receipt.chainId === undefined && receiptChainId !== sessionChainId;
-  const linkApproval = useLinkApproval(notes, receiptChainId, !!receipt && !chainMismatch && !legacyChainScopeMismatch);
+  const { approval: linkApproval, rejectedIndexes } = useLinkApprovalDetail(notes, receiptChainId, !!receipt && !chainMismatch && !legacyChainScopeMismatch);
   const liveApproval = legacyChainScopeMismatch ? 'unknown' : linkApproval;
   const approval = done ? null
     : liveApproval !== null && liveApproval !== 'unknown' ? liveApproval
@@ -299,12 +299,19 @@ function EvmImportNoteScreen({ encoded }: { encoded?: string }) {
   const exitVerdict = status === 'anchored' ? null
     : liveApproval !== null && liveApproval !== 'unknown' ? liveApproval
     : (approvalBlock ?? liveApproval);
-  // Gone once this device holds every link note as exited or spent.
-  const linkLabels = notes.map((n) => String(n.label).toLowerCase());
-  const alreadyExited = linkLabels.length > 0 && linkLabels.every((label) => deviceNotes.some((d) =>
-    String(d.label).toLowerCase() === label
-    && (d.status === NoteStatus.EXIT_PENDING || d.status === NoteStatus.EXITED || d.status === NoteStatus.SPENT)));
-  const exitOffered = !alreadyExited && canExitDeclinedLink({
+  // The exit acts on a link note that is declined on its own and not yet
+  // exited or spent on this device. A declined link can also hold approved
+  // notes, which stay claimable and are never exited here. No such note, no
+  // offer (also once every declined note is exited).
+  const finishedLabels = new Set(deviceNotes
+    .filter((d) => d.status === NoteStatus.EXIT_PENDING || d.status === NoteStatus.EXITED || d.status === NoteStatus.SPENT)
+    .map((d) => String(d.label).toLowerCase()));
+  const exitLabel = declinedExitLabel({
+    labels: notes.map((n) => String(n.label)),
+    rejectedIndexes,
+    finishedLabels,
+  });
+  const exitOffered = exitLabel !== null && canExitDeclinedLink({
     approval: exitVerdict,
     ownerMatches: recipientMatches,
     keysReady,
@@ -316,11 +323,11 @@ function EvmImportNoteScreen({ encoded }: { encoded?: string }) {
   // recovered claim gets its commitment checked). Then the exit modal opens on
   // the note by label, and handles registration, proof and the wallet tx.
   const startExit = useCallback(async () => {
-    if (!receipt || !note) return;
+    if (!receipt || !exitLabel) return;
     const onDevice = status === 'imported' || await importToDevice(notes, { expectedChainId: receipt.chainId });
     if (!onDevice) return;
-    openRagequitModal({ label: note.label });
-  }, [receipt, note, notes, status, importToDevice, openRagequitModal]);
+    openRagequitModal({ label: exitLabel });
+  }, [receipt, exitLabel, notes, status, importToDevice, openRagequitModal]);
 
   let action;
   if (receipt && note && amountLabel) {
