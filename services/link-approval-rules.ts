@@ -108,6 +108,40 @@ export function canExitDeclinedLink(input: {
     && !input.chainMismatch;
 }
 
+/**
+ * Indexes of the link notes whose OWN label is declined. A link's verdict is
+ * the worst of its notes, so a declined link can still hold approved notes:
+ * those stay claimable and must never be the one an exit acts on.
+ */
+export function rejectedNoteIndexes(input: {
+  labelHashes: readonly string[];
+  decisions: LabelDecisionSets | null;
+}): number[] {
+  if (!input.decisions) return [];
+  const out: number[] = [];
+  input.labelHashes.forEach((raw, index) => {
+    if (input.decisions!.rejected.has(raw.toLowerCase())) out.push(index);
+  });
+  return out;
+}
+
+/**
+ * The label the exit should act on: the first declined link note this device
+ * does not already hold as exited or spent. `null` when there is none, and then
+ * no exit is offered.
+ */
+export function declinedExitLabel(input: {
+  labels: readonly string[];
+  rejectedIndexes: readonly number[];
+  finishedLabels: ReadonlySet<string>;
+}): string | null {
+  for (const index of input.rejectedIndexes) {
+    const label = input.labels[index];
+    if (label !== undefined && !input.finishedLabels.has(label.toLowerCase())) return label;
+  }
+  return null;
+}
+
 export const DECLINED_LINK_EXIT_COPY = {
   body: 'You can exit it back to your own address. Exits are public.',
   button: 'Exit',
