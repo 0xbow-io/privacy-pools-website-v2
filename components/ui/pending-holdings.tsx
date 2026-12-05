@@ -31,7 +31,7 @@ export function PendingHoldings({ rows, registrationRows = [], headerAction, tes
     </View>}
     {registrationRows.map(row => <HoldingRow key={row.id} row={row} dense={dense} />)}
     {children}
-    {!!rows.length && <MetricLabel sectionHeading={phone} dense={dense} hint={PENDING_BALANCE_HINT}>{phone ? 'Pending' : 'Awaiting approval'}</MetricLabel>}
+    {!!rows.length && <MetricLabel sectionHeading={phone} dense={dense} hint={PENDING_BALANCE_HINT}>{phone ? 'Pending' : 'Pending approval'}</MetricLabel>}
     {rows.map(row => <HoldingRow key={row.id} row={row} dense={dense} />)}
   </View>;
 }

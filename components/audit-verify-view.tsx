@@ -1,3 +1,4 @@
+import { useCompactPhoneLayout } from '@/hooks/use-window-layout';
 import { ShareLinkDialog } from '@/components/ui/share-link-dialog';
 import { useRouter } from 'expo-router';
 import { TextField } from '@/components/ui/form-controls';
@@ -41,6 +42,7 @@ function amountText(
 }
 
 export function AuditVerifyView({ initialEncoded }: { initialEncoded?: string }) {
+  const phone = useCompactPhoneLayout();
   const router = useRouter();
   const { colorScheme } = useTheme();
   const colors = Colors[colorScheme];
@@ -133,7 +135,7 @@ export function AuditVerifyView({ initialEncoded }: { initialEncoded?: string })
 
   return (
     <ShareLinkDialog title="Verify a payment"
-      description={<>Confirm the amount, token and recipient of a transaction.{"\n"}No wallet needed.</>}
+      description={<>Confirm the amount, token and recipient of a transaction.{phone ? ' ' : '\n'}No wallet needed.</>}
       footer={<>
         <DialogButton onPress={() => router.replace('/')}>Back to Privacy Pools</DialogButton>
         <DialogButton variant="primary" onPress={() => void run(input)} disabled={phase === 'verifying' || !input.trim()}>

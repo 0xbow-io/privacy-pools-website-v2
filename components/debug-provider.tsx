@@ -1,4 +1,6 @@
+import { FilterIndicator } from '@/components/ui/selector-trigger';
 import { MenuOption, optionLabelColor } from '@/components/ui/menu-controls';
+import { NEUTRAL_CONTROL_SURFACE } from '@/components/ui/action-card-styles';
 import { DialogTitle } from '@/components/ui/dialog-typography';
 import { DIALOG_HEADER_TOP, ModalCloseButton } from '@/components/ui/modal-parts';
 import { BaseTextInput } from '@/components/ui/form-controls';
@@ -459,11 +461,11 @@ export function DebugRecordButton() {
       testID="debug-record-button"
       accessibilityRole="button"
       accessibilityLabel={isRecording ? 'Stop recording' : 'Start recording'}
-      className={`interaction-feedback h-[32px] flex-row items-center gap-[6px] rounded-control border px-[10px] ${isRecording ? 'border-[#EF4444] bg-[rgba(239,68,68,0.12)]' : 'border-border bg-[#FFFFFF]'}`}
+      aria-pressed={isRecording}
+      className={`h-[32px] gap-[6px] px-[10px] ${NEUTRAL_CONTROL_SURFACE}`}
     >
-      {/* nw-keep(data-color): fixed record-dot colors, readable on both themes (white chip when idle) */}
-      <View className="h-[12px] w-[12px] rounded-full" style={{ backgroundColor: isRecording ? '#EF4444' : '#111111' }} />
-      <Text className={`font-pp-sans-medium text-[12px] ${isRecording ? 'text-[#EF4444]' : 'text-[#111111]'}`}>
+      <View aria-hidden className={`h-[8px] w-[8px] ${isRecording ? 'rounded-[2px] bg-danger' : 'rounded-full bg-text-secondary'}`} />
+      <Text className="font-pp-sans-medium text-[13px] leading-[18px] text-text">
         {isRecording ? `REC ${mm}:${ss}` : 'REC'}
       </Text>
     </Pressable>
@@ -863,7 +865,7 @@ function DebugOverlay({ collapsed, onToggleCollapsed }: { collapsed: boolean; on
             className="interaction-feedback rounded-control p-[4px]"
             testID="debug-collapse-toggle"
           >
-            <AppIcon name={collapsed ? 'chevron-up' : 'chevron-down'} size={16} color={colors.textSecondary} />
+            <FilterIndicator expanded={collapsed} size={16} color={colors.textSecondary} />
           </Pressable>
           <ModalCloseButton onPress={toggleOverlay} accessibilityLabel="Close debug logs" />
         </View>
@@ -894,7 +896,7 @@ function DebugOverlay({ collapsed, onToggleCollapsed }: { collapsed: boolean; on
                 accessibilityRole="button"
                 accessibilityLabel="Clear search"
                 hitSlop={8}
-                className="interaction-feedback rounded-control p-[4px]"
+                className="dismiss-icon rounded-control p-[4px]"
               >
                 <AppIcon name="x" size={14} color={colors.textSecondary} />
               </Pressable>

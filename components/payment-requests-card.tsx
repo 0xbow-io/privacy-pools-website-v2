@@ -367,7 +367,7 @@ export function PaymentRequestsCard({
           <View className="w-full gap-[12px]" onLayout={event => event.nativeEvent.layout.width > 0 && setContentWidth(Math.round(event.nativeEvent.layout.width))}>
             <View className="flex-row flex-wrap items-center justify-between gap-[4px]">
               <SegmentedTabGroup accessibilityLabel="Payment request status">
-                {(['all', 'open', 'fulfilled'] as Filter[]).map((f) => {
+                {(['open', 'fulfilled', 'all'] as Filter[]).map((f) => {
                   const active = f === filter;
                   return (
                     <ActionTabButton key={f} onPress={() => setFilter(f)} selected={active} compact={false} narrow={false} dense staticThumb>

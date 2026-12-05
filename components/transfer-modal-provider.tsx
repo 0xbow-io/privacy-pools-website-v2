@@ -1,4 +1,4 @@
-import { NoticeSurface } from '@/components/ui/notice-surface';
+import { ActionNotice, ActionNoticeText } from '@/components/ui/dialog-notice';
 import { cardAmount } from '@/services/my-pools-display';
 import { useCompactPhoneLayout } from '@/hooks/use-window-layout';
 import { OperationActions } from '@/components/ui/dialog-actions';
@@ -4312,19 +4312,46 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
             )}
 
 
+            {(step === 'unregistered-confirm' || step === 'review') && !isConsolidating && (
+              <>
+                {!inlineHubActive && <ModalTitle>Review Transfer</ModalTitle>}
+                {step === 'review' && !isSui && <PendingRelayNotice chainId={chainId} owner={connectedAddress} />}
+                <OperationSummary label="Recipient gets" amount={transferAmountFormatted} />
+                <SummaryDetails>
+                  <SummaryRow label="To">
+                      <View className="flex-row items-center gap-[6px]">
+                        <Text className="font-pp-sans-medium text-[14px] leading-[20px] text-text">{truncateAddress(recipientAddress)}</Text>
+                        <CopyIconButton value={recipientAddress} />
+                      </View>
+                    </SummaryRow>
+                  <SummaryRow label="Chain">
+                      <Text className="font-pp-sans-medium text-[14px] leading-[20px] text-text">{chainDisplayName}</Text>
+                    </SummaryRow>
+                  {shownFeeWei != null && (
+                    <SummaryRow label="Relayer fee">
+                      <Text className="font-pp-sans-medium text-[14px] leading-[20px] text-text" testID="transfer-review-fee">{feeFigure(shownFeeWei)}</Text>
+                    </SummaryRow>
+                  )}
+                  {relayFeeCeiled != null && (
+                    <FeeWarning breakdown={relayedFeeBreakdown(enteredAmountWei, relayFeeEstimate)} testID="transfer-fee-warning" />
+                  )}
+                  {/* Stellar: the relayer's fee comes on top of the amount. */}
+                  {isStellar && (
+                    <SummaryRow label="Relayer fee">
+                      <Text className="font-pp-sans-medium text-[14px] leading-[20px] text-text" testID="stellar-transfer-fee">{stellarFeeEstimate === null ? 'Estimate unavailable' : `${formatUnits(stellarFeeEstimate, altDecimals)} ${altSymbol}`}</Text>
+                    </SummaryRow>
+                  )}
+                </SummaryDetails>
+              </>
+            )}
+
             {/* Step: Unregistered recipient confirmation */}
             {step === 'unregistered-confirm' && (
               <>
-                <ModalTitle>
-                  Recipient needs a claim receipt
-                </ModalTitle>
-
-                <NoticeSurface tone="warning" className="w-full p-[12px]">
-                  <FieldFeedback tone="warning">
-                    {truncateAddress(recipientAddress)}
-                    <CopyIconButton value={recipientAddress} />
-                    {' '}needs a one-time receipt to claim this transfer. Send it to them after you confirm.
-                  </FieldFeedback>
+                <ActionNotice tone="warning" title="Recipient needs a claim receipt">
+                  <ActionNoticeText>
+                    Send the one-time receipt to this recipient after you confirm so they can claim the transfer.
+                  </ActionNoticeText>
                   {/* The same explainer the Shield card's hint opens: what the
                       link is, what the recipient does with it, and the fee. */}
                   <Pressable
@@ -4334,9 +4361,9 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
                     className="mt-[8px]"
                     testID="transfer-unregistered-learn-more"
                   >
-                    <FieldFeedback tone="warning" className="underline">{LEARN_MORE_UNREGISTERED_LABEL}</FieldFeedback>
+                    <ActionNoticeText className="underline">{LEARN_MORE_UNREGISTERED_LABEL}</ActionNoticeText>
                   </Pressable>
-                </NoticeSurface>
+                </ActionNotice>
 
                 <OperationActions inline={inlineHubActive} className="flex-row gap-[12px] w-full">
                   <SecondaryButton
@@ -4383,38 +4410,6 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
             )}
             {step === 'review' && !isConsolidating && (
               <>
-                {!inlineHubActive && <ModalTitle>Review Transfer</ModalTitle>}
-
-                {!isSui && <PendingRelayNotice chainId={chainId} owner={connectedAddress} />}
-
-                <OperationSummary label="Recipient gets" amount={transferAmountFormatted} />
-                <SummaryDetails>
-                  <SummaryRow label="To">
-                      <View className="flex-row items-center gap-[6px]">
-                        <Text className="font-pp-sans-medium text-[14px] leading-[20px] text-text">{truncateAddress(recipientAddress)}</Text>
-                        <CopyIconButton value={recipientAddress} />
-                      </View>
-                    </SummaryRow>
-                  <SummaryRow label="Chain">
-                      <Text className="font-pp-sans-medium text-[14px] leading-[20px] text-text">{chainDisplayName}</Text>
-                    </SummaryRow>
-                  {shownFeeWei != null && (
-                    <SummaryRow label="Relayer fee">
-                      <Text className="font-pp-sans-medium text-[14px] leading-[20px] text-text" testID="transfer-review-fee">{feeFigure(shownFeeWei)}</Text>
-                    </SummaryRow>
-                  )}
-                  {relayFeeCeiled != null && (
-                    <FeeWarning breakdown={relayedFeeBreakdown(enteredAmountWei, relayFeeEstimate)} testID="transfer-fee-warning" />
-                  )}
-                  {/* Stellar: the relayer's fee comes on top of the amount. */}
-                  {isStellar && (
-                    <SummaryRow label="Relayer fee">
-                      <Text className="font-pp-sans-medium text-[14px] leading-[20px] text-text" testID="stellar-transfer-fee">{stellarFeeEstimate === null ? 'Estimate unavailable' : `${formatUnits(stellarFeeEstimate, altDecimals)} ${altSymbol}`}</Text>
-                    </SummaryRow>
-                  )}
-                </SummaryDetails>
-
-                {/* Buttons */}
                 <OperationActions inline={inlineHubActive} className="flex-row gap-[12px] w-full">
                   <SecondaryButton
                     onPress={() => {
@@ -4488,33 +4483,33 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
                     <ModalTitle>
                       {isConsolidating ? 'Consolidation outcome unknown' : 'Transfer outcome unknown'}
                     </ModalTitle>
-                    <NoticeSurface tone="warning" className="w-full p-[12px]">
-                      <FieldFeedback tone="warning">
-                        {isConsolidating ? 'This consolidation may still complete. Check your balance and history before trying again.' : 'The transfer may or may not have gone through. Keep the receipt below until you have verified it. If it did not land, your balance is unchanged after a sync and you can send again.'}
-                      </FieldFeedback>
-                    </NoticeSurface>
+                    <ActionNotice tone="warning">
+                      <ActionNoticeText>
+                        {isConsolidating ? 'This consolidation may still complete. Check your balance and history before trying again.' : 'Keep the receipt and verify the transfer before retrying. If it didn’t land, sync your balance before sending again.'}
+                      </ActionNoticeText>
+                    </ActionNotice>
                   </>
                 ) : relayPending === 'pending' ? (
                   <>
                     <ModalTitle>
                       {isConsolidating ? 'Consolidation pending' : 'Transfer pending'}
                     </ModalTitle>
-                    <NoticeSurface tone="warning" className="w-full p-[12px]">
-                      <FieldFeedback tone="warning">
-                        {isConsolidating ? 'Your consolidation is waiting to be included in a block. Your balance and history update automatically when it completes. Do not consolidate these notes again while it is pending.' : 'The relayer accepted the transfer. Your balance and history update when it confirms. The funds are reserved. Avoid sending again.'}
-                      </FieldFeedback>
-                    </NoticeSurface>
+                    <ActionNotice tone="warning">
+                      <ActionNoticeText>
+                        {isConsolidating ? 'Your consolidation is awaiting confirmation. Do not consolidate these notes again while it’s pending. Your balance and history will update automatically.' : 'The relayer accepted the transfer. These funds are reserved until it confirms. Avoid sending again.'}
+                      </ActionNoticeText>
+                    </ActionNotice>
                   </>
                 ) : relayPending === 'other-spend' ? (
                   <>
                     <ModalTitle>
                       Funds already spent
                     </ModalTitle>
-                    <NoticeSurface tone="warning" className="w-full p-[12px]">
-                      <FieldFeedback tone="warning">
-                        {isConsolidating ? 'These notes were already spent by an earlier operation. Nothing was spent twice. Press Back to choose from the updated notes.' : 'An earlier attempt spent the funds this transfer used, so this attempt cannot land. Nothing was spent twice. Check your history for the result of the earlier transfer.'}
-                      </FieldFeedback>
-                    </NoticeSurface>
+                    <ActionNotice tone="warning">
+                      <ActionNoticeText>
+                        {isConsolidating ? 'These notes were already spent by an earlier operation. Nothing was spent twice. Press Back to choose from the updated notes.' : 'An earlier transfer spent these funds. Nothing was spent twice. Check your history for the earlier transfer.'}
+                      </ActionNoticeText>
+                    </ActionNotice>
                   </>
                 ) : (
                   <>
