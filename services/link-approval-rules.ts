@@ -86,6 +86,34 @@ export const LINK_APPROVAL_COPY: Record<BlockedLinkApproval, {
   },
 };
 
+/**
+ * A declined link can't be claimed, but its owner can still exit it. The exit
+ * is the pool's own escape hatch: the chain only accepts it from the note's
+ * owner address and pays that address (PoolVault.ragequit checks
+ * msg.sender == ownerAddress), so it is offered only to the owner's wallet.
+ * An account-key session has no wallet to send it, and the receipt's chain
+ * must be the session's, because the exit acts on the session's notes.
+ */
+export function canExitDeclinedLink(input: {
+  approval: LinkApprovalCheck | null | undefined;
+  ownerMatches: boolean;
+  keysReady: boolean;
+  identityMode: string | null | undefined;
+  chainMismatch: boolean;
+}): boolean {
+  return input.approval === 'rejected'
+    && input.ownerMatches
+    && input.keysReady
+    && input.identityMode === 'wallet'
+    && !input.chainMismatch;
+}
+
+export const DECLINED_LINK_EXIT_COPY = {
+  body: 'You can exit it back to your own address. Exits are public.',
+  button: 'Exit',
+  preparing: 'Preparing exit…',
+} as const;
+
 /** Thrown by the claim before anything is signed, quoted or proved. */
 export class LinkNotApprovedError extends Error {
   readonly approval: BlockedLinkApproval;

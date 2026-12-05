@@ -1,7 +1,9 @@
 import { describe, expect, test } from 'bun:test';
 
 import {
+  canExitDeclinedLink,
   classifyLinkApproval,
+  DECLINED_LINK_EXIT_COPY,
   isBlockedApproval,
   LINK_APPROVAL_COPY,
   LinkNotApprovedError,
@@ -62,5 +64,37 @@ describe('claim refusal copy', () => {
       expect(err.message).toBe(LINK_APPROVAL_COPY[approval].refusal);
       expect(err.message).not.toMatch(/0x[0-9a-f]/i);
     }
+  });
+});
+
+describe('canExitDeclinedLink', () => {
+  const owner = { approval: 'rejected', ownerMatches: true, keysReady: true, identityMode: 'wallet', chainMismatch: false } as const;
+
+  test("the owner's signed-in wallet can exit a declined link", () => {
+    expect(canExitDeclinedLink(owner)).toBe(true);
+  });
+
+  test('only a declined link offers exit', () => {
+    for (const approval of ['approved', 'pending', 'poi_required', 'unknown', null, undefined] as const) {
+      expect(canExitDeclinedLink({ ...owner, approval })).toBe(false);
+    }
+  });
+
+  test('a wallet that is not the owner gets no exit, the chain would refuse it', () => {
+    expect(canExitDeclinedLink({ ...owner, ownerMatches: false })).toBe(false);
+  });
+
+  test('needs keys, a wallet session and the receipt chain', () => {
+    expect(canExitDeclinedLink({ ...owner, keysReady: false })).toBe(false);
+    expect(canExitDeclinedLink({ ...owner, identityMode: 'key' })).toBe(false);
+    expect(canExitDeclinedLink({ ...owner, identityMode: null })).toBe(false);
+    expect(canExitDeclinedLink({ ...owner, chainMismatch: true })).toBe(false);
+  });
+
+  test('copy says Exit, never ragequit, and has no em dash', () => {
+    const all = [...Object.values(DECLINED_LINK_EXIT_COPY), ...Object.values(LINK_APPROVAL_COPY.rejected)].join(' ');
+    expect(DECLINED_LINK_EXIT_COPY.button).toBe('Exit');
+    expect(all).not.toMatch(/ragequit|rage quit/i);
+    expect(all).not.toContain('—');
   });
 });
