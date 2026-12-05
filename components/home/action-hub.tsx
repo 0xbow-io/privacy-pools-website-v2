@@ -89,6 +89,7 @@ import { getUiParam, pushUiParamEntry, retireUiParamEntry, rebaseUiParamEntry, s
 import { useShareYield } from '@/hooks/use-share-yield';
 import { useYieldVaultProbeVersion } from '@/hooks/use-yield-vault-probe';
 import { displayTokenSymbol, isShareSymbol, presetChipLabel } from '@/services/share-display';
+import { activeChipTarget, SHARE_CHIP_HINT, shareChip, shareChips, withdrawChipShares, type ShareChip, type ShareChipTarget } from '@/services/share-chips';
 import { sameSymbol } from '@/services/symbol-match';
 import { amountInputDisplay, compactAmountLabel, formatCopyAmount, formatTokenBalance, groupThousands, isStablecoin, stripAmountSeparators } from '@/services/token-format';
 import { conversionFundingToken, intentTargetRefusal, targetAcceptsConversion } from '@/config/intent-targets';
@@ -464,6 +465,9 @@ export function ActionHub({
   const setAmountFor = useCallback((key: Action, value: string) => {
     setAmounts((m) => ((m[key] ?? '') === value ? m : { ...m, [key]: value }));
   }, []);
+  // The yield-pool Shield chip the shield amount came from (DEV-550). In force
+  // only while the shield amount is still the chip's (activeChipTarget).
+  const [shieldChip, setShieldChip] = useState<ShareChipTarget | null>(null);
 
   /**
    * The last amount the HUB pushed into each provider.
@@ -2469,6 +2473,27 @@ export function ActionHub({
     },
   });
   const vettingFeeBps = hubAssetConfig?.vettingFeeBps;
+  // DEV-550: on a yield pool the Shield chips are ROUND SHARE COUNTS, read as
+  // their current cost in the pay coin ("≈ 1.0009 ETH"), and the deposit is
+  // handed the exact share count. Only for the plain wrap: a converting pay
+  // token keeps the plain chips (its swap is sized from the typed amount). The
+  // rate is the feed grid's (shareRateFor), so the chips cause no request.
+  const shieldChipShare = shieldHasYield && shieldPool && !crossPayShield && !isSui ? shieldPool.address : undefined;
+  const shieldChipRate = shieldChipShare && shieldPool ? shareRateFor(shieldPool.chainId, shieldChipShare) : undefined;
+  const shieldChipCoin = displayTokenSymbol(payMeta.symbol);
+  const shieldYieldChips = useMemo(
+    () => (shieldChipShare && shieldChipRate
+      ? shareChips(shieldPresets, { ...shieldChipRate, underlyingSymbol: shieldChipCoin },
+        { stable: isStablecoin(shieldChipCoin), vettingFeeBps: BigInt(vettingFeeBps ?? 0) })
+      : null),
+    [shieldChipShare, shieldChipRate, shieldChipCoin, shieldPresets, vettingFeeBps],
+  );
+  const shieldExactShares = activeChipTarget(shieldChip, amounts.shield ?? '', shieldChipShare) ?? undefined;
+  // Withdraw on a yield pool: a chip spends exactly its share count (DEV-550),
+  // read as that count's current value in the coin.
+  const withdrawChipRate = isShareSymbol(tokenMeta.symbol)
+    ? shareRateFor(chainId, getTokenMetadataBySymbol(tokenMeta.symbol, chainId)?.address)
+    : undefined;
   // For a wrapped deposit (pay USDT, pool ppUSDT) the Entrypoint minimum is in
   // SHARES. Convert it to the pay asset at the vault's live rate with
   // previewMint (services/deposit-limits.ts). Comparing the pay amount to the
@@ -3025,7 +3050,7 @@ export function ActionHub({
           }
           if (!crossPayShield) {
             // 1:1 — the typed amount IS the deposit amount.
-            startInlineDeposit({ tokenSymbol: pool.symbol, initialAmount: amount, recipientAddress: shieldFor });
+            startInlineDeposit({ tokenSymbol: pool.symbol, initialAmount: amount, recipientAddress: shieldFor, exactShares: shieldExactShares });
             return;
           }
           // Converting deposit: the SDK's flow 1 quotes EXACT-OUT, so hand it
@@ -3094,9 +3119,9 @@ export function ActionHub({
             recipientAddress: shieldFor,
           });
         } else if (Platform.OS === 'web') {
-          startInlineDeposit({ tokenSymbol: tokenMeta.symbol, initialAmount: amount, recipientAddress: shieldFor });
+          startInlineDeposit({ tokenSymbol: tokenMeta.symbol, initialAmount: amount, recipientAddress: shieldFor, exactShares: shieldExactShares });
         } else {
-          openDepositModal({ tokenSymbol: tokenMeta.symbol, initialAmount: amount || undefined, recipientAddress: shieldFor });
+          openDepositModal({ tokenSymbol: tokenMeta.symbol, initialAmount: amount || undefined, recipientAddress: shieldFor, exactShares: shieldExactShares });
         }
         break;
       }
@@ -3478,14 +3503,31 @@ export function ActionHub({
             </View>
           ) : null}
     </>;
-    const presetChips = presetsShown && (a === 'shield' ? shieldPresets : withdrawPresets).map((preset) => {
+    // DEV-550: on a yield pool each chip is a round share count. Shield fills
+    // the count's cost and hands the deposit the count; Withdraw spends the
+    // count itself. `chip` is null for a plain pool or while the rate loads.
+    const withdrawCoin = withdrawChipRate ? displayTokenSymbol(withdrawChipRate.underlyingSymbol) : '';
+    const chipItems: { preset: string; chip: ShareChip | null }[] = a === 'shield'
+      ? (shieldYieldChips
+        ? shieldYieldChips.map((chip) => ({ preset: chip.shares, chip }))
+        : shieldPresets.map((preset) => ({ preset, chip: null })))
+      : withdrawPresets.map((preset) => ({
+        preset,
+        chip: withdrawChipRate
+          ? shareChip(preset, { ...withdrawChipRate, underlyingSymbol: withdrawCoin }, { stable: isStablecoin(withdrawCoin) })
+          : null,
+      }));
+    const presetChips = presetsShown && chipItems.map(({ preset, chip }) => {
       // Withdraw: a preset above the spendable ceiling is greyed
       // and answers a tap with the ceiling instead of filling an
       // amount the form would only reject (QA 2026-09-18). An
-      // unresolved ceiling leaves the chips as they were.
+      // unresolved ceiling leaves the chips as they were. A share
+      // chip is a share count, compared with the share ceiling as is.
       const outOfReach = a === 'withdraw' && !withdrawBalanceBlocked && withdrawPresetMaxWei !== null
-        && (amountField.presetExceedsMax(preset)
-          ?? presetExceedsWithdrawMax(preset, withdrawPresetMaxWei, tokenMeta.decimals));
+        && (chip
+          ? presetExceedsWithdrawMax(preset, withdrawPresetMaxWei, tokenMeta.decimals)
+          : (amountField.presetExceedsMax(preset)
+            ?? presetExceedsWithdrawMax(preset, withdrawPresetMaxWei, tokenMeta.decimals)));
       return (
         <AmountPreset
           key={preset}
@@ -3495,7 +3537,14 @@ export function ActionHub({
               toast({ title: `You can withdraw up to ${spendableBalanceLabel(formatUnits(withdrawPresetMaxWei, tokenMeta.decimals), tokenMeta.symbol, () => balanceDisplay(formatUnits(withdrawPresetMaxWei, tokenMeta.decimals), tokenMeta.symbol, chainId).text)}.`, variant: 'warning' });
               return;
             }
-            const next = a === 'withdraw' ? amountField.toShares(preset) : preset;
+            if (a === 'shield') {
+              setShieldChip(chip && shieldChipShare ? { shares: chip.shares, amount: chip.amount, share: shieldChipShare } : null);
+            }
+            const next = a === 'shield'
+              ? chip ? chip.amount : preset
+              : chip
+                ? withdrawChipShares(preset, tokenMeta.decimals) ?? amountField.toShares(preset)
+                : amountField.toShares(preset);
             setAmount(next);
             if (withdrawInline) pushWithdrawAmount(next);
             else if (transferInline) pushTransferAmount(next);
@@ -3505,7 +3554,11 @@ export function ActionHub({
           muted={outOfReach}
         >
 
-            {zoneFiatEntry ? usdChipLabel(preset, fiatPrice) : (a === 'withdraw' && isShareSymbol(tokenMeta.symbol) ? presetChipLabel(compactAmountLabel(preset), amountField.unitLabel) : compactAmountLabel(preset))}
+            {zoneFiatEntry
+              ? usdChipLabel(chip ? chip.amount : preset, fiatPrice)
+              : chip
+                ? chip.label
+                : (a === 'withdraw' && isShareSymbol(tokenMeta.symbol) ? presetChipLabel(compactAmountLabel(preset), amountField.unitLabel) : compactAmountLabel(preset))}
 
         </AmountPreset>
       );
@@ -3836,7 +3889,7 @@ export function ActionHub({
                 <View className={`w-full flex-row flex-wrap items-center ${winWidth <= 360 ? 'gap-[3px]' : 'gap-[6px]'}`}>
                   {presetChips}
                   <HoverHint
-                    hint="Common amounts can help you blend in. Timing and activity also matter."
+                    hint={chipItems.some((item) => item.chip) ? SHARE_CHIP_HINT : 'Common amounts can help you blend in. Timing and activity also matter.'}
                     wrap
                     testID="hub-recommended-amounts-hint"
                   >

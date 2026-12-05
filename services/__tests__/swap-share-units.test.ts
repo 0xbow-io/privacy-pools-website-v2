@@ -98,8 +98,9 @@ describe('P2 Swap amount is the coin it names', () => {
     const hub = readFileSync(new URL('../../components/home/action-hub.tsx', import.meta.url), 'utf8');
     expect(hub).toContain("underlyingEntry: action === 'withdraw' || action === 'send' || action === 'swap'");
     expect(hub).toContain("clampToMax: action !== 'swap'");
-    // Recommended deposits are Shield presets: they keep their fixed share targets.
-    expect(hub).toContain("const next = a === 'withdraw' ? amountField.toShares(preset) : preset;");
+    // Recommended deposits are Shield presets: they keep their fixed share
+    // targets (DEV-550: on a yield pool, the chip's cost plus its exact count).
+    expect(hub).toContain("const next = a === 'shield'\n              ? chip ? chip.amount : preset");
   });
   test('a rate that is not there yet is unavailable, not 1:1', () => {
     const hook = readFileSync(new URL('../../hooks/use-share-amount-field.ts', import.meta.url), 'utf8');

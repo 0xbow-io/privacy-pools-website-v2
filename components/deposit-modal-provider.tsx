@@ -88,13 +88,16 @@ import { recordShieldSwap } from '@/services/swap-bookkeeping';
 import { recordSwap } from '@/services/swap-records-store';
 import { pendingDepositRow, swapDepositPendingAsset } from '@/services/feed-reconciliation';
 import { addPendingOwnRow, removePendingOwnRow } from '@/services/pending-own-rows-store';
-import { useShareNameText } from '@/hooks/use-share-rates';
+import { useShareNameText, useShareRates } from '@/hooks/use-share-rates';
+import { activeChipTarget, chipShareCountText, SHARE_CHIP_HINT, shareChips, sizeChipSpendCap, type ShareChipTarget } from '@/services/share-chips';
+import { HoverHint } from '@/components/ui/hover-hint';
+import { AppIcon } from '@/components/ui/app-icon';
 import { useChainRouter } from '@/hooks/use-chain-router';
 import { useActiveEvmChain } from '@/hooks/use-active-evm-chain';
 import { useOpLock } from '@/hooks/use-op-lock';
 import { getDepositableTokens, getDepositComingSoonTokens, getKnownTokenMetadata, getTokenMetadataBySymbol, type TokenMetadata } from '@/config/tokens';
 import { comingSoonDepositMessage, displayTokenSymbol, tokenAmountLabel } from '@/services/share-display';
-import { compactAmountLabel, formatTokenBalanceDown } from '@/services/token-format';
+import { compactAmountLabel, formatTokenBalanceDown, isStablecoin } from '@/services/token-format';
 import { useSuiSession } from '@/hooks/use-sui-session';
 import { SUI_SUPPORTED_TOKENS } from '@/config/sui-tokens';
 import { useSuiClientQuery } from '@mysten/dapp-kit';
@@ -502,7 +505,7 @@ export type DepositFlowView = {
 };
 
 type DepositModalContextType = {
-  openDepositModal: (options?: { tokenSymbol?: string; tokenAddress?: string; initialAmount?: string; recipientAddress?: string }) => void;
+  openDepositModal: (options?: { tokenSymbol?: string; tokenAddress?: string; initialAmount?: string; recipientAddress?: string; exactShares?: ShareChipTarget }) => void;
   closeDepositModal: () => void;
   /** Whether the modal is currently shown — consumed by the URL bridge. */
   isOpen: boolean;
@@ -543,6 +546,11 @@ type DepositModalContextType = {
     /** Shield FOR another, registered EVM address (SDK depositFor, path B).
      *  The note belongs to them; this wallet only pays. Self/empty = ordinary. */
     recipientAddress?: string;
+    /**
+     * A yield-pool chip (DEV-550, services/share-chips.ts): deposit exactly
+     * `shares` while the amount is still the chip's `amount`.
+     */
+    exactShares?: ShareChipTarget;
   }) => void;
   /** Leave inline mode (dismiss the progress/success panel in the host). */
   resetInlineDeposit: () => void;
@@ -768,6 +776,12 @@ export function DepositModalProvider({ children }: { children: React.ReactNode }
   );
 
   const [amount, setAmount] = useState('');
+  // The yield-pool chip the amount came from, if any (DEV-550). In force only
+  // while `amount` is still the chip's amount; a typed edit drops it. Mirrored
+  // in a ref because handleConfirm runs across async state commits.
+  const [chipTarget, setChipTarget] = useState<ShareChipTarget | null>(null);
+  const chipTargetRef = useRef<ShareChipTarget | null>(null);
+  useLayoutEffect(() => { chipTargetRef.current = chipTarget; });
   const [selectedToken, setSelectedToken] = useState<TokenInfo>(SUPPORTED_TOKENS[0]);
   const [dropdownOpen, setDropdownOpen] = useState(false);
   // Swap-into-deposit (guide flow 1): pay with a wallet token that is NOT the
@@ -2651,26 +2665,51 @@ export function DepositModalProvider({ children }: { children: React.ReactNode }
           // in the wallet (Ameen + Pat, mainnet, 2026-09-05). A wrap has no
           // slippage; only accrual and rounding move the price, and that
           // headroom now lives in the spend cap (services/yield-deposit-safety.ts).
-          const previewShares = await yieldNs.token.previewDeposit(amountWei);
-          const sized = sizeWrapDeposit({
-            underlying: amountWei,
-            // On the native route the spend cap IS msg.value, so the gas for
-            // this very transaction has to stay outside it. An ERC-20 deposit
-            // pays gas from a balance the allowance never touches; here the
-            // headroom branch would otherwise size the cap up to the last wei
-            // and the send would fail for gas before the router saw it.
-            walletBalance: liveYieldIsNative
-              ? (walletBalanceWei > gasReserveWei ? walletBalanceWei - gasReserveWei : 0n)
-              : walletBalanceWei,
-            previewShares,
-            vettingFeeBps: depositVettingFeeBps != null ? BigInt(depositVettingFeeBps) : 0n,
-          });
-          const shares = sized.shares;
-          yieldSpendCap = sized.spendCap;
+          // On the native route the spend cap IS msg.value, so the gas for
+          // this very transaction has to stay outside it. An ERC-20 deposit
+          // pays gas from a balance the allowance never touches; here the
+          // headroom branch would otherwise size the cap up to the last wei
+          // and the send would fail for gas before the router saw it.
+          const payableBalance = liveYieldIsNative
+            ? (walletBalanceWei > gasReserveWei ? walletBalanceWei - gasReserveWei : 0n)
+            : walletBalanceWei;
+          // DEV-550: a chip on a yield pool is a ROUND share count. Deposit
+          // exactly that count: quote the router for it now and send the quote
+          // plus headroom (refunded). A rate tick never changes the count; a
+          // move past the headroom asks again (services/share-chips.ts).
+          const chip = activeChipTarget(chipTargetRef.current, amount, liveDeployment!.ppUSDC);
+          let shares: bigint;
+          if (chip) {
+            if (!publicClient) throw new Error('No connection to this network to price the deposit. Nothing was sent. Try again.');
+            shares = parseUnits(chip.shares, liveDeployment!.ppUSDCDecimals);
+            const [chipQuote] = await publicClient.readContract({
+              address: liveDeployment!.ppRouter as ViemAddress,
+              abi: PP_ROUTER_QUOTE_ABI,
+              functionName: 'quote',
+              args: [shares],
+            }) as readonly [bigint, bigint];
+            yieldSpendCap = sizeChipSpendCap({
+              quoteNeeded: chipQuote,
+              reviewedAmount: amountWei,
+              walletBalance: payableBalance,
+              underlyingSymbol: displayTokenSymbol(liveDeployment!.underlyingSymbol),
+            });
+          } else {
+            const previewShares = await yieldNs.token.previewDeposit(amountWei);
+            const sized = sizeWrapDeposit({
+              underlying: amountWei,
+              walletBalance: payableBalance,
+              previewShares,
+              vettingFeeBps: depositVettingFeeBps != null ? BigInt(depositVettingFeeBps) : 0n,
+            });
+            shares = sized.shares;
+            yieldSpendCap = sized.spendCap;
+          }
           yieldPhase = 'prepared';
           log('debug', 'Deposit', 'Calling prepareYieldDeposit', {
             underlyingAmount: amountWei.toString(),
-            spendCap: sized.spendCap.toString(),
+            spendCap: yieldSpendCap.toString(),
+            exactSharesChip: chip !== null,
             shares: shares.toString(),
             ppRouter: liveDeployment!.ppRouter,
           });
@@ -3563,7 +3602,7 @@ export function DepositModalProvider({ children }: { children: React.ReactNode }
 
   // --- Modal open/close ---
 
-  const openDepositModal = useCallback(function openDepositModal(options?: { tokenSymbol?: string; tokenAddress?: string; initialAmount?: string; recipientAddress?: string }) {
+  const openDepositModal = useCallback(function openDepositModal(options?: { tokenSymbol?: string; tokenAddress?: string; initialAmount?: string; recipientAddress?: string; exactShares?: ShareChipTarget }) {
     depositErrorReportRef.current = { phase: 'validate' };
     opEpochRef.current += 1;
     cancelPendingRelaunch();
@@ -3587,6 +3626,10 @@ export function DepositModalProvider({ children }: { children: React.ReactNode }
     }
     setStep('deposit');
     setAmount(options?.initialAmount ? sanitizeAmountInput(options.initialAmount, initialToken.decimals) : '');
+    // A chip's share target rides along only with the amount it priced (DEV-550).
+    setChipTarget(options?.exactShares && options.initialAmount
+      ? { ...options.exactShares, amount: sanitizeAmountInput(options.initialAmount, initialToken.decimals) }
+      : null);
     setSelectedToken(initialToken);
     setDropdownOpen(false);
     // Every MODAL deposit starts as an ordinary same-asset deposit — a
@@ -3667,6 +3710,7 @@ export function DepositModalProvider({ children }: { children: React.ReactNode }
     poolChainId?: number;
     poolVettingFeeBps?: number;
     recipientAddress?: string;
+    exactShares?: ShareChipTarget;
   }) {
     // A new launch supersedes any relaunch still parked from an earlier one.
     depositErrorReportRef.current = { phase: 'validate' };
@@ -3764,6 +3808,10 @@ export function DepositModalProvider({ children }: { children: React.ReactNode }
     }
     setStep('deposit');
     setAmount(primedAmount);
+    // The chip's share target, when the hub priced this amount from one (DEV-550).
+    setChipTarget(options.exactShares && !options.payTokenAddress && !options.payTokenExternal
+      ? { ...options.exactShares, amount: primedAmount }
+      : null);
     setSelectedToken(initialToken);
     setDropdownOpen(false);
     // Every deposit starts as an ordinary same-asset deposit unless the hub
@@ -4090,7 +4138,25 @@ export function DepositModalProvider({ children }: { children: React.ReactNode }
     : '';
 
   // --- Computed values for review/loading/success ---
-  const depositAmountFormatted = `${formatAmountText(amount, selectedToken.decimals)} ${displayTokenSymbol(selectedToken.symbol)}`;
+  // DEV-550: on a yield pool the chips are ROUND SHARE COUNTS, read as their
+  // current cost in the coin. The rate comes off the feed grid (no request).
+  // Pay-with keeps the plain chips: its swap is sized from the typed amount.
+  const { rateFor: chipRateFor } = useShareRates();
+  const chipShare = !isSui && !swapDepositActive && yieldAvailable && yieldOn && yieldDeployment
+    ? yieldDeployment.ppUSDC
+    : undefined;
+  const chipRate = chipShare ? chipRateFor(chainId, chipShare) : undefined;
+  const chipCoin = displayTokenSymbol(selectedToken.symbol);
+  const yieldChips = useMemo(
+    () => (chipShare && chipRate
+      ? shareChips(selectedToken.isNative ? QUICK_AMOUNTS_NATIVE : QUICK_AMOUNTS_STABLE,
+        { ...chipRate, underlyingSymbol: chipCoin },
+        { stable: isStablecoin(chipCoin), vettingFeeBps: BigInt(depositVettingFeeBps ?? 0) })
+      : null),
+    [chipShare, chipRate, chipCoin, selectedToken.isNative, depositVettingFeeBps],
+  );
+  const activeChip = activeChipTarget(chipTarget, amount, chipShare);
+  const depositAmountFormatted = `${formatAmountText(amount, selectedToken.decimals)} ${displayTokenSymbol(selectedToken.symbol)}${activeChip ? ` (${chipShareCountText(activeChip.shares)})` : ''}`;
 
   // The opt-out fee (Q1) is only ever surfaced when it is BOTH configured and
   // actually enforced on-chain — never advertise a fee no transaction charges
@@ -4288,13 +4354,29 @@ export function DepositModalProvider({ children }: { children: React.ReactNode }
                     <AmountMetadata><FigureText text={dollarValue} /></AmountMetadata>
                     <View className="flex-row items-center gap-[4px]"><AmountMetadata>Wallet balance</AmountMetadata>{walletBalanceLoading ? <Skeleton width={96} height={20} accessibilityLabel="Loading wallet balance" /> : <AmountMetadata primary>{walletBalanceFormatted}</AmountMetadata>}</View>
                   </View>
-                  <View className="flex-row flex-wrap gap-[6px]">
-                    {(selectedToken.isNative ? QUICK_AMOUNTS_NATIVE : QUICK_AMOUNTS_STABLE).map((preset) => (
-                      <AmountPreset key={preset} onPress={() => handleAmountChange(preset)}
-                        >
-                        {compactAmountLabel(preset)}
-                      </AmountPreset>
-                    ))}
+                  <View className="flex-row flex-wrap items-center gap-[6px]">
+                    {yieldChips && chipShare
+                      ? yieldChips.map((chip) => (
+                        <AmountPreset key={chip.shares} onPress={() => {
+                          handleAmountChange(chip.amount);
+                          setChipTarget({ shares: chip.shares, amount: chip.amount, share: chipShare });
+                        }}
+                          >
+                          {chip.label}
+                        </AmountPreset>
+                      ))
+                      : (selectedToken.isNative ? QUICK_AMOUNTS_NATIVE : QUICK_AMOUNTS_STABLE).map((preset) => (
+                        <AmountPreset key={preset} onPress={() => handleAmountChange(preset)}
+                          >
+                          {compactAmountLabel(preset)}
+                        </AmountPreset>
+                      ))}
+                    {yieldChips && chipShare ? (
+                      <HoverHint hint={SHARE_CHIP_HINT} wrap testID="deposit-recommended-amounts-hint">
+                        {/* nw-keep(data-color): shared theme ink for an informational control */}
+                        <AppIcon name="info-circle-filled" size={16} color={colors.textSecondary} />
+                      </HoverHint>
+                    ) : null}
                   </View>
                 </AmountPanel>
                 {validationError && !checkingMinimum ? <FieldFeedback className="w-full">{shareText(validationError)}</FieldFeedback> : null}
