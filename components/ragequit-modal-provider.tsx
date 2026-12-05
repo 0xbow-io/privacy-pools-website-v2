@@ -85,7 +85,14 @@ function normalizeHex(value: string | null | undefined): string | null {
   return value.toLowerCase();
 }
 
-function resolvePreferredRagequitNote(notes: Note[], transaction: Transaction | null): Note | null {
+/**
+ * What the opener knows about the note to preselect. An activity row passes
+ * its whole Transaction; the claim page passes only the receipt's label,
+ * token and amount, because a recovered claim has no commitment until import.
+ */
+export type RagequitNoteHint = Partial<Pick<Transaction, 'id' | 'label' | 'tokenAddress' | 'txHash' | 'rawAmount'>>;
+
+function resolvePreferredRagequitNote(notes: Note[], transaction: RagequitNoteHint | null): Note | null {
   if (notes.length === 0) return null;
   if (notes.length === 1) return notes[0];
   if (!transaction) return null;
@@ -120,8 +127,10 @@ function resolvePreferredRagequitNote(notes: Note[], transaction: Transaction | 
 // --- Context ---
 
 type RagequitModalContextType = {
-  openRagequitModal: (transaction?: Transaction) => void;
+  openRagequitModal: (transaction?: RagequitNoteHint) => void;
   closeRagequitModal: () => void;
+  /** Lets a route dialog step aside while the exit modal is up (ShareLinkDialog). */
+  isOpen: boolean;
 };
 
 function missingProvider(): never {
@@ -131,6 +140,7 @@ function missingProvider(): never {
 const RagequitModalContext = createContext<RagequitModalContextType>({
   openRagequitModal: missingProvider,
   closeRagequitModal: missingProvider,
+  isOpen: false,
 });
 
 export function useRagequitModal() {
@@ -196,7 +206,7 @@ export function RagequitModalProvider({ children }: { children: React.ReactNode 
   // its modal session aborts pre-broadcast and never writes the new session's UI.
   const opEpochRef = useRef(0);
   const [selectedNote, setSelectedNote] = useState<Note | null>(null);
-  const [preferredTransaction, setPreferredTransaction] = useState<Transaction | null>(null);
+  const [preferredTransaction, setPreferredTransaction] = useState<RagequitNoteHint | null>(null);
   const [txHash, setTxHash] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [loadingMessage, setLoadingMessage] = useState('');
@@ -624,7 +634,7 @@ export function RagequitModalProvider({ children }: { children: React.ReactNode 
     handleSelectNote(matchedNote);
   }, [handleSelectNote, isOpen, log, preferredTransaction, ragequittableNotes, selectedNote, step]);
 
-  const openRagequitModal = useCallback(function openRagequitModal(transaction?: Transaction) {
+  const openRagequitModal = useCallback(function openRagequitModal(transaction?: RagequitNoteHint) {
     // Keys not derived yet → one-time signature first, then continue here. This
     // is the EVM pool-key gate; Sui derives its own keys inside the Sui ragequit
     // path, so don't force an EVM signature on a Sui user who happens to also
@@ -685,7 +695,7 @@ export function RagequitModalProvider({ children }: { children: React.ReactNode 
   }, [errorMessage, isInitialized, isInitializing, isOpen, log, notes, ragequittableNotes.length]);
 
   return (
-    <RagequitModalContext.Provider value={{ openRagequitModal, closeRagequitModal }}>
+    <RagequitModalContext.Provider value={{ openRagequitModal, closeRagequitModal, isOpen }}>
       {children}
       {isOpen && <UtilityDialog footer={step === 'select' ? <DialogButton onPress={closeRagequitModal}>Cancel</DialogButton>
         : step === 'confirm' && selectedNote ? (<>

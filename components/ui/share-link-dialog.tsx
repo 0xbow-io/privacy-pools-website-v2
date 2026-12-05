@@ -3,6 +3,7 @@ import { useWalletConnectModal } from '@/components/wallet-connect-modal-provide
 import { useSeedDerivationModal } from '@/components/seed-derivation-modal-provider';
 import { useKeystoreRegistrationModal } from '@/components/keystore-registration-modal-provider';
 import { useTransferModal } from '@/components/transfer-modal-provider';
+import { useRagequitModal } from '@/components/ragequit-modal-provider';
 import type { ComponentProps } from 'react';
 import { UtilityDialog } from './utility-dialog';
 
@@ -17,7 +18,8 @@ export function ShareLinkDialog({ onClose, visible = true, ...props }: Omit<Comp
   const unlock = useSeedDerivationModal();
   const registration = useKeystoreRegistrationModal();
   const transfer = useTransferModal();
-  const childOpen = wallet.isOpen || unlock.isOpen || registration.isOpen || (transfer.isOpen && !transfer.inlineActive);
+  const exit = useRagequitModal();
+  const childOpen = wallet.isOpen || unlock.isOpen || registration.isOpen || (transfer.isOpen && !transfer.inlineActive) || exit.isOpen;
   // nw-keep(forwarded-style-contract): UtilityDialog owns layout and receives the route-specific dialog props.
   return <UtilityDialog {...props} nativeRoute visible={focused && visible && !childOpen} onClose={onClose ?? (() => router.replace('/'))} />;
 }
