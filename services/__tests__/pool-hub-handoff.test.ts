@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { poolHubTabPath, registerPoolHubHandoff, takePoolHubHandoff } from '@/services/pool-hub-handoff';
+import { peekPoolHubHandoff, poolHubTabPath, registerPoolHubHandoff, takePoolHubHandoff } from '@/services/pool-hub-handoff';
 
 describe('pool hub selection handoff', () => {
   test('pool hub navigation selects a tab without issuing a modal deep link', () => {
@@ -17,7 +17,10 @@ describe('pool hub selection handoff', () => {
     // A later unrelated visit to the same route does not have this entry's id.
     expect(takePoolHubHandoff('/chains/base/eth', 8453, null)).toBeNull();
     expect(takePoolHubHandoff('/chains/base/eth', 8453, 'other-entry')).toBeNull();
+    expect(peekPoolHubHandoff('/chains/base/eth', 1, id)).toBeNull();
+    expect(peekPoolHubHandoff('/chains/base/eth', 8453, id)).toEqual(selection);
     expect(takePoolHubHandoff('/chains/base/eth', 8453, id)).toEqual(selection);
+    expect(peekPoolHubHandoff('/chains/base/eth', 8453, id)).toBeNull();
     expect(takePoolHubHandoff('/chains/base/eth', 8453, id)).toBeNull();
   });
 

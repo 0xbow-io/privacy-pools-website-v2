@@ -1,4 +1,4 @@
-import { buttonSurface, buttonInk, BUTTON_LABEL, STANDARD_BUTTON_FACE } from './action-card-styles';
+import { buttonSurface, buttonInk, BUTTON_LABEL, BUTTON_HEIGHT, STANDARD_BUTTON_FACE } from './action-card-styles';
 import type { ReactNode } from 'react';
 import { Pressable, Text, type PressableProps } from 'react-native';
 
@@ -9,7 +9,7 @@ export function DialogButton({ variant = 'secondary', inset = false, compact = f
 }) {
   return <Pressable accessibilityRole="button" hitSlop={6} {...props} disabled={disabled}
     accessibilityState={{ ...accessibilityState, disabled: !!disabled }}
-    className={`${compact ? 'min-h-[32px] px-[12px] py-[4px]' : STANDARD_BUTTON_FACE} min-w-0 flex-row items-center justify-center gap-[8px] rounded-control ${buttonSurface(variant, !!disabled, inset)} ${className}`}>
+    className={`${compact ? `${BUTTON_HEIGHT} px-[12px]` : STANDARD_BUTTON_FACE} min-w-0 flex-row items-center justify-center gap-[8px] rounded-control ${buttonSurface(variant, !!disabled, inset)} ${className}`}>
     {leading}
     <Text className={`shrink text-center ${compact ? 'font-pp-sans-semi-bold text-[14px] leading-[20px]' : BUTTON_LABEL} ${buttonInk(variant, !!disabled)}`}>{children}</Text>
   </Pressable>;

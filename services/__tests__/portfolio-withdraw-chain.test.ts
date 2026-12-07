@@ -54,9 +54,10 @@ describe('pool page shield card starts on the pool asset', () => {
 // The My transactions card cut its own filter dropdowns off at its bottom edge.
 describe('My transactions card lets its filter dropdowns out', () => {
   const panel = readFileSync(fileURLToPath(new URL('../../components/home/explore-panel.tsx', import.meta.url)), 'utf8');
-  test('no overflow-hidden on the card, overflow visible by style', () => {
-    expect(panel).not.toContain('<Card noPadding className="overflow-hidden">');
-    const card = panel.slice(panel.indexOf('testID="my-transactions-card"'), panel.indexOf('<Transactions layoutWidth'));
-    expect(card).toContain("{ overflow: 'visible' }");
+  test('the transaction card opts into the shared unclipped surface', () => {
+    const tag = panel.match(/<Card [^>]*testID="my-transactions-card"[^>]*>/)?.[0];
+    expect(tag).toContain('overflowVisible');
+    const card = readFileSync(fileURLToPath(new URL('../../components/ui/card.tsx', import.meta.url)), 'utf8');
+    expect(card).toContain("overflowVisible ? 'overflow-visible' : 'overflow-hidden'");
   });
 });

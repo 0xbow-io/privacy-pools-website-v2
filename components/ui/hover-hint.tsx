@@ -1,5 +1,5 @@
 import { TOOLTIP_SURFACE } from '@/components/ui/tooltip-surface';
-import React, { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { Alert, Platform, Pressable, type View } from 'react-native';
 import { Fonts, FontWeights } from '@/constants/theme';
 import { TooltipPortal } from '@/components/ui/tooltip-portal';
@@ -31,6 +31,7 @@ export function HoverHint({
   testID,
   wrap = false,
   maxWidth = 260,
+  highlightTrigger = true,
   accessibilityLabel,
 }: {
   /** Null or empty renders the children bare, no wrapper behaviour at all. */
@@ -43,6 +44,7 @@ export function HoverHint({
   wrap?: boolean;
   /** Upper bound for short labels; viewport clamping remains shared. */
   maxWidth?: number;
+  highlightTrigger?: boolean;
   accessibilityLabel?: string;
 }) {
   const tooltipId = useId();
@@ -66,17 +68,52 @@ export function HoverHint({
     setShown(false);
   }, []);
 
+  const bubbleRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const bubble = bubbleRef.current;
+    if (!anchor || !bubble) return;
+    const place = () => {
+      const viewport = window.visualViewport;
+      const top = (viewport?.offsetTop ?? 0) + 12;
+      const bottom = top + (viewport?.height ?? window.innerHeight) - 24;
+      const height = Math.min(bubble.scrollHeight + 2, bottom - top);
+      const above = anchor.top - 8 - top;
+      const below = bottom - anchor.bottom - 8;
+      const preferAbove = above >= height || (below < height && above > below);
+      const ideal = preferAbove ? anchor.top - 8 - height : anchor.bottom + 8;
+      bubble.style.top = Math.max(top, Math.min(ideal, bottom - height)) + 'px';
+      bubble.style.maxHeight = bottom - top + 'px';
+      bubble.style.pointerEvents = bubble.scrollHeight > bubble.clientHeight ? 'auto' : 'none';
+      const left = (viewport?.offsetLeft ?? 0) + 12;
+      const width = (viewport?.width ?? window.innerWidth) - 24;
+      bubble.style.maxWidth = width + 'px';
+      const bubbleWidth = bubble.getBoundingClientRect().width;
+      bubble.style.left = Math.max(left, Math.min(anchor.x - bubbleWidth / 2, left + width - bubbleWidth)) + 'px';
+    };
+    place();
+    const observer = new ResizeObserver(place);
+    observer.observe(bubble);
+    window.visualViewport?.addEventListener('resize', place);
+    return () => {
+      observer.disconnect();
+      window.visualViewport?.removeEventListener('resize', place);
+    };
+  }, [anchor]);
+
   const hovering = anchor !== null;
   useEffect(() => {
     if (!hovering || Platform.OS !== 'web' || typeof window === 'undefined') return;
     // The rAF flip drives the fade: mount at opacity 0, then transition in.
     const raf = requestAnimationFrame(() => setShown(true));
-    window.addEventListener('scroll', close, true); // capture: inner scrollers too
+    const closeOnScroll = (event: Event) => {
+      if (!(event.target instanceof Node && bubbleRef.current?.contains(event.target))) close();
+    };
+    window.addEventListener('scroll', closeOnScroll, true); // capture: inner scrollers too
     window.addEventListener('resize', close);
     // A tap anywhere outside the trigger dismisses a tapped-open bubble (phone web).
     const outside = (e: PointerEvent) => {
       const el = nodeRef.current as unknown as { contains?: (n: Node) => boolean } | null;
-      if (el?.contains && e.target instanceof Node && el.contains(e.target)) return;
+      if (e.target instanceof Node && (el?.contains?.(e.target) || bubbleRef.current?.contains(e.target))) return;
       close();
     };
     // Handle both halves of Escape before the containing dialog's keyup handler.
@@ -93,29 +130,21 @@ export function HoverHint({
       window.removeEventListener('keydown', escape, true);
       window.removeEventListener('keyup', escape, true);
       document.removeEventListener('pointerdown', outside, true);
-      window.removeEventListener('scroll', close, true);
+      window.removeEventListener('scroll', closeOnScroll, true);
       window.removeEventListener('resize', close);
     };
   }, [hovering, close]);
 
   if (!hint) return <>{children}</>;
 
-  // Flip below the anchor when there is no room above, so the bubble never
-  // leaves the viewport on a card that sits near the top.
-  // A wrapped hint runs several lines (the explorer note is ~5 at 260px), so it
-  // needs more headroom than a one-line hint before it may open above.
-  const openAbove = anchor === null || anchor.top > (wrap ? 120 : 44);
   // nw-keep(platform-css): web-only tooltip bubble, viewport-fixed off the measured
   // anchor rect, opacity transition, pointer-events; the node lives in <body> where
   // no className path reaches it.
   const bubbleWidth = typeof window === 'undefined' ? maxWidth : Math.min(maxWidth, window.innerWidth - 24);
-  const bubbleLeft = typeof window === 'undefined' ? 12 : Math.max(12, Math.min((anchor?.x ?? 0) - bubbleWidth / 2, window.innerWidth - bubbleWidth - 12));
   const bubble: React.CSSProperties = {
     position: 'fixed',
     boxSizing: 'border-box',
-    left: bubbleLeft,
-    top: openAbove ? (anchor?.top ?? 0) - 8 : (anchor?.bottom ?? 0) + 8,
-    transform: openAbove ? 'translateY(-100%)' : undefined,
+    overflowY: 'auto',
     ...TOOLTIP_SURFACE,
     padding: '8px 10px',
     fontFamily: Fonts.medium,
@@ -135,7 +164,10 @@ export function HoverHint({
       <Pressable
         ref={nodeRef}
         onHoverIn={open}
-        onHoverOut={close}
+        onHoverOut={event => {
+          const target = event.nativeEvent.relatedTarget;
+          if (Platform.OS !== 'web' || !(target instanceof Node && bubbleRef.current?.contains(target))) close();
+        }}
         onFocus={open}
         onBlur={close}
         onPress={Platform.OS === 'web' ? open : () => Alert.alert(accessibilityLabel ?? '', hint)}
@@ -146,13 +178,13 @@ export function HoverHint({
         aria-describedby={anchor ? tooltipId : undefined}
         testID={testID}
         // Same flex contract as the inline text it wraps: may shrink, never grows the row.
-        className="interaction-feedback rounded-control min-w-0 shrink"
+        className={`rounded-control min-w-0 shrink ${highlightTrigger ? 'interaction-feedback' : ''}`}
       >
         {children}
       </Pressable>
       {Platform.OS === 'web' && anchor ? (
         <TooltipPortal>
-          {React.createElement('div', { id: tooltipId, style: bubble, role: 'tooltip', className: 'hover-hint-surface' }, content ?? hint)}
+          {React.createElement('div', { ref: bubbleRef, id: tooltipId, onMouseLeave: close, style: bubble, role: 'tooltip', className: 'hover-hint-surface' }, content ?? hint)}
         </TooltipPortal>
       ) : null}
     </>

@@ -170,10 +170,6 @@ export function ContactsModal({ visible, onClose }: { visible: boolean; onClose:
                 value={query}
                 onChangeText={setQuery}
                 placeholder="Search by name or address"
-                // nw-keep(data-color): placeholder color is a TextInput sink (theme token, no className path)
-                placeholderTextColor={colors.textMuted}
-                autoCapitalize="none"
-                autoCorrect={false}
                 testID="contacts-search"
                 className="w-full"
                 // nw-keep(platform-css): web-only outline reset, the field draws its own border

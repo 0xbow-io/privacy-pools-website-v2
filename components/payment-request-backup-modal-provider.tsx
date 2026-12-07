@@ -1,8 +1,8 @@
+import { ActionNotice, ActionNoticeText } from '@/components/ui/dialog-notice';
 import { InlineFigureSkeleton } from '@/components/ui/share-figure';
 import { TextField } from '@/components/ui/form-controls';
 import { DialogText } from '@/components/ui/dialog-typography';
 import { UtilityDialog } from '@/components/ui/utility-dialog';
-import { DialogNotice } from '@/components/ui/dialog-notice';
 import { DialogButton } from '@/components/ui/dialog-button';
 import { AppIcon } from '@/components/ui/app-icon';
 import React, { createContext, useCallback, useContext, useState } from 'react';
@@ -316,11 +316,11 @@ disabled={isBusy || !(urlInput.trim() || payload.trim())}>
         title={mode === 'export' ? 'Export payment requests' : 'Import payment requests'}
         description={mode === 'export' ? 'Save your payment requests so you can restore them on another device.' : 'Restore requests from a pay link or backup.'}>
             {mode === 'export' && exportCount !== null && exportCount > 0 && !exportError && (
-              <DialogNotice tone="warning" >
-                <DialogText>
+              <ActionNotice tone="warning">
+                <ActionNoticeText>
                   This backup contains payment-request recovery keys. Keep it private.
-                </DialogText>
-              </DialogNotice>
+                </ActionNoticeText>
+              </ActionNotice>
             )}
 
             {exportError ? <DialogText tone="danger" accessibilityRole="alert">{exportError}</DialogText> : null}
@@ -352,11 +352,11 @@ disabled={isBusy || !(urlInput.trim() || payload.trim())}>
                 </Pressable>
                 {jsonOpen && (
                   <View className="gap-[8px]">
-                    <DialogNotice tone="warning">
-                      <DialogText>
+                    <ActionNotice tone="warning">
+                      <ActionNoticeText>
                         Backups contain payment-request recovery keys. Keep them private.
-                      </DialogText>
-                    </DialogNotice>
+                      </ActionNoticeText>
+                    </ActionNotice>
                   </View>
                 )}
               </View>

@@ -5,7 +5,7 @@ export const MY_POOLS_BALANCE_METRICS_WIDTH = 640;
 export const MY_POOLS_SUMMARY_WIDTH = 688;
 
 /** Shared column geometry: the headings and cells must use the same widths. */
-export const MY_POOLS_COLUMNS = { time: 56, status: 36, transaction: 160, details: 116, actions: 24, gap: 8 } as const;
+export const MY_POOLS_COLUMNS = { time: 56, status: 36, transaction: 160, details: 116, actions: 32, gap: 8 } as const;
 
 /** Wide cards have space to name status and network. Headers and rows use the same tracks. */
 export function myPoolsLedgerColumns(width: number) {

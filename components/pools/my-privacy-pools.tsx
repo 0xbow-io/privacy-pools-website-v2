@@ -1,14 +1,12 @@
-import { InlineAction } from '@/components/ui/inline-action';
-import { PendingHoldings } from '@/components/ui/pending-holdings';
+import { useMultiChainWallet } from '@/hooks/use-multi-chain-wallet';
+import { EmptyBalance } from './empty-balance';
+import { CardSignInButton } from '@/components/ui/action-controls';
 import { useMeasuredWidth } from '@/hooks/use-measured-width';
-import { ACTION_CARD_LABEL_TYPE, COMPACT_INK_BUTTON, NEUTRAL_CONTROL_FACE } from '@/components/ui/action-card-styles';
-import { metricStackGap } from '@/components/ui/asset-ledger';
-import { EMPTY_STATE_COPY } from '@/constants/empty-state-copy';
+import { ACTION_CARD_LABEL_TYPE, COMPACT_INK_BUTTON, NEUTRAL_CONTROL_SURFACE, NEUTRAL_CONTROL_FACE } from '@/components/ui/action-card-styles';
 import { AppIcon } from '@/components/ui/app-icon';
-import { CARD_SHADOW } from '@/components/ui/web-style-shims';
-import { BALANCE_LEDGER_MIN_WIDTH, myPoolsCardInset, MyPoolsAssetYield, MyPoolsBalanceRow, MyPoolsBalanceColumns } from '@/components/pools/my-pools-card-layout';
+import { BalanceHeaderActions, BalanceYieldPill, PrivateBalanceTotal, BALANCE_LEDGER_MIN_WIDTH, myPoolsCardInset, MyPoolsAssetYield, MyPoolsBalanceRow, MyPoolsBalanceColumns } from '@/components/pools/my-pools-card-layout';
 import { MY_POOLS_BALANCE_METRICS_WIDTH } from '@/services/my-pools-layout';
-import { yieldEarnedKey, yieldEarnedRow } from '@/services/yield-earned';
+import { totalYieldEarnedUsd, yieldEarnedKey, yieldEarnedRow, type YieldEarnedRow } from '@/services/yield-earned';
 import { cardYieldEarned, largestHoldings } from '@/services/my-pools-display';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { getPoolPath, poolDisplayLabel } from '@/config/pool-paths';
@@ -16,9 +14,10 @@ import { View, Text, Pressable } from 'react-native';
 import { useLayoutWidth } from '@/components/home/explore-panel-context';
 import { useChainRouter } from '@/hooks/use-chain-router';
 import { useRouter, type Href } from 'expo-router';
-import { Card, CardTitle } from '@/components/ui/card';
+import { CardHeading, Card, CardCount, LedgerHeadingRow } from '@/components/ui/card';
 import { ProgressIndicator } from '@/components/ui/progress-indicator';
-import { CardSignInButton } from '@/components/ui/action-controls';
+import { ArrowAction } from '@/components/ui/card-action';
+import { AwaitingSignInRow, useStartShielding } from '@/components/pools/my-pools-onboarding';
 import { Skeleton } from '@/components/ui/skeleton';
 import { approxUnderlyingText, displayTokenSymbol, isShareSymbol } from '@/services/share-display';
 import { underlyingPriceFor } from '@/services/share-rates';
@@ -43,7 +42,10 @@ import { useTransferActions } from '@/components/transfer-modal-provider';
 import { consolidatableNotesOn } from '@/components/consolidation-asset-list';
 import type { Note } from '@/services/sdk-types';
 import { FinishSetupBanner } from '@/components/home/finish-setup-banner';
-import { LOADING_FIGURE } from '@/services/token-format';
+import { formatUsd, formatUsdBalance } from '@/services/format-fiat';
+import { formatTokenBalance, LOADING_FIGURE } from '@/services/token-format';
+import { AssetBreakdown } from '@/components/ui/asset-breakdown';
+import { PoolChartColors } from '@/constants/theme-data';
 import { AccountUnlockNotice } from '@/components/account-unlock-help';
 
 /**
@@ -60,6 +62,7 @@ const SYNC_MARKER_DELAY_MS = 300;
 const SYNC_MARKER_GRACE_MS = 2_500;
 
 export function MyPrivacyPools() {
+  const { isConnected } = useMultiChainWallet();
   const { colorScheme } = useTheme();
   const colors = Colors[colorScheme];
   // Column decisions follow the CONTAINER, not the window: in the desktop
@@ -69,7 +72,6 @@ export function MyPrivacyPools() {
   const { width, ref: cardRef, onLayout: measureCard } = useMeasuredWidth(availableWidth);
   // Split the summary from the ledger when the measured card has room.
   const { width: ledgerWidth, ref: ledgerRef, onLayout: measureLedger } = useMeasuredWidth(0);
-  const stackBalanceMetrics = ledgerWidth ? ledgerWidth < BALANCE_LEDGER_MIN_WIDTH : width < MY_POOLS_BALANCE_METRICS_WIDTH;
   const { data, yieldEarned, isLoading: poolsLoading } = usePools();
   // Live USDC-per-ppUSDC so a share row prints the USDC it is worth, with the
   // share named in a hint (Pat, 2026-09-05: "38.10 ppUSDC" should read as USDC).
@@ -78,6 +80,14 @@ export function MyPrivacyPools() {
 
   const stats = data.myPoolsStats;
   const pools = data.myPools;
+  const pendingPools = pools.filter(pool => Number(pool.pendingTokenExact) > 0);
+  const pendingUsd = pendingPools.reduce((sum, pool) => sum + (pool.pendingUsd ?? 0), 0);
+  const totalUsd = stats.acceptedFundsUsd + pendingUsd;
+  const valuations = [stats.acceptedFundsValue, stats.pendingValue];
+  const totalValue = !pendingPools.length ? stats.acceptedFundsValue
+    : valuations.includes(LOADING_FIGURE) ? LOADING_FIGURE
+    : valuations.includes('—') || pendingPools.some(pool => pool.pendingUsd == null) ? '—'
+    : formatUsdBalance(totalUsd);
   const { isLoading: notesLoading, notes } = useNotes();
   // An active keystore sync is also a loading state for the figures: a just
   // signed-in account shows 0 for several seconds while discovery runs.
@@ -90,11 +100,11 @@ export function MyPrivacyPools() {
   // State is adjusted before children render, so account switches cannot
   // paint the previous account's balance or mutate an abandoned render.
   const figureAccount = sessionAddress ?? null;
-  const hasFigure = (pools.length > 0 || (data.hiddenEmptyPools ?? 0) > 0) && Number.isFinite(stats.acceptedFundsUsd);
-  const waitingForBalancePrice = data.pricesLoading && (stats.acceptedFundsValue === LOADING_FIGURE ||
-    (stats.acceptedFundsUsd === 0 && pools.some(pool => Number(pool.balanceTokenExact) !== 0)));
-  const currentFigure = hasFigure && (stats.acceptedFundsUsd !== 0 || data.holdingsReady) && !waitingForBalancePrice && stats.acceptedFundsValue !== LOADING_FIGURE
-    ? stats.acceptedFundsValue : null;
+  const hasFigure = (pools.length > 0 || (data.hiddenEmptyPools ?? 0) > 0) && Number.isFinite(totalUsd);
+  const waitingForBalancePrice = data.pricesLoading && (totalValue === LOADING_FIGURE ||
+    (totalUsd === 0 && pools.some(pool => Number(pool.balanceTokenExact) !== 0)));
+  const currentFigure = hasFigure && (totalUsd !== 0 || data.holdingsReady) && !waitingForBalancePrice && totalValue !== LOADING_FIGURE
+    ? totalValue : null;
   const [lastFigure, setLastFigure] = useState<{ account: string | null; value: string | null }>(() => ({
     account: figureAccount, value: currentFigure,
   }));
@@ -106,12 +116,10 @@ export function MyPrivacyPools() {
   // chain the app is on, and a link built without it falls back to the default
   // chain — which the pool page then pins the whole app to.
   const { activeChainId, isSui, isStellar } = useChainRouter();
-  const fundedPools = pools.filter(pool => !(Number(pool.pendingTokenExact) > 0 && Number(pool.balanceTokenExact) === 0));
+  const balancePools = pools.filter(pool => !(Number(pool.pendingTokenExact) > 0 && Number(pool.balanceTokenExact) === 0));
 
-  const pendingPools = pools.filter(pool => Number(pool.pendingTokenExact) > 0);
   function holdingFigures(pool: MyPool) {
     const shareRate = isShareSymbol(pool.name) ? rateFor(pool.chainId, pool.tokenAddress) : undefined;
-    const underlyingPrice = shareRate ? underlyingPriceFor(shareRate, data.priceMap) : 0;
     const viewOf = (sharesExact: string) => shareBalanceDisplay({ sharesExact, shareSymbol: pool.name, rate: shareRate, priceMap: data.priceMap, fallbackPrice: 0 });
     const balanceView = isShareSymbol(pool.name) ? viewOf(pool.balanceTokenExact) : null;
     const pendingView = isShareSymbol(pool.name) ? viewOf(pool.pendingTokenExact) : null;
@@ -121,7 +129,7 @@ export function MyPrivacyPools() {
     // Use the provider's valuation for both the row and the total.
     const balanceUsdText = pool.balance;
     const pendingUsdText = pool.pending;
-    return { balanceText, balanceUsdText, pendingText, pendingUsdText, underlyingPrice };
+    return { balanceText, balanceUsdText, pendingText, pendingUsdText };
   }
 
   const { openConsolidation } = useTransferActions();
@@ -166,9 +174,7 @@ export function MyPrivacyPools() {
   const requiresWalletUnlock = evmRequiresUnlock || stellarLocked;
   const sessionLocked = requiresWalletUnlock || keyInitFailed;
   const openSeedDerivationModal = stellarLocked ? unlockStellar : () => openEvmSignIn();
-  // Claim: this wallet holds a positive private balance it cannot spend until
-  // its keystore is registered (a received payment, typically). One callout
-  // here, the rows themselves carry the Claim badge (services/funds-state.ts).
+  // An unregistered account can hold approved funds before it can spend them.
   const { status: registrationStatus, openKeystoreRegistrationModal } = useKeystoreRegistrationModal();
   // From the notes, not the pool rows: `MyPool.balance` is a USD string and
   // reads -e wherever the price feed has no quote (testnets), which hid the
@@ -186,16 +192,13 @@ export function MyPrivacyPools() {
   // The provider already sums active notes per network and token, separately
   // from deposits awaiting approval. Reuse those valuations without counting a holding twice.
   const needsRegistration = (pool: MyPool) => showClaim && pool.chainId === activeChainId && Number(pool.balanceTokenExact) > 0;
-  const registrationPools = fundedPools.filter(needsRegistration);
-  const balancePools = showClaim ? fundedPools.filter(pool => !needsRegistration(pool)) : fundedPools;
   const visiblePools = !isSui && !isStellar ? largestHoldings(balancePools, 5) : balancePools;
-  function pendingRow(pool: MyPool, kind: 'registration' | 'approval') {
-    const { balanceText, balanceUsdText, pendingText, pendingUsdText } = holdingFigures(pool);
-    return { id: pool.id, symbol: pool.name, name: poolDisplayLabel(pool.name, pool.chainId), chainId: pool.chainId,
-      chain: getChainConfig(pool.chainId)?.displayName ?? String(pool.chainId),
-      quantity: kind === 'registration' ? balanceText : pendingText, usd: kind === 'registration' ? balanceUsdText : pendingUsdText,
-      onPress: () => router.push(getPoolRoute(pool.name, pool.chainId)) };
-  }
+  // Keep every actionable registration visible even outside the ranked preview.
+  const ledgerPools = [...visiblePools, ...balancePools.filter(pool => !visiblePools.includes(pool) && needsRegistration(pool))];
+  const registrationLayout = ledgerPools.some(needsRegistration);
+  const stackBalanceMetrics = ledgerWidth ? ledgerWidth < (registrationLayout ? 540 : BALANCE_LEDGER_MIN_WIDTH)
+    : width < MY_POOLS_BALANCE_METRICS_WIDTH;
+
 
   // A SECOND, different question: do I hold value that is only reachable through
   // a receipt link?
@@ -232,13 +235,84 @@ export function MyPrivacyPools() {
   }, [keysReady, registrationStatus, hasSpendable, notes.length, showClaim]);
 
   // Retain a same-account figure through discovery. Only a settled session can establish zero.
-  const settledEmpty = !syncingNow && !!sessionAddress;
-  const shownFigure = currentFigure ?? (settledEmpty ? stats.acceptedFundsValue : retainedFigure);
+  const settledEmpty = !sessionLocked && !syncingNow && !!sessionAddress;
+  const shownFigure = currentFigure ?? (settledEmpty ? totalValue : retainedFigure);
   const sessionExpected = isInitializing || sessionResuming || keysReady || isInitialized;
   const figuresPending = !sessionLocked && ((!shownFigure && syncingNow && sessionExpected) || shownFigure === LOADING_FIGURE);
   const showFigure = Boolean(shownFigure && shownFigure !== '—' && shownFigure !== LOADING_FIGURE);
 
   const router = useRouter();
+  // Nothing in the pools, settled: show how they work and the first shield.
+  const identityIncompatible = !isSui && !isStellar && activeChainId === sessionChainId && !isInitializing && !sessionResuming && keysReady && keystoreIdentityStatus === 'incompatible';
+  const unsignedEmpty = sessionLocked && pools.length === 0 && !hasFigure && retainedFigure === null;
+  const noHoldings = pools.length === 0 && !holdingsLoading && !figuresPending && !identityIncompatible && !sessionLocked;
+  const nativeSymbol = getChainConfig(activeChainId)?.nativeCurrency?.symbol;
+  const startShielding = useStartShielding(nativeSymbol);
+
+  // Reuse the same pool valuation and APY for both sections.
+  const earnedByPool = new Map<string, { earned: YieldEarnedRow; underlyingPriceUsd: number }>();
+  for (const pool of pools) {
+    if (!isShareSymbol(pool.name)) continue;
+    const rate = rateFor(pool.chainId, pool.tokenAddress);
+    earnedByPool.set(pool.id, {
+      earned: yieldEarnedRow(yieldEarned.get(yieldEarnedKey(pool.chainId, pool.tokenAddress)),
+        displayTokenSymbol(pool.name), Number(pool.balanceTokenExact) > 0 || Number(pool.pendingTokenExact) > 0),
+      underlyingPriceUsd: rate ? underlyingPriceFor(rate, data.priceMap) : 0,
+    });
+  }
+  const earnedTotal = totalYieldEarnedUsd([...earnedByPool.values()]);
+  const earnedLabel = earnedTotal.state === 'ok' && earnedTotal.usd > 0
+    ? earnedTotal.partial ? (earnedTotal.usd >= 0.01 ? `At least ${formatUsd(earnedTotal.usd)} yield earned` : null)
+      : `+${formatUsd(earnedTotal.usd)} yield earned`
+    : null;
+  function balanceRow(pool: MyPool, pending = false) {
+    const { balanceText, balanceUsdText, pendingText, pendingUsdText } = holdingFigures(pool);
+    const yieldData = earnedByPool.get(pool.id);
+    const earnedRow = yieldData?.earned;
+    const underlyingPrice = yieldData?.underlyingPriceUsd ?? 0;
+    const earned = earnedRow && !(sessionLocked && earnedRow.state !== 'ok') ? {
+      quantity: earnedRow.state === 'ok' ? earnedRow.display.text : earnedRow.state === 'loading' ? '…' : '—',
+      value: earnedRow.state === 'ok' && (underlyingPrice > 0 || (earnedRow.display.amount === 0 && !earnedRow.display.lowerBound)) ? cardYieldEarned(earnedRow, underlyingPrice) : earnedRow.state === 'loading' || (earnedRow.state === 'ok' && data.pricesLoading) ? '…' : '—',
+    } : undefined;
+    // Earned yield is tracked per asset and network. Show it once when a pool has both states.
+    const register = !pending && needsRegistration(pool);
+    const chain = getChainConfig(pool.chainId)?.displayName ?? String(pool.chainId);
+    return <MyPoolsBalanceRow key={pool.id} symbol={pool.name} name={poolDisplayLabel(pool.name, pool.chainId)}
+      chainId={pool.chainId} chain={chain} stackMetrics={stackBalanceMetrics}
+      registrationLayout={registrationLayout} compactActionRow={ledgerWidth < 365}
+      amount={pending ? pendingText : balanceText} usd={pending ? pendingUsdText : balanceUsdText}
+      testID={`${pending ? 'pending' : 'my-pool'}-row-${pool.id}`} onPress={() => router.push(getPoolRoute(pool.name, pool.chainId))}
+      apy={isShareSymbol(pool.name) ? <MyPoolsAssetYield chainId={pool.chainId} tokenAddress={pool.tokenAddress} /> : null}
+      earned={!pending || !ledgerPools.includes(pool) ? earned : undefined}
+      identityAction={register && <Pressable accessibilityRole="button" accessibilityLabel={`Register to spend on ${chain}`}
+        testID="claim-callout" hitSlop={4} onPress={() => openKeystoreRegistrationModal(REGISTER_TO_SPEND_OPTIONS)}
+        className={`${NEUTRAL_CONTROL_SURFACE} h-[24px] justify-center px-[8px]`}>
+        <Text numberOfLines={1} className="font-pp-sans-medium text-[12px] leading-[16px] text-text">Register to spend</Text>
+      </Pressable>} />;
+  }
+  const allocation = pools.flatMap(pool => {
+    const value = (pool.balanceUsd ?? 0) + (pool.pendingUsd ?? 0);
+    if (!value || !totalUsd) return [];
+    const symbol = displayTokenSymbol(pool.name);
+    const { balanceText, pendingText } = holdingFigures(pool);
+    let quantity = Number(pool.balanceTokenExact) > 0 ? balanceText : pendingText;
+    if (Number(pool.balanceTokenExact) > 0 && Number(pool.pendingTokenExact) > 0 && pool.totalTokenExact) {
+      quantity = isShareSymbol(pool.name) ? shareBalanceDisplay({
+        sharesExact: pool.totalTokenExact, shareSymbol: pool.name, rate: rateFor(pool.chainId, pool.tokenAddress),
+        priceMap: data.priceMap, fallbackPrice: 0,
+      }).text : `${formatTokenBalance(Number(pool.totalTokenExact), symbol)} ${symbol}`;
+    }
+    return [{
+      symbol: pool.name, chainId: pool.chainId, chain: getChainConfig(pool.chainId)?.displayName ?? String(pool.chainId),
+      quantity, value: formatUsdBalance(value), percentage: 100 * value / totalUsd,
+      color: PoolChartColors[symbol.toUpperCase()]?.[colorScheme] ?? colors.textSecondary,
+    }];
+  });
+
+  const pendingHeading = <View className="flex-row items-baseline gap-[8px]">
+              <CardHeading title="Pending approval" />
+              <CardCount>{stats.pendingValue}</CardCount>
+            </View>;
 
   // Routes to the ROW's own chain: with multichain balances a Citrea row used
   // to open the ACTIVE chain's page for that symbol (kimi review, finding 8).
@@ -248,12 +322,19 @@ export function MyPrivacyPools() {
     [],
   );
 
+  if (!isConnected && !sessionAddress && !sessionExpected && !sessionLocked) return <EmptyBalance state="visitor" />;
+  if (noHoldings && settledEmpty && keysReady && !sessionError && !data.hiddenEmptyPools &&
+      !data.hasStoredPortfolioNotes && !data.myDeposits.length && !data.myExits.length &&
+      data.portfolioClassification === 'ready' && data.portfolioHoldingsReady && !data.historyPendingChainIds.length &&
+      !data.spendClassificationPending) return <EmptyBalance state="onboarding" />;
+
   return (
     <View ref={cardRef} onLayout={measureCard} testID="my-privacy-pools-card" className="gap-[14px] overflow-visible z-[100]">
       {!isSui && !isStellar && activeChainId === sessionChainId && !isInitializing && !sessionResuming && keysReady && keystoreIdentityStatus === 'incompatible' ? (
         <AccountUnlockNotice network={getChainConfig(sessionChainId)?.displayName ?? 'this network'} />
       ) : null}
       <FinishSetupBanner />
+
       {showUnanchored && (
         <View
           testID="unanchored-callout"
@@ -281,19 +362,27 @@ export function MyPrivacyPools() {
       {showUnanchored && anchorError ? (
         <Text className="font-pp-regular text-[11px] leading-[16px] text-warning">{anchorError}</Text>
       ) : null}
-      <View testID="private-balance-card" style={/* nw-keep(forwarded-style-contract): Override the shared card surface for embedded content or unclipped menus. */ CARD_SHADOW[colorScheme]} className={`rounded-card border border-border bg-card-background ${myPoolsCardInset(width)} pt-[20px] pb-[16px]`}>
-        <View className={`${metricStackGap} pb-[16px]`}>
-          <View className="flex-row items-center justify-between gap-[12px]">
-            <CardTitle>My private balance</CardTitle>
-            {sessionLocked && <CardSignInButton retry={keyInitFailed} onPress={() => keyInitFailed ? retryKeyInit() : openSeedDerivationModal()} />}
-          </View>
+      <Card noPadding overflowVisible testID="private-balance-card" className={`${myPoolsCardInset(width)} ${pendingPools.length > 0 ? 'pb-[8px]' : unsignedEmpty ? 'pb-[12px]' : 'pb-[16px]'}`}>
+        <LedgerHeadingRow summary={!unsignedEmpty} keepActionsInline>
+          <CardHeading title="My private balance" />
+          {!unsignedEmpty && (sessionLocked || noHoldings || (!isSui && !isStellar)) && <BalanceHeaderActions>
+            {sessionLocked ? <CardSignInButton retry={keyInitFailed} onPress={keyInitFailed ? retryKeyInit : openSeedDerivationModal} /> : <>
+              {!noHoldings && keysReady && sessionAddress && balancePools.length > 0 && <ConsolidationAction
+                pools={balancePools.filter(pool => supportedEvmChainIds.includes(pool.chainId))}
+                activeChainId={activeChainId} activeNotes={notes} owner={sessionAddress} onPress={openConsolidation} />}
+              {noHoldings ? <ArrowAction primary testID="shield-first" onPress={startShielding}
+                label="Shield assets" /> :
+                <ArrowAction label="View portfolio" phoneLabel="Portfolio" onPress={() => router.push('/portfolio')} />}
+            </>}
+          </BalanceHeaderActions>}
+        </LedgerHeadingRow>
+        {!unsignedEmpty && <View className="gap-[2px] pb-[12px]">
           {figuresPending ? (
             <BalanceTotalSkeleton />
           ) : showFigure && (
-            <View className="flex-row flex-wrap items-center gap-x-[16px] gap-y-[6px]">
-              <Text testID="private-balance-total" numberOfLines={1} className="font-pp-sans-semi-bold text-[30px] leading-[38px] min-[640px]:text-[36px] min-[640px]:leading-[44px] tracking-[-1px] text-text">
-                {shownFigure}
-              </Text>
+            <View className="flex-row flex-wrap items-center gap-x-[16px] max-[540px]:gap-x-[12px] gap-y-[6px]">
+              <PrivateBalanceTotal>{shownFigure}</PrivateBalanceTotal>
+              {!sessionLocked && earnedLabel && <BalanceYieldPill label={earnedLabel} />}
               {!sessionLocked && syncingLatched && sessionExpected ? (
                 <View className="flex-row items-center gap-[8px]">
                   <ProgressIndicator color={colors.textSecondary} />
@@ -302,72 +391,47 @@ export function MyPrivacyPools() {
               ) : null}
             </View>
           )}
-        </View>
+          {showFigure && currentFigure !== null && !balancePools.some(pool => pool.balanceUsd == null) && allocation.length > 0 && <View className="pt-[6px]"><AssetBreakdown compact assets={allocation} /></View>}
+        </View>}
+
 
       <View ref={ledgerRef} onLayout={measureLedger} className="w-full">
       {/* Shared asset rows; the summary uses spacing rather than separators. */}
-      <Card noPadding className="grow overflow-visible z-[1]" style={/* nw-keep(forwarded-style-contract): Override the shared card surface for embedded content or unclipped menus. */ { borderWidth: 0, borderRadius: 0, backgroundColor: 'transparent', boxShadow: 'none' }}>
-        {/* No column header — the mock is a clean asset list (dot · symbol,
-            amount, USD), not a table. Labels lived above BALANCE/PENDING; the
-            values read for themselves now. */}
-
-        {/* Empty state — wallet not connected, or connected but no
-            deposits / pending notes yet. Text only: the action bar that used to
-            follow it is gone (see below), so the next step comes from the
-            shield widget / bottom bar rather than from inside this card. */}
-        {pools.length === 0 && !sessionLocked && (
+      <View className="grow overflow-visible z-[1]">
+        {unsignedEmpty && <>
+          {!stackBalanceMetrics && <MyPoolsBalanceColumns />}
+          <View className={stackBalanceMetrics ? '' : 'pt-[6px]'}>
+            <AwaitingSignInRow subject="private balance" retry={keyInitFailed}
+              onPress={keyInitFailed ? retryKeyInit : openSeedDerivationModal} testID="empty-balance-row" actionID="balance-sign-in" />
+          </View>
+        </>}
+        {pools.length === 0 && !sessionLocked && (holdingsLoading || identityIncompatible) && (
           <View className="min-h-[48px] justify-center">
             {holdingsLoading ? (
               <View accessible accessibilityRole="progressbar" accessibilityLabel="Loading private assets"><AssetRowSkeleton /></View>
             ) : <Text className="py-[8px] font-pp-regular text-[13px] text-center text-text-secondary">
-              {!isSui && !isStellar && activeChainId === sessionChainId && !isInitializing && !sessionResuming && keysReady && keystoreIdentityStatus === 'incompatible'
-                ? 'Use your original unlock to see this account’s assets.'
-                : EMPTY_STATE_COPY.assets}
+              Use your original unlock to see this account’s assets.
             </Text>}
           </View>
         )}
 
-        {!stackBalanceMetrics && visiblePools.length > 0 && <MyPoolsBalanceColumns />}
-        {/* Table Rows */}
-        {visiblePools.map(pool => {
-          const { balanceText, balanceUsdText, underlyingPrice } = holdingFigures(pool);
-          const earnedRow = isShareSymbol(pool.name) ? yieldEarnedRow(
-            yieldEarned.get(yieldEarnedKey(pool.chainId, pool.tokenAddress)),
-            displayTokenSymbol(pool.name), Number(pool.balanceTokenExact) > 0 || Number(pool.pendingTokenExact) > 0,
-          ) : undefined;
-          const earned = earnedRow && !(sessionLocked && earnedRow.state !== 'ok') ? {
-            quantity: earnedRow.state === 'ok' ? earnedRow.display.text : earnedRow.state === 'loading' ? '…' : '—',
-            value: earnedRow.state === 'ok' && (underlyingPrice > 0 || (earnedRow.display.amount === 0 && !earnedRow.display.lowerBound)) ? cardYieldEarned(earnedRow, underlyingPrice) : earnedRow.state === 'loading' || (earnedRow.state === 'ok' && data.pricesLoading) ? '…' : '—',
-          } : undefined;
-          return <MyPoolsBalanceRow key={pool.id} symbol={pool.name} name={poolDisplayLabel(pool.name, pool.chainId)} chainId={pool.chainId}
-            chain={getChainConfig(pool.chainId)?.displayName ?? String(pool.chainId)}
-            amount={balanceText} usd={balanceUsdText} stackMetrics={stackBalanceMetrics}
-            testID={`my-pool-row-${pool.id}`} onPress={() => router.push(getPoolRoute(pool.name, pool.chainId))}
-            apy={isShareSymbol(pool.name) ? <MyPoolsAssetYield chainId={pool.chainId} tokenAddress={pool.tokenAddress} /> : null}
-            earned={earned} />;
-        })}
-        <PendingHoldings testID="balance-pending-summary" dense
-          rows={pendingPools.map(pool => pendingRow(pool, 'approval'))}
-          registrationRows={registrationPools.map(pool => pendingRow(pool, 'registration'))}
-          headerAction={showClaim && <InlineAction compact panelLabel testID="claim-callout"
-            onPress={() => openKeystoreRegistrationModal(REGISTER_TO_SPEND_OPTIONS)}>
-            {REGISTER_TO_SPEND_OPTIONS.primaryLabel}
-          </InlineAction>}>
-          {unanchoredWhileUnregistered && <Text className="font-pp-sans text-[13px] leading-[18px] text-text-secondary">
-            Funds received, saved in this tab only. Register to keep and spend them.
-          </Text>}
-        </PendingHoldings>
+        {balancePools.length > 0 && <>
+          {!stackBalanceMetrics && <MyPoolsBalanceColumns registrationLayout={registrationLayout} />}
+          {ledgerPools.map(pool => balanceRow(pool))}
+        </>}
+        {unanchoredWhileUnregistered && <Text className="font-pp-sans text-[13px] leading-[18px] text-text-secondary">
+          Funds received, saved in this tab only. Register to keep and spend them.
+        </Text>}
+        {pendingPools.length > 0 && <View testID="balance-pending-summary" className={balancePools.length ? 'mt-[6px] border-t border-border' : ''}>
+          {stackBalanceMetrics ? <View className="pt-[8px] pb-[4px]">{pendingHeading}</View> :
+            <LedgerHeadingRow compactTop>{pendingHeading}</LedgerHeadingRow>}
+          {!stackBalanceMetrics && <MyPoolsBalanceColumns registrationLayout={registrationLayout} />}
+          {pendingPools.map(pool => balanceRow(pool, true))}
+        </View>}
+      </View>
+
+      </View>
       </Card>
-      {!isSui && !isStellar && <View className="mt-[8px] flex-row flex-wrap items-center justify-end gap-[8px]">
-        {keysReady && sessionAddress && fundedPools.length > 0 && <ConsolidationAction pools={fundedPools.filter(pool => supportedEvmChainIds.includes(pool.chainId))}
-          activeChainId={activeChainId} activeNotes={notes} owner={sessionAddress} onPress={openConsolidation} />}
-        <Pressable accessibilityRole="button" accessibilityLabel="View portfolio" className={`directional-action ${NEUTRAL_CONTROL_FACE} gap-[6px]`} onPress={() => router.push('/portfolio')}>
-          <Text className={`${ACTION_CARD_LABEL_TYPE} text-text`}>View portfolio</Text>
-          <Text accessible={false} aria-hidden className="directional-action-arrow font-pp-sans-medium text-[18px] leading-[20px] text-text">→</Text>
-        </Pressable>
-      </View>}
-      </View>
-      </View>
 
     </View>
   );

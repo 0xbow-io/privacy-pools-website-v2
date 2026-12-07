@@ -57,7 +57,7 @@ export function OpShell({
       <InlineOpPortal>
         {/* relative: the card children include absolutely-positioned bits
             (close button). gap matches the overlay card rhythm. */}
-        <View className="relative w-full grow items-center gap-[16px]">{children}</View>
+        <View className="relative w-full grow items-center gap-[16px] max-[540px]:gap-[12px]">{children}</View>
       </InlineOpPortal>
     );
   }

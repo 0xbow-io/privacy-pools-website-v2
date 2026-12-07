@@ -1,10 +1,13 @@
+import type { HubAction } from './hub-token-catalog-rule';
+
 /** One navigation's form selection, held in memory so private form data never enters a URL. */
 export type PoolHubHandoff = {
   pathname: string;
   chainId: number;
-  selection:
+  selection: { focusAction?: HubAction } & (
+    | { kind: 'current' }
     | { kind: 'pay'; symbol: string; address: string; decimals: number; name: string; external: boolean; amount: string }
-    | { kind: 'request'; address: string };
+    | { kind: 'request'; address: string });
 };
 
 let pending: (PoolHubHandoff & { id: string; expiresAt: number }) | null = null;
@@ -26,11 +29,13 @@ export function registerPoolHubHandoff(handoff: PoolHubHandoff): string {
   return id;
 }
 
+export function peekPoolHubHandoff(pathname: string, chainId: number, id: string | null) {
+  return pending && pending.expiresAt >= Date.now() && pending.id === id && pending.pathname === pathname && pending.chainId === chainId
+    ? pending.selection : null;
+}
+
 export function takePoolHubHandoff(pathname: string, chainId: number, id: string | null): PoolHubHandoff['selection'] | null {
-  if (!pending) return null;
-  if (Date.now() > pending.expiresAt) { pending = null; return null; }
-  if (!id || pending.id !== id || pending.pathname !== pathname || pending.chainId !== chainId) return null;
-  const selection = pending.selection;
-  pending = null;
+  const selection = peekPoolHubHandoff(pathname, chainId, id);
+  if (selection || (pending && Date.now() > pending.expiresAt)) pending = null;
   return selection;
 }

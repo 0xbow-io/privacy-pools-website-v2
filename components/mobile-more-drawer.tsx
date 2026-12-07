@@ -2,7 +2,7 @@ import { MenuOption } from '@/components/ui/menu-controls';
 import { DialogTitle } from '@/components/ui/dialog-typography';
 import { AppIcon } from '@/components/ui/app-icon';
 import { useState } from 'react';
-import { Linking, Pressable, Text, View } from 'react-native';
+import { Linking, Pressable, Text } from 'react-native';
 import { usePathname } from 'expo-router';
 import { Colors } from '@/constants/theme';
 import { useTheme } from '@/components/theme-provider';
@@ -128,8 +128,6 @@ export function MobileMoreDrawer({ visible, onClose }: { visible: boolean; onClo
                 </MenuOption>
               );
             })}
-
-            <View className="my-[8px] h-[1px] self-stretch bg-border-light" />
 
             {/* The about/docs links live one level down — they are reference
                 material, not navigation, and outnumber the pages above. */}
