@@ -2,6 +2,11 @@
 
 All notable changes to the Privacy Pools v2 web app are documented in this file.
 
+## [1.8.1] - 2026-12-05
+
+### Fixed
+- A declined claim link can be exited by its owner from the claim page, back to the owner address, instead of being stuck on "Can't be claimed" (#159).
+
 ## [1.8.0] - 2026-12-01
 
 ### Added
