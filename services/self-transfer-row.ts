@@ -91,7 +91,7 @@ export function incompleteActionHint(action: IncompleteAction): string {
   return INCOMPLETE_HINT[action];
 }
 
-export const PLAIN_SELF_SEND_ERROR = 'That is your own account. Sending to yourself only pays the relayer fee.';
+export const PLAIN_SELF_SEND_ERROR = 'This is your address. Sending only pays the relayer fee.';
 
 /**
  * The Send form's refusal of a plain send to my own account (DEV-432), or
