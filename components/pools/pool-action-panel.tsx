@@ -24,7 +24,7 @@ import { useChainRouter } from '@/hooks/use-chain-router';
 import { parseTokenAmount, sanitizeAmountInput } from '@/services/token-amount';
 import { displayTokenSymbol} from '@/services/share-display';
 import { FigureText } from '@/components/ui/share-figure';
-import { LOADING_FIGURE } from '@/services/token-format';
+import { LOADING_FIGURE, stripAmountSeparators, typedAmountDisplay } from '@/services/token-format';
 import { formatUsdBalance } from '@/services/format-fiat';
 import { preparedAmountData } from '@/services/prepared-amount-data';
 
@@ -208,8 +208,8 @@ export function PoolActionPanel({
         {active.showAmount ? <AmountPanel compact focusWithin>
           <View className="flex-row items-center gap-[8px]">
             <AmountInput compact
-              value={active.spendsPool ? amountField.value : amount}
-              onChangeText={(text) => setTypedAmount(sanitizeAmountInput(active.spendsPool ? amountField.toShares(text) : text, decimals))}
+              value={typedAmountDisplay(active.spendsPool ? amountField.value : amount)}
+              onChangeText={(raw) => { const text = stripAmountSeparators(raw); setTypedAmount(sanitizeAmountInput(active.spendsPool ? amountField.toShares(text) : text, decimals)); }}
               keyboardType="decimal-pad" accessibilityLabel={`Amount to ${action}`}
               className="min-w-0 flex-1" testID="pool-amount-input" {...preparedAmountData(amount)} />
             <AssetSelector symbol={amountSymbol} chainId={activeChainId} label={active.spendsPool ? amountField.unitLabel : displayTokenSymbol(amountSymbol)} />
