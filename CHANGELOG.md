@@ -6,7 +6,7 @@ All notable changes to the Privacy Pools v2 web app are documented in this file.
 
 ### Added
 - An empty account's My Pools shows an onboarding layout: a "Shield your first" button, a three-step "How Privacy Pools work" strip, and Start shielding focuses the Shield amount (#154).
-- The activity list says when a fee-only spend did not run, and Send refuses a plain send to your own address (#157).
+- The activity list says when a fee-only spend did not run, and Send refuses a plain send to your own address (#157). Incomplete receipts explain that funds stayed shielded, and the Send dialog is tidier (#162).
 
 ### Changed
 - Balances and other figures are grouped and drawn in the browser's number format, for example 12,368.19 in the US and 12.368,19 in Germany. Inputs keep the canonical format (#152).
