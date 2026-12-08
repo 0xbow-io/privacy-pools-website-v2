@@ -51,7 +51,7 @@ export function transactionParty(tx: Pick<Transaction, 'type' | 'chainId' | 'ful
 export type LedgerStatus = { tone: 'positive' | 'claim' | 'waiting' | 'attention' | 'spent' | 'exited' | 'completed'; label: string };
 
 /** Pool approval and local spendability are distinct from transaction completion. */
-type StatusRow = Pick<Transaction, 'type' | 'status' | 'reviewStatus' | 'fundsState' | 'fundsReason' | 'noteStatus' | 'swapOut' | 'isOptimistic' | 'setupKind'>;
+type StatusRow = Pick<Transaction, 'type' | 'status' | 'reviewStatus' | 'fundsState' | 'fundsReason' | 'noteStatus' | 'swapOut' | 'isOptimistic' | 'setupKind' | 'incompleteAction'>;
 
 export function transactionLedgerStatus(tx: StatusRow, fullySpent: boolean): LedgerStatus | null {
   const execution = swapExecutionLabel(tx);
@@ -65,6 +65,8 @@ export function transactionFundsStatus(
 ): LedgerStatus | null {
   if ((tx.type === 'Exit' && tx.status === 'completed') || tx.status === 'exit' || tx.noteStatus?.toUpperCase() === 'EXITED')
     return { tone: 'exited', label: 'Exited' };
+  // DEV-432: only the relayer fee landed for an action this device submitted.
+  if (tx.incompleteAction) return { tone: 'attention', label: 'Fee only' };
   if (fullySpent) return { tone: 'spent', label: 'Fully spent' };
   const reviewed = !tx.setupKind && (tx.type === 'Deposit' || tx.type === 'Swap');
   if (tx.fundsState === 'at_risk' || (reviewed && ['declined', 'poi_required'].includes(tx.reviewStatus)) || tx.noteStatus?.toUpperCase() === 'REJECTED')
