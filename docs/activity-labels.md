@@ -27,8 +27,8 @@ label below against this file.
 | Gas top-up that pays for the viewing key | Gas for viewing key | flame, cost | - | Relayer fee |
 | Gasless registration paid from the balance | Account setup | key, cost | - | Relayer fee |
 | Transfer to myself | Self-transfer | swap, self | fee only | Recipient (me), Amount moved, Relayer fee |
-| Consolidate notes | Consolidation | swap, self | fee only | Notes, Amount moved, Relayer fee |
-| Swap, withdrawal or consolidation submitted on this device that only paid the relayer (status Fee only) | Swap didn't complete · fee paid, Withdrawal didn't complete · fee paid, Consolidation had no effect · fee paid | swap, self | fee only | What happened, Amount moved, Relayer fee |
+| Consolidate notes | Consolidation | swap, self | fee only | Notes, Amount consolidated, Relayer fee |
+| Swap, withdrawal or consolidation submitted on this device that only paid the relayer (status Fee only) | Swap incomplete, Withdrawal incomplete, Consolidation incomplete | swap, self | fee only | What happened, Relayer fee |
 
 ## Rules
 
