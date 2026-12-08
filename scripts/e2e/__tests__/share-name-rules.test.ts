@@ -86,4 +86,12 @@ describe('share-name guard rules', () => {
     expect(rebuilt(`3 ${pp('USDT')}`).map((h) => h.match)).toEqual([pp('USDT')]);
     expect(rebuilt('Share a link')).toEqual([]);
   });
+
+  test("the product owner's recommended-amounts hint is exempt by exact text only (DEV-550)", () => {
+    const hint = "Recommended amounts are based on fluctuating Privacy Pools pool shares and are not rounded numbers";
+    expect(names(hint)).toEqual([]);
+    expect(names(`Amount\n${hint}\n0.5 ETH`)).toEqual([]);
+    expect(names(hint.replace("Recommended", "Suggested"))).toEqual(["shares"]);
+    expect(names(`${hint}. Your shares grow.`)).toEqual(["shares"]);
+  });
 });

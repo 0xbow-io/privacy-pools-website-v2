@@ -113,11 +113,11 @@ export function AmountValue({ compact, secondary = false, summary = false, class
 
 /** Muted presets may still explain a limit when pressed; only disabled prevents activation. */
 export function AmountPreset({ children, muted = false, invalid = false, subdued = false, size = 'small', disabled, accessibilityState, ...props }: Omit<ActionButtonProps, 'busy' | 'compact' | 'className'> & {
-  muted?: boolean; invalid?: boolean; subdued?: boolean; size?: 'small' | 'large';
+  muted?: boolean; invalid?: boolean; subdued?: boolean; size?: 'compact' | 'small' | 'large';
 }) {
   return <Pressable {...props} hitSlop={8} accessibilityRole="button" disabled={disabled}
     accessibilityState={{ ...accessibilityState, disabled: !!disabled }}
-    className={`amount-preset interaction-control items-center justify-center rounded-control border bg-control-surface ${invalid ? 'border-danger' : 'border-transparent'} ${size === 'large' ? 'min-w-[50px] px-[12px] py-[6px]' : 'min-h-[28px] min-w-[34px] px-[8px] py-[4px]'}`}>
+    className={`amount-preset interaction-control items-center justify-center rounded-control border bg-control-surface ${invalid ? 'border-danger' : 'border-transparent'} ${size === 'large' ? 'min-w-[50px] px-[12px] py-[6px]' : size === 'compact' ? 'min-h-[28px] min-w-[32px] px-[5px] py-[4px]' : 'min-h-[28px] min-w-[34px] px-[8px] py-[4px]'}`}>
     <Text className={`${size === 'large' ? 'text-[13px] font-pp-regular' : 'text-[12px] font-pp-medium'} ${invalid ? 'text-danger' : disabled ? 'text-text-muted' : muted || subdued ? 'text-text-secondary' : 'text-text'}`}>{typeof children === 'string' ? localizeFigures(cardAmount(children)) : children}</Text>
   </Pressable>;
 }

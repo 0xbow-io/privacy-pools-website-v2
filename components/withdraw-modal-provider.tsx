@@ -245,6 +245,7 @@ import { buildFeeBreakdown, gasCostUsd, tokenUsd, quoteGas, splitRelayerFee, swa
 import { AddressAutocomplete } from '@/components/contacts/address-autocomplete';
 import { confirmedRegistration } from '@/services/keystore-registry-events';
 import { useShareNameText, useShareRates } from '@/hooks/use-share-rates';
+import { SHARE_CHIP_HINT, shareChip, withdrawChipShares, type ShareChip } from '@/services/share-chips';
 import { useTorOperation } from '@/hooks/use-tor-operation';
 import { shareNumberAsUnderlying } from '@/services/share-rates';
 
@@ -5193,15 +5194,30 @@ export function WithdrawModalProvider({ children }: { children: React.ReactNode 
     bumpSelection();
   };
 
-  // Quick presets are underlying literals when the rate is known, shares otherwise.
+  // DEV-550: on a yield pool a chip is a ROUND SHARE COUNT, spent as is and
+  // read as its current value in the coin. Before the rate is in (and on a
+  // plain pool) the chip is the plain literal, as before.
+  const withdrawChipCoin = previewShareRate ? displayTokenSymbol(previewShareRate.underlyingSymbol) : '';
+  const withdrawChipFor = (preset: string): ShareChip | null => (previewShareRate && !isSui
+    ? shareChip(preset, previewShareRate, { stable: isStablecoin(withdrawChipCoin) })
+    : null);
+  /** The exact share count a yield-pool chip enters, or null for a plain literal. */
+  const withdrawChipExact = (preset: string): string | null => (withdrawChipFor(preset) ? withdrawChipShares(preset, selectedTokenDecimals) : null);
+  // A share chip is compared with the share ceiling as is; a literal crosses the entry boundary first.
+  const presetOutOfReach = (value: string, maxWei: bigint | null | undefined): boolean => (withdrawChipExact(value) !== null
+    ? presetExceedsWithdrawMax(value, maxWei, selectedTokenDecimals)
+    : amountField.presetExceedsMax(value) ?? presetExceedsWithdrawMax(value, maxWei, selectedTokenDecimals));
   const applyPresetAmount = (value: string) => {
     if (spendabilityBlocked) return;
     const maxWei = getWithdrawMaxWei(selectedToken, false);
-    if (amountField.presetExceedsMax(value) ?? presetExceedsWithdrawMax(value, maxWei, selectedTokenDecimals)) {
+    const exact = withdrawChipExact(value);
+    if (exact !== null
+      ? presetExceedsWithdrawMax(value, maxWei, selectedTokenDecimals)
+      : amountField.presetExceedsMax(value) ?? presetExceedsWithdrawMax(value, maxWei, selectedTokenDecimals)) {
       errorToast({ title: `You can withdraw up to ${spendableLabel(formatUnits(maxWei ?? 0n, selectedTokenDecimals), selectedToken, chainId)}.`, variant: 'warning' });
       return;
     }
-    applyShareAmount(amountField.toShares(value));
+    applyShareAmount(exact ?? amountField.toShares(value));
   };
 
   // FullWithdrawalGuard escape hatch: one tap resets the selection to 75%.
@@ -5440,8 +5456,8 @@ export function WithdrawModalProvider({ children }: { children: React.ReactNode 
                     ) : null}
                     <View className="flex-row flex-wrap gap-[8px] items-center">
                       {(usesNativeWithdrawPresets(selectedToken) ? QUICK_AMOUNTS_NATIVE : QUICK_AMOUNTS_STABLE).map((preset) => {
-                        const outOfReach = !spendabilityBlocked && (amountField.presetExceedsMax(preset)
-                          ?? presetExceedsWithdrawMax(preset, getWithdrawMaxWei(selectedToken, false), selectedTokenDecimals));
+                        const outOfReach = !spendabilityBlocked && presetOutOfReach(preset, getWithdrawMaxWei(selectedToken, false));
+                        const chip = withdrawChipFor(preset);
                         return (
                           <AmountPreset
                             key={preset}
@@ -5453,11 +5469,17 @@ export function WithdrawModalProvider({ children }: { children: React.ReactNode 
                             disabled={spendabilityBlocked}
                           >
 
-                              {isShareSymbol(selectedToken) ? presetChipLabel(compactAmountLabel(preset), amountField.unitLabel) : compactAmountLabel(preset)}
+                              {chip ? chip.label : isShareSymbol(selectedToken) ? presetChipLabel(compactAmountLabel(preset), amountField.unitLabel) : compactAmountLabel(preset)}
 
                           </AmountPreset>
                         );
                       })}
+                      {withdrawChipFor(QUICK_AMOUNTS_NATIVE[0]) ? (
+                        <HoverHint hint={SHARE_CHIP_HINT} wrap testID="withdraw-recommended-amounts-hint">
+                          {/* nw-keep(data-color): shared theme ink for an informational control */}
+                          <AppIcon name="info-circle-filled" size={16} color={colors.textSecondary} />
+                        </HoverHint>
+                      ) : null}
                     </View>
                   </AmountPanel>
                   )}

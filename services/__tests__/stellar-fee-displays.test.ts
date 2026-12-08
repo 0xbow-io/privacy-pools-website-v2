@@ -148,6 +148,8 @@ test('withdrawal presets use raw capacity even when the estimated Max is unavail
     spendabilityBlocked: false, isStellar: true, availableWei: 20000000n,
     getWithdrawMaxWei: (_token: string, reserveFee = true) => reserveFee ? 0n : 20000000n, selectedToken: 'XLM', selectedTokenDecimals: 7,
     amountField: { presetExceedsMax: () => null, toShares: (value: string) => value },
+    // XLM is no yield share, so no preset is a round share chip (DEV-550).
+    withdrawChipExact: () => null,
     presetExceedsWithdrawMax: (value: string, max: bigint, decimals: number) => parseUnits(value, decimals) > max,
     applyShareAmount: (value: string) => { applied = value; },
     errorToast: () => { throw new Error('A fundable preset was blocked'); },
