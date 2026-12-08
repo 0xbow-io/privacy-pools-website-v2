@@ -1,6 +1,6 @@
+import { ActionNotice, ActionNoticeText } from '@/components/ui/dialog-notice';
 import { useRouter } from 'expo-router';
-import { DialogDetail, DialogText } from '@/components/ui/dialog-typography';
-import { DialogNotice } from '@/components/ui/dialog-notice';
+import { DialogDetail } from '@/components/ui/dialog-typography';
 import { LinkLeaveConfirm } from '@/components/ui/link-leave-confirm';
 import { needsLeaveConfirm } from '@/services/link-leave-guard';
 import { useTabCloseGuard } from '@/hooks/use-tab-close-guard';
@@ -375,14 +375,14 @@ export function StellarPayRequestScreen({ encoded }: { encoded: string }) {
               </View>
             </View>
 
-            <DialogNotice title="Private payment">
-              <DialogText>
+            <ActionNotice title="Private payment">
+              <ActionNoticeText>
                 {link.format === 'blind'
                   ? 'Private Transfer pays from your shielded balance. The amount, who paid and who is paid stay private.'
                   : "Private Transfer pays from your shielded balance. The amount and who paid stay private. This older link names the recipient's Stellar address."}
                 {' Wallet pay is a public deposit: your wallet and the amount are visible on chain.'}
-              </DialogText>
-            </DialogNotice>
+              </ActionNoticeText>
+            </ActionNotice>
 
             {isOwnRequest ? (
               <View className="gap-[6px] rounded-inner border border-border-light px-[14px] py-[12px]">

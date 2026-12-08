@@ -16,7 +16,7 @@
  */
 export const UNSAVED_CLAIM_WARNING = {
   title: 'Storage unavailable',
-  body: 'This browser could not save the claim link. It stays recoverable on-chain from the transaction menu. Copy it right after sending.',
+  body: 'Copy the claim link after sending. This browser couldn’t save it, but you can recover it onchain from the transaction menu.',
   cancel: 'Cancel',
   proceed: 'Continue anyway',
 } as const;

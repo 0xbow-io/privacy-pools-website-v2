@@ -8,13 +8,13 @@ import { SHEET_MAX_WIDTH } from '@/components/ui/dialog-actions';
 import { LedgerHeader } from '@/components/ui/ledger-header';
 import { PageControls } from '@/components/ui/page-controls';
 import { NavigationAction } from '@/components/ui/navigation-action';
-import { AssetIdentity, CompactMetricGrid, FinancialMetric } from '@/components/ui/asset-ledger';
+import { LedgerPlaceholder, AssetIdentity, CompactMetricGrid, FinancialMetric } from '@/components/ui/asset-ledger';
 import { SupportingText } from '@/components/ui/typography';
 import { memo, useMemo, useState } from 'react';
 import { useWindowDimensions, Pressable, View } from 'react-native';
 import { useRouter } from 'expo-router';
-import { CARD_CONTENT_INSET, Card, CardTitle, CardCount, CARD_TOOLBAR_ROW } from '@/components/ui/card';
-import { BlockchainFilter } from '@/components/pools/blockchain-filter';
+import { CARD_CONTENT_INSET, Card, CardTitle, CardCount } from '@/components/ui/card';
+import { NetworkFilter } from '@/components/ui/network-filter';
 import { getChainConfig } from '@/config/chains';
 import { getPoolPath, isSupersededLegacyPool } from '@/config/pool-paths';
 import { LOADING_FIGURE } from '@/services/token-format';
@@ -52,7 +52,7 @@ function PoolHeadings({ columns, filters, open, onOpen, width, compact }: { colu
     </LedgerHeader>;
   }
   return <LedgerHeader testID="explore-pool-headings" className="mx-[12px] mb-[4px] gap-[20px]">
-    <View className={`w-[176px] min-h-[32px] justify-center ${open === 'Asset' ? 'z-[99999]' : 'z-[1]'}`}>{control(filters[0], 0)}</View>
+    <View className={`w-[176px] justify-center ${open === 'Asset' ? 'z-[99999]' : 'z-[1]'}`}>{control(filters[0], 0)}</View>
     <View className="flex-1 flex-row items-center gap-[20px]">
       {['APY', 'Pool TVL', ...columns.map(column => column.label)].map((label, index) => {
         const filter = filters.find(item => item.label === label);
@@ -65,21 +65,15 @@ function PoolHeadings({ columns, filters, open, onOpen, width, compact }: { colu
   </LedgerHeader>;
 }
 
-// The Chain menu is absolutely positioned inside the card header and has to
-// escape the card's own overflow:hidden. Card applies the caller's `style`
-// last, which is the documented way to override it (DROPDOWN_ZINDEX_PATTERN.md).
-// nw-keep(forwarded-style-contract): caller-last overflow must beat Card's base class
-const CARD_OVERFLOW = { overflow: 'visible' } as const;
-
 /** Pool rows keep all published statistics visible in aligned, compact columns. */
 const AssetRow = memo(function AssetRow({ row, columns, wideColumns, compact, gridColumns }: { row: StatsAssetRow | null; columns: StatColumn[]; wideColumns: StatColumn[]; compact: boolean; gridColumns: 2 | 3 }) {
   const router = useRouter();
   const symbol = row ? displayTokenSymbol(row.symbol) : '';
   const chainLabel = row ? getChainConfig(row.chainId)?.displayName ?? `Chain ${row.chainId}` : '';
   const phone = compact && gridColumns === 2;
-  const yieldMetric = row ? <LiveYieldMetric heading={compact} compact denseValue={phone} align="end" chainId={row.chainId} tokenAddress={row.tokenAddress} testID={`stats-pool-apy-${row.chainId}-${row.symbol}`} /> : <FinancialMetric compact denseValue={phone} align="end" label={compact ? "APY" : ""} loading value={null} />;
-  const tvl = <FinancialMetric compact denseValue={phone} reserveDetail={compact} align={compact ? 'start' : 'end'} label={compact ? 'Pool TVL' : ''} value={row?.tvlTokenText ?? null} loading={!row || row.tokenLoading} detailLoading={!row} detail={!row ? LOADING_FIGURE : row.tvlUsd !== null ? formatUsd(row.tvlUsd) : undefined} />;
-  const metric = (column: StatColumn) => <FinancialMetric key={column.key} compact denseValue={phone} align={compact && !(phone && column.key === 'transfers') ? 'start' : 'end'} label={compact ? column.label : ''}
+  const yieldMetric = row ? <LiveYieldMetric heading={compact} compact denseValue={phone} align="end" chainId={row.chainId} tokenAddress={row.tokenAddress} testID={`stats-pool-apy-${row.chainId}-${row.symbol}`} /> : <FinancialMetric emptyValue="—" compact denseValue={phone} align="end" label={compact ? "APY" : ""} loading value={null} />;
+  const tvl = <FinancialMetric emptyValue="—" compact denseValue={phone} reserveDetail={compact} align={compact ? 'start' : 'end'} label={compact ? 'Pool TVL' : ''} value={row?.tvlTokenText ?? null} loading={!row || row.tokenLoading} detailLoading={!row} detail={!row ? LOADING_FIGURE : row.tvlUsd !== null ? formatUsd(row.tvlUsd) : undefined} />;
+  const metric = (column: StatColumn) => <FinancialMetric emptyValue="—" key={column.key} compact denseValue={phone} align={compact && !(phone && column.key === 'transfers') ? 'start' : 'end'} label={compact ? column.label : ''}
     value={!row ? null : column.key === 'deposited' ? row.totalDepositedTokenText ?? null : column.key === 'avgDeposit' ? row.avgDepositTokenText ?? null : column.key === 'medianDeposit' ? row.medianDepositTokenText ?? null : column.get(row)}
     loading={!row || (wideStat(column) && row.tokenLoading)} detailLoading={!row} detail={wideStat(column) && (row ? column.get(row) : LOADING_FIGURE)} />;
   return <View testID={row ? "explore-pool-ledger-row" : "explore-pool-loading-row"} className={`relative ${CARD_CONTENT_INSET} py-[12px]`}>
@@ -114,7 +108,7 @@ const AssetRow = memo(function AssetRow({ row, columns, wideColumns, compact, gr
       </CompactMetricGrid> : <View className="flex-1 flex-row gap-[20px]">
         <View className="min-w-[80px] flex-1 basis-[80px]">{yieldMetric}</View>
         <View className="min-w-[136px] flex-1 basis-[136px]">{tvl}</View>
-        {wideColumns.map(column => <View key={column.key} className={statColumnClass(column)}>{columns.includes(column) && metric(column)}</View>)}
+        {wideColumns.map(column => <View key={column.key} className={statColumnClass(column)}>{columns.includes(column) ? metric(column) : <View className="items-end"><LedgerPlaceholder /></View>}</View>)}
       </View>}
     </View>
   </View>;
@@ -132,9 +126,7 @@ const AssetRow = memo(function AssetRow({ row, columns, wideColumns, compact, gr
  *
  * EVERY CHAIN THE BUILD SERVES, not the selected one: Explore is the protocol
  * page, so a viewer standing on Citrea should still see the mainnet and
- * Optimism pools. The table's own Chain control (top right) narrows it, and it
- * is the SAME BlockchainFilter the transactions feed below uses, so the two
- * controls behave identically instead of being two dropdowns that look alike.
+ * Optimism pools. The Networks menu narrows this table to the selected chains.
  *
  * All of the arithmetic (scope, order, window) lives in services/explore-pools.ts:
  * CI runs `bun test services scripts` and never renders a component.
@@ -163,7 +155,6 @@ export function StatsAssetCards({ stats, clipOffscreen }: { stats: GlobalStatist
   const gridColumns = cardWidth >= 540 ? 3 : 2;
 
   const [chainFilter, setChainFilter] = useState<Set<number>>(new Set());
-  const [filterOpen, setFilterOpen] = useState(false);
   // A plain pool a share replaced (legacy ETH once ppETH opened) is not a pool
   // to explore: two rows named ETH with the closed one on top by TVL was the
   // reading this avoids (Pat, 2026-09-18). Its notes stay reachable from My
@@ -214,27 +205,20 @@ export function StatsAssetCards({ stats, clipOffscreen }: { stats: GlobalStatist
   const visible = rows.slice(win.start, win.end);
 
   // Keep dropdowns free to extend past their rows while open.
-  const clipRows = clipOffscreen && !filterOpen && openColumn === null;
+  const clipRows = clipOffscreen && openColumn === null;
   const header = (
-    <View className={`z-[99999] ${CARD_TOOLBAR_ROW} min-[541px]:min-h-[62px] justify-between gap-[10px] overflow-visible ${CARD_CONTENT_INSET} pt-[14px] pb-0 min-[541px]:pb-[10px]`}>
+    <View className={`z-[99999] min-h-[32px] flex-row items-center max-[440px]:flex-col max-[440px]:items-stretch min-[541px]:min-h-[62px] justify-between gap-[10px] overflow-visible ${CARD_CONTENT_INSET} pt-[14px] pb-0 min-[541px]:pb-[10px]`}>
       <View className="flex-row items-baseline gap-[6px]">
         <CardTitle>Pools</CardTitle>
         {loadingDirectory ? <View aria-hidden accessibilityElementsHidden importantForAccessibility="no-hide-descendants"><Skeleton width={20} height={20} /></View> : !(error && assets.length === 0) && <CardCount>{rows.length}</CardCount>}
       </View>
-      <View className="flex-row flex-wrap items-center gap-[14px] overflow-visible">
-        {(hasColumnFilters || chainFilter.size > 0) && <ClearFiltersButton testID="pools-clear-filters" onPress={() => { setColumnValues({}); setChainFilter(new Set()); setOpenColumn(null); }} />}
+      <View className="ml-auto min-w-0 shrink flex-row items-center gap-[4px] overflow-visible">
+        {(hasColumnFilters || chainFilter.size > 0) && <ClearFiltersButton toolbar testID="pools-clear-filters" onPress={() => { setColumnValues({}); setChainFilter(new Set()); setOpenColumn(null); }} />}
         {/* Only worth a control when there is something to choose between. */}
         {chainOptions.length >= 2 ? (
-          <BlockchainFilter
-            closeOnSelect
-            open={filterOpen}
-            onToggle={() => { setOpenColumn(null); setFilterOpen(!filterOpen); }}
-            onClose={() => setFilterOpen(false)}
-            options={chainOptions}
-            selected={chainFilter}
-            onChange={setChainFilter}
-            align="end"
-          />
+          <NetworkFilter networks={new Map(chainOptions.map(chain => [chain.id, chain.label]))}
+            selected={[...chainFilter]} onChange={keys => setChainFilter(new Set(keys))}
+            open={openColumn === 'Networks'} onOpen={setOpenColumn} width={cardWidth} />
         ) : null}
       </View>
     </View>
@@ -244,7 +228,7 @@ export function StatsAssetCards({ stats, clipOffscreen }: { stats: GlobalStatist
     return (
       // Same overflow contract as the populated card below, so the message and
       // the table are the same shape.
-      <Card noPadding style={CARD_OVERFLOW} ref={ref} onLayout={onLayout}>
+      <Card noPadding overflowVisible ref={ref} onLayout={onLayout}>
         {header}
         <View className="p-[20px]">
           <SupportingText size="small" muted>
@@ -264,12 +248,12 @@ export function StatsAssetCards({ stats, clipOffscreen }: { stats: GlobalStatist
     //
     // z-[90] beats the transactions card's z-[80] below: the Chain menu opens
     // downward, over that card (DROPDOWN_ZINDEX_PATTERN.md).
-    <Card noPadding removeClippedSubviews={clipRows} className="z-[90]" style={CARD_OVERFLOW} ref={ref} onLayout={onLayout}>
+    <Card noPadding removeClippedSubviews={clipRows} className="z-[90]" overflowVisible ref={ref} onLayout={onLayout}>
       {header}
       {/* Below the header's stacking context, so the row borders cannot paint
           over an open Chain menu (DROPDOWN_ZINDEX_PATTERN.md §6). */}
       <View removeClippedSubviews={clipRows} className="z-[1] pb-[8px]">
-        {viewport.width > SHEET_MAX_WIDTH && <PoolHeadings columns={wideColumns} filters={columnFilters} open={openColumn} onOpen={value => { setFilterOpen(false); setOpenColumn(value); }} width={cardWidth} compact={compact} />}
+        {viewport.width > SHEET_MAX_WIDTH && <PoolHeadings columns={wideColumns} filters={columnFilters} open={openColumn} onOpen={setOpenColumn} width={cardWidth} compact={compact} />}
         {rows.length === 0 && !isAssetsLoading ? (
           <View className="p-[20px]">
             <SupportingText size="small" muted>

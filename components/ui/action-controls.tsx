@@ -128,7 +128,7 @@ export function RecipientToggle({ children, expanded, ...props }: Omit<ActionBut
 
 /** A 38px action centered on the standard 20px card title line. */
 export function CardSignInButton({ retry, onPress, testID }: { retry: boolean; onPress: () => void; testID?: string }) {
-  return <View testID={testID} className="-my-[9px] shrink-0">
+  return <View testID={testID} className="shrink-0">
     <Pressable hitSlop={6} accessibilityRole="button" onPress={onPress} className={NEUTRAL_CONTROL_FACE}>
       <Text className={`${ACTION_CARD_LABEL_TYPE} text-text`}>{retry ? 'Retry' : 'Sign in to sync'}</Text>
     </Pressable>

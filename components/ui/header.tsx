@@ -1,3 +1,4 @@
+import { SelectorArrow } from './selector-trigger';
 import { HeaderMenu } from './header-menu';
 import { useTabBarClearance } from '@/hooks/use-tab-bar-clearance';
 import { InlineFigureSkeleton } from '@/components/ui/share-figure';
@@ -11,7 +12,7 @@ import type { ViewStyle } from 'react-native';
 import { useRouter, usePathname } from 'expo-router';
 import { mustLeavePoolPageToSwitch } from '@/services/pool-page-chain-switch';
 import { useAccount, useDisconnect } from 'wagmi';
-import { useConnectWallet, useCurrentAccount, useDisconnectWallet, useWallets } from '@mysten/dapp-kit';
+import { useCurrentAccount, useDisconnectWallet } from '@mysten/dapp-kit';
 import { Colors } from '@/constants/theme';
 import { ActivePoolSelection, applyPoolSelection } from '@/config/pool-profile';
 import { buildStagingPoolMenuOptions } from '@/services/staging-pool-menu';
@@ -26,11 +27,10 @@ import { STAGING_MAINNET_OPT_IN } from '@/config/staging-mainnet';
 import { HEADER_CONTROL_FACE } from './navbar-segment-styles';
 import { VersionSwitch } from './version-switch';
 import { ChainLogo, chainLogoChainFor, type ChainLogoChain } from './chain-logo';
-import { useOpenWalletPicker } from '@/components/wallet-connect-modal-provider';
 import { useStellarWallet } from '@/components/stellar-wallet-provider';
 import { useStellarKeptSessions } from '@/hooks/use-stellar-session';
 import { showStellarSignOut } from '@/services/stellar/stellar-wallet-binding';
-import { useSupportedWalletConnection } from '@/hooks/use-supported-wallet-connection';
+import { useConnectActiveWallet } from '@/hooks/use-connect-active-wallet';
 import { usePoolSession } from '@/hooks/use-pool-session';
 import { useChainRouter } from '@/hooks/use-chain-router';
 import { useSyncEverything } from '@/hooks/use-sync-everything';
@@ -151,12 +151,9 @@ export function Header({ overlay = false }: { overlay?: boolean }) {
   // affordance below (ENS, finish-setup, account-key rows) keys off this.
   const connectedIsNonEvm = connectedIsSuiWallet || connectedIsStellar;
   const stellarWallet = useStellarWallet();
-  const openStellarWalletPicker = useOpenWalletPicker();
   const { isConnected: evmConnected } = useAccount();
   const suiAccount = useCurrentAccount();
   const { disconnect } = useDisconnect();
-  const suiWallets = useWallets();
-  const { mutate: suiConnect } = useConnectWallet();
   const { mutate: suiDisconnect } = useDisconnectWallet();
   const { activeChain, activeChainId, selectChain, supportedChains, isSui: activeIsSui, isStellar: activeIsStellar } = useChainRouter();
   // Same idea for the selection: custom RPC, Tor and Portfolio are EVM-only.
@@ -179,7 +176,7 @@ export function Header({ overlay = false }: { overlay?: boolean }) {
   );
   const { openAccounting } = useAccounting();
   const { openViewingKey } = useViewingKeyModal();
-  const { connectWallet } = useSupportedWalletConnection();
+  const connectActiveWallet = useConnectActiveWallet();
   const {
     keysReady, identityMode, sessionAddress, signOutAccountKey,
     passkeyActive,
@@ -411,24 +408,7 @@ export function Header({ overlay = false }: { overlay?: boolean }) {
   };
 
   const handleConnectWallet = () => {
-    if (activeIsStellar) {
-      // Use the picker directly; an unrelated EVM connection must not switch chains.
-      void openStellarWalletPicker();
-    } else if (activeIsSui) {
-      // Sui: connect via the Wallet Standard (Slush et al). Prefer Slush when
-      // several wallets are installed; if none, send the user to get Slush.
-      const wallet =
-        suiWallets.find((w) => /slush/i.test(w.name)) ??
-        suiWallets.find((w) => /sui/i.test(w.name)) ??
-        suiWallets[0];
-      if (wallet) {
-        suiConnect({ wallet });
-      } else if (Platform.OS === 'web' && typeof window !== 'undefined') {
-        window.open('https://slush.app', '_blank', 'noopener');
-      }
-    } else {
-      connectWallet();
-    }
+    connectActiveWallet();
     setActionsDropdownOpen(false);
   };
 
@@ -667,9 +647,7 @@ export function Header({ overlay = false }: { overlay?: boolean }) {
                 </Text>
               )}
               {menuActive && (
-                <Text accessible={false} testID="account-menu-arrow" className={`menu-state-arrow ${actionsDropdownOpen ? 'menu-state-arrow-open' : ''} w-[16px] text-center font-pp-sans text-[18px] leading-[24px] text-text`}>
-                  {Platform.OS === 'web' ? '↓' : actionsDropdownOpen ? '↑' : '↓'}
-                </Text>
+                <SelectorArrow compact expanded={actionsDropdownOpen} testID="account-menu-arrow" />
               )}
               {menuActive && showFinishSetup ? (
                 <View

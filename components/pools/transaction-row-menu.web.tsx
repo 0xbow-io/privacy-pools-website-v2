@@ -1,3 +1,4 @@
+import { RowMenuIcon, rowMenuTriggerClass } from '@/components/ui/row-menu-icon';
 import { MENU_SURFACE_CLASS, menuOptionClass } from '@/components/ui/menu-controls';
 import { useState } from 'react';
 import {
@@ -64,16 +65,11 @@ export function TransactionRowMenu({ getItems }: TransactionRowMenuProps) {
         {...getReferenceProps()}
         type="button"
         aria-label="Transaction actions"
-        className="interaction-surface inline-flex items-center justify-center rounded-card bg-background-secondary p-[4px]"
+        className={`inline-flex p-0 ${rowMenuTriggerClass(open)}`}
         // nw-keep(platform-css): web-only reset of the UA button chrome — no border, pointer cursor
         style={{ border: 'none', cursor: 'pointer' }}
       >
-        {/* nw-keep(svg-or-canvas): dot glyph fills read the muted theme token into the raw <circle> fills */}
-        <svg width={16} height={16} viewBox="0 0 16 16" fill="none" aria-hidden>
-          <circle cx={8} cy={3} r={1.5} fill={colors.textSecondary} />
-          <circle cx={8} cy={8} r={1.5} fill={colors.textSecondary} />
-          <circle cx={8} cy={13} r={1.5} fill={colors.textSecondary} />
-        </svg>
+        <RowMenuIcon />
       </button>
       {open && (
         <FloatingPortal>

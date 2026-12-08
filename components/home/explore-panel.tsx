@@ -1,12 +1,16 @@
+import { useMultiChainWallet } from '@/hooks/use-multi-chain-wallet';
+import { usePoolSession } from '@/hooks/use-pool-session';
 import { useMeasuredWidth } from '@/hooks/use-measured-width';
 import { memo, useMemo } from 'react';
 import { Text, View } from 'react-native';
-import { Card, CardTitle } from '@/components/ui/card';
+import { CardHeading, Card, CARD_CONTENT_INSET, LedgerHeadingRow } from '@/components/ui/card';
 import { Transactions } from '@/components/pools/transactions';
 import { MyPrivacyPools } from '@/components/pools/my-privacy-pools';
-import { myPoolsCardInset } from '@/components/pools/my-pools-card-layout';
+import { EmptyTransactionHeader, myPoolsCardInset, myPoolsCardPadding } from '@/components/pools/my-pools-card-layout';
 import { useLayoutWidth } from '@/components/home/explore-panel-context';
 import { PaymentRequestsCard } from '@/components/payment-requests-card';
+import { LedgerMessage } from '@/components/ui/account-empty-row';
+import { EmptyTransactionRow } from '@/components/pools/my-pools-onboarding';
 
 /** Which exploratory surface the user asked for. */
 /**
@@ -63,24 +67,38 @@ export function PanelSections({ section, onClose }: { section: DrawerSection; on
 
 /** The account's permanent card stack, also reused by legacy balance routes. */
 export const MyPoolsSections = memo(function MyPoolsSections() {
+  const { isConnected } = useMultiChainWallet();
+  const { sessionAddress, identityMode, isInitializing, sessionResuming } = usePoolSession();
+  const visitor = !isConnected && !sessionAddress && identityMode !== 'key' && !isInitializing && !sessionResuming;
   return (
     <View className="gap-[24px]">
       <MyPrivacyPools />
-      <MyTransactionsSection />
+      <MyTransactionsSection visitor={visitor} />
     </View>
   );
 });
 
 /** Personal activity stays visible beside the balances it explains. */
-export function MyTransactionsSection() {
+export function MyTransactionsSection({ visitor = false, portfolio = false }: { visitor?: boolean; portfolio?: boolean } = {}) {
+  const accountEmptyState = visitor ? (
+    <LedgerMessage>Connect your wallet to see your transactions.</LedgerMessage>
+  ) : null;
   const availableWidth = useLayoutWidth();
   const { width, ref, onLayout } = useMeasuredWidth(availableWidth);
-  const inset = myPoolsCardInset(width);
+  const inset = portfolio ? CARD_CONTENT_INSET : myPoolsCardInset(width);
+  const { width: contentWidth, ref: contentRef, onLayout: measureContent } = useMeasuredWidth(width - 2 * myPoolsCardPadding(width).pixels);
   return (
-    <Card noPadding testID="my-transactions-card" ref={ref} onLayout={onLayout} className="rounded-card z-[101]" style={/* nw-keep(forwarded-style-contract): Override the shared card surface for embedded content or unclipped menus. */ { overflow: 'visible' }}>
+    <Card noPadding testID="my-transactions-card" ref={ref} onLayout={onLayout} className="z-[101]" overflowVisible>
       <View className={`${inset} pb-[12px]`}>
-        <Transactions layoutWidth={width} mode="full" embedded compactMyPools hideScopeToggle
-          heading={<CardTitle>My transactions</CardTitle>} />
+        <View ref={contentRef} onLayout={measureContent}>
+          {accountEmptyState ? <>
+            <LedgerHeadingRow><CardHeading title="My transactions" /></LedgerHeadingRow>
+            <EmptyTransactionHeader width={contentWidth} outset={portfolio} />
+            {accountEmptyState}
+          </> : <Transactions contentWidth={contentWidth} outsetEmptyHeader={portfolio} mode="full" embedded compactMyPools hideScopeToggle hideSignIn
+            heading={<CardHeading title="My transactions" />}
+            emptyState={<EmptyTransactionRow scope="mine" layout="text" />} />}
+        </View>
       </View>
     </Card>
   );

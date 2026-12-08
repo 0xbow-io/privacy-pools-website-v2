@@ -27,7 +27,7 @@ export function PoolAssetLink({ asset, chainId, children, walletTokenAddress, be
     <Pressable
       accessibilityRole="link"
       accessibilityLabel={`View ${displayTokenSymbol(symbol)} pool`}
-      className="interaction-surface items-center justify-center rounded-control p-[2px]"
+      className="interaction-surface items-center justify-center rounded-inner -m-[4px] p-[6px]"
       onPress={event => {
         event.stopPropagation();
         beforeNavigate?.();

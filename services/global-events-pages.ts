@@ -98,36 +98,3 @@ export async function readAllGlobalEventPages(
   }
   return { events, total: Math.max(total, events.length), complete };
 }
-
-/** Sum of the ASP totals for the given chains (all loaded chains when unset). */
-export function totalForChains(
-  totals: Readonly<Record<number, number>>,
-  chainIds?: Iterable<number>,
-): number {
-  const ids = chainIds ? [...chainIds] : Object.keys(totals).map(Number);
-  return ids.reduce((sum, cid) => sum + (totals[cid] ?? 0), 0);
-}
-
-/**
- * The "(N)" beside the Transactions heading. On the protocol-wide All tab,
- * unscoped by pool, it is the ASP's event total for the chains in view (the
- * Chain filter's, else every loaded chain's): the list holds grouped rows (a
- * swap's legs are one row), so its length is not the activity count. Row-based counts wait for their inputs to settle.
- * Protocol totals are published independently of local row classification.
- */
-export function activityHeaderCount(input: {
-  scopeTab: 'all' | 'mine';
-  scoped: boolean;
-  rowCount: number;
-  totals: Readonly<Record<number, number>> | undefined;
-  chainFilter: ReadonlySet<number>;
-  /** A Type, Status, Date or Amount filter is set. */
-  otherFilters?: boolean;
-  /** Some chain in view has not loaded its history yet. */
-  incomplete?: boolean;
-}): number | null {
-  const { scopeTab, scoped, rowCount, totals, chainFilter, otherFilters, incomplete } = input;
-  if (scopeTab === 'mine' || scoped || otherFilters) return incomplete ? null : rowCount;
-  if (!totals || !Object.keys(totals).length || [...chainFilter].some(cid => totals[cid] === undefined)) return null;
-  return totalForChains(totals, chainFilter.size > 0 ? chainFilter : undefined);
-}

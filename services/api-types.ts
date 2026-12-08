@@ -44,6 +44,8 @@ export interface GlobalEvent {
   label?: string;
   /** asp-v2#165, OPTIONAL, withdrawal rows only: the payout recipient, or null when not known. */
   recipient?: string | null;
+  /** OPTIONAL, withdrawal rows only: the chain a bridge paid `address` on. */
+  payeeChainId?: number;
   /** Deposits: who funded it. 'bridged_pool' is a swap out of a pool on
    *  another network; 'pool' a swap out of a pool on this one; 'wallet' and
    *  'bridged_wallet' a wallet, possibly through a LI.FI route. */
@@ -433,6 +435,8 @@ export interface YieldDepositsResponse {
   deposits: YieldDepositFact[];
   /** Last row returned (page cursor); on an empty page, the caller's own cursor. */
   lastSyncedId: string;
+  /** asp-v2, optional and additive: another page follows. Absent from an older ASP. */
+  hasMore?: boolean;
 }
 
 /** One ppUSDC assets-per-share observation. */
@@ -465,6 +469,8 @@ export interface PpUsdcRateHistoryResponse {
   snapshots: PpUsdcRateSnapshot[];
   /** Last row returned (page cursor); on an empty page, the caller's own cursor. */
   lastSyncedId: string;
+  /** asp-v2, optional and additive: another page follows. Absent from an older ASP. */
+  hasMore?: boolean;
 }
 
 /** Trailing window accepted by the vault-metrics endpoint's `window` param. */

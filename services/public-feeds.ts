@@ -50,11 +50,9 @@ import type {
 } from '@/services/api-types';
 import type { YieldFeedResult } from '@/services/yield-feeds';
 import {
-  feedPpUsdcRateHistory,
   feedPpUsdcVaultMetrics,
   feedYieldDeposits,
   feedYieldRateHistory,
-  fetchPpUsdcRateHistoryFeed,
   fetchPpUsdcVaultMetricsFeed,
   fetchYieldDepositsFeed,
   fetchYieldRateHistoryFeed,
@@ -183,6 +181,10 @@ export function startPublicFeeds(): void {
       // Explore's TVL / APY / 24h growth. The server's figures move hourly
       // (growth24h is a day-long window), so two minutes is plenty.
       intervalMs: 2 * MINUTE,
+      // The only source of Explore's summary and pool table: a failed first
+      // load retries on a 30s grid instead of leaving them empty until the
+      // next tick.
+      retryMs: 30_000,
       // 'all' is a supported scope, so this is one request for every chain and
       // the same request for every user. It used to run only while the Explore
       // page was mounted, which made its presence a statement about which page
@@ -193,6 +195,8 @@ export function startPublicFeeds(): void {
       key: FEED_GLOBAL_STATISTICS,
       // Landing-page totals. Nothing is decided from them; two minutes.
       intervalMs: 2 * MINUTE,
+      // Its error reaches the same pages, so a failed first load retries too.
+      retryMs: 30_000,
       // Protocol-wide totals with no chain breakdown and no caller scope. It
       // used to stop polling while a transaction was in flight, which told the
       // ASP exactly when this client was signing one.
@@ -315,26 +319,12 @@ export function startPublicFeeds(): void {
           fetch: () => refreshPoolAssociationSet(chainId),
         });
       }
-      // The yield feeds. Registered for EVERY supported chain, not only the
-      // ones with a yield deployment configured: which chains this client asks
-      // about is itself a statement, and the dormant chains answer a 404 that
-      // costs a few hundred bytes. Whether a chain has yield is public build
-      // config, but making the request set depend on it would still mean a
-      // client's traffic changed the moment a deployment was added, and the
-      // point of this list is that the set is a build constant.
-      //
-      // Cadence: the server snapshots the vault hourly (intervalSeconds 3600),
-      // so a ten-minute grid is comfortably inside the data's own resolution.
-      // The history and deposit feeds ACCUMULATE (services/yield-feed-grid.ts):
-      // the first tick bootstraps, later ticks resume from the server's cursor,
-      // so the 68 KB mainnet history is downloaded once and not every tick.
-      publicFeeds.register<YieldFeedResult<PpUsdcRateHistoryResponse>>({
-        key: feedPpUsdcRateHistory(chainId),
-        intervalMs: 10 * MINUTE,
-        fetch: () => fetchPpUsdcRateHistoryFeed(chainId),
-      });
-      // Small (737 bytes on mainnet) and the headline APY, so it refreshes on
-      // the faster grid the other small feeds use.
+      // The vault metrics feed. Registered for EVERY supported chain, not only
+      // the ones with a yield deployment configured: which chains this client
+      // asks about is itself a statement, and the dormant chains answer a 404
+      // that costs a few hundred bytes. Small (737 bytes on mainnet) and the
+      // headline APY, so it refreshes on the faster grid the other small feeds
+      // use. The rate history is read per share further down.
       publicFeeds.register<YieldFeedResult<PpUsdcVaultMetricsResponse>>({
         key: feedPpUsdcVaultMetrics(chainId),
         intervalMs: 5 * MINUTE,

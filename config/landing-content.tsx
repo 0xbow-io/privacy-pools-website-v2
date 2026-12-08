@@ -1,4 +1,5 @@
 import React from 'react';
+import { DOCS_URL } from './support';
 import { SITE_BUILDER } from './site-urls';
 import { LANDING_HERO } from './landing-hero';
 
@@ -29,7 +30,7 @@ export const QUESTIONS = [
         zero-knowledge proofs let you use your funds privately. Withdrawing is also public, but does
         not reveal any link to your original deposit address. To learn more, see the{' '}
         <a
-          href="https://privacy-pools-v2-docs.vercel.app/introduction/threat-model"
+          href={`${DOCS_URL}/introduction/threat-model`}
           className="text-inherit underline underline-offset-4"
         >
           Threat Model
@@ -52,7 +53,7 @@ export const QUESTIONS = [
         on your behalf. If your deposit is not approved, you can always exit to the wallet which
         controls the note. See the{' '}
         <a
-          href="https://privacy-pools-v2-docs.vercel.app/operations/ragequit"
+          href={`${DOCS_URL}/operations/ragequit`}
           className="text-inherit underline underline-offset-4"
         >
           Ragequit
@@ -86,13 +87,13 @@ export const LANDING = {
     title: "Add privacy to anything you're building.",
     body: 'Bring private balances and payments to your wallet, app, or protocol with the Privacy Pools SDK. Build on shared privacy infrastructure and keep control of your user experience.',
     detail: 'Integrate shielding, private transfers, and withdrawals without building the cryptography from scratch.',
-    href: 'https://privacy-pools-v2-docs.vercel.app/introduction/quickstart.html',
+    href: `${DOCS_URL}/introduction/quickstart`,
   },
   disclosure: {
     title: 'Private by default.\nShare on your terms.',
     body: 'Viewing keys let you share proof of individual payments or your full account history with a third-party.',
     detail: 'You choose what to reveal and who to share it with.',
-    href: 'https://privacy-pools-v2-docs.vercel.app/operations/receipts-and-viewing-keys',
+    href: `${DOCS_URL}/operations/receipts-and-viewing-keys`,
     linkLabel: 'Learn about viewing keys',
   },
   faqTitle: 'Frequently asked questions.',

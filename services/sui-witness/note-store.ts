@@ -101,6 +101,26 @@ function notifySuiNotesChanged(ownerAddress: string): void {
   }
 }
 
+// Scan completion lives only in this session. Independent hook instances share the
+// result so opening a pool never needs to initiate discovery to decide its layout.
+const discoveryByOwner = new Map<string, { complete: boolean }>();
+
+export function beginSuiNoteDiscovery(ownerAddress: string): () => void {
+  const owner = ownerAddress.toLowerCase();
+  const scan = { complete: false };
+  discoveryByOwner.set(owner, scan);
+  notifySuiNotesChanged(owner);
+  return () => {
+    if (discoveryByOwner.get(owner) !== scan) return;
+    scan.complete = true;
+    notifySuiNotesChanged(owner);
+  };
+}
+
+export function hasCompletedSuiDiscovery(ownerAddress: string): boolean {
+  return discoveryByOwner.get(ownerAddress.toLowerCase())?.complete === true;
+}
+
 /** Load all stored notes for an owner (empty array if none / unparseable). */
 export function loadSuiNotes(ownerAddress: string): StoredSuiNote[] {
   if (!ownerAddress) return [];

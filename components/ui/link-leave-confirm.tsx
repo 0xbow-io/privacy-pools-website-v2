@@ -1,3 +1,4 @@
+import { CARD_SURFACE } from '@/components/ui/card';
 import { DialogActions } from './utility-dialog';
 import { DialogTitle, DialogText } from './dialog-typography';
 import { DialogButton } from './dialog-button';
@@ -76,7 +77,7 @@ export function LinkLeaveConfirm({
         // nw-keep(platform-css): fixed on web so it sits over the flow sheets (z 999999), which RN-web's Modal (z 9999) would not
         style={OVERLAY_POSITION}
       >
-        <View ref={panelRef} role="dialog" accessibilityViewIsModal aria-modal={true} aria-label={copy.title} testID={testID} className="w-full max-w-[420px] max-h-full shrink gap-[16px] rounded-card border border-border bg-card-background p-[20px]">
+        <View ref={panelRef} role="dialog" accessibilityViewIsModal aria-modal={true} aria-label={copy.title} testID={testID} className={`w-full max-w-[420px] max-h-full shrink gap-[16px] ${CARD_SURFACE} p-[20px]`}>
           <DialogTitle>{copy.title}</DialogTitle>
           <ScrollView className="min-h-0 shrink" contentContainerClassName="gap-[16px]" keyboardShouldPersistTaps="handled">
           <DialogText>{copy.body}</DialogText>

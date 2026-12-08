@@ -10,7 +10,7 @@ test('token source stays pure and importable outside the app', () => {
   expect(source).not.toMatch(/\brequire\s*\(|\bwindow\b|\bdocument\b|\blocalStorage\b|\bSecureStore\b/);
 });
 test('light and dark expose the same complete token contracts', () => {
-  expect(Object.keys(Colors.light)).toHaveLength(44);
+  expect(Object.keys(Colors.light)).toHaveLength(48);
   expect(Object.keys(Colors.dark).sort()).toEqual(Object.keys(Colors.light).sort());
   expect(Object.keys(FontFaces)).toHaveLength(9);
   for (const scheme of ['light', 'dark'] as const) {

@@ -1,3 +1,5 @@
+import { useCompactPhoneLayout } from '@/hooks/use-window-layout';
+import { Card, CardTitle, CARD_SURFACE } from '@/components/ui/card';
 import { UtilityPage } from '@/components/ui/utility-page';
 import { DialogButton } from '@/components/ui/dialog-button';
 import { useSessionChainId } from '@/hooks/use-session-chain-id';
@@ -82,10 +84,15 @@ export default function WalletSettingsScreen() {
 type C = (typeof Colors)['dark'];
 
 function Group({ label, children }: { label: string; children: React.ReactNode }) {
+  const phone = useCompactPhoneLayout();
+  if (phone) return <Card noPadding className="py-[6px]">
+    <View className="px-[14px] pt-[10px] pb-[4px]"><CardTitle>{label[0] + label.slice(1).toLowerCase()}</CardTitle></View>
+    {children}
+  </Card>;
   return (
     <View className="gap-[7px]">
       <Text className="px-[2px] font-pp-sans-semi-bold text-[13px] leading-[19px] tracking-[2px] text-text-muted">{label}</Text>
-      <View className="overflow-hidden rounded-card border border-border bg-card-background">{children}</View>
+      <View className={`overflow-hidden ${CARD_SURFACE}`}>{children}</View>
     </View>
   );
 }
@@ -119,6 +126,7 @@ function RowButton({ icon, label, hint, tint, onPress, colors }: { icon: IconNam
 }
 
 function AboutSection({ colors }: { colors: C }) {
+  const phone = useCompactPhoneLayout();
   const router = useRouter();
   const [newsletterOpen, setNewsletterOpen] = useState(false);
 
@@ -134,15 +142,12 @@ function AboutSection({ colors }: { colors: C }) {
     if (link.href) Linking.openURL(link.href);
   };
 
-  return (
-    <View className="gap-[7px]">
-      <Text className="px-[2px] font-pp-sans-semi-bold text-[13px] leading-[19px] tracking-[2px] text-text-muted">ABOUT</Text>
-      <View className="flex-row flex-wrap gap-[8px] rounded-card border border-border bg-card-background p-[12px]">
+  const links = <View className={phone ? 'flex-row flex-wrap gap-[4px] px-[10px] py-[4px]' : `flex-row flex-wrap gap-[8px] ${CARD_SURFACE} p-[12px]`}>
         {footerLinks.map((link) => (
           <Pressable
             key={link.label}
             onPress={() => onPress(link)}
-            className="interaction-control flex-row items-center gap-[6px] rounded-control border border-border bg-background-secondary px-[12px] py-[8px]"
+            className="interaction-control flex-row items-center gap-[6px] rounded-control border border-border bg-background-secondary px-[12px] py-[8px] max-[540px]:bg-transparent max-[540px]:border-transparent max-[540px]:px-[6px]"
             accessibilityRole={link.action === 'newsletter' ? 'button' : 'link'}
           >
             <Text className="font-pp-sans-medium text-[14px] leading-[20px] text-text-secondary">
@@ -156,8 +161,12 @@ function AboutSection({ colors }: { colors: C }) {
             />
           </Pressable>
         ))}
-      </View>
-      <NewsletterModal visible={newsletterOpen} onClose={() => setNewsletterOpen(false)} />
-    </View>
-  );
+    </View>;
+  return <>
+    {phone ? <Group label="ABOUT">{links}</Group> : <View className="gap-[7px]">
+      <Text className="px-[2px] font-pp-sans-semi-bold text-[13px] leading-[19px] tracking-[2px] text-text-muted">ABOUT</Text>
+      {links}
+    </View>}
+    <NewsletterModal visible={newsletterOpen} onClose={() => setNewsletterOpen(false)} />
+  </>;
 }

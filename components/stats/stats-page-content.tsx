@@ -1,3 +1,4 @@
+import { EmptyTransactionRow } from '@/components/pools/my-pools-onboarding';
 import { RouteScrollView } from '@/components/ui/route-scroll-view';
 import { PAGE_CONTENT_TOP_GAP } from '@/services/page-layout';
 import { PageContent } from '@/components/ui/page-content';
@@ -103,7 +104,7 @@ export function StatsPageContent() {
             if (followingSectionsY.current <= height) setFollowingSectionsMounted(true);
           }} />}
           {(!stats.totals.isTestnetScope || stats.chainId === 11155111) && <ProtocolTvlChart key={stats.totals.isTestnetScope ? stats.chainId : "mainnet"} stats={stats} visible={showFollowingSections} />}
-          {showFollowingSections && <Transactions mode="full" activityCard fixedScope="all" initialRows={3} />}
+          {showFollowingSections && <Transactions mode="full" activityCard fixedScope="all" initialRows={3} emptyState={<EmptyTransactionRow scope="all" />} />}
         </PageContent>
         {showFollowingSections && <Footer />}
       </RouteScrollView>

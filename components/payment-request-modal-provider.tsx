@@ -1,3 +1,4 @@
+import { ActionNotice, ActionNoticeText } from '@/components/ui/dialog-notice';
 import { LazyModalBody } from '@/components/ui/lazy-modal-body';
 import { CONTROL_HEIGHT } from '@/components/ui/action-card-styles';
 import { compactPhoneLayout } from '@/services/header-nav';
@@ -7,7 +8,6 @@ import { ChoiceButton , FieldFeedback, BaseTextInput } from '@/components/ui/for
 import { OperationActions } from '@/components/ui/dialog-actions';
 import { DialogActions, DialogFrame } from '@/components/ui/utility-dialog';
 import { DialogDetail, DialogText } from '@/components/ui/dialog-typography';
-import { DialogNotice } from '@/components/ui/dialog-notice';
 import { DialogButton } from '@/components/ui/dialog-button';
 import { InfoHint } from '@/components/ui/info-hint';
 import { SelectionMark } from '@/components/ui/selection-mark';
@@ -312,7 +312,7 @@ function RequestShell({
     if (!isOpen) return null;
     return (
       <InlineOpPortal>
-        <View className="relative w-full grow gap-[16px]">{children}</View>
+        <View className="relative w-full grow gap-[16px] max-[540px]:gap-[12px]">{children}</View>
       </InlineOpPortal>
     );
   }
@@ -438,6 +438,7 @@ function PaymentPreviewCard({
   verifiedWalletAddress,
   noticeTitle,
   noticeBody,
+  invalidSignature,
 }: {
   amountLabel: string;
   chain?: string;
@@ -451,6 +452,7 @@ function PaymentPreviewCard({
   verifiedWalletAddress?: string;
   noticeTitle: string;
   noticeBody: string;
+  invalidSignature?: boolean;
 }) {
   return (
     <View className="gap-[16px]">
@@ -481,7 +483,7 @@ function PaymentPreviewCard({
       </View>
 
       {noticeBody ? (
-        <DialogNotice title={noticeTitle}><DialogText>{noticeBody}</DialogText></DialogNotice>
+        <ActionNotice tone={invalidSignature ? 'danger' : 'neutral'} title={noticeTitle}><ActionNoticeText>{noticeBody}</ActionNoticeText></ActionNotice>
       ) : null}
     </View>
   );
@@ -4142,16 +4144,16 @@ export function PaymentRequestModalProvider({ children }: { children: React.Reac
             {statusMessage && !payRunning && !statusBoxHidden ? (
               mode === 'request' && isBusy
                 ? <Text accessibilityLiveRegion="polite" className="font-pp-sans-medium text-[14px] text-text-secondary">{shareText(statusMessage)}</Text>
-                : <DialogNotice tone="success"><DialogText>{shareText(statusMessage)}</DialogText></DialogNotice>
+                : <ActionNotice tone="success"><ActionNoticeText>{shareText(statusMessage)}</ActionNoticeText></ActionNotice>
             ) : null}
             {warningMessage ? (
-              <DialogNotice tone="warning"><DialogText>{shareText(warningMessage)}</DialogText></DialogNotice>
+              <ActionNotice tone="warning"><ActionNoticeText>{shareText(warningMessage)}</ActionNoticeText></ActionNotice>
             ) : null}
             {errorMessage ? (
-              <DialogNotice tone="danger"><DialogText>{shareText(errorMessage)}</DialogText></DialogNotice>
+              <ActionNotice tone="danger"><ActionNoticeText>{shareText(errorMessage)}</ActionNoticeText></ActionNotice>
             ) : null}
 
-            <ScrollView ref={requestBodyRef} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" className={inlineHubActive ? "flex-1" : "min-h-0 shrink"} contentContainerClassName="gap-[16px] justify-start pb-[4px]">
+            <ScrollView ref={requestBodyRef} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" className={inlineHubActive ? "flex-1" : "min-h-0 shrink"} contentContainerClassName={inlineHubActive ? "gap-[16px] justify-start pb-[4px] max-[540px]:gap-[12px] max-[540px]:pb-0" : "gap-[16px] justify-start pb-[4px]"}>
               {mode === 'request' && !!outputPayload && (
                 <OperationSummary receipt label="Request created" amount={previewCardProps.amountLabel} />
               )}
@@ -4166,6 +4168,7 @@ export function PaymentRequestModalProvider({ children }: { children: React.Reac
                 verifiedWalletAddress={verifiedWalletSigner}
                 noticeTitle={previewCardProps.noticeTitle}
                 noticeBody={previewCardProps.noticeBody}
+                invalidSignature={mode === 'pay' && requestSignatureStatus === 'invalid'}
               />
               )}
 
@@ -4317,13 +4320,13 @@ export function PaymentRequestModalProvider({ children }: { children: React.Reac
                     // finally), which read as "the form reset" and left a live
                     // Pay button one press away from paying the same request
                     // twice (Mike, QA 2026-08-25; codex confirmed the same).
-                    <DialogNotice tone="success" title="Payment sent">
-                      <DialogText>
+                    <ActionNotice tone="success" title="Payment sent">
+                      <ActionNoticeText>
                         {receiveLink
                           ? 'Copy the receipt link and send it to the recipient.'
                           : paySuccessDetail(statusMessage, 'The recipient discovers this payment automatically. No receipt link is needed.')}
-                      </DialogText>
-                    </DialogNotice>
+                      </ActionNoticeText>
+                    </ActionNotice>
                   ) : mode === 'pay' ? (
                     <View className="w-full gap-[10px]">
                       {previewRelayLatch && !payRunning ? (
@@ -4396,12 +4399,11 @@ export function PaymentRequestModalProvider({ children }: { children: React.Reac
                                 : null;
                       return (
                     <View className="w-full gap-[10px]">
-                      <View className="gap-[4px] rounded-control bg-warning-bg px-[12px] py-[10px]">
-                        <FieldFeedback tone="warning">Saved to this browser only</FieldFeedback>
-                        <FieldFeedback tone="warning">
-                          Imported payments are transient. They won&apos;t survive a different browser or wallet unless claimed on-chain.
-                        </FieldFeedback>
-                      </View>
+                      <ActionNotice tone="warning" title="Saved to this browser only">
+                        <ActionNoticeText>
+                          Claim this payment onchain to recover it on another device.
+                        </ActionNoticeText>
+                      </ActionNotice>
                       {keyMode ? null : (
                         <OperationActions inline={inlineHubActive}>
                           <ActionButton
@@ -4439,11 +4441,11 @@ export function PaymentRequestModalProvider({ children }: { children: React.Reac
                     })()
                   ) : (
                     <View className="w-full gap-[10px]">
-                      <View className="gap-[4px] rounded-control bg-warning-bg px-[12px] py-[10px]">
-                        <FieldFeedback tone="warning">
-                          Importing saves the payment to this browser only. Claim it on-chain after the import to make it recoverable anywhere.
-                        </FieldFeedback>
-                      </View>
+                      <ActionNotice tone="warning">
+                        <ActionNoticeText>
+                          Import saves this payment in this browser. Claim it onchain afterward to recover it elsewhere.
+                        </ActionNoticeText>
+                      </ActionNotice>
                       <OperationActions inline={inlineHubActive}>
                         <ActionButton
                         // Dim mirrors `disabled` -- this button was disabled

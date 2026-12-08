@@ -243,6 +243,25 @@ describe('feed -> SDK input mapping', () => {
     expect(entry).toEqual({ status: 'unavailable', reason: 'deposit-fact-missing' });
     expect(yieldEarnedDisplay(entry, 'USDC')).toBeNull();
   });
+
+  test('a note spent locally before the snapshot holds its spend is a wait, not "Unavailable"', () => {
+    // QA 2026-12-02: right after a withdrawal the input note is SPENT while the
+    // snapshot read on the grid has no spend row for it yet.
+    const result = computeYieldEarned({
+      share: SHARE,
+      shareDecimals: 18,
+      notes: [{ commitment: COMMITMENT_HEX, nullifier: '0x1234', shares: 100n * 10n ** 18n, status: 'SPENT' as never, createdAt: T0 + 60, originatedHere: true }],
+      depositFacts: toYieldDepositFacts(depositsFeed(), SHARE)!,
+      rateSeries: toYieldRateSeries(rateHistory([[T0, '1000000']]), SHARE),
+      events: { deposits: [{ commitment: COMMITMENT_HEX }], spends: [], ragequits: [] },
+      exchangeRateNow: 1_000_000n,
+      now: T0 + 7200,
+    });
+    expect(result).toMatchObject({ status: 'unavailable', reason: 'exit-timestamp-missing' });
+    const entry = toYieldEarnedEntry(result, 6);
+    expect(entry).toEqual({ status: 'loading', reason: 'exit-timestamp-missing' });
+    expect(yieldEarnedRow(entry, 'USDC', true)).toEqual({ state: 'loading' });
+  });
 });
 
 describe('display threshold', () => {
@@ -268,9 +287,9 @@ describe('display threshold', () => {
     expect(yieldEarnedDisplay(ok(12_345_000_000_000_000n, 3n, 18), 'ETH')).toEqual({ text: '+0.01235 ETH', amount: 0.012345 });
     expect(yieldEarnedDisplay(ok(4_200_000_000_000n, 0n, 18), 'ETH')).toEqual({ text: '<0.00001 ETH', amount: 0.0000042 });
     // A bound that shows at display precision: the floor of the range, marked as one.
-    expect(yieldEarnedDisplay(ok(5_009_999n, 10_000n), 'USDC')).toEqual({ text: '+5.00+ USDC', amount: 5, lowerBound: true });
-    expect(yieldEarnedDisplay(ok(1_239_999n, 7_048n), 'USDC')).toEqual({ text: '+1.23+ USDC', amount: 1.23, lowerBound: true });
-    expect(yieldEarnedDisplay(ok(4_000n, 7_048n), 'USDC')).toEqual({ text: '0.00+ USDC', amount: 0, lowerBound: true });
+    expect(yieldEarnedDisplay(ok(5_009_999n, 10_000n), 'USDC')).toEqual({ text: '+5.00 USDC', amount: 5, lowerBound: true });
+    expect(yieldEarnedDisplay(ok(1_239_999n, 7_048n), 'USDC')).toEqual({ text: '+1.23 USDC', amount: 1.23, lowerBound: true });
+    expect(yieldEarnedDisplay(ok(4_000n, 7_048n), 'USDC')).toEqual({ text: '0.00 USDC', amount: 0, lowerBound: true });
     expect(yieldEarnedDisplay({ status: 'unavailable', reason: 'no-rate-series' }, 'USDC')).toBeNull();
     expect(yieldEarnedDisplay(undefined, 'USDC')).toBeNull();
   });
@@ -320,7 +339,7 @@ describe('display threshold', () => {
     // One hour of drift on 1762 shares: 7048 raw, over the 5000 (half a cent) USDC shows.
     expect(big).toEqual({ status: 'ok', earnedTotal: 278_396n, maxUnderstatement: 7_048n, assetDecimals: 6, heldShares: 1762n * 10n ** 18n });
     expect(understatementRoundsToZero(7_048n, 6, 'USDC')).toBe(false);
-    expect(yieldEarnedDisplay(big, 'USDC')).toEqual({ text: '+0.27+ USDC', amount: 0.27, lowerBound: true });
+    expect(yieldEarnedDisplay(big, 'USDC')).toEqual({ text: '+0.27 USDC', amount: 0.27, lowerBound: true });
     // The same flow on a small position rounds away and prints exactly, as the USDT rows did.
     const small = toYieldEarnedEntry(compute(477n * 10n ** 16n), 6);
     expect(yieldEarnedDisplay(small, 'USDT')?.lowerBound).toBeUndefined();
