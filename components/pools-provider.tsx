@@ -43,7 +43,7 @@ import { useKeystoreRegistrationModal } from '@/components/keystore-registration
 import { buildOutgoingDepositTxHashSet } from '@/services/outgoing-deposits-store';
 import { buildOwnActionMap, isOwnDepositOutput, readAllOwnActions, type OwnAction } from '@/services/own-actions-store';
 import { readClaimedInputMap } from '@/services/claim-records-store';
-import type { NoteCounts } from '@/services/self-transfer-row';
+import type { IncompleteAction, NoteCounts } from '@/services/self-transfer-row';
 import { findOwnActionIn, noteTimeMs, ownDepositBridgeAllowed } from '@/services/own-actions-core';
 import { deriveStellarActivity, stellarSentRecipientLookup, type StellarActivityNote } from '@/services/stellar-activity';
 import { listStellarSentDeposits, readStellarClaimedNotes, readStellarDepositsFor } from '@/services/stellar/stellar-account';
@@ -267,6 +267,10 @@ export type Transaction = {
   /** A relayed spend made only to set up the account (DEV-574): the gasless
    *  registration, or the gas top-up that pays for the viewing key. */
   setupKind?: 'registration' | 'gas-top-up';
+  /** On a 'self' row: this device submitted it as a swap, a withdrawal or a
+   *  consolidation, and only the relayer fee landed (DEV-432). From the local
+   *  own-action record only; absent on any other device. */
+  incompleteAction?: IncompleteAction;
   /** True for rows synthesized from local note lineage (#215), not from an ASP
    *  event. They're personal (only meaningful in the 'mine' scope) and are kept
    *  out of the global 'all' feed. */
@@ -2830,6 +2834,7 @@ export function PoolsProvider({ children }: { children: ReactNode }) {
           const kind = findOwnActionIn(localActions, txHash, chainId)?.kind;
           return kind === 'setup-gas' ? 'gas-top-up' : kind === 'setup-register' ? 'registration' : null;
         },
+        ownActionKindOf: (chainId, txHash) => findOwnActionIn(localActions, txHash, chainId)?.kind ?? null,
       });
       lineageRows.push(...spendRows);
     }

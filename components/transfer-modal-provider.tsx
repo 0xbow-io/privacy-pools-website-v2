@@ -114,6 +114,7 @@ import { ConsolidationPanel, ConsolidationSummary, ConsolidationGroupSummary } f
 import { useInlineOpsCapable } from '@/hooks/use-inline-ops-capable';
 import { useStellarFeeFor } from '@/hooks/use-stellar-fee-estimate';
 import { useTransferFeeEstimate } from '@/hooks/use-transfer-fee-estimate';
+import { plainSelfSendRefusal } from '@/services/self-transfer-row';
 import { consolidationSelectionError, consolidationGroups, consolidationNet, planConsolidation, resolveForcedInputs, unavailableConsolidationCommitments } from '@/services/consolidate-notes';
 import {
   getSwapOutputTokens,
@@ -1050,6 +1051,14 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
    * so rather than pretending otherwise.
    */
   const sendsToOwnAccount = !!connectedAddress && recipientAddress.trim().toLowerCase() === connectedAddress.toLowerCase();
+  // DEV-432: a plain same-asset send to your own account creates a note of
+  // your own plus change and does nothing else, so its only effect is the
+  // relayer fee (mainnet 0xaa704ed1: 1 note in, 2 out, fee only). Consolidate
+  // and a swap to yourself are the two self-sends that do something, and both
+  // keep working. Stellar refuses the same case in its own branch.
+  const plainSelfSendError = plainSelfSendRefusal({
+    evm: !isSui, consolidating: isConsolidating, swapSend: isSwapSend, toOwnAccount: sendsToOwnAccount,
+  });
   // Private when the output stays yours: a reshield (same chain, or across for
   // the pairs the SDK serves) on the Swap tab.
   const privateSwapRoute = isSwapSend && sendsToOwnAccount
@@ -1682,7 +1691,7 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
     ? suiActiveTotal > 0n && enteredAmount > 0 && !amountError && !!recipientAddress && !recipientError
     // Gross mode needs the fee figure before Review: without it the recipient's
     // net is unknown and Review would show the full typed amount (codex #2).
-    : selectedNotes.length > 0 && enteredAmount > 0 && !amountError && !!recipientAddress && !recipientError && !recipientEnsResolving
+    : selectedNotes.length > 0 && enteredAmount > 0 && !amountError && !!recipientAddress && !recipientError && !recipientEnsResolving && !plainSelfSendError
       && (!sendExactActive || relayFeeCeiled != null);
 
 
@@ -2053,6 +2062,11 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
 
     if (!connectedAddress) {
       reportTransferError('Wallet not connected.');
+      return;
+    }
+    // DEV-432: refuse before anything is proved, not only on the form.
+    if (plainSelfSendError) {
+      reportTransferError(plainSelfSendError);
       return;
     }
 
@@ -3480,6 +3494,7 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
     }
   }, [
     isSui, isStellar, suiSession, stellarSession, stellarActiveNotes, altDecimals,
+    plainSelfSendError,
     ensureInitialized, connectedAddress, amount, selectedSymbol, rateFor, selectedRate, noteFigure, recipientAddress,
     hideAddress, relayFeeEstimate, transferFeeFor, maxSpendableWei, sendTransactionAsync, walletAddress, sendExactActive,
     selectedNoteCommitments, enteredAmountWei, selectedTokenId, chainId, forcedInputs, feeDisplayGrain, selectedDecimals,
@@ -4104,12 +4119,12 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
                       Stays private: the swapped amount comes back as a new note of your own.
                     </Text>
                   ) : null}
-                  {recipientError && (
+                  {(recipientError ?? plainSelfSendError) && (
                     <FieldFeedback>
-                      {recipientError}
+                      {recipientError ?? plainSelfSendError}
                     </FieldFeedback>
                   )}
-                  {!recipientError && recipientHelperText && (
+                  {!recipientError && !plainSelfSendError && recipientHelperText && (
                     <Text className="text-[12px] mt-[4px] text-text-secondary font-pp-regular">
                       {recipientHelperText}
                     </Text>
