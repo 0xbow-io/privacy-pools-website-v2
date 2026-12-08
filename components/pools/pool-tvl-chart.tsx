@@ -18,6 +18,7 @@ import { useMeasuredWidth } from '@/hooks/use-measured-width';
 import { usePoolTvlHistory } from '@/hooks/use-pool-tvl-history';
 import { historyPlotState, windowTvlHistory, tvlAxis, tvlPointIndex, type TvlPoint, type TvlHistory } from '@/services/pool-tvl-history';
 import { displayTokenSymbol, isShareSymbol } from '@/services/share-display';
+import { localizeFigures } from '@/services/number-locale';
 
 const RANGES = [{ label: '1D', days: 1 }, { label: '1W', days: 7 }, { label: '1M', days: 30 }, { label: 'All', days: null }] as const;
 const axisDateFormat = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', timeZone: 'UTC' });
@@ -109,7 +110,7 @@ export function TvlHistoryChart({ history, pending, symbol = '', supported = tru
   const titleAboveValue = compactHeader && showRanges && (loadingPlot || available);
   const compactEmpty = compactHeader && !showRanges;
   const emptyPool = pool && plotState === 'empty';
-  const value = (loadingPlot || available || (!supported && !pool)) && <View className={supported ? "min-h-[32px] justify-center" : undefined}>{!loadingPlot && available && selected ? <Text testID="pool-tvl-value" accessibilityLabel={fullValue} className={`font-pp-sans-medium leading-[32px] text-text ${valueSize}`}>{valueLabel}</Text>
+  const value = (loadingPlot || available || (!supported && !pool)) && <View className={supported ? "min-h-[32px] justify-center" : undefined}>{!loadingPlot && available && selected ? <Text testID="pool-tvl-value" accessibilityLabel={fullValue} className={`font-pp-sans-medium leading-[32px] text-text ${valueSize}`}>{valueLabel ? localizeFigures(valueLabel) : valueLabel}</Text>
         : loadingPlot ? <Skeleton testID="tvl-value-loading" width={160} height={32} accessibilityLabel={`Loading ${title} value`} /> : supported ? null : <SupportingText>{history?.error || 'History is not available yet.'}</SupportingText>}</View>;
   const rangeControl = showRanges && <SegmentedTabGroup accessibilityLabel={`${title} time range`} className="ml-auto gap-[4px]">
       {RANGES.map((item, index) => <ActionTabButton key={item.label} selected={range === index} compact={compactHeader} narrow={compactHeader} roomy={!compactHeader} dense staticThumb onPress={() => { clearInspection(); setRange(index); }}>{item.label}</ActionTabButton>)}
@@ -150,7 +151,7 @@ export function TvlHistoryChart({ history, pending, symbol = '', supported = tru
       </Svg></View>}
       {drawValues && geometry.ticks.map(value => <Text key={value} pointerEvents="none" testID="pool-tvl-tick" className="absolute right-0 font-pp-sans text-[12px] text-text-secondary"
         // nw-keep(measured-or-inset): labels align to chart scale coordinates.
-        style={{ top: y(value) - 8 }}>{axisFormat.format(value).replace('K', 'k')}</Text>)}
+        style={{ top: y(value) - 8 }}>{localizeFigures(axisFormat.format(value).replace('K', 'k'))}</Text>)}
       {drawValues && first && last && <View className="relative h-[18px]">
         <View style={/* nw-keep(measured-or-inset): date labels follow the measured plot width. */ { width: plotWidth }} className="flex-row justify-between">
           <SupportingText size="small" muted className={selectedIndex === null ? '' : 'opacity-0'}>{axisDateFormat.format(start ?? first.time)}</SupportingText>
