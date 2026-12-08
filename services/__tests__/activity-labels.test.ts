@@ -23,6 +23,9 @@ const { relayerFeeFor, relayerFeeUsdNote } = await import('@/services/relayer-fe
 const { buildAccountingItems, buildKoinlyRow } = await import('@/services/accounting-export');
 const { transactionBaseType, transactionTypeGlyph } = await import('@/services/transaction-visuals');
 
+const { incompleteActionHint, plainSelfSendRefusal, PLAIN_SELF_SEND_ERROR } = await import('@/services/self-transfer-row');
+const { transactionFundsStatus } = await import('@/services/my-pools-display');
+
 type Hex = import('@/services/sdk-types').Hex;
 type Secret = import('@/services/sdk-types').Secret;
 type Note = import('@/services/sdk-types').Note;
@@ -428,8 +431,6 @@ describe('cubic review of #288', () => {
 });
 
 describe('DEV-432: a fee-only spend submitted as something else says it did not run', () => {
-  const { incompleteActionHint, plainSelfSendRefusal, PLAIN_SELF_SEND_ERROR } = require('@/services/self-transfer-row') as typeof import('@/services/self-transfer-row');
-  const { transactionFundsStatus } = require('@/services/my-pools-display') as typeof import('@/services/my-pools-display');
   const fee = 148_519_086_051_861_743n;
 
   // n notes of one lineage in, m notes of my own out, only the fee withdrawn.
