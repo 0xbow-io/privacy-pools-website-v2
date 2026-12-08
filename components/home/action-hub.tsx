@@ -3566,6 +3566,7 @@ export function ActionHub({
       return (
         <AmountPreset
           key={preset}
+          size={winWidth <= 360 ? 'compact' : 'small'}
           disabled={a === 'shield' ? !!shieldChipShare && !shieldYieldChips : withdrawBalanceBlocked}
           onPress={() => {
             if (outOfReach && withdrawPresetMaxWei !== null) {
@@ -3682,7 +3683,7 @@ export function ActionHub({
       /* The zone hugs its content (the equal-height-across-tabs requirement
          was dropped 2026-08-18): the CTA sits right below the last row. */
       <View className={shortPhone && a === 'shield' ? 'gap-[4px]' : a === 'request' ? 'gap-[8px] max-[540px]:gap-[12px]' : 'gap-[8px]'}>
-      {!zoneBusy && !(isRequestCard && requestInline && requestFrozen) && <AmountPanel compact={tight} className={shortPhone && a === 'shield' ? '!gap-[4px] !py-[5px] !px-[10px]' : undefined} focused={amountFocused && a === action}>
+      {!zoneBusy && !(isRequestCard && requestInline && requestFrozen) && <AmountPanel compact={tight} className={shortPhone && a === 'shield' ? '!gap-[4px] !py-[5px] !px-[10px]' : presetsShown && winWidth <= 360 ? '!px-[8px]' : undefined} focused={amountFocused && a === action}>
           {/* Role first; presets live below the amount and its metadata. */}
           <AmountPanelHeader>
             <AmountPanelLabel>
@@ -3861,7 +3862,7 @@ export function ActionHub({
           ) : null}
           </View>
 
-          {(a !== 'request' || showInputEquivalent) && <View className="flex-row flex-wrap items-center justify-between gap-x-[12px] gap-y-[8px]">
+          {(a !== 'request' || showInputEquivalent) && <View className="flex-row flex-wrap items-center justify-between gap-x-[12px] max-[360px]:gap-x-[4px] gap-y-[8px]">
           {showInputEquivalent && equivalentPending ? (
             Number(activeAmountText || 0) === 0 ? <AmountMetadata testID="hub-input-equivalent">$0.00</AmountMetadata>
               : <Skeleton width={80} height={20} accessibilityLabel="Loading amount equivalent" />
@@ -3892,14 +3893,14 @@ export function ActionHub({
               accessibilityRole="button"
               accessibilityState={{ disabled: a === 'shield' ? walletBalanceLoading : a === 'withdraw' ? withdrawBalanceLoading : privateBalanceLoading }}
               hitSlop={6}
-              className="flex-row flex-wrap items-center gap-x-[8px] gap-y-[2px]"
+              className="flex-row flex-wrap items-center gap-x-[8px] max-[360px]:gap-x-[4px] gap-y-[2px]"
             >
               <AmountMetadata testID="hub-input-balance-label">
                 {/* Withdraw waits on the association set: until it answers, the
                     figure is not provably spendable, so say loading instead of
                     presenting a number tap-to-max would then reject. */}
                 {a === 'shield'
-                  ? 'Wallet balance'
+                  ? (winWidth <= 360 ? 'Balance' : 'Wallet balance')
                   : a === 'withdraw' && withdrawBalanceUnavailable
                     ? 'Shielded balance unavailable'
                     : 'Shielded balance'}
