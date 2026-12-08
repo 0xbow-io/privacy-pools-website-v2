@@ -27,6 +27,7 @@ export type TokenSheetRequest = {
   selectedChainId?: number;
   /** null = no chain filter: list every token the caller passed. */
   activeNetworkId: number | null;
+  multiNetworkFilter?: boolean;
   chainId: number;
   isSui: boolean;
   title?: string;

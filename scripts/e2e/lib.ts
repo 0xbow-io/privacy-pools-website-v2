@@ -332,7 +332,7 @@ export async function selectToken(page: Page, owner: Owner | 'Request', symbol =
 
 /** The selected request asset is separate from the shared amount input. */
 export async function requestPillSymbol(page: Page): Promise<string> {
-  return (await page.locator('[data-testid="hub-page-request"]:not([aria-hidden="true"]):visible').getByTestId('hub-request-token').getAttribute('aria-label'))?.replace(/^Request in /, '') ?? '';
+  return (await page.locator('[data-testid="hub-page-request"]:not([aria-hidden="true"]):visible').getByTestId('hub-request-token').getAttribute('aria-label'))?.replace(/^Request in /, '').replace(/ on .+$/, '') ?? '';
 }
 
 export async function enterAmount(page: Page, amount: string, owner?: Owner): Promise<boolean> {

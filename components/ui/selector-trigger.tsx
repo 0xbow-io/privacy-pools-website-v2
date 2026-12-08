@@ -3,7 +3,7 @@ import { AppIcon } from './app-icon';
 import { useTheme } from '@/components/theme-provider';
 import { Colors } from '@/constants/theme';
 import type { ReactNode } from 'react';
-import { forwardRef, useEffect, useState } from 'react';
+import { forwardRef, useEffect, useRef, useState } from 'react';
 import { useReducedMotion } from '@/hooks/use-reduced-motion';
 import { Animated, Easing, Platform, Pressable, Text, View, type PressableProps } from 'react-native';
 import { controlAriaState } from './control-accessibility';
@@ -16,40 +16,45 @@ export const SelectorTrigger = forwardRef<View, PressableProps & { children: Rea
       ? 'menu-option-focus flex-row items-center rounded-control active:bg-control-pressed interaction-feedback min-h-[44px] min-w-0 shrink gap-[10px] px-[6px]'
       : `${NEUTRAL_CONTROL_FACE} gap-[8px]`} ${className}`}>
     {children}
-    {arrow && (filter ? <FilterIndicator /> : <SelectorArrow expanded={expanded} />)}
+    {arrow && (filter ? <FilterIndicator expanded={expanded} /> : <SelectorArrow expanded={expanded} />)}
   </Pressable>;
 });
 
 /** The Geist arrow marks an asset or pool picker. */
-export function SelectorArrow({ expanded = false }: { expanded?: boolean }) {
-  if (Platform.OS !== 'web') return <NativeSelectorArrow expanded={expanded} />;
-  return <Text accessible={false} aria-hidden className={`menu-state-arrow ${expanded ? 'menu-state-arrow-open' : ''} w-[20px] text-center font-pp-sans-medium text-[18px] leading-[24px] text-text`}>↓</Text>;
+export function SelectorArrow({ expanded = false, compact = false, testID }: { expanded?: boolean; compact?: boolean; testID?: string }) {
+  const glyph = `text-center text-[18px] leading-[24px] text-text ${compact ? 'w-[16px] font-pp-sans' : 'w-[20px] font-pp-sans-medium'}`;
+  if (Platform.OS !== 'web') return <NativeMenuTurn expanded={expanded}><Text testID={testID} className={glyph}>↓</Text></NativeMenuTurn>;
+  return <Text accessible={false} aria-hidden testID={testID}
+    className={`menu-state-arrow ${expanded ? 'menu-state-arrow-open' : ''} ${glyph}`}>↓</Text>;
 }
 
-function NativeSelectorArrow({ expanded }: { expanded: boolean }) {
+function NativeMenuTurn({ expanded, children }: { expanded: boolean; children: ReactNode }) {
   const reduced = useReducedMotion();
   const [turn] = useState(() => new Animated.Value(expanded ? 1 : 0));
+  const previous = useRef(expanded);
   useEffect(() => {
+    const changed = previous.current !== expanded;
+    previous.current = expanded;
     const toValue = expanded ? 1 : 0;
-    if (reduced) {
+    if (reduced || !changed) {
       turn.setValue(toValue);
       return;
     }
     const animation = Animated.timing(turn, {
-      toValue, duration: 160, easing: Easing.bezier(0.2, 0.8, 0.2, 1), useNativeDriver: true, isInteraction: false,
+      toValue, duration: 90, easing: Easing.bezier(0.2, 0.8, 0.2, 1), useNativeDriver: true, isInteraction: false,
     });
     animation.start();
     return () => animation.stop();
   }, [expanded, reduced, turn]);
   // nw-keep(animated): native dropdown rotation tracks the animated expansion value.
-  return <Animated.Text accessible={false} aria-hidden className="w-[20px] text-center font-pp-sans-medium text-[18px] leading-[24px] text-text"
-    style={{ transform: [{ rotate: turn.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '180deg'] }) }] }}>↓</Animated.Text>;
+  return <Animated.View accessible={false} aria-hidden pointerEvents="none"
+    style={{ transform: [{ rotate: turn.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '180deg'] }) }] }}>{children}</Animated.View>;
 }
 
-export function FilterIndicator({ size = 20, color }: { size?: number; color?: string }) {
+export function FilterIndicator({ expanded, size = 16, color }: { expanded: boolean; size?: number; color?: string }) {
   const { colorScheme } = useTheme();
-  return <View accessible={false} aria-hidden pointerEvents="none">
-    {/* A chevron, not the up-down selector, which reads as a sort control in a column heading. */}
-    <AppIcon name="chevron-down" size={size} strokeWidth={2.5} color={color ?? Colors[colorScheme].textSecondary} />
-  </View>;
+  const icon = <AppIcon name="chevron-down" size={size} color={color ?? Colors[colorScheme].textSecondary} />;
+  if (Platform.OS !== 'web') return <NativeMenuTurn expanded={expanded}>{icon}</NativeMenuTurn>;
+  return <View accessible={false} aria-hidden pointerEvents="none"
+    className={`menu-state-arrow menu-state-chevron ${expanded ? 'menu-state-arrow-open' : ''}`}>{icon}</View>;
 }

@@ -1,6 +1,7 @@
-import { NoticeSurface } from '@/components/ui/notice-surface';
+import { DialogButton } from '@/components/ui/dialog-button';
+import { ActionNotice, ActionNoticeText } from '@/components/ui/dialog-notice';
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
-import { Platform, Pressable, Text, View } from 'react-native';
+import { Platform, View } from 'react-native';
 import { getChainConfig } from '@/config/chains';
 import { useToast } from '@/components/toast-provider';
 import { canOverride, PENDING_RELAY_OVERRIDE_AFTER_MS, PENDING_RELAY_TTL_MS } from '@/services/pending-relays-core';
@@ -98,45 +99,35 @@ export function PendingRelayNotice({ chainId, owner }: { chainId: number; owner:
         const slow = ageMs >= SLOW_AFTER_MS;
         const overridable = canOverride(record, now);
         return (
-          <NoticeSurface key={record.id} tone="warning" className="w-full p-[12px] gap-[8px]">
-            <Text className="text-[13px] leading-[19px] font-pp-bold text-warning">
-              A {label} is still pending ({minutes} min)
-            </Text>
-            <Text className="text-[13px] leading-[19px] font-pp-regular text-warning">
-              The relayer accepted it, but it has not been included in a block yet. It can still land, so the funds it
-              spends are held for it and sending them again is paused. Your balance and history update on their own once
-              it settles.
-            </Text>
+          <ActionNotice key={record.id} tone="warning" title={`Pending ${label} (${minutes} min)`}>
+            <ActionNoticeText>
+              The relayer accepted it. These funds are reserved until it confirms. Your balance and history update automatically.
+            </ActionNoticeText>
             {slow && (
-              <Text className="text-[13px] leading-[19px] font-pp-regular text-warning">
-                This is slower than normal, which usually means a problem on the relayer&apos;s side. If it is still
-                pending after {Math.round(PENDING_RELAY_OVERRIDE_AFTER_MS / 60_000)} minutes, please report it and
-                include the details below. They contain the relayed transaction hash.
-              </Text>
+              <ActionNoticeText>
+                If it’s still pending after {Math.round(PENDING_RELAY_OVERRIDE_AFTER_MS / 60_000)} minutes, report it with the transaction hash from Copy report details.
+              </ActionNoticeText>
             )}
             <View className="flex-row flex-wrap gap-[8px]">
-              <Pressable
-                className="interaction-feedback border rounded-control px-[12px] py-[6px] border-warning"
+              <DialogButton compact className="self-start"
                 onPress={() => { void copyReport(record); }}
               >
-                <Text className="text-[12px] font-pp-medium text-warning">Copy report details</Text>
-              </Pressable>
+                Copy report details
+              </DialogButton>
               {overridable && (
-                <Pressable
-                  className="interaction-feedback border rounded-control px-[12px] py-[6px] border-warning"
+                <DialogButton compact className="self-start"
                   onPress={() => overridePendingRelay(record.id)}
                 >
-                  <Text className="text-[12px] font-pp-medium text-warning">Send anyway</Text>
-                </Pressable>
+                  Send anyway
+                </DialogButton>
               )}
             </View>
             {overridable && (
-              <Text className="text-[12px] leading-[17px] font-pp-regular text-warning">
-                Send anyway only if you believe it was dropped. If it lands after all, the new attempt fails at the relayer
-                and nothing is spent twice.
-              </Text>
+              <ActionNoticeText>
+                Only send again if you believe it was dropped. If the first attempt lands, the relayer rejects the second.
+              </ActionNoticeText>
             )}
-          </NoticeSurface>
+          </ActionNotice>
         );
       })}
     </View>

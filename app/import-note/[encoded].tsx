@@ -22,8 +22,11 @@ import { useSessionChainId } from '@/hooks/use-session-chain-id';
 import { useReceiptChainSwitch } from '@/hooks/use-receipt-chain-switch';
 import { useShareLinkPayload } from '@/hooks/use-share-link-payload';
 import { useNoteImport } from '@/hooks/use-note-import';
-import { useLinkApproval } from '@/hooks/use-link-approval';
-import { isBlockedApproval, LINK_APPROVAL_COPY } from '@/services/link-approval-rules';
+import { useLinkApprovalDetail } from '@/hooks/use-link-approval';
+import { canExitDeclinedLink, declinedExitLabel, DECLINED_LINK_EXIT_COPY, isBlockedApproval, LINK_APPROVAL_COPY } from '@/services/link-approval-rules';
+import { useRagequitModal } from '@/components/ragequit-modal-provider';
+import { useNotes } from '@/hooks/use-notes';
+import { NoteStatus } from '@/services/sdk-types';
 import { useTabCloseGuard } from '@/hooks/use-tab-close-guard';
 import { FlowProgress } from '@/components/ui/flow-progress';
 import { useSeedDerivationModal } from '@/components/seed-derivation-modal-provider';
@@ -161,7 +164,7 @@ function EvmImportNoteScreen({ encoded }: { encoded?: string }) {
   // A two-lineage transfer packs one note per lineage; import them ALL, or the
   // recipient loses the value of every note after the first. `note` (the first)
   // is still used for the identity/commitment display; amount is the sum.
-  const notes = receipt?.notes ?? [];
+  const notes = useMemo(() => receipt?.notes ?? [], [receipt]);
   const note = notes[0] ?? null;
   // Chain-SCOPED lookup when the envelope names the chain: the any-chain
   // helper scans every registry first, so the shared native sentinel hit ETH
@@ -272,7 +275,7 @@ function EvmImportNoteScreen({ encoded }: { encoded?: string }) {
   // A legacy receipt is read on the default chain but claimed on the session's,
   // whose leaves never answer for it, so there the claim's own check decides.
   const legacyChainScopeMismatch = !!receipt && receipt.chainId === undefined && receiptChainId !== sessionChainId;
-  const linkApproval = useLinkApproval(notes, receiptChainId, !!receipt && !chainMismatch && !legacyChainScopeMismatch);
+  const { approval: linkApproval, rejectedIndexes } = useLinkApprovalDetail(notes, receiptChainId, !!receipt && !chainMismatch && !legacyChainScopeMismatch);
   const liveApproval = legacyChainScopeMismatch ? 'unknown' : linkApproval;
   const approval = done ? null
     : liveApproval !== null && liveApproval !== 'unknown' ? liveApproval
@@ -287,6 +290,45 @@ function EvmImportNoteScreen({ encoded }: { encoded?: string }) {
   // Only a completed anchor disables it.
   const anchorDisabled = baseDisabled || status === 'anchored' || !!approvalBlocked || approvalChecking;
 
+  // A declined link can't be claimed, but its owner can exit it back to the
+  // owner address with the app's one exit flow (Pat 2026-12-05). `approval`
+  // goes null once a device import is `done`, and the exit imports first, so
+  // the offer reads the verdict without that reset.
+  const { openRagequitModal } = useRagequitModal();
+  const { notes: deviceNotes } = useNotes();
+  const exitVerdict = status === 'anchored' ? null
+    : liveApproval !== null && liveApproval !== 'unknown' ? liveApproval
+    : (approvalBlock ?? liveApproval);
+  // The exit acts on a link note that is declined on its own and not yet
+  // exited or spent on this device. A declined link can also hold approved
+  // notes, which stay claimable and are never exited here. No such note, no
+  // offer (also once every declined note is exited).
+  const finishedLabels = new Set(deviceNotes
+    .filter((d) => d.status === NoteStatus.EXIT_PENDING || d.status === NoteStatus.EXITED || d.status === NoteStatus.SPENT)
+    .map((d) => String(d.label).toLowerCase()));
+  const exitLabel = declinedExitLabel({
+    labels: notes.map((n) => String(n.label)),
+    rejectedIndexes,
+    finishedLabels,
+  });
+  const exitOffered = exitLabel !== null && canExitDeclinedLink({
+    approval: exitVerdict,
+    ownerMatches: recipientMatches,
+    keysReady,
+    identityMode,
+    chainMismatch,
+  });
+  // The exit acts on the session's notes, so the link's notes go onto this
+  // device first (the same merge as "Keep on this device only"; it is where a
+  // recovered claim gets its commitment checked). Then the exit modal opens on
+  // the note by label, and handles registration, proof and the wallet tx.
+  const startExit = useCallback(async () => {
+    if (!receipt || !exitLabel) return;
+    const onDevice = status === 'imported' || await importToDevice(notes, { expectedChainId: receipt.chainId });
+    if (!onDevice) return;
+    openRagequitModal({ label: exitLabel });
+  }, [receipt, exitLabel, notes, status, importToDevice, openRagequitModal]);
+
   let action;
   if (receipt && note && amountLabel) {
     if (!effectiveAddress || !recipientMatches) {
@@ -298,6 +340,15 @@ function EvmImportNoteScreen({ encoded }: { encoded?: string }) {
         onPress={finish.gasShort ? () => openFinishSetup({ targetChainId: receiptChainId }) : () => { void runFinishSetup(); }}>
         {finish.busy ? 'Finishing…' : finish.gasShort ? 'Get gas and finish' : FINISH_SETUP_PRIMARY}
       </DialogButton>;
+    } else if (exitOffered) {
+      const exitButton = <DialogButton variant="primary" testID="claim-declined-exit" disabled={busy} onPress={() => { void startExit(); }}>
+        {status === 'importing' ? DECLINED_LINK_EXIT_COPY.preparing : DECLINED_LINK_EXIT_COPY.button}
+      </DialogButton>;
+      // Once imported, "Back to Privacy Pools" below takes the second slot.
+      action = done ? exitButton : (<>
+        <DialogButton disabled>{LINK_APPROVAL_COPY.rejected.button}</DialogButton>
+        {exitButton}
+      </>);
     } else if (canAnchorOnChain && status !== 'anchored') {
       action = <DialogButton variant="primary" disabled={anchorDisabled} onPress={() => importOnChain(notes, { expectedChainId: receipt?.chainId })}>
         {inSetup ? 'One-time setup…' : status === 'anchoring' ? 'Claiming…' : approvalCopy ? approvalCopy.button : approvalChecking ? 'Checking approval…' : 'Claim Payment'}
@@ -361,9 +412,10 @@ function EvmImportNoteScreen({ encoded }: { encoded?: string }) {
                   Sign in to claim this payment. Sign-in only lasts for this session.
                 </DialogText>
               </DialogNotice>
-            ) : approvalCopy ? (
-              <DialogNotice testID="claim-approval-blocked" tone="warning" title={approvalCopy.title}>
-                <DialogText>{approvalCopy.body}</DialogText>
+            ) : approvalCopy || exitOffered ? (
+              <DialogNotice testID="claim-approval-blocked" tone="warning" title={(approvalCopy ?? LINK_APPROVAL_COPY.rejected).title}>
+                <DialogText>{(approvalCopy ?? LINK_APPROVAL_COPY.rejected).body}</DialogText>
+                {exitOffered && <DialogText testID="claim-declined-exit-hint">{DECLINED_LINK_EXIT_COPY.body}</DialogText>}
               </DialogNotice>
             ) : null}
 
@@ -396,7 +448,7 @@ function EvmImportNoteScreen({ encoded }: { encoded?: string }) {
               <DialogText className="text-primary">{statusMessage}</DialogText>
             ) : null}
 
-            {status === 'imported' && (
+            {status === 'imported' && !exitOffered && (
               <DialogText tone="muted">
                 Saved to this tab. This link is your backup.
               </DialogText>

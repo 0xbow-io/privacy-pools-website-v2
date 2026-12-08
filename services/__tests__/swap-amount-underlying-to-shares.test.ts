@@ -159,8 +159,8 @@ describe('Swap modal wiring (source guard)', () => {
   });
 
   test('typing goes through toShares and the field shows the coin', () => {
-    expect(slice('const editAmount = useCallback(', 300)).toContain('setAmount(sanitizeAmountInput(toShares(v), fromToken.decimals))');
-    const input = slice('value={amountField.value}', 500);
+    expect(slice('const editAmount = useCallback(', 300)).toContain('setAmount(sanitizeAmountInput(toShares(stripAmountSeparators(v)), fromToken.decimals))');
+    const input = slice('value={typedAmountDisplay(amountField.value)}', 500);
     expect(input).toContain('onChangeText={editAmount}');
     expect(input).toContain('{...preparedAmountData(amount)}');
     expect(modal).not.toContain('value={amount}\n');
@@ -179,7 +179,7 @@ describe('Swap modal wiring (source guard)', () => {
       "''", // clears
       "options?.initialAmount ? sanitizeAmountInput(options.initialAmount, initial.decimals) : ''", // hand-off: shares
       'sanitizeAmountInput(patch.amount, nextFrom.decimals)', // the hub pushes shares
-      'sanitizeAmountInput(toShares(v), fromToken.decimals)', // typed coin, converted
+      'sanitizeAmountInput(toShares(stripAmountSeparators(v)), fromToken.decimals)', // typed coin, read in the reader's format, converted
     ]);
     const unknown = writes.filter((w) => !allowed.has(w));
     expect(unknown).toEqual([]);
@@ -198,7 +198,7 @@ describe('pool page Swap tab hands shares to the modal', () => {
   test('the panel converts on Swap as it does on Withdraw and Send, unclamped', () => {
     const panel = read('components/pools/pool-action-panel.tsx');
     expect(panel).toContain("underlyingEntry: action === 'withdraw' || action === 'transfer' || action === 'swap', clampToMax: action !== 'swap'");
-    expect(panel).toContain('onChangeText={(text) => setTypedAmount(sanitizeAmountInput(active.spendsPool ? amountField.toShares(text) : text, decimals))}');
+    expect(panel).toContain('onChangeText={(raw) => { const text = stripAmountSeparators(raw); setTypedAmount(sanitizeAmountInput(active.spendsPool ? amountField.toShares(text) : text, decimals)); }}');
   });
   test('the hub keeps its own conversion (the path that already worked)', () => {
     const hub = read('components/home/action-hub.tsx');

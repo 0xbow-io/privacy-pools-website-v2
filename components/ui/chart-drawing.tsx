@@ -2,7 +2,7 @@ import { memo } from 'react';
 import { Platform } from 'react-native';
 import Svg, { Path, Defs, LinearGradient, Stop } from 'react-native-svg';
 
-function ChartGrid({ width, top, bottom, color }: { width: number; top: number; bottom: number; color: string }) {
+const ChartGrid = memo(function ChartGrid({ width, top, bottom, color }: { width: number; top: number; bottom: number; color: string }) {
   // Browsers rasterize subpixel SVG paths more strongly than individual lines.
   const gridOpacity = Platform.OS === 'web' ? 0.16 : 0.24;
   const horizontalGrid = Array.from({ length: Math.floor((bottom - top) / 24) + 1 },
@@ -13,7 +13,7 @@ function ChartGrid({ width, top, bottom, color }: { width: number; top: number; 
     <Path d={horizontalGrid} fill="none" stroke={color} strokeWidth={0.35} strokeOpacity={gridOpacity} />
     <Path d={verticalGrid} fill="none" stroke={color} strokeWidth={0.35} strokeOpacity={gridOpacity} />
   </>;
-}
+});
 
 /** Static SVG never rerenders during pointer inspection. */
 export const ChartDrawing = memo(function ChartDrawing({ plotWidth, height, top, bottom, line, area, bridges, bars, color, grid, gradient }: {

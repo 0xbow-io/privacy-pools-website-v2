@@ -124,14 +124,6 @@ export function ArrowRightIcon({ color = '#000000' }: { color?: string }) {
   );
 }
 
-export function FilterChevronIcon({ color = '#202224' }: { color?: string }) {
-  return (
-    <Svg width={20} height={20} viewBox="0 0 20 20" fill="none">
-      <Path d="M6 8L10 12L14 8" stroke={color} strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" />
-    </Svg>
-  );
-}
-
 export function CheckmarkIcon({ color = '#00ACC4' }: { color?: string }) {
   return (
     <Svg width={16} height={16} viewBox="0 0 16 16" fill="none">

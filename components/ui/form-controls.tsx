@@ -6,7 +6,7 @@ import { SelectionMark } from './selection-mark';
 import { Colors } from '@/constants/theme';
 import { useTheme } from '@/components/theme-provider';
 import { WEB_NO_OUTLINE } from './web-style-shims';
-import { ACTION_FIELD_CLASS, FORM_FIELD_CLASS, SEARCH_FIELD_CLASS, COMPACT_SEARCH_FIELD_CLASS } from './form-field';
+import { ACTION_FIELD_CLASS, FORM_FIELD_CLASS, PICKER_SEARCH_FIELD_CLASS, SEARCH_FIELD_CLASS, COMPACT_SEARCH_FIELD_CLASS } from './form-field';
 
 /** Inline validation sits with its field and grows only when the message wraps. */
 export function FieldFeedback({ tone = 'danger', className = '', ...props }: TextProps & { tone?: 'danger' | 'warning' }) {
@@ -46,10 +46,12 @@ export const RecipientField = forwardRef<TextInput, TextInputProps & { invalid?:
     style={style}
     className={`text-[14px] flex-1 self-stretch p-0 m-0 font-pp-regular ${props.value ? 'text-text' : 'text-text-secondary'} ${className}`} />;
 });
-export const SearchField = forwardRef<TextInput, TextInputProps & { compact?: boolean }>(function SearchField({ compact = false, className = '', style, ...props }, ref) {
-  return <BaseTextInput autoCapitalize="none" autoCorrect={false} {...props} ref={ref}
+export const SearchField = forwardRef<TextInput, TextInputProps & { compact?: boolean; picker?: boolean }>(function SearchField({ compact = false, picker = false, className = '', style, ...props }, ref) {
+  const { colorScheme } = useTheme();
+  // nw-keep(data-color): TextInput receives the themed placeholder ink through its native prop.
+  return <BaseTextInput placeholderTextColor={Colors[colorScheme].textMuted} autoCapitalize="none" autoCorrect={false} {...props} ref={ref}
     // nw-keep(platform-css): retain the field border as focus feedback, without a browser halo.
-    style={style} className={`${compact ? COMPACT_SEARCH_FIELD_CLASS : SEARCH_FIELD_CLASS} ${className}`} />;
+    style={style} className={`${picker ? PICKER_SEARCH_FIELD_CLASS : compact ? COMPACT_SEARCH_FIELD_CLASS : SEARCH_FIELD_CLASS} ${className}`} />;
 });
 
 /** Multi-selection control; neutral selected material matches filters and menus. */

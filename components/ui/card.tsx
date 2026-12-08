@@ -1,8 +1,10 @@
-import { AppIcon } from './app-icon';
+import { FilterIndicator } from '@/components/ui/selector-trigger';
 import { useTheme } from '@/components/theme-provider';
 import { Colors } from '@/constants/theme';
 import { Pressable, Text, View, ViewProps } from 'react-native';
 import { CARD_SHADOW } from './web-style-shims';
+
+export const CARD_SURFACE = 'rounded-card border border-border bg-card-background';
 
 export const CARD_CONTENT_INSET = 'px-[16px] min-[640px]:px-[24px]';
 
@@ -12,17 +14,17 @@ type CardProps = ViewProps & {
   ref?: React.Ref<View>;
   children: React.ReactNode;
   noPadding?: boolean;
+  overflowVisible?: boolean;
 };
 
-export function Card({ children, style, className, noPadding, ...props }: CardProps) {
+export function Card({ children, style, className, noPadding, overflowVisible = false, ...props }: CardProps) {
   const { colorScheme } = useTheme();
   return (
     <View
-      className={`overflow-hidden rounded-card border border-border bg-card-background${
+      className={`${overflowVisible ? 'overflow-visible' : 'overflow-hidden'} ${CARD_SURFACE}${
         noPadding ? '' : ` ${CARD_CONTENT_PADDING}`
       }${className ? ` ${className}` : ''}`}
-      // nw-keep(forwarded-style-contract): the shared soft shadow first, then caller style LAST — callers deliberately
-      // override overflow:hidden (DROPDOWN_ZINDEX_PATTERN.md) and embedded card surfaces via style
+      // nw-keep(forwarded-style-contract): compose the theme shadow with caller layout styles.
       style={[CARD_SHADOW[colorScheme], style]}
       {...props}
     >
@@ -36,6 +38,13 @@ export function CardTitle({ children, level = 2 }: { children: React.ReactNode; 
   return <Text accessibilityRole="header" aria-level={level} className="font-pp-sans-medium text-[16px] leading-[20px] text-text-secondary">{children}</Text>;
 }
 
+export function CardHeading({ title, subtitle }: { title: string; subtitle?: string }) {
+  return <View className="min-w-0 shrink">
+    <CardTitle>{title}</CardTitle>
+    {subtitle ? <Text className="font-pp-sans text-[13px] leading-[18px] text-text-secondary">{subtitle}</Text> : null}
+  </View>;
+}
+
 /** Counts share the title baseline but keep primary, regular-weight figures. */
 export function CardCount({ children }: { children: React.ReactNode }) {
   return <Text className="font-pp-sans text-[16px] leading-[20px] text-text">{children}</Text>;
@@ -47,9 +56,9 @@ export const CARD_TOOLBAR_ROW = 'min-h-[32px] flex-row flex-wrap items-center co
 export const CARD_TOOLBAR_GAP = 'gap-[10px]';
 
 /** Owns the title band and its clearance before a ledger's first control. */
-export function LedgerHeadingRow({ children, disclosure = false }: { children: React.ReactNode; disclosure?: boolean }) {
-  return <View className={disclosure ? 'py-[6px]' : 'pt-[14px] pb-[10px]'}>
-    <View className={`${CARD_TOOLBAR_ROW} justify-between gap-[12px]`}>{children}</View>
+export function LedgerHeadingRow({ children, disclosure = false, compactTop = false, summary = false, keepActionsInline = false }: { children: React.ReactNode; disclosure?: boolean; compactTop?: boolean; summary?: boolean; keepActionsInline?: boolean }) {
+  return <View className={disclosure ? 'py-[6px]' : compactTop ? 'py-[7px]' : summary ? `pt-[14px] pb-[4px] ${keepActionsInline ? 'max-[540px]:pb-0' : ''}` : 'pt-[14px] pb-[10px]'}>
+    <View className={`${keepActionsInline ? 'min-h-[32px] flex-row items-center' : CARD_TOOLBAR_ROW} justify-between gap-[12px]`}>{children}</View>
   </View>;
 }
 
@@ -58,7 +67,7 @@ export function DisclosureChevron({ expanded, testID }: { expanded: boolean; tes
   return <View pointerEvents="none" testID={testID}
     className="h-[28px] w-[28px] shrink-0 items-center justify-center rounded-control interaction-control active:bg-selection-surface">
     {/* nw-keep(data-color): chevron uses the active theme's secondary text color. */}
-    <AppIcon name={expanded ? 'chevron-up' : 'chevron-down'} size={16} color={Colors[colorScheme].textSecondary} />
+    <FilterIndicator expanded={expanded} size={16} color={Colors[colorScheme].textSecondary} />
   </View>;
 }
 
