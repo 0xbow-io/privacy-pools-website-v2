@@ -72,15 +72,15 @@ export function feeOnlyOutcome(
 }
 
 const INCOMPLETE_LABEL: Record<IncompleteAction, string> = {
-  swap: "Swap didn't complete · fee paid",
-  withdraw: "Withdrawal didn't complete · fee paid",
-  consolidate: 'Consolidation had no effect · fee paid',
+  swap: "Swap incomplete",
+  withdraw: "Withdrawal incomplete",
+  consolidate: 'Consolidation incomplete',
 };
 
 const INCOMPLETE_HINT: Record<IncompleteAction, string> = {
-  swap: 'Only the relayer fee was paid. No swap ran and your funds are still in your private balance. You can try the swap again.',
-  withdraw: 'Only the relayer fee was paid. Nothing was withdrawn and your funds are still in your private balance. You can try again.',
-  consolidate: 'Only the relayer fee was paid. No notes were merged and your funds are still in your private balance.',
+  swap: 'The swap did not complete and funds remain in your shielded balance. Only the relayer fee was paid.',
+  withdraw: 'The withdrawal did not complete and funds remain in your shielded balance. Only the relayer fee was paid.',
+  consolidate: 'Your note count didn’t decrease and funds remain in your shielded balance. Only the relayer fee was paid.',
 };
 
 export function incompleteActionLabel(action: IncompleteAction): string {
