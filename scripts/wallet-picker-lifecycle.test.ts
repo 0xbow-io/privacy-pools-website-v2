@@ -238,6 +238,30 @@ describe('mobile pre-created pairing', () => {
     await pending;
     expect(f.connected()).toBe(1);
   });
+  test('retry clears the mobile pairing timeout and ignores the expired attempt', async () => {
+    const f = withLinks();
+    const expired = f.option('wc:prepare', 'wc-link');
+    const first = f.picker.pick(expired);
+    await Promise.resolve();
+    f.timers.forEach(fn => fn());
+    expect(f.state[0]).toBe('Couldn’t reach WalletConnect.');
+    expect(f.state[8]).toBe(true); // pairingTimedOut
+
+    const fresh = f.option('wc:prepare', 'wc-link');
+    const retry = f.picker.pick(fresh);
+    await Promise.resolve();
+    expect(f.state[0]).toBeNull();
+    expect(f.state[8]).toBe(false);
+    expired.emit('wc:old');
+    f.requests[0].reject(new Error('expired'));
+    await first;
+    expect(f.state[4]).toBeNull();
+    fresh.emit('wc:new');
+    expect(f.state[4]).toBe('wc:new');
+    f.requests[1].resolve();
+    await retry;
+  });
+
   test('an expired pairing clears the URI so a tap re-prepares', async () => {
     const f = withLinks();
     const option = f.option('wc:prepare', 'wc-link');

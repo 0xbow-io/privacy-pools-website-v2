@@ -1286,6 +1286,11 @@ export function DepositModalProvider({ children }: { children: React.ReactNode }
   const depositPriceMap = useAllChainsPriceMap(chainId);
   const tokenPrice = depositPriceMap[displayTokenSymbol(selectedToken.symbol)] ?? 0;
   const depositPricesLoading = !usePriceFeedsSettled();
+  // Feed grid only (never causes a request). A ref, so the deposit callbacks
+  // read the latest rate without re-creating on every feed tick (DEV-416).
+  const { rateFor: shareRateFor } = useShareRates();
+  const shareRateForRef = useRef(shareRateFor);
+  shareRateForRef.current = shareRateFor;
   const priceError = null;
 
   // --- Validation ---
@@ -2069,6 +2074,20 @@ export function DepositModalProvider({ children }: { children: React.ReactNode }
           // DEV-433: the pending row goes up when the wallet returns the swap's
           // hash, like a plain deposit's, not after the receipt. Same row both
           // times (an upsert on chain + hash), so confirmation only refreshes it.
+          // DEV-416: when the chosen asset is a plain token a share replaced on
+          // the deposit chain, the deposit lands in the share, so the fallback
+          // (no SDK note) files the row there too, never under the legacy pool.
+          // Converted at the live share rate when the feed has it, 1:1 otherwise:
+          // the feed row replaces it anyway.
+          const swapShareMeta = conversionTarget.toLowerCase() === selectedToken.address.toLowerCase()
+            ? undefined
+            : getKnownTokenMetadata(conversionTarget, depositChainId);
+          const swapShareTarget = swapShareMeta
+            ? {
+              address: conversionTarget, symbol: swapShareMeta.symbol, decimals: swapShareMeta.decimals,
+              assetsPerShare: shareRateForRef.current(depositChainId, conversionTarget)?.assetsPerShare,
+            }
+            : undefined;
           const addSwapPendingRow = (
             hash: string,
             pendingNote: Parameters<typeof swapDepositPendingAsset>[0],
@@ -2084,6 +2103,7 @@ export function DepositModalProvider({ children }: { children: React.ReactNode }
                 pendingNote,
                 { address: selectedToken.address, symbol: selectedToken.symbol, decimals: selectedToken.decimals, amountRaw: amountWei.toString() },
                 (addr) => getKnownTokenMetadata(addr, depositChainId),
+                swapShareTarget,
               ),
               now: Date.now(),
             }));
@@ -4141,12 +4161,11 @@ export function DepositModalProvider({ children }: { children: React.ReactNode }
   // DEV-550: on a yield pool the chips are ROUND SHARE COUNTS, read as their
   // current cost in the coin. The rate comes off the feed grid (no request).
   // Pay-with keeps the plain chips: its swap is sized from the typed amount.
-  const { rateFor: chipRateFor } = useShareRates();
   const chipShare = !isSui && !swapDepositActive && yieldAvailable && yieldOn && yieldDeployment
     ? yieldDeployment.ppUSDC
     : undefined;
   const expectsSharePreset = !isSui && !swapDepositActive && yieldOn && !!getConfiguredDepositRouteForPayToken(chainId, selectedToken);
-  const chipRate = chipShare ? chipRateFor(chainId, chipShare) : undefined;
+  const chipRate = chipShare ? shareRateFor(chainId, chipShare) : undefined;
   const chipCoin = displayTokenSymbol(selectedToken.symbol);
   const yieldChips = useMemo(
     () => (chipShare && chipRate
