@@ -225,12 +225,12 @@ export function isDepositFullySpentByTxHash(tx: Pick<Transaction, 'type' | 'txHa
 // value right. A transaction is a link out to its
 // explorer (the arrow says it leaves the app); an address is something people
 // paste, so it carries the copy control instead of a link.
-function DetailRow({ label, value, mono, href, explorerName, copy, singleLine }: { label: string; value: string; mono?: boolean; href?: string; explorerName?: string; copy?: boolean; singleLine?: boolean }) {
+function DetailRow({ label, value, mono, href, explorerName, copy, singleLine, wrap }: { label: string; value: string; mono?: boolean; href?: string; explorerName?: string; copy?: boolean; singleLine?: boolean; wrap?: boolean }) {
   const { colorScheme } = useTheme();
   const display = singleLine && value.length > 20 ? `${value.slice(0, 8)}…${value.slice(-6)}` : value;
   const valueClass = `min-w-0 shrink text-right ${transactionValueType} ${mono ? 'tabular-nums' : ''}`;
   return (
-    <View className="flex-row items-center justify-between gap-[14px] py-[5px]">
+    <View className={`flex-row justify-between gap-[14px] py-[5px] ${wrap ? 'items-baseline' : 'items-center'}`}>
       <SupportingText muted className="shrink-0">{label}</SupportingText>
       {href ? (
         <View className="min-w-0 shrink flex-row items-center justify-end gap-[6px]">
@@ -261,7 +261,7 @@ function DetailRow({ label, value, mono, href, explorerName, copy, singleLine }:
         <Text
           className={valueClass}
           selectable
-          numberOfLines={singleLine ? 1 : 2}
+          numberOfLines={wrap ? undefined : singleLine ? 1 : 2}
           ellipsizeMode={singleLine ? 'middle' : 'tail'}
         >
           <FigureText text={value} />
@@ -612,7 +612,7 @@ export function TransactionDetailModal({ tx, onClose, onCloseForAction, actions,
   // already shows.
   if (deliveryText) detailRows.push({ label: 'Delivery', value: deliveryText });
   // DEV-432: an action this device submitted that only paid the relayer.
-  if (tx.incompleteAction) detailRows.push({ label: 'What happened', value: incompleteActionHint(tx.incompleteAction) });
+  if (tx.incompleteAction) detailRows.push({ label: 'What happened', value: incompleteActionHint(tx.incompleteAction), wrap: true });
   if (fundedBySwapRow) detailRows.push({ label: 'Funded by', value: 'A swap from another network' });
   if (party) {
     if (party.address) detailRows.push({ label: party.label, value: party.address, mono: true, singleLine: true, copy: true });
@@ -629,8 +629,8 @@ export function TransactionDetailModal({ tx, onClose, onCloseForAction, actions,
   if (routeLabel) detailRows.push({ label: routeLabel === 'RelaySwaps' ? 'Processor' : 'Route', value: routeLabel, ...(linkedRoute ? { href: linkedRoute, explorerName: 'LI.FI Scan' } : {}) });
   if (effectiveRate) detailRows.push({ label: 'Effective rate', value: effectiveRate });
   if (consolidationText) detailRows.push({ label: 'Notes', value: consolidationText });
-  if (direction === 'self' && tx.movedAmountRaw) {
-    detailRows.push({ label: 'Amount moved', value: exactUnitsLabel(rawWei(tx.movedAmountRaw), rowDecimals, tx.asset) });
+  if (direction === 'self' && !tx.incompleteAction && tx.movedAmountRaw) {
+    detailRows.push({ label: consolidationText ? 'Amount consolidated' : 'Amount moved', value: exactUnitsLabel(rawWei(tx.movedAmountRaw), rowDecimals, tx.asset) });
   }
   if (feeText) detailRows.push({ label: 'Relayer fee', value: feeText });
   if (claimGrossRaw !== null && transferRaw !== null && claimGrossRaw !== transferRaw) {

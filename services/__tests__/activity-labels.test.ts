@@ -470,16 +470,16 @@ describe('DEV-432: a fee-only spend submitted as something else says it did not 
   test('a swap or withdrawal recorded on this device reads as not completed, in warning style', () => {
     const swap = build(reshape, 'swap')[0];
     expect(swap.incompleteAction).toBe('swap');
-    expect(rowTypeLabel(swap)).toBe("Swap didn't complete · fee paid");
+    expect(rowTypeLabel(swap)).toBe("Swap incomplete");
     expect(transactionFundsStatus(swap, false)).toEqual({ tone: 'attention', label: 'Fee only' });
-    expect(rowTypeLabel(build(reshape, 'withdraw')[0])).toBe("Withdrawal didn't complete · fee paid");
+    expect(rowTypeLabel(build(reshape, 'withdraw')[0])).toBe("Withdrawal incomplete");
     // The row's amount is still the fee, nothing else.
     expect(swap.rawAmount).toBe(fee.toString());
   });
 
-  test('a consolidation that merged nothing says so; one that merged reads Consolidation', () => {
+  test('a consolidation that did not reduce the note count says so; a reduction reads Consolidation', () => {
     const none = build(noEffect, 'consolidate')[0];
-    expect(rowTypeLabel(none)).toBe('Consolidation had no effect · fee paid');
+    expect(rowTypeLabel(none)).toBe('Consolidation incomplete');
     expect(transactionFundsStatus(none, false)?.tone).toBe('attention');
     const ok = build(merged, 'consolidate')[0];
     expect(ok.incompleteAction).toBeUndefined();
