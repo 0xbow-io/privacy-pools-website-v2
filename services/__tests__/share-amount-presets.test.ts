@@ -27,7 +27,8 @@ test('Use maximum keeps an exact share string, without treating it as underlying
   const setter = source.slice(source.indexOf('  const applyShareAmount ='), source.indexOf('  const applyPresetAmount ='));
   expect(setter).toContain('setAmount(val)');
   expect(setter).not.toContain('toShares(');
-  expect(source).toContain('applyShareAmount(amountField.toShares(value));');
+  // DEV-550: a yield-pool chip spends its exact share count; a literal still converts.
+  expect(source).toContain('applyShareAmount(exact ?? amountField.toShares(value));');
   expect(source).toContain('onPress={() => applyShareAmount(formatUnits(singleProofMaxInputWei, tokenDecimalsForDisplay))}');
 });
 
@@ -36,7 +37,8 @@ test('both quick-preset surfaces label literals and convert presses; percentages
   expect(withdraw).toContain('presetChipLabel(compactAmountLabel(preset), amountField.unitLabel)');
   expect(withdraw).not.toContain('balanceDisplay(preset, selectedToken');
   const hub = read('components/home/action-hub.tsx');
-  expect(hub).toContain("const next = a === 'withdraw' ? amountField.toShares(preset) : preset;");
+  // DEV-550: a literal still converts; a yield-pool chip (chip set) spends its share count.
+  expect(hub).toContain('? withdrawChipShares(preset, tokenMeta.decimals) ?? amountField.toShares(preset)\n                : amountField.toShares(preset);');
   expect(hub).toContain('presetChipLabel(compactAmountLabel(preset), amountField.unitLabel)');
   expect(hub).toContain('const next = sanitizeAmountInput(maxText, payMeta.decimals);');
   const panel = read('components/pools/pool-action-panel.tsx');
@@ -102,14 +104,18 @@ test('modal refuses an out-of-reach share preset before clamping and greys its c
   let writes = 0;
   let conversions = 0;
   let ceiling = '';
-  const run = new Function('spendabilityBlocked', 'getWithdrawMaxWei', 'selectedToken', 'selectedTokenDecimals',
-    'amountField', 'presetExceedsWithdrawMax', 'errorToast', 'spendableLabel', 'formatUnits', 'chainId', 'applyShareAmount',
+  let written = '';
+  // withdrawChipExact: null for a literal preset; DEV-550 yield-pool chips return the exact share count.
+  const build = (withdrawChipExact: (preset: string) => string | null, presetExceedsWithdrawMax: (preset: string, max: bigint) => boolean) => new Function(
+    'spendabilityBlocked', 'getWithdrawMaxWei', 'selectedToken', 'selectedTokenDecimals',
+    'amountField', 'presetExceedsWithdrawMax', 'errorToast', 'spendableLabel', 'formatUnits', 'chainId', 'applyShareAmount', 'withdrawChipExact',
     new (globalThis as unknown as BunGlobal).Bun.Transpiler({ loader: 'ts' }).transformSync(`${setter}; return applyPresetAmount;`))(
       false, () => 299670000000000000n, 'ppETH', 18,
       { presetExceedsMax: (text: string) => shareAmountFromUnderlying({ text, rate: RATE, maxSharesExact: cap, displayedMax: '0.30', preview: true }).exceedsMax,
         toShares: (text: string) => { conversions++; return shareAmountFromUnderlying({ text, rate: RATE, maxSharesExact: cap, displayedMax: '0.30' }); } },
-      () => false, (message: { title: string }) => { ceiling = message.title; }, () => '0.30 ETH',
-      () => cap, 1, () => { writes++; });
+      presetExceedsWithdrawMax, (message: { title: string }) => { ceiling = message.title; }, () => '0.30 ETH',
+      () => cap, 1, (shares: string) => { writes++; written = shares; }, withdrawChipExact);
+  const run = build(() => null, () => false);
   run('1');
   expect(writes).toBe(0);
   expect(conversions).toBe(0);
@@ -117,4 +123,15 @@ test('modal refuses an out-of-reach share preset before clamping and greys its c
   run('0.1');
   expect(writes).toBe(1);
   expect(conversions).toBe(1);
+  // A round share chip spends exactly its count, with no conversion at the rate,
+  // and is refused against the share ceiling as is.
+  const chip = build((preset) => preset, (preset, max) => parseTokenAmount(preset, 18) > max);
+  ceiling = '';
+  chip('0.1');
+  expect(written).toBe('0.1');
+  expect(writes).toBe(2);
+  expect(conversions).toBe(1);
+  chip('1');
+  expect(writes).toBe(2);
+  expect(ceiling).toBe('You can withdraw up to 0.30 ETH.');
 });
