@@ -359,8 +359,15 @@ export function swapDepositPendingAsset(
   pendingNote: { tokenId?: string; value?: string } | undefined,
   selected: { address: string; symbol: string; decimals: number; amountRaw: string },
   lookup: (address: string) => { symbol: string; decimals: number } | undefined,
-): { tokenAddress: string; tokenSymbol: string; denomination: number; amountRaw: string } {
-  const fallback = { tokenAddress: selected.address, tokenSymbol: selected.symbol, denomination: selected.decimals, amountRaw: selected.amountRaw };
+  // The share pool the deposit actually lands in when the chosen asset is a
+  // plain token a share superseded on the deposit chain (DEV-416). Without the
+  // SDK's note the row still goes to the share, never to the legacy pool.
+  share?: PendingShareTarget,
+): PendingAsset {
+  const fallback = pendingAssetOnShare(
+    { tokenAddress: selected.address, tokenSymbol: selected.symbol, denomination: selected.decimals, amountRaw: selected.amountRaw },
+    share,
+  );
   const tokenId = pendingNote?.tokenId;
   if (!tokenId || !pendingNote?.value || tokenId.toLowerCase() === selected.address.toLowerCase()) return fallback;
   const meta = lookup(tokenId);
@@ -369,4 +376,73 @@ export function swapDepositPendingAsset(
   try { value = BigInt(pendingNote.value); } catch { return fallback; }
   if (value <= 0n) return fallback;
   return { tokenAddress: tokenId, tokenSymbol: meta.symbol, denomination: meta.decimals, amountRaw: value.toString() };
+}
+
+export type PendingAsset = { tokenAddress: string; tokenSymbol: string; denomination: number; amountRaw: string };
+
+/** A share pool a pending row can be filed under, with its live rate when known. */
+export type PendingShareTarget = {
+  address: string;
+  symbol: string;
+  decimals: number;
+  /** Underlying units one whole share is worth (services/share-rates ShareRate). */
+  assetsPerShare?: bigint;
+};
+
+/**
+ * An underlying amount as a share count. With the rate it is exact to the
+ * share's last unit; without it, 1:1 across the decimals, which for a pending
+ * row only shifts the figure by the yield earned so far.
+ */
+export function underlyingRawAsShareRaw(
+  underlyingRaw: bigint,
+  underlyingDecimals: number,
+  share: Pick<PendingShareTarget, 'decimals' | 'assetsPerShare'>,
+): bigint {
+  if (share.assetsPerShare !== undefined && share.assetsPerShare > 0n) {
+    return (underlyingRaw * 10n ** BigInt(share.decimals)) / share.assetsPerShare;
+  }
+  const diff = share.decimals - underlyingDecimals;
+  return diff >= 0 ? underlyingRaw * 10n ** BigInt(diff) : underlyingRaw / 10n ** BigInt(-diff);
+}
+
+/**
+ * A pending asset filed under the share that superseded it (DEV-416). A plain
+ * pool a share replaced takes no deposits (the call reverts), so a pending row
+ * naming that pool is always a deposit into the share, and showing it on the
+ * legacy row is just wrong. No share, or the asset already is the share: as is.
+ */
+export function pendingAssetOnShare(asset: PendingAsset, share: PendingShareTarget | undefined): PendingAsset {
+  if (!share || share.address.toLowerCase() === asset.tokenAddress.toLowerCase()) return asset;
+  let raw: bigint;
+  try { raw = BigInt(asset.amountRaw); } catch { return asset; }
+  return {
+    tokenAddress: share.address,
+    tokenSymbol: share.symbol,
+    denomination: share.decimals,
+    amountRaw: underlyingRawAsShareRaw(raw, asset.denomination, share).toString(),
+  };
+}
+
+/** The same remap on a pending feed-shaped row (display-side guard in pools-provider). */
+export function pendingRowOnShare(row: GlobalEvent, share: PendingShareTarget | undefined): GlobalEvent {
+  const asset = row.asset;
+  if (!share || !asset?.tokenAddress || !Number.isInteger(asset.denomination)) return row;
+  const moved = pendingAssetOnShare(
+    { tokenAddress: asset.tokenAddress, tokenSymbol: asset.tokenSymbol, denomination: asset.denomination, amountRaw: String(row.amount) },
+    share,
+  );
+  if (moved.tokenAddress === asset.tokenAddress) return row;
+  return {
+    ...row,
+    amount: moved.amountRaw,
+    asset: {
+      ...asset,
+      asset: moved.tokenAddress,
+      tokenSymbol: moved.tokenSymbol,
+      tokenAddress: moved.tokenAddress,
+      assetAddress: moved.tokenAddress,
+      denomination: moved.denomination,
+    },
+  };
 }
