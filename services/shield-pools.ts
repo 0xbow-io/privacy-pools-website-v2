@@ -100,7 +100,7 @@ export function resolveDepositPayAsset(
   return meta;
 }
 
-function poolFor(chainId: number, symbol: string): ShieldPool | null {
+export function shieldPoolForPayToken(chainId: number, symbol: string): ShieldPool | null {
   const chain = getChainConfig(chainId);
   if (!chain || chain.chainType !== 'evm') return null;
   const meta = getTokenMetadataBySymbol(symbol, chainId);
@@ -133,7 +133,7 @@ export function listShieldPools(): ShieldPool[] {
     const chain = getChainConfig(chainId);
     if (!chain || chain.chainType !== 'evm') continue;
     for (const token of getDepositableTokens(chainId)) {
-      const pool = poolFor(chainId, token.symbol);
+      const pool = shieldPoolForPayToken(chainId, token.symbol);
       if (!pool) continue;
       const seen = out.some((p) => p.chainId === pool.chainId && p.address.toLowerCase() === pool.address.toLowerCase());
       if (!seen) out.push(pool);
@@ -147,20 +147,20 @@ export function listShieldPools(): ShieldPool[] {
  * `payChainId` is the chain the pay token lives on.
  */
 export function defaultPoolFor(paySymbol: string, payChainId: number): ShieldPool {
-  const samePool = poolFor(payChainId, paySymbol);
+  const samePool = shieldPoolForPayToken(payChainId, paySymbol);
   if (samePool) return samePool;
   const payChain = getChainConfig(payChainId);
   if (payChain?.chainType === 'evm') {
-    const nativePool = poolFor(payChainId, payChain.nativeCurrency.symbol);
+    const nativePool = shieldPoolForPayToken(payChainId, payChain.nativeCurrency.symbol);
     if (nativePool) return nativePool;
   }
   // Chain not available (or carries no pools): Ethereum mainnet's ETH pool
   // when the build has it, else the default chain's native pool.
-  const mainnetEth = supportedChainIds.includes(1) ? poolFor(1, 'ETH') : null;
+  const mainnetEth = supportedChainIds.includes(1) ? shieldPoolForPayToken(1, 'ETH') : null;
   if (mainnetEth) return mainnetEth;
   const fallbackChain = getChainConfig(defaultChainId);
   const fallback = fallbackChain?.chainType === 'evm'
-    ? poolFor(defaultChainId, fallbackChain.nativeCurrency.symbol)
+    ? shieldPoolForPayToken(defaultChainId, fallbackChain.nativeCurrency.symbol)
     : null;
   if (fallback) return fallback;
   // Last resort: ANY pool this build carries. The rule above assumed the

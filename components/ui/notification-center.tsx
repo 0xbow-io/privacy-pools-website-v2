@@ -128,7 +128,7 @@ export function NotificationCenter() {
           {/* nw-keep(platform-css): fixed on web / absolute on native to cover the viewport */}
           <Pressable className="inset-0 z-[99998]" style={OVERLAY_POSITION} onPress={() => setOpen(false)} />
           <MenuSurface className="absolute right-0 top-full z-[99999] mt-[8px] max-h-[460px] w-[360px] overflow-hidden">
-            <View className="flex-row items-center justify-between px-[16px] pb-[8px] pt-[14px]">
+            <View className="flex-row items-center justify-between px-[16px] pb-[4px] pt-[6px]">
               <Text className="font-pp-semi-bold text-[15px] text-text">Notifications</Text>
               <ActivityLink onPress={() => { setOpen(false); router.push('/transactions'); }} />
             </View>

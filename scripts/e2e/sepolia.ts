@@ -736,7 +736,12 @@ async function doDrain(p: Page): Promise<boolean> {
 async function doRagequit(p: Page): Promise<boolean> {
   const before = await client.getBalance({ address: acct.address });
   await p.goto(`${BASE}/chains/sepolia/eth`, { waitUntil: 'domcontentloaded' });
-  const sync = p.getByRole('button', { name: 'Sign in to sync', exact: true });
+  // A locked account whose balance is not known yet gets the pool page's own
+  // "Sign in" row (pool-account-action), which hides the ledger's "Sign in to
+  // sync" button. Click whichever of the two is on screen.
+  const sync = p.getByRole('button', { name: 'Sign in to sync', exact: true })
+    .or(p.getByTestId('pool-account-action').filter({ hasText: 'Sign in' }))
+    .first();
   await sync.waitFor({ timeout: 60_000 });
   await sync.click();
   await unlockIfPrompted(p);

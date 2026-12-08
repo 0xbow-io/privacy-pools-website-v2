@@ -120,6 +120,7 @@ export function GlobalSheets() {
           networks={tokenSheet.networks}
           selectedAddress={tokenSheet.selectedAddress}
           {...(tokenSheet.selectedChainId !== undefined ? { selectedChainId: tokenSheet.selectedChainId } : {})}
+          multiNetworkFilter={tokenSheet.multiNetworkFilter}
           activeNetworkId={tokenSheet.activeNetworkId}
           chainId={tokenSheet.chainId}
           isSui={tokenSheet.isSui}

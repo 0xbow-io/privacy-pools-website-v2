@@ -1,7 +1,7 @@
+import { ActionNotice, ActionNoticeText } from '@/components/ui/dialog-notice';
 import { View, Pressable } from 'react-native';
 import QRCode from 'react-native-qrcode-svg';
 import { DialogText } from './dialog-typography';
-import { NoticeSurface } from './notice-surface';
 import { AppIcon } from './app-icon';
 import { useTheme } from '@/components/theme-provider';
 import { Colors } from '@/constants/theme';
@@ -9,7 +9,7 @@ import { Colors } from '@/constants/theme';
 /** Encoded receipts are ASCII; larger bundles remain shareable without a QR. */
 export function ReceiptQr({ value }: { value: string }) {
   if (!value) return null;
-  if (value.length > 1500) return <NoticeSurface tone="neutral" className="p-[12px]" testID="receipt-qr-fallback"><DialogText>Use the link below to share this receipt.</DialogText></NoticeSurface>;
+  if (value.length > 1500) return <ActionNotice tone="neutral" testID="receipt-qr-fallback"><ActionNoticeText>Use the link below to share this receipt.</ActionNoticeText></ActionNotice>;
   return <View className="self-center rounded-control bg-white p-[12px]">
     {/* nw-keep(svg-or-canvas): fixed QR colors preserve scan contrast in either theme. */}
     <QRCode value={value} size={172} backgroundColor="#FFFFFF" color="#000000" />

@@ -1,5 +1,5 @@
+import { ActionNotice, ActionNoticeText } from '@/components/ui/dialog-notice';
 import { estimatedUsdLabel } from '@/services/estimated-usd';
-import { NoticeSurface } from '@/components/ui/notice-surface';
 import { useWindowLayout } from '@/hooks/use-window-layout';
 import { cardAmount } from '@/services/my-pools-display';
 import { DialogTitle } from '@/components/ui/dialog-typography';
@@ -27,7 +27,7 @@ import { ENS_UNSUPPORTED_MESSAGE, isPotentialEnsName } from '@/services/ens';
 import { ReceiptExplorerLink } from '@/components/ui/explorer-privacy-hint';
 import { getPoolPath, isSupersededLegacyPool, poolDisplayLabel } from '@/config/pool-paths';
 import { mustLeavePoolPageToSwitch } from '@/services/pool-page-chain-switch';
-import { poolHubTabPath, registerPoolHubHandoff, takePoolHubHandoff, type PoolHubHandoff } from '@/services/pool-hub-handoff';
+import { poolHubTabPath, registerPoolHubHandoff, peekPoolHubHandoff, takePoolHubHandoff, type PoolHubHandoff } from '@/services/pool-hub-handoff';
 import { presetExceedsWithdrawMax } from '@/services/withdraw-preset-guard';
 import { shieldHeadroomRoomText } from '@/services/shield-headroom-copy';
 import { policedHttp } from '@/services/egress-transport';
@@ -140,6 +140,7 @@ import { buildFeeBreakdown, gasCostUsd, type FeeGasReading } from '@/services/fe
 import { AddressAutocomplete } from '@/components/contacts/address-autocomplete';
 import { shieldElsewhere } from '@/services/shield-elsewhere';
 import { pagerResyncTarget } from '@/services/hub-pager-sync';
+import { onShieldFocusRequest } from '@/services/shield-focus';
 
 // Shared content-zone floor = the tallest tab's natural height, so every tab
 // lands on the same card height. Keep this in step with the real tallest tab:
@@ -237,8 +238,8 @@ const ActionPagerPage = memo(function ActionPagerPage({ page, action, pagerW, pa
     <View
       testID={`hub-page-${page}`}
       ref={pageRefs.get(page)}
-      /* nw-keep(measured-or-inset): each page is exactly one measured pager width */
-      style={{ width: pageStride(pagerW), paddingLeft: PAGE_EDGE, paddingRight: PAGE_GUTTER, alignSelf: 'flex-start' }}
+      /* nw-keep(measured-or-inset): retain each swipe target’s width; only the active web page contributes height. */
+      style={{ width: pageStride(pagerW), paddingLeft: PAGE_EDGE, paddingRight: PAGE_GUTTER, alignSelf: 'flex-start', height: WEB && page !== action ? 0 : undefined }}
       onLayout={WEB ? undefined : (event) => {
         const height = event.nativeEvent.layout.height;
         if (height <= 0) return;
@@ -366,6 +367,7 @@ export function ActionHub({
   // button lands above the fold at 360x740 and up (Ameen, 2026-10-15).
   // Desktop and native keep their spacing.
   const tight = compactPhoneLayout(winWidth);
+  const shortPhone = useWindowLayout(size => compactPhoneLayout(size.width) && size.height <= 600, isFocused);
   const { openWithdrawModal, closeWithdrawModal, inlineActive: withdrawInline, isOpen: withdrawIsOpen, inlineStep: withdrawStep, syncInlineAmount: syncWithdrawAmount, inlineAmount: withdrawAmount, inlineToken: withdrawToken, syncInlineToken: syncWithdrawToken, spendabilityLoading: withdrawSpendabilityLoading, spendabilityError: withdrawSpendabilityError, retrySpendability, getSpendableBalanceWei: getWithdrawSpendableBalanceWei, getWithdrawMaxWei } = useWithdrawModal();
   const { openTransferModal, closeTransferModal, inlineActive: transferInline, isOpen: transferIsOpen, syncInlineAmount: syncTransferAmount, getTransferMaxWei, inlineStep: transferStep, inlineAmount: transferAmount, inlineToken: transferToken, syncInlineToken: syncTransferToken } = useTransferModal();
   const { openSwapModal, closeSwapModal, isOpen: swapIsOpen, inlineActive: swapInline, inlineStep: swapStep, inlineIsQuoting: swapIsQuoting, inlineSend: swapInlineSend, inlineRecipientRegistration: swapRecipientRegistration, syncInlineForm: syncSwapForm, inlineQuotedNet: swapQuotedNetRaw, inlineSlippage: swapSlippage } = useSwapModal();
@@ -399,7 +401,7 @@ export function ActionHub({
   const params = useLocalSearchParams<{ action?: string | string[]; hubAction?: string | string[]; hubHandoff?: string | string[] }>();
   const rawHubAction = Array.isArray(params.hubAction) ? params.hubAction[0] : params.hubAction;
   const rawHandoffId = Array.isArray(params.hubHandoff) ? params.hubHandoff[0] : params.hubHandoff;
-  const handoffId = Platform.OS === 'web' ? getUiParam('hubHandoff') : rawHandoffId ?? null;
+  const handoffId = rawHandoffId ?? (Platform.OS === 'web' ? getUiParam('hubHandoff') : null);
   const rawAction = Array.isArray(params.action) ? params.action[0] : params.action;
   // expo-router hydrates search params ASYNC on a (re)mount: browser-back to
   // /?action=withdraw rendered one Shield frame first, then slid to Withdraw
@@ -439,6 +441,12 @@ export function ActionHub({
     amountFieldFocused.current = false;
     onInputBlurRef.current?.();
   }, []);
+  // Swipe previews keep every field mounted. Focus the selected tab's own input.
+  const amountNodes = useRef<Partial<Record<Action, { focus: () => void } | null>>>({});
+  const amountRefs = useMemo(() => new Map(ACTIONS.map(({ key }) => [key, (node: { focus: () => void } | null) => {
+    amountFieldRef(node);
+    amountNodes.current[key] = node;
+  }] as const)), [amountFieldRef]);
   // Each page's amount field width, so a long exact figure (Max on an
   // 18-decimals pool) shrinks to fit beside the pool pill instead of clipping.
 
@@ -629,13 +637,11 @@ export function ActionHub({
   // this tab. Reapplying the panel's raw route symbol would replace Shield's
   // USDC pay token with PPUSDC and trigger its fallback to ETH.
   const panelSelection = pool ? null : (panel?.selection ?? null);
-  const [assetSelection, setAssetSelection] = useState(() => ({
-    byAction: {
-      shield: 'ETH',
-      ...(panelSelection?.assetSymbol ? { [action]: panelSelection.assetSymbol } : {}),
-    } as Partial<Record<Action, string>>,
-    panelSelection,
-  }));
+  const [assetSelection, setAssetSelection] = useState(() => {
+    const incoming = !pool && handoffId ? peekPoolHubHandoff(pathname, activeChainId, handoffId) : null;
+    const initialSymbol = incoming?.kind === 'pay' && incoming.focusAction === action ? incoming.symbol : panelSelection?.assetSymbol;
+    return { byAction: { shield: 'ETH', ...(initialSymbol ? { [action]: initialSymbol } : {}) } as Partial<Record<Action, string>>, panelSelection };
+  });
   if (panelSelection !== assetSelection.panelSelection) {
     setAssetSelection({
       byAction: panelSelection?.assetSymbol
@@ -1399,11 +1405,16 @@ export function ActionHub({
   const [payPick, setPayPick] = useState<{ address: string; chainId: number } | null>(null);
   // A pool page changes route before its chain can change. Apply the token or
   // request selected on the previous page once this page owns that chain.
+  // Retain a manual destination while reachable; otherwise use the default pool.
+  const [shieldPoolPick, setShieldPoolPick] = useState<{ chainId: number; symbol: string } | null>(null);
+  const [pendingPortfolioFocus, setPendingPortfolioFocus] = useState<Action | null>(null);
   useEffect(() => {
-    if (!isFocused) return;
-    const timer = setTimeout(() => {
+    if (!isFocused || !handoffId) return;
+    const apply = () => {
       const selection = takePoolHubHandoff(pathname, chainId, handoffId);
       if (!selection) return;
+      setPendingPortfolioFocus(selection.focusAction ?? null);
+      if (selection.kind === 'current') return;
       if (selection.kind === 'request') {
         syncRequestForm({ tokenAddress: selection.address as `0x${string}`, tokenChainId: chainId });
         return;
@@ -1421,10 +1432,15 @@ export function ActionHub({
         setPastedTokens((prev) => prev.some((e) => e.chainId === chainId && e.token.address === pasted.address)
           ? prev : [...prev, { chainId, token: pasted }]);
       }
-      setPayPick({ address: selection.address, chainId });
+      if (!selection.focusAction || selection.focusAction === 'shield') {
+        setPayPick({ address: selection.address, chainId });
+        if (selection.focusAction === 'shield') setShieldPoolPick(null);
+      }
       setToken(selection.symbol);
-      setAmountFor('shield', sanitizeAmountInput(selection.amount, selection.decimals));
-    }, 0);
+      setAmountFor(selection.focusAction ?? 'shield', sanitizeAmountInput(selection.amount, selection.decimals));
+    };
+    if (pathname === '/') { apply(); return; }
+    const timer = setTimeout(apply, 0);
     return () => clearTimeout(timer);
   }, [isFocused, pathname, chainId, handoffId, setToken, setAmountFor, syncRequestForm]);
   // A wallet token OUTSIDE the configured pool assets, when picked as the
@@ -1478,8 +1494,6 @@ export function ActionHub({
   // eslint-disable-next-line react-hooks/exhaustive-deps -- verified routes change when the vault probe completes.
   }, [chainId, payTokenAddr, identityMode, hubYieldProbeVersion]);
 
-  // Retain a manual destination while reachable; otherwise use the default pool.
-  const [shieldPoolPick, setShieldPoolPick] = useState<{ chainId: number; symbol: string } | null>(null);
   // With the intent surface locked (config/intent-lockdown.ts) the destination
   // cannot be chosen: picking any pool other than the pay token's own is a
   // cross-asset or cross-chain conversion, and both are off. The pool follows
@@ -1954,6 +1968,7 @@ export function ActionHub({
         .map((id) => ({ id, name: getChainConfig(id)?.displayName ?? `Chain ${id}` })),
       selectedAddress: isStellar ? stellarPools[0]?.address ?? '' : extPayToken?.address ?? getTokenMetadataBySymbol(tokenMeta.symbol, chainId)?.address ?? '',
       selectedChainId: chainId,
+      multiNetworkFilter: true,
       activeNetworkId: payNetwork,
       chainId,
       isSui,
@@ -2166,6 +2181,7 @@ export function ActionHub({
       // The selection's own chain: an address alone is ambiguous across chains
       // (shared native sentinel), so the sheet needs this to tick the right row.
       selectedChainId: requestToken.chainId,
+      multiNetworkFilter: true,
       activeNetworkId: requestSheetNetwork,
       chainId: requestSheetNetwork ?? chainId,
       isSui,
@@ -2282,6 +2298,7 @@ export function ActionHub({
       // The selection's own chain: an address alone is ambiguous across chains
       // (shared native sentinel), so the sheet needs this to check the right row.
       selectedChainId: spendMode ? chainId : shieldPool?.chainId ?? chainId,
+      multiNetworkFilter: true,
       activeNetworkId: sheetNetwork,
       // On-chain reads + the swap gate still need a concrete chain; with the
       // filter cleared that is the chain the app is acting on.
@@ -2825,6 +2842,42 @@ export function ActionHub({
     }
   }, [action, visibleActions]);
 
+  useLayoutEffect(() => {
+    if (!isFocused || pendingPortfolioFocus !== action || tabsDisabled) return;
+    const field = amountNodes.current[action];
+    if (!field) return;
+    field.focus();
+    setPendingPortfolioFocus(null);
+  }, [action, pendingPortfolioFocus, isFocused, tabsDisabled, visibleActions]);
+
+  const pendingShieldFocus = useRef(false);
+  useLayoutEffect(() => {
+    if (!isFocused) return;
+    return onShieldFocusRequest(symbol => {
+      if (tabsDisabled) return;
+      if (symbol) {
+        setPayPick(null);
+        setShieldPoolPick(null);
+        setAssetSelection(previous => previous.byAction.shield === symbol ? previous : {
+          ...previous, byAction: { ...previous.byAction, shield: symbol },
+        });
+        if (assetSelection.byAction.shield !== symbol || payPick || shieldPoolPick) setAmountFor('shield', '');
+      }
+      if (action === 'shield' && amountNodes.current.shield && !(depositFlow.inlineActive && depositFlow.step === 'success')) {
+        amountNodes.current.shield.focus?.();
+        return;
+      }
+      pendingShieldFocus.current = true;
+      setActionRef.current('shield');
+    });
+  }, [isFocused, pool, action, tabsDisabled, depositFlow.inlineActive, depositFlow.step, assetSelection.byAction.shield, payPick, shieldPoolPick, setAmountFor]);
+  useLayoutEffect(() => {
+    if (isFocused && action === 'shield' && pendingShieldFocus.current && amountNodes.current.shield) {
+      pendingShieldFocus.current = false;
+      amountNodes.current.shield.focus?.();
+    }
+  });
+
   // Web onLayout is asynchronous. Resolve the initial pager and active face
   // before paint so the card never displays its tabs-only intermediate height.
   // Each write re-runs this effect before paint, and width and height can feed
@@ -2870,24 +2923,6 @@ export function ActionHub({
       }
     }
   }, [pagerW, winWidth, isFocused]);
-  useLayoutEffect(() => {
-    if (!WEB || !isFocused) return;
-    const frame = pagerFrameNode.current as unknown as HTMLElement | null;
-    const page = pageNodes.current[action] as unknown as HTMLElement | null;
-    if (!frame || !page) return;
-    // The browser lays out the active page before paint. Keep its clip frame in
-    // sync without sending measurements of all five forms back through React.
-    const fit = (height: number) => {
-      if (height > 0 && frame.style.height !== `${height}px`) frame.style.setProperty('height', `${height}px`);
-    };
-    // The initial observation also runs before paint and uses the completed layout.
-    const observer = new ResizeObserver(([entry]) => {
-      fit(entry.borderBoxSize?.[0]?.blockSize ?? page.offsetHeight);
-    });
-    observer.observe(page, { box: 'border-box' });
-    return () => observer.disconnect();
-  }, [pagerW, action, isFocused]);
-
   // Any usable account acquired elsewhere in the app closes this picker too.
   const pickerAccountReady = walletConnected || (!isSui && identityMode === 'key');
   const resetPicker = picker.reset;
@@ -3646,8 +3681,8 @@ export function ActionHub({
       ) : (
       /* The zone hugs its content (the equal-height-across-tabs requirement
          was dropped 2026-08-18): the CTA sits right below the last row. */
-      <View className="gap-[8px]">
-      {!zoneBusy && !(isRequestCard && requestInline && requestFrozen) && <AmountPanel compact={tight} focused={amountFocused && a === action}>
+      <View className={shortPhone && a === 'shield' ? 'gap-[4px]' : a === 'request' ? 'gap-[8px] max-[540px]:gap-[12px]' : 'gap-[8px]'}>
+      {!zoneBusy && !(isRequestCard && requestInline && requestFrozen) && <AmountPanel compact={tight} className={shortPhone && a === 'shield' ? '!gap-[4px] !py-[5px] !px-[10px]' : undefined} focused={amountFocused && a === action}>
           {/* Role first; presets live below the amount and its metadata. */}
           <AmountPanelHeader>
             <AmountPanelLabel>
@@ -3767,7 +3802,7 @@ export function ActionHub({
             // mode for the rest of the visit. A stable ref callback is the
             // node's own lifecycle: React calls it with null exactly once, on
             // unmount, so an input that dies focused still reports its blur.
-            ref={amountFieldRef}
+            ref={amountRefs.get(a)}
             onFocus={() => { amountFieldFocused.current = true; setAmountFocused(true); onEngage?.(); onInputFocus?.(); }}
             onBlur={() => { amountFieldFocused.current = false; setAmountFocused(false); onInputBlur?.(); setCtaRevealTick((n) => n + 1); }}
 
@@ -3811,7 +3846,7 @@ export function ActionHub({
               chainId={chainId}
               logoUri={payMeta.logoUrl}
               onPress={() => setTokenSheetOpen(true)}
-              accessibilityLabel={`Pay token: ${displayTokenSymbol(payMeta.symbol)}`}
+              accessibilityLabel={`Pay token: ${displayTokenSymbol(payMeta.symbol)} on ${getChainConfig(chainId)?.displayName ?? chainId}`}
               testID="hub-shield-pay-token"
             />
           ) : a === 'request' && !isSui ? (
@@ -3820,7 +3855,7 @@ export function ActionHub({
               chainId={requestToken.chainId}
               onPress={() => setRequestSheetOpen(true)}
               disabled={requestOverlayOwns}
-              accessibilityLabel={`Request in ${displayTokenSymbol(requestToken.symbol)}`}
+              accessibilityLabel={`Request in ${displayTokenSymbol(requestToken.symbol)} on ${getChainConfig(requestToken.chainId)?.displayName ?? requestToken.chainId}`}
               testID="hub-request-token"
             />
           ) : null}
@@ -3894,7 +3929,7 @@ export function ActionHub({
                     testID="hub-recommended-amounts-hint"
                   >
                     {/* nw-keep(data-color): shared theme ink for an informational control */}
-                    <AppIcon name="info-circle-filled" size={16} color={colors.textSecondary} />
+                    <View className="items-center justify-center max-[540px]:h-[32px] max-[540px]:w-[32px]"><AppIcon name="info-circle-filled" size={16} color={colors.textSecondary} /></View>
                   </HoverHint>
                 </View>
           ) : null}
@@ -3930,19 +3965,16 @@ export function ActionHub({
         </AmountPanel>}
 
       {a === 'request' && walletConnected && !isSui && receivePartial && canFinishSetup ? (
-        <NoticeSurface
-          testID="request-finish-setup-warning"
-          tone="warning" inset className="flex-row items-center gap-[8px] px-[12px] py-[10px]"
-        >
-          <Text className="min-w-0 flex-1 font-pp-sans text-[12px] leading-[17px] text-text">{RECEIVE_WARNING}</Text>
+        <ActionNotice testID="request-finish-setup-warning" tone="warning">
+          <ActionNoticeText>{RECEIVE_WARNING}</ActionNoticeText>
           <ActionButton
-            compact
+            compact className="self-start"
             accessibilityRole="button"
             onPress={() => openFinishSetup()}
           >
             {FINISH_SETUP_PRIMARY}
           </ActionButton>
-        </NoticeSurface>
+        </ActionNotice>
       ) : null}
 
       {/* Quick presets — the modal's amounts, native vs stable scale. EVM
@@ -3972,7 +4004,7 @@ export function ActionHub({
           Picking a pool on another chain switches the chain first. */}
       {a === 'shield' && !shieldBusy && !isSuiChain && shieldDisplayPool && (
         <PairOutput precedingGap={8}>
-          <AmountPanel compact={tight} output>
+          <AmountPanel compact={tight} output className={shortPhone ? '!gap-[4px] !py-[5px] !px-[10px]' : undefined}>
             {/* Recipient control, matched amount/selector row, then value and balance. */}
             <AmountPanelHeader trailingAction={
               <RecipientToggle
@@ -4267,7 +4299,9 @@ export function ActionHub({
            the form then drew into a display:none screen (codex). */
         <>
           <ActiveInlineOpHost needsConnection={needsConnection} />
-          {needsConnection && <ActionButton onPress={launch} testID={`hub-cta-${a}`}>Connect wallet</ActionButton>}
+          {needsConnection && <ActionButton onPress={launch} testID={`hub-cta-${a}`}>
+            Connect wallet
+          </ActionButton>}
         </>
       ) : shieldBusy ? (
         /* The locked quote replaces entry while the deposit provider runs. */
@@ -4322,9 +4356,10 @@ export function ActionHub({
               backup, the user decides. Without this the inline flow would hang
               on the parked promise with no visible way to answer it. */}
           {depositFlow.storageConsent ? (
-            <NoticeSurface tone="warning" inset className="w-full gap-[10px] p-[14px]">
-              <FieldFeedback tone="warning">{UNSAVED_CLAIM_WARNING.title}</FieldFeedback>
-              <Text className="font-pp-sans text-[12px] leading-[17px] text-text-secondary">{UNSAVED_CLAIM_WARNING.body}</Text>
+            <View className="w-full gap-[12px]">
+              <ActionNotice tone="warning" title={UNSAVED_CLAIM_WARNING.title}>
+                <ActionNoticeText>{UNSAVED_CLAIM_WARNING.body}</ActionNoticeText>
+              </ActionNotice>
               <View className="flex-row justify-end gap-[8px]">
                 <SecondaryButton
                   onPress={depositFlow.storageConsent.decline}
@@ -4339,7 +4374,7 @@ export function ActionHub({
                   {UNSAVED_CLAIM_WARNING.proceed}
                 </ActionButton>
               </View>
-            </NoticeSurface>
+            </View>
           ) : null}
         </View>
       ) : (
@@ -4418,7 +4453,7 @@ export function ActionHub({
         pointerEvents={pickerOpen ? 'none' : 'auto'}
         aria-hidden={pickerOpen}
         ref={bindFormFace}
-        className={`w-full ${tight ? 'gap-[8px] px-[14px] pt-[8px] pb-[14px]' : 'gap-[12px] px-[20px] pt-[12px] pb-[20px]'}${pickerOpen ? ' absolute inset-0 overflow-hidden opacity-0' : ''}`}
+        className={`w-full ${tight ? shortPhone ? 'px-[12px]' : 'px-[14px]' : 'px-[20px]'} ${shortPhone && action === 'shield' ? 'gap-[4px] pt-[4px] pb-[14px]' : tight ? 'gap-[8px] pt-[8px] pb-[14px]' : 'gap-[12px] pt-[12px] pb-[20px]'}${pickerOpen ? ' absolute inset-0 overflow-hidden opacity-0' : ''}`}
       >
       {/* Action tabs — selection follows the pager; pointer feedback uses the
           same inset as the selected surface without moving the labels. */}

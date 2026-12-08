@@ -5,7 +5,7 @@ import { usePoolSession } from '@/hooks/use-pool-session';
 import { usePublicFeed } from '@/hooks/use-public-feed';
 import { feedLabelDecisions, type LabelDecisions } from '@/services/label-decision-feed';
 import { feedData } from '@/services/public-feed-scheduler';
-import { classifyLinkApproval, type LinkApprovalCheck } from '@/services/link-approval-rules';
+import { classifyLinkApproval, rejectedNoteIndexes, type LinkApprovalCheck } from '@/services/link-approval-rules';
 
 type LabelledNote = { label?: unknown };
 
@@ -20,6 +20,18 @@ type LabelledNote = { label?: unknown };
  * Neither needs a signed-in session.
  */
 export function useLinkApproval(notes: readonly LabelledNote[], chainId: number, enabled: boolean): LinkApprovalCheck | null {
+  return useLinkApprovalDetail(notes, chainId, enabled).approval;
+}
+
+/**
+ * The link verdict plus which notes are declined on their own (indexes into
+ * `notes`), from the same reads. `rejectedIndexes` is empty until both the
+ * hashes and the decision snapshot are known.
+ */
+export function useLinkApprovalDetail(notes: readonly LabelledNote[], chainId: number, enabled: boolean): {
+  approval: LinkApprovalCheck | null;
+  rejectedIndexes: number[];
+} {
   // blockedLabelHashes is defined only while the session's decision snapshot is
   // inside its age bound; the feed below splits it into its two kinds.
   const { associationSetLeaves, associationSetLeavesReady, associationSetLeavesScopeKey, blockedLabelHashes } = usePoolSession();
@@ -60,19 +72,19 @@ export function useLinkApproval(notes: readonly LabelledNote[], chainId: number,
   }, [associationSetLeavesScopeKey]);
   const approved = useMemo(() => new Set(associationSetLeaves), [associationSetLeaves]);
 
-  if (!enabled) return null;
+  if (!enabled) return { approval: null, rejectedIndexes: [] };
   // Same override as the claim's own check (services/link-approval.ts).
-  if (LEGACY_CONFIG) return 'approved';
-  if (!hasAllLabels) return 'unknown';
+  if (LEGACY_CONFIG) return { approval: 'approved', rejectedIndexes: [] };
+  if (!hasAllLabels) return { approval: 'unknown', rejectedIndexes: [] };
   // Leaves for another chain say nothing about this link.
-  if (!associationSetLeavesReady || leavesChainId !== chainId) return null;
-  if (hashed?.key !== labelsKey) return null;
+  if (!associationSetLeavesReady || leavesChainId !== chainId) return { approval: null, rejectedIndexes: [] };
+  if (hashed?.key !== labelsKey) return { approval: null, rejectedIndexes: [] };
   const decisions = blockedLabelHashes !== undefined ? feedData(decisionsFeed) : undefined;
-  return classifyLinkApproval({
-    labelHashes: hashed.hashes,
-    approved,
-    decisions: decisions
-      ? { rejected: new Set(decisions.rejected), poiRequired: new Set(decisions.poiRequired) }
-      : null,
-  });
+  const decisionSets = decisions
+    ? { rejected: new Set(decisions.rejected), poiRequired: new Set(decisions.poiRequired) }
+    : null;
+  return {
+    approval: classifyLinkApproval({ labelHashes: hashed.hashes, approved, decisions: decisionSets }),
+    rejectedIndexes: rejectedNoteIndexes({ labelHashes: hashed.hashes, decisions: decisionSets }),
+  };
 }

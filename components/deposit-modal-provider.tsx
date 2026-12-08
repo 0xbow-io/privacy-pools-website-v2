@@ -1,5 +1,6 @@
+import { FilterIndicator } from '@/components/ui/selector-trigger';
+import { ActionNotice, ActionNoticeText } from '@/components/ui/dialog-notice';
 import { LazyModalBody } from '@/components/ui/lazy-modal-body';
-import { NoticeSurface } from '@/components/ui/notice-surface';
 import { compactPhoneLayout } from '@/services/header-nav';
 import { useWindowLayout } from '@/hooks/use-window-layout';
 import { FieldFeedback } from '@/components/ui/form-controls';
@@ -37,7 +38,6 @@ import { formatDepositMinimum, friendlyDepositError, PREVIEW_MINT_ABI, requiredU
 import { sdkErrorText } from '@/services/sdk-error-amounts';
 import { decodeRevertPayload } from '@/services/revert-decode';
 import { truncateAddress } from '@/services/hex-format';
-import { CaretDownIcon } from '@/components/ui/modal-icons';
 import { WEB_FIXED_POSITION } from '@/components/ui/web-style-shims';
 import { useBackHandler } from '@/hooks/use-back-handler';
 import { FeeWarning } from '@/components/fee-warning';
@@ -97,7 +97,7 @@ import { useActiveEvmChain } from '@/hooks/use-active-evm-chain';
 import { useOpLock } from '@/hooks/use-op-lock';
 import { getDepositableTokens, getDepositComingSoonTokens, getKnownTokenMetadata, getTokenMetadataBySymbol, type TokenMetadata } from '@/config/tokens';
 import { comingSoonDepositMessage, displayTokenSymbol, tokenAmountLabel } from '@/services/share-display';
-import { compactAmountLabel, formatTokenBalanceDown, isStablecoin } from '@/services/token-format';
+import { compactAmountLabel, formatTokenBalanceDown, isStablecoin, stripAmountSeparators, typedAmountDisplay } from '@/services/token-format';
 import { useSuiSession } from '@/hooks/use-sui-session';
 import { SUI_SUPPORTED_TOKENS } from '@/config/sui-tokens';
 import { useSuiClientQuery } from '@mysten/dapp-kit';
@@ -4111,7 +4111,7 @@ export function DepositModalProvider({ children }: { children: React.ReactNode }
   // --- Amount change handler ---
 
   const handleAmountChange = useCallback((text: string) => {
-    const sanitized = sanitizeAmountInput(text, selectedToken.decimals);
+    const sanitized = sanitizeAmountInput(stripAmountSeparators(text), selectedToken.decimals);
     setAmount(sanitized);
   }, [selectedToken.decimals]);
 
@@ -4344,7 +4344,7 @@ export function DepositModalProvider({ children }: { children: React.ReactNode }
                   <View className="flex-row items-center justify-between gap-[8px]">
                     <AmountInput
                       compact={isMobile} className="min-w-0 flex-1"
-                      value={amount}
+                      value={typedAmountDisplay(amount)}
                       onChangeText={handleAmountChange} testID="deposit-amount-input"
                     />
                     <AssetSelector symbol={selectedToken.symbol} chainId={isStellar ? STELLAR_TESTNET_ID : isSuiChain ? SUI_TESTNET_ID : chainId}
@@ -4413,7 +4413,7 @@ export function DepositModalProvider({ children }: { children: React.ReactNode }
                           </Text>
                         )}
                       </View>
-                      <CaretDownIcon color={colors.text} />
+                      <FilterIndicator expanded={payDropdownOpen} size={16} color={colors.text} />
                     </Pressable>
                     {swapDepositActive && payToken && (
                       <Text className="text-[12px] leading-[17px] text-text-secondary font-pp-regular">
@@ -4541,9 +4541,10 @@ export function DepositModalProvider({ children }: { children: React.ReactNode }
                     recipient's claim link. The chain has the backup; the user
                     decides whether to go on without the local copy. */}
                 {storageConfirm ? (
-                  <NoticeSurface tone="warning" className="w-full gap-[10px] p-[16px]">
-                    <FieldFeedback tone="warning">{UNSAVED_CLAIM_WARNING.title}</FieldFeedback>
-                    <Text className="text-[12px] leading-[16px] text-text-secondary font-pp-regular">{UNSAVED_CLAIM_WARNING.body}</Text>
+                  <View className="w-full gap-[12px]">
+                    <ActionNotice tone="warning" title={UNSAVED_CLAIM_WARNING.title}>
+                      <ActionNoticeText>{UNSAVED_CLAIM_WARNING.body}</ActionNoticeText>
+                    </ActionNotice>
                     <OperationActions className="flex-row flex-wrap gap-[10px]">
                       <SecondaryButton
                         compact
@@ -4558,7 +4559,7 @@ export function DepositModalProvider({ children }: { children: React.ReactNode }
                         {UNSAVED_CLAIM_WARNING.proceed}
                       </ActionButton>
                     </OperationActions>
-                  </NoticeSurface>
+                  </View>
                 ) : null}
 
                 {txHash && explorerUrl ? (

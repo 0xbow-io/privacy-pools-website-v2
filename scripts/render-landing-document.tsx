@@ -13,11 +13,15 @@ import { DOCS_URL, SUPPORT_TELEGRAM_URL } from '../config/support';
 import { THEME_BOOTSTRAP_SCRIPT } from '../services/theme-bootstrap';
 import { META } from './social-meta-tags.mjs';
 
+function BootBrand() {
+  return <svg className="boot-brand" viewBox="0 0 312 312" aria-hidden="true"><path d={BLACK_LOGO_PATH} fill="currentColor" /></svg>;
+}
+
 function LandingDocument() {
   return <main id="landing-document">
     <h1>{LANDING.hero.prefix} <span>{LANDING.hero.phrases[0]}</span></h1>
     <p><span>{LANDING.hero.sentences[0]}</span>{' '}{LANDING.hero.sentences[1]}{'\n'}{LANDING.hero.sentences[2]}</p>
-    <svg className="boot-brand" viewBox="0 0 312 312" aria-hidden="true"><path d={BLACK_LOGO_PATH} fill="currentColor" /></svg>
+    <BootBrand />
     <div className="boot-card" role="status" aria-label="Loading actions">
       <SkeletonTheme mode="system"><div className="boot-fields" aria-hidden="true">
         <SkulletBox width="100%" height={38} radius={8} />
@@ -77,7 +81,10 @@ const file = join(dist, 'index.html');
 const marker = /<!-- landing-document:start -->[\s\S]*?<!-- landing-document:end -->/g;
 let html = readFileSync(file, 'utf8').replace(marker, '');
 if (!html.includes('<div id="root"></div>')) throw new Error('Expected the empty Expo single-output root');
-const document = renderToStaticMarkup(<LandingDocument />);
+const document = renderToStaticMarkup(<>
+  <LandingDocument />
+  <div id="app-boot" role="status" aria-label="Loading Privacy Pools"><BootBrand /></div>
+</>);
 html = html.replace('<div id="root"></div>', `<div id="root"><!-- landing-document:start -->${document}<!-- landing-document:end --></div>`);
 html = html.replace(/<noscript>[\s\S]*?<\/noscript>\s*/, '');
 const url = `${META.url.replace(/\/+$/, '')}/`;
@@ -95,7 +102,12 @@ const head = `<style>
 #landing-document section { margin-block: 32px; }
 #landing-document a { color: inherit; text-decoration: underline; }
 #landing-document :is(.boot-card,.boot-brand) { display: none; }
-[data-landing-hero] #landing-document .boot-brand { display: block; position: absolute; top: 16px; left: max(19px, calc((100vw - 1280px)/2 + 23px)); width: 35px; height: 35px; }
+#app-boot { display: none; }
+[data-app-boot] #app-boot { display: block; color: var(--pp-text); }
+[data-app-boot] body:has(#app-boot) { background: var(--pp-background); }
+[data-app-boot] #app-boot .boot-brand,
+[data-landing-hero] #landing-document .boot-brand { display: block; position: absolute; top: 16px; left: var(--boot-brand-left, max(23px, calc((100vw - 1280px)/2 + 23px))); width: 35px; height: 35px; }
+@media (max-width: 399px) { :root { --boot-brand-left: 19px; } }
 [data-landing-hero] #landing-document .boot-card { display: block; box-sizing: border-box; width: min(540px, calc(100vw - 40px)); margin: 22px auto; padding: 16px; border: 1px solid var(--pp-border); border-radius: 16px; background: var(--pp-card-background); }
 .boot-fields { display: grid; gap: 12px; grid-template-rows: 38px 1.2fr 1fr 38px; min-height: 524px; }
 .boot-field { display: grid; align-content: center; gap: 16px; padding: 16px; background: var(--pp-background-secondary); border-radius: var(--pp-radius-inner); }
@@ -138,6 +150,8 @@ try {
   if (location.pathname === '/' && !location.search && !location.hash &&
       localStorage.length === 0 && sessionStorage.length === 0) {
     document.documentElement.setAttribute('data-landing-hero', '');
+  } else if (['/', '/portfolio', '/explore'].includes(location.pathname) || location.pathname.startsWith('/chains/')) {
+    document.documentElement.setAttribute('data-app-boot', '');
   }
 } catch {}
 </script>

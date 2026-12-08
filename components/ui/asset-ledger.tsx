@@ -15,10 +15,19 @@ import { InfoHint } from './info-hint';
 export const ledgerValueType = 'text-[16px] leading-[22px] min-[640px]:text-[18px] min-[640px]:leading-[24px]';
 const ledgerDetailType = 'text-[13px] leading-[18px] min-[640px]:text-[14px] min-[640px]:leading-[20px]';
 
+/** A missing table value has one visual treatment across personal and public ledgers. */
+export function LedgerPlaceholder() {
+  return <SupportingText muted accessibilityLabel="No value">—</SupportingText>;
+}
+
+export function LedgerFigure(props: Parameters<typeof FigureText>[0]) {
+  return props.text === '—' || props.text === 'Unavailable' ? <LedgerPlaceholder /> : <FigureText {...props} />;
+}
+
 /** Asset identity is always name over network. Yield and quantities are separate data. */
-export function AssetIdentity({ symbol, name, chain, chainId, dense = false, inline = false }: { symbol: string; name: string; chain: string; chainId: number; dense?: boolean; inline?: boolean }) {
+export function AssetIdentity({ symbol, name, chain, chainId, dense = false, inline = false, icon }: { icon?: ReactNode; symbol: string; name: string; chain: string; chainId: number; dense?: boolean; inline?: boolean }) {
   return <View testID="asset-identity" className={`min-w-0 flex-row items-center gap-[8px] min-[640px]:gap-[12px] ${inline ? 'shrink' : 'flex-1'}`}>
-    <TokenNetworkIcon symbol={symbol} chainId={chainId} />
+    {icon ?? <TokenNetworkIcon symbol={symbol} chainId={chainId} />}
     <View className={`min-w-0 gap-[2px] ${inline ? 'shrink' : 'flex-1'}`}>
       <Text className={`font-pp-sans-medium ${dense ? 'text-[16px] leading-[22px]' : ledgerValueType} text-text`}>{name}</Text>
       <Text className={`font-pp-sans ${dense ? 'text-[13px] leading-[18px]' : ledgerDetailType} text-text-secondary`}>{chain}</Text>
@@ -77,7 +86,7 @@ export function LedgerSwapPair({ from, to, stacked = false, compact = false, cap
   }
   const layout = stacked
     ? `${aligned ? 'items-start' : 'items-center'} ${compact ? '' : 'self-start gap-[4px]'}`
-    : 'flex-row items-center gap-[8px]';
+    : 'flex-row items-center gap-[12px]';
   return <View className={`min-w-0 max-w-full shrink ${layout}`}>
     {input}
     {arrow}
@@ -86,7 +95,7 @@ export function LedgerSwapPair({ from, to, stacked = false, compact = false, cap
 }
 
 export function CompactLedgerQuantity({ amount, numberOfLines }: { amount: string; numberOfLines?: number }) {
-  return <Text numberOfLines={numberOfLines} className="shrink font-pp-sans text-[13px] leading-[17px] text-text"><FigureText text={cardAmount(amount)} /></Text>;
+  return <Text numberOfLines={numberOfLines} className="shrink font-pp-sans text-[13px] leading-[17px] text-text"><LedgerFigure text={cardAmount(amount)} /></Text>;
 }
 
 /** Both figures are token quantities. Direction comes from the arrow and reading order. */
@@ -104,28 +113,28 @@ export function LedgerTimestamp({ date, time, testID }: { date: string; time: st
   </View>;
 }
 
-export function LedgerAmount({ icon, amount, usd, hint, intrinsic = false, compact = false, summaryColumn = false }: { summaryColumn?: boolean; compact?: boolean; icon?: ReactNode; amount: string; usd: string; hint?: ReactNode; intrinsic?: boolean }) {
-  return <View className={`min-w-0 flex-row items-center ${compact ? 'gap-[4px]' : 'gap-[8px]'} ${summaryColumn ? 'max-[540px]:left-[4px] max-[540px]:gap-[8px] max-[540px]:w-full' : ''} ${intrinsic ? 'shrink' : 'flex-1'}`}>
-    {icon && <View className={summaryColumn ? "shrink-0 max-[540px]:self-start" : "shrink-0"}>{icon}</View>}
-    <View className={`min-w-0 gap-[3px] ${summaryColumn ? 'max-[540px]:grow max-[540px]:items-start' : ''} ${intrinsic ? 'shrink' : 'flex-1'}`}>
+export function LedgerAmount({ icon, amount, usd, hint, intrinsic = false, compact = false, swapLeg = false, summaryColumn = false }: { swapLeg?: boolean; summaryColumn?: boolean; compact?: boolean; icon?: ReactNode; amount: string; usd: string; hint?: ReactNode; intrinsic?: boolean }) {
+  return <View className={`min-w-0 flex-row items-center ${compact ? 'gap-[4px]' : 'gap-[8px]'} ${summaryColumn ? 'max-[540px]:gap-[7px] max-[540px]:w-full' : ''} ${intrinsic ? 'shrink' : 'flex-1'}`}>
+    {icon && <View className={swapLeg ? "w-[24px] shrink-0 self-start" : summaryColumn ? "shrink-0 max-[540px]:self-start" : "shrink-0"}>{icon}</View>}
+    <View className={`min-w-0 ${swapLeg ? 'gap-0' : 'gap-[3px]'} ${summaryColumn ? 'max-[540px]:grow max-[540px]:items-start' : ''} ${intrinsic ? 'shrink' : 'flex-1'}`}>
       <View className="flex-row items-center gap-[4px]">
-        <Text className={`shrink ${transactionValueType} ${summaryColumn ? 'max-[540px]:leading-[24px] min-[375px]:max-[540px]:text-[15px]' : ''}`}><FigureText text={amount} /></Text>
+        <Text className={swapLeg ? 'shrink font-pp-sans-medium text-[13px] leading-[16px] text-text' : `shrink ${transactionValueType}`}><LedgerFigure text={amount} /></Text>
         {hint}
       </View>
-      <SupportingText size="small" className={summaryColumn ? 'min-[375px]:max-[540px]:text-[13px]' : ''}><FigureText text={splitLoadingFigures(amount).length > 1 ? '…' : usd} /></SupportingText>
+      <SupportingText size="small" className={swapLeg ? 'text-[11px] leading-[13px]' : summaryColumn ? 'min-[375px]:max-[540px]:text-[13px]' : ''}><LedgerFigure text={splitLoadingFigures(amount).length > 1 ? '…' : usd} /></SupportingText>
     </View>
   </View>;
 }
 
 /** Token quantity leads everywhere; its USD equivalent is supporting information. */
-export function AssetValue({ value, quantity, hint, loadingLabel, dense = false, align = 'right' }: { value: string; quantity?: string; hint?: ReactNode; loadingLabel?: string; dense?: boolean; align?: 'left' | 'right' }) {
+export function AssetValue({ value, quantity, hint, loadingLabel, dense = false, compactPhone = false, align = 'right' }: { value: string; quantity?: string; hint?: ReactNode; loadingLabel?: string; dense?: boolean; compactPhone?: boolean | 'secondary'; align?: 'left' | 'right' }) {
   const quantityLoading = splitLoadingFigures(quantity ?? '').length > 1;
   const grouped = Boolean(loadingLabel && quantityLoading);
   const content = <View aria-hidden={grouped || undefined} importantForAccessibility={grouped ? 'no-hide-descendants' : 'auto'} testID="asset-value" className={`min-w-0 shrink gap-[2px] ${align === 'right' ? 'items-end' : 'items-start'}`}>
     <View className="max-w-full flex-row items-center gap-[4px]">
-      <Text testID="asset-quantity" className={`shrink font-pp-sans-medium ${dense ? 'text-[16px] leading-[22px]' : ledgerValueType} text-text ${align === 'right' ? 'text-right' : 'text-left'}`}><FigureText text={quantity ?? value} /></Text>{hint}
+      <Text testID="asset-quantity" className={`shrink font-pp-sans-medium ${compactPhone === 'secondary' ? 'text-[14px] leading-[20px]' : compactPhone ? 'text-[14px] leading-[20px] min-[375px]:text-[16px]' : dense ? 'text-[16px] leading-[22px]' : ledgerValueType} text-text ${align === 'right' ? 'text-right' : 'text-left'}`}><LedgerFigure text={quantity ?? value} /></Text>{hint}
     </View>
-    {quantity && (quantityLoading || value !== '—') && <Text testID="asset-usd" className={`font-pp-sans ${dense ? 'text-[13px] leading-[18px]' : ledgerDetailType} text-text-secondary ${align === 'right' ? 'text-right' : 'text-left'}`}><FigureText loadingWidth={48} text={quantityLoading ? '…' : value} /></Text>}
+    {quantity && (quantityLoading || value !== '—') && <Text testID="asset-usd" className={`font-pp-sans ${dense ? 'text-[13px] leading-[18px]' : ledgerDetailType} text-text-secondary ${align === 'right' ? 'text-right' : 'text-left'}`}><LedgerFigure loadingWidth={48} text={quantityLoading ? '…' : value} /></Text>}
   </View>;
   return grouped ? <View accessible accessibilityRole="progressbar" accessibilityLabel={loadingLabel}>{content}</View> : content;
 }
@@ -184,7 +193,7 @@ export function FinancialMetric({ label, value, emptyValue = 'Unavailable', deta
     ? 'text-[16px] leading-[28px] min-[640px]:leading-[34px]'
     : 'text-[22px] leading-[28px] min-[640px]:text-[26px] min-[640px]:leading-[34px]';
   const figure = loading ? <MetricPlaceholder label={label} prominent={prominent} compact={compact} />
-    : <Text className={`${prominent ? 'text-[32px] leading-[38px] min-[640px]:text-[40px] min-[640px]:leading-[48px]' : compactStatus && displayValue === 'Unavailable' ? 'text-[14px] leading-[22px]' : denseValue ? 'text-[15px] leading-[21px]' : compact ? ledgerValueType : regularValueType} shrink ${prominent ? 'font-pp-sans-semi-bold' : 'font-pp-sans-medium'} text-text ${align === 'end' ? 'text-right' : ''}`}>{missing ? emptyValue : <FigureText text={displayValue} />}</Text>;
+    : missing && emptyValue === '—' ? <LedgerPlaceholder /> : <Text className={`${prominent ? 'text-[32px] leading-[38px] min-[640px]:text-[40px] min-[640px]:leading-[48px]' : compactStatus && displayValue === 'Unavailable' ? 'text-[14px] leading-[22px]' : denseValue ? 'text-[15px] leading-[21px]' : compact ? ledgerValueType : regularValueType} shrink ${prominent ? 'font-pp-sans-semi-bold' : 'font-pp-sans-medium'} text-text ${align === 'end' ? 'text-right' : ''}`}>{missing ? emptyValue : <FigureText text={displayValue} />}</Text>;
   const valueLine = valueHint && !loading ? <View className={`flex-row flex-wrap items-center gap-[6px] ${align === 'end' ? 'justify-end' : ''}`}>
     {figure}{valueHint}
   </View> : figure;
@@ -192,7 +201,7 @@ export function FinancialMetric({ label, value, emptyValue = 'Unavailable', deta
   return <MetricStack twoLineLabel={twoLineLabel} testID={testID} label={label} hint={hint} align={align}>
     {showDetail || reserveDetail ? <View className={`min-w-0 gap-[2px] ${align === 'end' ? 'items-end' : ''}`}>
       {valueLine}
-      <Text aria-hidden={!showDetail || undefined} className={`font-pp-sans ${prominent ? 'text-[16px] leading-[22px] min-[640px]:text-[20px] min-[640px]:leading-[28px]' : compact ? ledgerDetailType : ledgerValueType} text-text-secondary ${align === 'end' ? 'text-right' : ''}`}>{!showDetail ? ' ' : detailLoading ? <FigureText text="…" /> : typeof detail === 'string' ? <FigureText text={detail} /> : detail}</Text>
+      <Text aria-hidden={!showDetail || undefined} className={`font-pp-sans ${prominent ? 'text-[16px] leading-[22px] min-[640px]:text-[20px] min-[640px]:leading-[28px]' : compact ? ledgerDetailType : ledgerValueType} text-text-secondary ${align === 'end' ? 'text-right' : ''}`}>{!showDetail ? ' ' : detailLoading ? <LedgerFigure text="…" /> : typeof detail === 'string' ? <LedgerFigure text={detail} /> : detail}</Text>
     </View> : valueLine}
   </MetricStack>;
 }

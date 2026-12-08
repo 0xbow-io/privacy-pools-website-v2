@@ -7,6 +7,7 @@ const SOURCE = readFileSync(
 );
 
 function ctaDisabled(env: {
+  previewWallet: boolean;
   a: string;
   walletConnected: boolean;
   walletBalanceLoading: boolean;
@@ -28,6 +29,7 @@ function ctaDisabled(env: {
 }
 
 const BASE = {
+  previewWallet: false,
   a: 'shield',
   walletConnected: true,
   walletBalanceLoading: false,

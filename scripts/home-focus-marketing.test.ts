@@ -180,7 +180,9 @@ describe('the wiring that drives it', () => {
   // reporter the page stays in typing mode for the rest of the visit.
   test('an amount field that dies focused still reports its blur', () => {
     const input = element(hub, 'AmountInput', (attrs) => attrs.some((a) => a.name === 'testID' && a.value.includes('hub-amount-input')));
-    expect(input.find((a) => a.name === 'ref')?.value ?? '').toContain('amountFieldRef');
+    expect(input.find((a) => a.name === 'ref')?.value).toContain('amountRefs.get(a)');
+    const refs = find(hub, (node) => ts.isVariableDeclaration(node) && node.name.getText(hub) === 'amountRefs') as ts.VariableDeclaration;
+    expect(refs.initializer!.getText(hub)).toContain('amountFieldRef(node)');
     const reporter = find(hub, (node) => ts.isVariableDeclaration(node) && node.name.getText(hub) === 'amountFieldRef') as ts.VariableDeclaration;
     const body = reporter.initializer!.getText(hub);
     // Stable identity, or React calls it with null on every keystroke render.

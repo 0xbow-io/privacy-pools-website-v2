@@ -11,6 +11,7 @@ import { WEB_NO_OUTLINE } from './web-style-shims';
 import { useTheme } from '@/components/theme-provider';
 import { Colors } from '@/constants/theme';
 import { fitAmountFontSize } from '@/services/token-amount';
+import { localizeFigures } from '@/services/number-locale';
 
 // nw-keep(forwarded-style-contract): controls preserve caller events, accessibility and native styles.
 type ActionButtonProps = Omit<PressableProps, 'children'> & { children: ReactNode; className?: string; busy?: boolean; compact?: boolean };
@@ -69,7 +70,7 @@ export function ActionTabButton({ children, selected, compact, narrow, fill = fa
 
 /** Fiat equivalents and balances share one size; only emphasis changes. */
 export function AmountMetadata({ primary = false, className = '', children, ...props }: TextProps & { primary?: boolean }) {
-  return <Text {...props} className={`text-[14px] leading-[20px] ${primary ? 'font-pp-sans-medium text-text' : 'font-pp-sans text-text-secondary'} ${className}`}>{typeof children === 'string' ? cardAmount(children) : children}</Text>;
+  return <Text {...props} className={`text-[14px] leading-[20px] ${primary ? 'font-pp-sans-medium text-text' : 'font-pp-sans text-text-secondary'} ${className}`}>{typeof children === 'string' ? localizeFigures(cardAmount(children)) : children}</Text>;
 }
 
 /** Groups a currency prefix with its figure, independently of the asset-selector gap. */
@@ -107,7 +108,7 @@ export function AmountValue({ compact, secondary = false, summary = false, class
     }}
     // nw-keep(measured-or-inset): outputs use the same measured fitting as editable amounts, including on web.
     style={[!summary ? { fontSize: fitAmountFontSize(amount, fieldWidth, actionAmountFontSize(compact)) } : undefined, style]}
-    className={`font-pp-sans-medium ${summary ? 'text-[14px] text-text-secondary' : `leading-[38px] tracking-[-1px] ${secondary ? 'text-text-secondary' : 'text-text'}`} ${className}`}>{amount.includes(LOADING_FIGURE) ? <FigureText text={amount} /> : amount || children}</Text>;
+    className={`font-pp-sans-medium ${summary ? 'text-[14px] text-text-secondary' : `leading-[38px] tracking-[-1px] ${secondary ? 'text-text-secondary' : 'text-text'}`} ${className}`}>{amount.includes(LOADING_FIGURE) ? <FigureText text={amount} /> : amount ? localizeFigures(amount) : children}</Text>;
 }
 
 /** Muted presets may still explain a limit when pressed; only disabled prevents activation. */
@@ -117,7 +118,7 @@ export function AmountPreset({ children, muted = false, invalid = false, subdued
   return <Pressable {...props} hitSlop={8} accessibilityRole="button" disabled={disabled}
     accessibilityState={{ ...accessibilityState, disabled: !!disabled }}
     className={`amount-preset interaction-control items-center justify-center rounded-control border bg-control-surface ${invalid ? 'border-danger' : 'border-transparent'} ${size === 'large' ? 'min-w-[50px] px-[12px] py-[6px]' : 'min-h-[28px] min-w-[34px] px-[8px] py-[4px]'}`}>
-    <Text className={`${size === 'large' ? 'text-[13px] font-pp-regular' : 'text-[12px] font-pp-medium'} ${invalid ? 'text-danger' : disabled ? 'text-text-muted' : muted || subdued ? 'text-text-secondary' : 'text-text'}`}>{typeof children === 'string' ? cardAmount(children) : children}</Text>
+    <Text className={`${size === 'large' ? 'text-[13px] font-pp-regular' : 'text-[12px] font-pp-medium'} ${invalid ? 'text-danger' : disabled ? 'text-text-muted' : muted || subdued ? 'text-text-secondary' : 'text-text'}`}>{typeof children === 'string' ? localizeFigures(cardAmount(children)) : children}</Text>
   </Pressable>;
 }
 
@@ -127,7 +128,7 @@ export function RecipientToggle({ children, expanded, ...props }: Omit<ActionBut
 
 /** A 38px action centered on the standard 20px card title line. */
 export function CardSignInButton({ retry, onPress, testID }: { retry: boolean; onPress: () => void; testID?: string }) {
-  return <View testID={testID} className="-my-[9px] shrink-0">
+  return <View testID={testID} className="shrink-0">
     <Pressable hitSlop={6} accessibilityRole="button" onPress={onPress} className={NEUTRAL_CONTROL_FACE}>
       <Text className={`${ACTION_CARD_LABEL_TYPE} text-text`}>{retry ? 'Retry' : 'Sign in to sync'}</Text>
     </Pressable>

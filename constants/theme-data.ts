@@ -48,6 +48,10 @@ export const Colors = {
     successBg: 'rgba(45, 125, 32, 0.10)',
     warning: '#877100',
     warningBg: 'rgba(135, 113, 0, 0.10)',
+    actionDangerBg: '#FFE6E4',
+    actionWarningBg: '#FFF1BF',
+    actionSuccessBg: '#E4F6DC',
+    actionDangerIcon: '#B3402F',
     noticeWarningBg: 'rgba(135, 113, 0, 0.14)',
     noticeDangerBg: 'rgba(179, 64, 47, 0.14)',
     noticeSuccessBg: 'rgba(45, 125, 32, 0.14)',
@@ -94,6 +98,10 @@ export const Colors = {
     successBg: 'rgba(101, 220, 69, 0.14)',
     warning: '#FFD600',
     warningBg: 'rgba(255, 214, 0, 0.12)',
+    actionDangerBg: '#4B2326',
+    actionWarningBg: '#453711',
+    actionSuccessBg: '#203C20',
+    actionDangerIcon: '#F25951',
     noticeWarningBg: 'rgba(255, 214, 0, 0.17)',
     noticeDangerBg: 'rgba(224, 141, 133, 0.18)',
     noticeSuccessBg: 'rgba(101, 220, 69, 0.19)',
@@ -179,3 +187,5 @@ export const Glow = { light: '#9A9A96', dark: '#FFFFFF' };
 
 /** Yield is a brand accent; success indicators retain the separate positive palette. */
 export const YieldColors = BrandColors;
+// Darker shade of the light chart stroke (#0074E8) for small labels on its tint.
+export const ChartPillInk = { light: '#0052A4', dark: BrandColors.dark };

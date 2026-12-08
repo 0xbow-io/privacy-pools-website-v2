@@ -1,4 +1,4 @@
-import { useEffect, type ReactNode } from 'react';
+import { useLayoutEffect, type ReactNode } from 'react';
 import { useKeyboardViewport } from '@/hooks/use-keyboard-viewport';
 import { Platform, Pressable, View, useWindowDimensions, type PressableProps, type ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -24,21 +24,22 @@ export function PickerRow({ selected, children, ...props }: Omit<PressableProps,
 }
 
 /** Presentation only: callers own data, search, chain selection and dismissal behavior. */
-export function PickerSheetFrame({ title, closeLabel, testID, onClose, onEscape = onClose, children }: { title: string; closeLabel: string; testID: string; onClose: () => void; onEscape?: () => void; children: ReactNode }) {
+export function PickerSheetFrame({ title, closeLabel, testID, onClose, onEscape = onClose, modalOwnsEscape = false, children }: { title: string; closeLabel: string; testID: string; onClose: () => void; onEscape?: () => void; modalOwnsEscape?: boolean; children: ReactNode }) {
   const { width } = useWindowDimensions();
   const narrow = width < 560;
   const insets = useSafeAreaInsets();
   const viewport = useKeyboardViewport(Platform.OS === 'web');
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (Platform.OS !== 'web') return;
     const dismiss = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || event.isComposing) return;
       event.stopPropagation();
-      onEscape();
+      // A wrapping Modal handles Escape on keyup; consume keydown so one press dismisses one layer.
+      if (!modalOwnsEscape) onEscape();
     };
     window.addEventListener('keydown', dismiss, true);
     return () => window.removeEventListener('keydown', dismiss, true);
-  }, [onEscape]);
+  }, [onEscape, modalOwnsEscape]);
   return <View accessibilityViewIsModal onAccessibilityEscape={onEscape} className={`inset-0 z-[1000000] items-center ${narrow ? 'justify-start p-0' : 'justify-center p-[20px]'}`}
     // nw-keep(measured-or-inset): the visible viewport shrinks above a mobile browser keyboard.
     style={[OVERLAY_POSITION, viewport && { top: viewport.top, height: viewport.height, bottom: 'auto' }]}>

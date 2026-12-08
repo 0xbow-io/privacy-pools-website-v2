@@ -35,7 +35,7 @@ describe('recipientRegistrationHint', () => {
   });
 
   test('the docs link is the live user-facing page, with the app-wide label', () => {
-    expect(UNREGISTERED_DEPOSIT_DOCS_URL).toBe('https://privacy-pools-v2-docs.vercel.app/using/deposit-to-unregistered');
+    expect(UNREGISTERED_DEPOSIT_DOCS_URL).toBe('https://docs.privacypools.com/using/deposit-to-unregistered');
     expect(LEARN_MORE_UNREGISTERED_LABEL).toBe('Learn more about deposits to unregistered addresses');
   });
 });

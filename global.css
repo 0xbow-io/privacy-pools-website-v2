@@ -36,6 +36,10 @@
   --pp-radius-pill: 999px;
   --pp-accent: #0074E8;
   --pp-accent-soft: rgba(0, 116, 232, 0.10);
+  --pp-action-danger-bg: #FFE6E4;
+  --pp-action-danger-icon: #B3402F;
+  --pp-action-success-bg: #E4F6DC;
+  --pp-action-warning-bg: #FFF1BF;
   --pp-background: #FAFAF9;
   --pp-background-secondary: #EDEDEB;
   --pp-border: #E4E4E2;
@@ -91,6 +95,10 @@
 :root.dark {
   --pp-accent: #4DA6FF;
   --pp-accent-soft: rgba(77, 166, 255, 0.12);
+  --pp-action-danger-bg: #4B2326;
+  --pp-action-danger-icon: #F25951;
+  --pp-action-success-bg: #203C20;
+  --pp-action-warning-bg: #453711;
   --pp-background: #181818;
   --pp-background-secondary: #181818;
   --pp-border: rgba(255, 255, 255, 0.07);
@@ -214,13 +222,13 @@ html .interaction-focus-border:focus-visible { border-color: var(--pp-text-secon
 
 /* ANIMATION STORYBOARD — dropdown state arrows
  *   0ms: menu state changes immediately; arrow turns from its current angle.
- * 160ms: half-turn settles, without bounce or movement of adjacent content.
+ *  90ms: half-turn settles, without bounce or movement of adjacent content.
  * Reduced motion: state changes instantly.
  */
 .menu-state-arrow { transform: rotate(0deg); transform-origin: center; }
 .menu-state-arrow-open { transform: rotate(180deg); }
 @media (prefers-reduced-motion: no-preference) {
-  .menu-state-arrow { transition: transform 160ms cubic-bezier(.2, .8, .2, 1); }
+  .menu-state-arrow { transition: transform 90ms cubic-bezier(.2, .8, .2, 1); }
 }
 
 /* COPY FEEDBACK: keep both glyphs mounted. After the 1500ms confirmation,
@@ -254,6 +262,9 @@ html .interaction-focus-border:focus-visible { border-color: var(--pp-text-secon
   --pp-interaction-control-hover: #555555;
 }
 @media (hover: hover) and (pointer: fine) {
+  .onboarding-tile:hover {
+    background-color: color-mix(in srgb, var(--pp-interaction-hover) 35%, var(--pp-background-secondary));
+  }
   .interaction-surface:not(:disabled):not([aria-disabled="true"]):hover {
     background-color: var(--pp-interaction-hover);
   }
@@ -269,7 +280,7 @@ html .interaction-focus-border:focus-visible { border-color: var(--pp-text-secon
 }
 @media (prefers-reduced-motion: no-preference) {
   .hover-hint-surface { transition: opacity var(--pp-interaction-duration) ease; }
-  .interaction-surface, .interaction-control, .interaction-action {
+  .onboarding-tile, .interaction-surface, .interaction-control, .interaction-action {
     transition: background-color var(--pp-interaction-duration) ease-out;
   }
   .amount-preset.interaction-control {
@@ -283,16 +294,24 @@ html .interaction-focus-border:focus-visible { border-color: var(--pp-text-secon
   background-color: var(--pp-control-pressed);
 }
 
-/* The 44px close target owns focus; its centered hover surface hugs the glyph. */
+/* Modal close buttons paint the inset face only while hovered or pressed. */
 .modal-close-feedback::before {
   content: ''; position: absolute; inset: 6px; pointer-events: none;
   border-radius: inherit; background: var(--pp-interaction-control-hover); opacity: 0;
 }
 @media (hover: hover) and (pointer: fine) {
   .modal-close-feedback:not(:disabled):not([aria-disabled="true"]):hover::before { opacity: 1; }
+  .dismiss-icon:not(.modal-close-feedback):not(:disabled):not([aria-disabled="true"]):hover svg { opacity: .78; }
 }
 .modal-close-feedback:not(:disabled):not([aria-disabled="true"]):active::before { opacity: 1; }
 .modal-close-feedback > svg { position: relative; }
+.dismiss-icon:not(.modal-close-feedback):not(:disabled):not([aria-disabled="true"]):active svg { opacity: .6; }
+button.dismiss-icon:focus-visible { outline: none !important; }
+.dismiss-icon:focus-visible::after {
+  content: ''; position: absolute; width: 24px; height: 24px; top: 50%; left: 50%;
+  transform: translate(-50%, -50%); border-radius: 50%; pointer-events: none;
+  outline: 2px solid var(--pp-focus-ring);
+}
 
 /* NativeWind observes simple :active rules on Pressable. Web uses the same
    semantic colors, with the enabled hover/press precedence below. */
@@ -416,10 +435,10 @@ html .interaction-focus-border:focus-visible { border-color: var(--pp-text-secon
 :root { --pp-dropdown-shadow: 0px 3px 12px rgba(0, 0, 0, 0.06); }
 :root.dark { --pp-dropdown-shadow: 0px 6px 18px rgba(0, 0, 0, 0.12); }
 
-/* The row action sits beneath selectable controls, like the private balance rows. */
-.transaction-ledger-row > :not([role="button"]),
-.transaction-ledger-row > :not([role="button"]) * { pointer-events: none; }
-.transaction-ledger-row :is(button, a, [role="button"], [role="link"], [tabindex="0"]) { pointer-events: auto !important; }
+/* Pass pointer hits through ledger content to the row action. Nested controls keep their own targets. */
+.ledger-action-row > :where(:not([role="button"])),
+.ledger-action-row > :where(:not([role="button"])) * { pointer-events: none !important; }
+.ledger-action-row :is(button, a, [role="button"], [role="link"], [tabindex="0"]) { pointer-events: auto !important; }
 
 /* RN Web owns focus and dismissal at animationend. Adjust its fade in place
    so those callbacks track the same duration as the visible surface. */

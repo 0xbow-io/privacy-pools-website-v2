@@ -1,3 +1,4 @@
+import { NetworkFilter } from './network-filter';
 import { FigureText, InlineFigureSkeleton } from '@/components/ui/share-figure';
 import { Skeleton, SkeletonGroup } from '@/components/ui/skeleton';
 import { SearchField } from '@/components/ui/form-controls';
@@ -42,6 +43,7 @@ import { useAllChainsPriceMap } from '@/hooks/use-all-chains-price-map';
 import { priceFromMap } from '@/services/price-map-merge';
 import { useBackHandler } from '@/hooks/use-back-handler';
 import { isListedTokenAddressOnChain } from '@/services/token-sheet-address';
+import { localizeFigures } from '@/services/number-locale';
 
 /**
  * Full-screen (narrow) / centered-card (desktop) token picker, Uniswap-shaped:
@@ -224,7 +226,8 @@ export function TokenSelectSheet({
   networks,
   selectedAddress,
   selectedChainId,
-  activeNetworkId,
+  activeNetworkId: initialNetworkId,
+  multiNetworkFilter = false,
   chainId,
   isSui,
   onSelectToken,
@@ -249,6 +252,7 @@ export function TokenSelectSheet({
   selectedChainId?: number;
   /** Selected network, or null for "all chains" (every listed token shows). */
   activeNetworkId: number | null;
+  multiNetworkFilter?: boolean;
   /** EVM chain id used for on-chain reads + the swap-route gate. */
   chainId: number;
   isSui: boolean;
@@ -322,7 +326,10 @@ export function TokenSelectSheet({
   hideZeroBalances?: boolean;
 }) {
   // Android back closes the picker instead of leaving the app.
+  const [selectedNetworks, setSelectedNetworks] = useState<number[]>(() => initialNetworkId === null ? [] : [initialNetworkId]);
+  const activeNetworkId = multiNetworkFilter ? (selectedNetworks.length === 1 ? selectedNetworks[0] : null) : initialNetworkId;
   const [chainMenuOpen, setChainMenuOpen] = useState(false);
+  const onNetworkPanelChange = useCallback((panel: string | null) => setChainMenuOpen(panel !== null), []);
   const [filterRowBottom, setFilterRowBottom] = useState(0);
   const dismiss = chainMenuOpen ? () => setChainMenuOpen(false) : onClose;
   useBackHandler(true, dismiss);
@@ -523,7 +530,7 @@ export function TokenSelectSheet({
   //
   // `allowCustomSelection` still defaults false, so every picker that has not
   // opted in is unchanged, including the ones the note below names.
-  const customEnabled = !isSui && allowCustomSelection && isAddressQuery && !alreadyListed;
+  const customEnabled = (!multiNetworkFilter || selectedNetworks.length <= 1) && !isSui && allowCustomSelection && isAddressQuery && !alreadyListed;
   const customAddress = customEnabled ? (query as ViemAddress) : undefined;
   // A paste is read on the network being browsed, and the row carries it.
 
@@ -633,7 +640,7 @@ export function TokenSelectSheet({
 
     const needle = query.toLowerCase();
     const configured = tokens
-      .filter((t) => activeNetworkId === null || (t.chainId ?? chainId) === activeNetworkId)
+      .filter((t) => multiNetworkFilter ? (!selectedNetworks.length || selectedNetworks.includes(t.chainId ?? chainId)) : (activeNetworkId === null || (t.chainId ?? chainId) === activeNetworkId))
       .filter(
         (t) =>
           !needle
@@ -704,6 +711,8 @@ export function TokenSelectSheet({
     selectedAddress,
     selectedChainId,
     activeNetworkId,
+    multiNetworkFilter,
+    selectedNetworks,
     chainId,
   ]);
 
@@ -835,12 +844,12 @@ export function TokenSelectSheet({
           {balanceMode === 'wallet' && row.balance == null && (row.custom ? customBalanceLoading : isSui ? suiBalanceLoading : walletBalancesLoading) && <Skeleton width={72} height={24} accessibilityLabel="Loading wallet balance" />}
           {balanceMode !== 'none' && row.balance != null ? (
             <Text pointerEvents="none" className="font-pp-sans-medium text-[18px] leading-[24px] text-text">
-              {formatTokenBalance(row.balance, row.symbol)}
+              {localizeFigures(formatTokenBalance(row.balance, row.symbol))}
             </Text>
           ) : null}
           {balanceMode === 'wallet' && row.usdValue != null && (
             <Text pointerEvents="none" className="font-pp-regular text-[14px] leading-[20px] text-text-secondary">
-              {pickerUsd.format(row.usdValue)}
+              {localizeFigures(pickerUsd.format(row.usdValue))}
             </Text>
           )}
           {row.privateBalance && balanceMode !== 'wallet' ? (
@@ -863,28 +872,27 @@ export function TokenSelectSheet({
 
   return (
     <PickerSheetFrame title={title} closeLabel="Close token selector" testID="token-select-sheet" onClose={onClose} onEscape={dismiss}>
-        <View className="flex-row items-center gap-[8px] px-[16px]" onLayout={({ nativeEvent: { layout } }) => setFilterRowBottom(layout.y + layout.height)}>
-          <SearchField
+        <View className="z-[20] flex-row items-center gap-[8px] px-[16px]" onLayout={({ nativeEvent: { layout } }) => setFilterRowBottom(layout.y + layout.height)}>
+          <SearchField picker={multiNetworkFilter}
             className="min-w-0 flex-1"
             placeholder="Search tokens"
             accessibilityLabel="Search name or paste address"
-            placeholderTextColor={colors.textMuted}
             value={search}
             onChangeText={setSearch}
             onFocus={() => setChainMenuOpen(false)}
-            autoCapitalize="none"
-            autoCorrect={false}
           />
-          {networks.length > 0 && (
+          {networks.length > 0 && (multiNetworkFilter ? (
+            <NetworkFilter picker networks={new Map(networks.map(n => [n.id, n.name]))} selected={selectedNetworks} onChange={setSelectedNetworks} open={chainMenuOpen} onOpen={onNetworkPanelChange} />
+          ) : (
             <SelectorTrigger filter onPress={() => setChainMenuOpen(!chainMenuOpen)} expanded={chainMenuOpen}
               className="max-w-[160px]" accessibilityLabel="Filter by chain" testID="token-sheet-chain-trigger">
               {activeNetworkId !== null && <ChainLogo chain={chainLogoChainFor(activeNetworkId)} size={18} />}
               <Text numberOfLines={1} className="max-w-[100px] shrink font-pp-sans-medium text-[15px] text-text">{activeNetworkId === null ? 'All chains' : chainNameOf(activeNetworkId)}</Text>
             </SelectorTrigger>
-          )}
+          ))}
         </View>
         <View className="h-[12px]" />
-        {chainMenuOpen && (
+        {chainMenuOpen && !multiNetworkFilter && (
           <>
             <Pressable className="absolute inset-x-0 bottom-0 z-20"
               // nw-keep(measured-or-inset): cover the list while keeping the search, trigger and close button reachable.
