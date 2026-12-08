@@ -8,6 +8,7 @@ All notable changes to the Privacy Pools v2 web app are documented in this file.
 - An empty account's My Pools shows an onboarding layout: a "Shield your first" button, a three-step "How Privacy Pools work" strip, and Start shielding focuses the Shield amount (#154).
 
 ### Changed
+- Balances and other figures are grouped and drawn in the browser's number format, for example 12,368.19 in the US and 12.368,19 in Germany. Inputs keep the canonical format (#152).
 - anon-rpc 0.4.0-beta.3 with the Nym 0.1.3 and Nox 0.5.0 bundles its specifiers name, so Nym and Nox start again on the web (#149).
 - A cold load sends fewer ASP requests, paced 50 ms apart instead of 150 ms, with association-set leaves in the priority lane: Ethereum's leaves go out at 2.5 s instead of 24 s (#151).
 - Dependency advisories fixed, Node 22.23.5 and Bun 1.4.5, unused AI packages removed (#148).
