@@ -6,7 +6,7 @@ import { FigureText, InlineFigureSkeleton } from '@/components/ui/share-figure';
 import { SupportingText } from '@/components/ui/typography';
 import { MenuSurface } from '@/components/ui/menu-controls';
 import { FieldFeedback, FieldSurface, RecipientField } from '@/components/ui/form-controls';
-import { ModalTitle, SummaryRow } from '@/components/ui/modal-parts';
+import { DIALOG_HEADER_TOP, ModalTitle, SummaryRow } from '@/components/ui/modal-parts';
 import { AmountPanel, AmountPanelHeader, AmountPanelLabel, ActionButton, AmountInput, SecondaryButton } from '@/components/ui/action-controls';
 import { AssetSelector } from '@/components/ui/asset-selector';
 import { selectStellarTransferForRelay, selectStellarInputs, maxStellarAmount } from '@/services/stellar-fee-selection';
@@ -21,7 +21,6 @@ import { useShareAmountField } from '@/hooks/use-share-amount-field';
 import { useBalanceDisplay } from '@/hooks/use-balance-display';
 import { sharesForUnderlyingCeil, underlyingOfSent, type ConvertedAtRate, type SentReadBack } from '@/services/underlying-amount-entry';
 import { preparedAmountData } from '@/services/prepared-amount-data';
-import { BalanceAmount } from '@/components/pools/balance-amount';
 import { crossFlowsEnabled } from '@/config/intent-lockdown';
 import { ReceiptExplorerLink } from '@/components/ui/explorer-privacy-hint';
 import { usePools } from '@/components/pools-provider';
@@ -3799,6 +3798,7 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
     setAmount('');
   }, [step, transferAmountFormatted]);
 
+  const sendEntry = step === 'select-notes' && !consolidationShell;
   const TransferShell = consolidationShell ? ConsolidationShell : OpShell;
 
   const contextValue = useMemo(() => ({
@@ -3850,8 +3850,11 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
           isDark={isDark}
           onClose={requestCloseTransferModal}
           onCrashClose={closeTransferModal}
-          cardClassName={`relative items-center overflow-hidden border border-border bg-card-background ${step === 'select-notes' ? 'gap-[16px]' : 'gap-[20px]'} ${(step === 'loading' || step === 'success') ? 'justify-center' : ''} ${
-            isSheet
+          title={sendEntry ? 'Send Privately' : undefined}
+          cardClassName={`relative items-center overflow-hidden border border-border bg-card-background ${sendEntry ? 'gap-[6px]' : step === 'select-notes' ? 'gap-[16px]' : 'gap-[20px]'} ${(step === 'loading' || step === 'success') ? 'justify-center' : ''} ${
+            sendEntry
+              ? `${DIALOG_HEADER_TOP} ${isSheet ? 'w-full rounded-t-card rounded-b-none border-b-0 px-[16px] pb-[16px]' : 'w-[504px] max-w-[95%] rounded-card px-[24px] pb-[24px]'}`
+              : isSheet
               ? 'w-full max-w-full rounded-t-card rounded-b-none border-b-0 mb-0 px-[16px] py-[24px] pt-[28px]'
               : isMobile
                 ? 'w-[95%] max-w-[95%] rounded-card px-[16px] py-[24px]'
@@ -3879,13 +3882,6 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
             )}
             {step === 'select-notes' && !isConsolidating && (
               <>
-                {/* Title — hidden inline: the hub tab bar already says Send. */}
-                {!inlineHubActive && (<>
-                <ModalTitle>
-                  Send Privately
-                </ModalTitle>
-                </>)}
-
                 {!isSui && <PendingRelayNotice chainId={chainId} owner={connectedAddress} />}
 
                 {/* Asset selector — hidden inline with the title above (the
@@ -3976,7 +3972,6 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
                     </View>
                   </AmountPanel>
                   )}
-                  <BalanceAmount view={balanceDisplay(amount || '0', selectedSymbol, chainId)} className="text-[12px] text-text-secondary" />
                   {amountField.error ? <FieldFeedback>{shareText(amountField.error)}</FieldFeedback> : null}
                   {amountError && (
                     <FieldFeedback>
