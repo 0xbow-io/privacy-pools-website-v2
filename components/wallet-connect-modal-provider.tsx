@@ -1,3 +1,4 @@
+import { ActionNotice, ActionNoticeText } from '@/components/ui/dialog-notice';
 import { useWindowLayout } from '@/hooks/use-window-layout';
 import { WalletChoice } from '@/components/ui/wallet-choice';
 import { InlineAction } from '@/components/ui/inline-action';
@@ -289,6 +290,7 @@ export function useWalletPicker(onConnected?: () => void) {
   // Tile tapped before the pairing URI existed: pending until the prepare ends.
   const [waitingUid, setWaitingUid] = useState<string | null>(null);
   const [showMore, setShowMore] = useState(false);
+  const [pairingTimedOut, setPairingTimedOut] = useState(false);
   const openCheckRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const uriTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const messageOffRef = useRef<(() => void) | null>(null);
@@ -329,6 +331,7 @@ export function useWalletPicker(onConnected?: () => void) {
     setNotOpened(null);
     setWaitingUid(null);
     setShowMore(false);
+    setPairingTimedOut(false);
     if (openCheckRef.current) {
       clearTimeout(openCheckRef.current);
       openCheckRef.current = null;
@@ -358,6 +361,7 @@ export function useWalletPicker(onConnected?: () => void) {
     const isCurrent = () => attemptRef.current === attempt;
     detachMessageListener();
     quirkPendingRef.current = false;
+    setPairingTimedOut(false);
     setPendingId(option.uid);
     setError(null);
     setWcUri(null);
@@ -408,7 +412,9 @@ export function useWalletPicker(onConnected?: () => void) {
         attemptRef.current += 1;
         detachMessageListener();
         setPendingId(null);
-        setError('Couldn’t reach WalletConnect. Check your connection and try again.');
+        const mobilePairing = option.uid === PREPARE_UID;
+        setPairingTimedOut(mobilePairing);
+        setError(mobilePairing ? 'Couldn’t reach WalletConnect.' : 'Couldn’t reach WalletConnect. Check your connection and try again.');
       }, WC_URI_TIMEOUT_MS);
     }
 
@@ -523,7 +529,7 @@ export function useWalletPicker(onConnected?: () => void) {
     else void pick(option);
   }, [openLink, pick]);
 
-  return { options, shownOptions, moreCount, moreLabel, expandMore, preparingLinks, error, pendingId, wcUri, wcView, showQr, pick, reset, isMobile, prepare, canRePrepare: !preparedUri, select, isOptionPending, isOptionDisabled, notOpened, openLink: openWalletLink };
+  return { options, shownOptions, moreCount, moreLabel, expandMore, preparingLinks, error, pendingId, wcUri, wcView, showQr, pick, reset, isMobile, prepare, pairingTimedOut, canRePrepare: !preparedUri, select, isOptionPending, isOptionDisabled, notOpened, openLink: openWalletLink };
 }
 
 export function walletPickerTitle(picker: ReturnType<typeof useWalletPicker>, accountKey: boolean) {
@@ -539,6 +545,12 @@ export function WalletPickerBody({ picker, showAccountKey, setShowAccountKey, on
   const { options, shownOptions, moreCount, moreLabel, expandMore, preparingLinks, wcUri, wcView, showQr, reset, isMobile, select, isOptionPending, isOptionDisabled, notOpened, prepare, canRePrepare } = picker;
   const hasLinks = options.some((o) => o.kind === 'wc-link');
   const inTelegram = useMemo(() => isTelegramWebView(), []);
+  const [walletAreaHeight, setWalletAreaHeight] = useState(0);
+  // Android's collapsed chooser has only one row and no spare list space.
+  const reserveRecoverySpace = inTelegram && shownOptions.filter(option => option.kind === 'wc-link').length > 1;
+  const holdWalletArea = reserveRecoverySpace && !!notOpened && walletAreaHeight > 0;
+  const canRetry = !!error && hasLinks && canRePrepare && !wcUri && !showAccountKey && !preparingLinks;
+  const showTimeoutNotice = canRetry && picker.pairingTimedOut;
   const { colorScheme } = useTheme();
   const colors = Colors[colorScheme];
   const mobileAccountKeys = useMobileAccountKeys();
@@ -591,16 +603,22 @@ export function WalletPickerBody({ picker, showAccountKey, setShowAccountKey, on
       ) : (
         <View className="gap-[8px]">
           {preparingLinks && <WalletLinksPreparing />}
-          {/* Bounded: the expanded list scrolls inside the sheet. */}
-          {/* nw-keep(measured-or-inset): maxHeight is measured from the window height; the gap goes to the content-container sink */}
-          <ScrollView style={{ maxHeight: walletListMaxHeight(windowHeight), flexGrow: 0 }} contentContainerStyle={{ gap: 8 }} keyboardShouldPersistTaps="handled">
-          {walletRows}
-          </ScrollView>
-          {moreCount > 0 && <MoreWalletsButton label={moreLabel} onPress={expandMore} />}
-          {notOpened && <WalletNotOpened {...notOpened} />}
-          {hasLinks && inTelegram && (
-            <Text className="font-pp-regular text-[12px] leading-[17px] text-text-secondary">{telegramOpenHint(mobileOs())}</Text>
+          {showTimeoutNotice && (
+            <ActionNotice tone="danger">
+              <ActionNoticeText>{error}</ActionNoticeText>
+              <DialogButton compact className="self-start" onPress={prepare}>Try again</DialogButton>
+            </ActionNotice>
           )}
+          {/* nw-keep(measured-or-inset): keep the measured wallet area height while the Telegram fallback takes space from the list. */}
+          <View className="gap-[8px]" style={holdWalletArea ? { height: walletAreaHeight } : undefined}
+            onLayout={reserveRecoverySpace && !notOpened ? (event) => setWalletAreaHeight(event.nativeEvent.layout.height) : undefined}>
+            {/* nw-keep(measured-or-inset): the scroll limit follows the viewport height. */}
+            <ScrollView className="grow-0 shrink" style={{ maxHeight: walletListMaxHeight(windowHeight) }} contentContainerClassName="gap-[8px]" keyboardShouldPersistTaps="handled">
+              {walletRows}
+            </ScrollView>
+            {moreCount > 0 && <MoreWalletsButton label={moreLabel} onPress={expandMore} />}
+            {notOpened && <WalletNotOpened {...notOpened} />}
+          </View>
         </View>
       )}
 
@@ -633,13 +651,13 @@ export function WalletPickerBody({ picker, showAccountKey, setShowAccountKey, on
         </View>
       ) : null}
 
-      {error && (
+      {error && !picker.pairingTimedOut && (
         <Text className="font-pp-regular text-[12px] text-danger">{error}</Text>
       )}
       {/* The pairing failed or timed out: the wallet tiles need a new one.
           Only then: with a pairing still held, prepare() is a no-op, so an
           error from another connector (a cancelled passkey) gets no button. */}
-      {error && hasLinks && canRePrepare && !wcUri && !showAccountKey && !preparingLinks && (
+      {canRetry && !showTimeoutNotice && (
         <View className="items-start"><InlineAction onPress={prepare}>Try again</InlineAction></View>
       )}
     </View>
@@ -837,12 +855,7 @@ export function WalletDeepLinkList({
 
       {notOpened && (
         <Text accessibilityLiveRegion="polite" className="font-pp-regular text-[12px] leading-[17px] text-text-secondary">
-          {notOpened} didn’t open. Check it’s installed, or connect with a QR code or link instead.
-        </Text>
-      )}
-      {inTelegram && (
-        <Text className="font-pp-regular text-[12px] leading-[17px] text-text-secondary">
-          If nothing opens in Telegram, tap ⋯ and choose Open in Safari.
+          {notOpened} didn’t open. {inTelegram ? telegramOpenHint(mobileOs()) : 'Check it’s installed, or connect with a QR code or link instead.'}
         </Text>
       )}
 
@@ -870,7 +883,7 @@ export function WalletNotOpened({ label, href, uri }: { label: string; href: str
   return (
     <View className="gap-[8px] rounded-control border border-border-light px-[14px] py-[12px]">
       <Text accessibilityLiveRegion="polite" className="font-pp-regular text-[12px] leading-[17px] text-text-secondary">
-        {label} didn’t open. Check it’s installed.
+        {label} didn’t open. {isTelegramWebView() ? telegramOpenHint(mobileOs()) : 'Check it’s installed.'}
       </Text>
       <DialogActions>
         {uri && <DialogButton onPress={() => { void copyText(uri).then(() => setCopied(true)).catch(() => {}); }}>

@@ -71,8 +71,8 @@ export function isTelegramInAppBrowser(ua: string | undefined, hasWebviewProxy: 
 /** Hint shown in Telegram's in-app browser, which often drops wallet links. */
 export function telegramOpenHint(os: MobileOs): string {
   return os === 'ios'
-    ? 'In Telegram, wallet links may not open. Tap ⋯ and choose Open in Safari.'
-    : 'In Telegram, wallet links may not open. Tap ⋮ and choose Open in browser.';
+    ? 'In Telegram, tap ⋯ and choose Open in Safari.'
+    : 'In Telegram, tap ⋮ and choose Open in browser.';
 }
 
 /** A named row that would only hand Android the bare wc: URI, i.e. the generic
