@@ -8,7 +8,6 @@ import {
   CHIP_HEADROOM_UNITS,
   CHIP_RATE_HEADROOM_PPM,
   chipCostWei,
-  chipShareCountText,
   shareChip,
   shareChips,
   ShareChipBalanceError,
@@ -40,13 +39,12 @@ describe('a Shield chip on a yield pool is a round share count', () => {
     expect(later.costWei).toBeGreaterThan(a.costWei);
   });
 
-  test('the chip reads as the round figure in the coin, never the cost digits', () => {
+  test('the preset shows the compact share count and fills the underlying cost', () => {
     const eth = shareChips(['0.1', '1', '5', '10', '100'], ETH_RATE, { stable: false })!.map((c) => c.label);
-    expect(eth).toEqual(['0.1 ETH', '1 ETH', '5 ETH', '10 ETH', '100 ETH']);
+    expect(eth).toEqual(['0.1', '1', '5', '10', '100']);
     const usdc = shareChips(['100', '1000', '5000', '10000', '100000'], USDC_RATE, { stable: true })!.map((c) => c.label);
-    expect(usdc).toEqual(['100 USDC', '1,000 USDC', '5,000 USDC', '10,000 USDC', '100,000 USDC']);
-    expect(shareChip('1000', { ...USDC_RATE, underlyingSymbol: 'USDT' }, { stable: true })!.label).toBe('1,000 USDT');
-    // The cost still goes into the field on tap: "0.1 ETH" enters 0.100087.
+    expect(usdc).toEqual(['100', '1k', '5k', '10k', '100k']);
+    // The cost still goes into the field on tap: "0.1" enters 0.100087.
     expect(shareChip('0.1', ETH_RATE, { stable: false })!.amount).toBe('0.100087');
   });
 
@@ -118,7 +116,7 @@ describe('the spend cap keeps the share count through a rate tick', () => {
   });
 });
 
-describe('a Withdraw chip on a yield pool spends exactly its share count', () => {
+describe('a Withdraw chip on a yield pool selects its share count', () => {
   test('the chip is the share amount, not an underlying amount converted at the rate', () => {
     expect(withdrawChipShares('1', 18)).toBe('1');
     expect(withdrawChipShares('0.1', 18)).toBe('0.1');
@@ -128,15 +126,10 @@ describe('a Withdraw chip on a yield pool spends exactly its share count', () =>
   });
 
   test('it reads as the same round label as the Shield chip', () => {
-    expect(withdrawChipLabel('1', ETH_RATE, false)).toBe('1 ETH');
-    expect(withdrawChipLabel('100000', USDC_RATE, true)).toBe('100,000 USDC');
+    expect(withdrawChipLabel('1', ETH_RATE, false)).toBe('1');
+    expect(withdrawChipLabel('100000', USDC_RATE, true)).toBe('100k');
     expect(withdrawChipLabel('1', undefined, false)).toBeNull();
   });
-});
-
-test('the review names the share count without naming the share token', () => {
-  expect(chipShareCountText('1')).toBe('1 share');
-  expect(chipShareCountText('1000')).toBe('1,000 shares');
 });
 
 describe('the flows are wired to the exact share count', () => {
@@ -153,7 +146,7 @@ describe('the flows are wired to the exact share count', () => {
     expect(hub).toContain('withdrawChipShares(preset, tokenMeta.decimals)');
   });
 
-  test('the Withdraw modal spends the chip share count as is', () => {
+  test('the Withdraw modal enters the chip share count as is', () => {
     const src = read('components/withdraw-modal-provider.tsx');
     expect(src).toContain('withdrawChipShares(preset, selectedTokenDecimals)');
     expect(src).toContain('applyShareAmount(exact ?? amountField.toShares(value));');

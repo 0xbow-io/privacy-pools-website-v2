@@ -8,21 +8,21 @@
 // public value, so on a yield pool:
 //
 // - a Shield chip IS a share count (0.1 / 1 / 5 / 10 / 100, or 100 / 1,000 /
-//   ... for a stablecoin). It reads as the round figure in the coin
-//   ("1 ETH"), fills its current cost into the amount field (1.00087), and
+//   ... for a stablecoin). Its compact label is the share count. Tapping it
+//   fills the current cost into the amount field (1.00087 ETH for 1 share) and
 //   hands the deposit the exact share target. The ⓘ beside the chips says the
 //   figures follow the pool shares (SHARE_CHIP_HINT). The deposit quotes the router for exactly
 //   those shares and sends the quote plus headroom; the router refunds the rest.
 // - a rate tick between the chip and the signature keeps the share count. The
 //   headroom absorbs it (it costs nothing, it is refunded). Only a move past the
 //   headroom asks the user again. There is no fallback to an app-sized count.
-// - a Withdraw chip spends exactly that share count.
+// - a Withdraw chip selects that share count. Receive exact adds the relay cost to the total debit.
 //
 // Typed amounts and Max are unchanged. Pure: no config imports, so bun tests
 // can load it.
 
 import { formatUnits, parseUnits } from 'viem';
-import { groupThousands } from '@/services/token-format';
+import { compactAmountLabel } from '@/services/token-format';
 
 /**
  * Spend-cap headroom over the reviewed chip cost, in parts per million. The
@@ -42,7 +42,6 @@ export type ChipRate = {
   assetsPerShare: bigint;
   shareDecimals: number;
   underlyingDecimals: number;
-  underlyingSymbol: string;
 };
 
 export type ShareChip = {
@@ -53,7 +52,7 @@ export type ShareChip = {
   costWei: bigint;
   /** The amount field's text for this chip: `costWei` rounded UP to the field's precision. */
   amount: string;
-  /** The chip's text: the round figure in the coin ("1 ETH"). */
+  /** Compact preset label, e.g. "1" or "1k". */
   label: string;
 };
 
@@ -95,15 +94,6 @@ export function chipCostWei(sharesWei: bigint, rate: Pick<ChipRate, 'assetsPerSh
   return ceilDiv(gross * rate.assetsPerShare, 10n ** BigInt(rate.shareDecimals));
 }
 
-/**
- * The chip's text: the round figure in the coin ("0.1 ETH", "1,000 USDC"),
- * never the cost digits (Mike on #158). The cost goes into the field on tap,
- * and SHARE_CHIP_HINT says why it is not round.
- */
-export function shareChipLabel(preset: string, coin: string): string {
-  return `${groupThousands(preset)} ${coin}`;
-}
-
 /** The ⓘ beside yield-pool chips, verbatim (Mike on #158). */
 export const SHARE_CHIP_HINT = 'Recommended amounts are based on fluctuating Privacy Pools pool shares and are not rounded numbers';
 
@@ -121,7 +111,7 @@ export function shareChip(preset: string, rate: ChipRate, opts: { stable: boolea
     ceilToDigits(costWei, rate.underlyingDecimals, fieldDigits(opts.stable)),
     rate.underlyingDecimals,
   ));
-  return { shares: preset, sharesWei, costWei, amount, label: shareChipLabel(preset, rate.underlyingSymbol) };
+  return { shares: preset, sharesWei, costWei, amount, label: compactAmountLabel(preset) };
 }
 
 /** The Shield chips for a yield pool, or null when the rate is not in yet (the caller keeps its plain chips). */
@@ -186,7 +176,7 @@ export function sizeChipSpendCap(input: {
   return cap;
 }
 
-/** Withdraw: a chip on a yield pool spends exactly its share count (the preset itself). */
+/** Withdraw: a chip on a yield pool selects the entered share count. The withdrawal fee mode determines the total debit. */
 export function withdrawChipShares(preset: string, shareDecimals: number): string | null {
   try {
     const wei = parseUnits(preset, shareDecimals);
@@ -201,9 +191,4 @@ export function withdrawChipLabel(preset: string, rate: ChipRate | undefined, st
   if (!rate) return null;
   const chip = shareChip(preset, rate, { stable });
   return chip ? chip.label : null;
-}
-
-/** Review line for an exact chip deposit: "1 share", "1,000 shares". */
-export function chipShareCountText(shares: string): string {
-  return `${groupThousands(shares)} ${shares === '1' ? 'share' : 'shares'}`;
 }

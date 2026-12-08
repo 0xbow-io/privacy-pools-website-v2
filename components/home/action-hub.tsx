@@ -2490,8 +2490,8 @@ export function ActionHub({
     },
   });
   const vettingFeeBps = hubAssetConfig?.vettingFeeBps;
-  // DEV-550: on a yield pool the Shield chips are ROUND SHARE COUNTS, read as
-  // their current cost in the pay coin ("≈ 1.0009 ETH"), and the deposit is
+  // DEV-550: on a yield pool the Shield chips are round share counts. Selecting one fills
+  // its current cost in the pay coin, and the deposit is
   // handed the exact share count. Only for the plain wrap: a converting pay
   // token keeps the plain chips (its swap is sized from the typed amount). The
   // rate is the feed grid's (shareRateFor), so the chips cause no request.
@@ -2500,13 +2500,13 @@ export function ActionHub({
   const shieldChipCoin = displayTokenSymbol(payMeta.symbol);
   const shieldYieldChips = useMemo(
     () => (shieldChipShare && shieldChipRate
-      ? shareChips(shieldPresets, { ...shieldChipRate, underlyingSymbol: shieldChipCoin },
+      ? shareChips(shieldPresets, shieldChipRate,
         { stable: isStablecoin(shieldChipCoin), vettingFeeBps: BigInt(vettingFeeBps ?? 0) })
       : null),
     [shieldChipShare, shieldChipRate, shieldChipCoin, shieldPresets, vettingFeeBps],
   );
   const shieldExactShares = activeChipTarget(shieldChip, amounts.shield ?? '', shieldChipShare) ?? undefined;
-  // Withdraw on a yield pool: a chip spends exactly its share count (DEV-550),
+  // Withdraw on a yield pool: a chip selects its share count (DEV-550),
   // read as that count's current value in the coin.
   const withdrawChipRate = isShareSymbol(tokenMeta.symbol)
     ? shareRateFor(chainId, getTokenMetadataBySymbol(tokenMeta.symbol, chainId)?.address)
@@ -3539,7 +3539,7 @@ export function ActionHub({
           ) : null}
     </>;
     // DEV-550: on a yield pool each chip is a round share count. Shield fills
-    // the count's cost and hands the deposit the count; Withdraw spends the
+    // the count's cost and hands the deposit the count; Withdraw enters the
     // count itself. `chip` is null for a plain pool or while the rate loads.
     const withdrawCoin = withdrawChipRate ? displayTokenSymbol(withdrawChipRate.underlyingSymbol) : '';
     const chipItems: { preset: string; chip: ShareChip | null }[] = a === 'shield'
@@ -3549,7 +3549,7 @@ export function ActionHub({
       : withdrawPresets.map((preset) => ({
         preset,
         chip: withdrawChipRate
-          ? shareChip(preset, { ...withdrawChipRate, underlyingSymbol: withdrawCoin }, { stable: isStablecoin(withdrawCoin) })
+          ? shareChip(preset, withdrawChipRate, { stable: isStablecoin(withdrawCoin) })
           : null,
       }));
     const presetChips = presetsShown && chipItems.map(({ preset, chip }) => {

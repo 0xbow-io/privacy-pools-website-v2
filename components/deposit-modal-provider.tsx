@@ -89,7 +89,7 @@ import { recordSwap } from '@/services/swap-records-store';
 import { pendingDepositRow, swapDepositPendingAsset } from '@/services/feed-reconciliation';
 import { addPendingOwnRow, removePendingOwnRow } from '@/services/pending-own-rows-store';
 import { useShareNameText, useShareRates } from '@/hooks/use-share-rates';
-import { activeChipTarget, chipShareCountText, SHARE_CHIP_HINT, shareChips, sizeChipSpendCap, type ShareChipTarget } from '@/services/share-chips';
+import { activeChipTarget, SHARE_CHIP_HINT, shareChips, sizeChipSpendCap, type ShareChipTarget } from '@/services/share-chips';
 import { HoverHint } from '@/components/ui/hover-hint';
 import { AppIcon } from '@/components/ui/app-icon';
 import { useChainRouter } from '@/hooks/use-chain-router';
@@ -4150,13 +4150,12 @@ export function DepositModalProvider({ children }: { children: React.ReactNode }
   const yieldChips = useMemo(
     () => (chipShare && chipRate
       ? shareChips(selectedToken.isNative ? QUICK_AMOUNTS_NATIVE : QUICK_AMOUNTS_STABLE,
-        { ...chipRate, underlyingSymbol: chipCoin },
+        chipRate,
         { stable: isStablecoin(chipCoin), vettingFeeBps: BigInt(depositVettingFeeBps ?? 0) })
       : null),
     [chipShare, chipRate, chipCoin, selectedToken.isNative, depositVettingFeeBps],
   );
-  const activeChip = activeChipTarget(chipTarget, amount, chipShare);
-  const depositAmountFormatted = `${formatAmountText(amount, selectedToken.decimals)} ${displayTokenSymbol(selectedToken.symbol)}${activeChip ? ` (${chipShareCountText(activeChip.shares)})` : ''}`;
+  const depositAmountFormatted = `${formatAmountText(amount, selectedToken.decimals)} ${displayTokenSymbol(selectedToken.symbol)}`;
 
   // The opt-out fee (Q1) is only ever surfaced when it is BOTH configured and
   // actually enforced on-chain — never advertise a fee no transaction charges

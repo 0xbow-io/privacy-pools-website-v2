@@ -5199,9 +5199,9 @@ export function WithdrawModalProvider({ children }: { children: React.ReactNode 
   // plain pool) the chip is the plain literal, as before.
   const withdrawChipCoin = previewShareRate ? displayTokenSymbol(previewShareRate.underlyingSymbol) : '';
   const withdrawChipFor = (preset: string): ShareChip | null => (previewShareRate && !isSui
-    ? shareChip(preset, { ...previewShareRate, underlyingSymbol: withdrawChipCoin }, { stable: isStablecoin(withdrawChipCoin) })
+    ? shareChip(preset, previewShareRate, { stable: isStablecoin(withdrawChipCoin) })
     : null);
-  /** The exact share count a yield-pool chip spends, or null for a plain literal. */
+  /** The exact share count a yield-pool chip enters, or null for a plain literal. */
   const withdrawChipExact = (preset: string): string | null => (withdrawChipFor(preset) ? withdrawChipShares(preset, selectedTokenDecimals) : null);
   // A share chip is compared with the share ceiling as is; a literal crosses the entry boundary first.
   const presetOutOfReach = (value: string, maxWei: bigint | null | undefined): boolean => (withdrawChipExact(value) !== null
