@@ -109,7 +109,7 @@ import { FlowProgress } from '@/components/ui/flow-progress';
 
 import { invalidateTransactionCaches } from '@/services/cache';
 import { NoteStatus, type Note, type PoolSession, type YieldDeployment } from '@/services/sdk-types';
-import { getConfiguredNativeYieldDeployment, getConfiguredYieldDepositDeploymentForUnderlying, getConfiguredYieldDeploymentForAsset, getNativeYieldDepositDeployment, getYieldDepositDeploymentForUnderlying, getYieldDeploymentsForChain, VAULT_DEPOSITS_PAUSED_MESSAGE, YIELD_APY_PERCENT, YIELD_OPT_OUT_FEE, yieldDepositsPausedOnChain, yieldOptOutFeeActive } from '@/config/yield';
+import { getConfiguredDepositRouteForPayToken, getConfiguredNativeYieldDeployment, getConfiguredYieldDepositDeploymentForUnderlying, getConfiguredYieldDeploymentForAsset, getNativeYieldDepositDeployment, getYieldDepositDeploymentForUnderlying, getYieldDeploymentsForChain, VAULT_DEPOSITS_PAUSED_MESSAGE, YIELD_APY_PERCENT, YIELD_OPT_OUT_FEE, yieldDepositsPausedOnChain, yieldOptOutFeeActive } from '@/config/yield';
 import { PP_ROUTER_QUOTE_ABI, toYieldDepositFor } from '@/services/yield-deposit-for';
 import { toNativeYieldDeposit } from '@/services/yield-native-deposit';
 import { useYieldVaultProbeVersion } from '@/hooks/use-yield-vault-probe';
@@ -4145,6 +4145,7 @@ export function DepositModalProvider({ children }: { children: React.ReactNode }
   const chipShare = !isSui && !swapDepositActive && yieldAvailable && yieldOn && yieldDeployment
     ? yieldDeployment.ppUSDC
     : undefined;
+  const expectsSharePreset = !isSui && !swapDepositActive && yieldOn && !!getConfiguredDepositRouteForPayToken(chainId, selectedToken);
   const chipRate = chipShare ? chipRateFor(chainId, chipShare) : undefined;
   const chipCoin = displayTokenSymbol(selectedToken.symbol);
   const yieldChips = useMemo(
@@ -4365,12 +4366,12 @@ export function DepositModalProvider({ children }: { children: React.ReactNode }
                         </AmountPreset>
                       ))
                       : (selectedToken.isNative ? QUICK_AMOUNTS_NATIVE : QUICK_AMOUNTS_STABLE).map((preset) => (
-                        <AmountPreset key={preset} onPress={() => handleAmountChange(preset)}
+                        <AmountPreset key={preset} disabled={expectsSharePreset} onPress={() => handleAmountChange(preset)}
                           >
                           {compactAmountLabel(preset)}
                         </AmountPreset>
                       ))}
-                    {yieldChips && chipShare ? (
+                    {expectsSharePreset ? (
                       <HoverHint hint={SHARE_CHIP_HINT} wrap testID="deposit-recommended-amounts-hint">
                         {/* nw-keep(data-color): shared theme ink for an informational control */}
                         <AppIcon name="info-circle-filled" size={16} color={colors.textSecondary} />

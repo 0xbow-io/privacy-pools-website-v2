@@ -3566,7 +3566,7 @@ export function ActionHub({
       return (
         <AmountPreset
           key={preset}
-          disabled={a === 'withdraw' && withdrawBalanceBlocked}
+          disabled={a === 'shield' ? !!shieldChipShare && !shieldYieldChips : withdrawBalanceBlocked}
           onPress={() => {
             if (outOfReach && withdrawPresetMaxWei !== null) {
               toast({ title: `You can withdraw up to ${spendableBalanceLabel(formatUnits(withdrawPresetMaxWei, tokenMeta.decimals), tokenMeta.symbol, () => balanceDisplay(formatUnits(withdrawPresetMaxWei, tokenMeta.decimals), tokenMeta.symbol, chainId).text)}.`, variant: 'warning' });
@@ -3924,7 +3924,7 @@ export function ActionHub({
                 <View className={`w-full flex-row flex-wrap items-center ${winWidth <= 360 ? 'gap-[3px]' : 'gap-[6px]'}`}>
                   {presetChips}
                   <HoverHint
-                    hint={chipItems.some((item) => item.chip) ? SHARE_CHIP_HINT : 'Common amounts can help you blend in. Timing and activity also matter.'}
+                    hint={(a === 'shield' ? shieldChipShare : withdrawChipRate) ? SHARE_CHIP_HINT : 'Common amounts can help you blend in. Timing and activity also matter.'}
                     wrap
                     testID="hub-recommended-amounts-hint"
                   >

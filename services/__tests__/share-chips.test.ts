@@ -153,7 +153,7 @@ describe('the flows are wired to the exact share count', () => {
   });
 
   test('the hub and both modals show the share hint beside yield-pool chips', () => {
-    expect(read('components/home/action-hub.tsx')).toContain('hint={chipItems.some((item) => item.chip) ? SHARE_CHIP_HINT :');
+    expect(read('components/home/action-hub.tsx')).toContain("hint={(a === 'shield' ? shieldChipShare : withdrawChipRate) ? SHARE_CHIP_HINT :");
     expect(read('components/deposit-modal-provider.tsx')).toContain('<HoverHint hint={SHARE_CHIP_HINT} wrap testID="deposit-recommended-amounts-hint">');
     expect(read('components/withdraw-modal-provider.tsx')).toContain('<HoverHint hint={SHARE_CHIP_HINT} wrap testID="withdraw-recommended-amounts-hint">');
   });
