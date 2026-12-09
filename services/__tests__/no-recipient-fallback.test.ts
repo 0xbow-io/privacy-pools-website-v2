@@ -77,8 +77,13 @@ describe('Swap: the far-side fallback is never pre-filled with the wallet', () =
   });
   test('a cross-chain reshield fallback is the typed address only', () => {
     expect(text).not.toMatch(/trimmedRecipient\s*\|\|\s*address/);
-    expect(text).toMatch(/fallbackForReview = \(requestSendTo \? address : trimmedRecipient\)/);
+    expect(text).toMatch(/fallbackForReview = \(requestSendTo \? trimmedSendFallback : trimmedRecipient\)/);
     // canReview still refuses a cross-chain reshield without a valid address.
     expect(text).toMatch(/isReshield \? \(!crossChainReshield \|\| recipientValid\)/);
+  });
+  test('a cross-chain swap-send fallback is its own field, empty by default', () => {
+    expect(text).toContain("const [sendFallback, setSendFallback] = useState('');");
+    expect(text).not.toMatch(/setSendFallback\([^)]*(sessionAddress|address)/);
+    expect(text).toContain('(!(crossChainSendField && swapSend) || sendFallbackValid)');
   });
 });

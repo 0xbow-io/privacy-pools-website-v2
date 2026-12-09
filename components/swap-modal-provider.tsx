@@ -584,6 +584,11 @@ export function SwapModalProvider({ children }: { children: React.ReactNode }) {
   // session of the form and never converts into the next (see amountField).
   const [formSession, setFormSession] = useState(0);
   const [recipient, setRecipient] = useState('');
+  // A cross-chain swap-send: the recipient field names who gets the note, so
+  // the address a failed far leg pays out to is asked for separately. Never
+  // pre-filled with the connected wallet, which would link the sender to the
+  // send on the destination chain (Mike, 2026-12-09).
+  const [sendFallback, setSendFallback] = useState('');
   // The recipient is YOUR wallet by default and the field stays hidden — a
   // swap-to-self is the overwhelmingly common case, and an always-visible
   // address box invited pasting one in when none was needed. The wallet icon
@@ -890,6 +895,8 @@ export function SwapModalProvider({ children }: { children: React.ReactNode }) {
   const overBalance = amountWei > balanceWei;
   const trimmedRecipient = recipient.trim();
   const recipientValid = ADDRESS_RE.test(trimmedRecipient) && !isZeroAddress(trimmedRecipient);
+  const trimmedSendFallback = sendFallback.trim();
+  const sendFallbackValid = ADDRESS_RE.test(trimmedSendFallback) && !isZeroAddress(trimmedSendFallback);
   const isReshield = mode === 'reshield';
   /**
    * A reshield that crosses chains, which is the one private flow with an
@@ -1032,6 +1039,9 @@ export function SwapModalProvider({ children }: { children: React.ReactNode }) {
     // reshield to yourself (see the copy under the field).
     && (!thirdPartyRecipient || swapSendOutputOk)
     && !recipientTypedButInvalid
+    // A cross-chain swap-send pays a failed far leg to an address the sender
+    // typed, never to the connected wallet by default.
+    && (!(crossChainSendField && swapSend) || sendFallbackValid)
     && !!outputToken
     && !isQuoting
     && spendabilityResolved;
@@ -1226,6 +1236,7 @@ export function SwapModalProvider({ children }: { children: React.ReactNode }) {
     const handedOffRecipient = options?.recipient?.trim();
     // Never pre-filled with the connected wallet (services/explicit-recipient.ts).
     setRecipient(handedOffRecipient || '');
+    setSendFallback('');
     setRecipientOpen(!!handedOffRecipient);
     setSendHandoff(!!handedOffRecipient && options?.mode === 'reshield');
     hubRecipientRef.current = false;
@@ -2022,10 +2033,12 @@ export function SwapModalProvider({ children }: { children: React.ReactNode }) {
         // The address the user typed, never a default: the field starts empty
         // and canReview refuses a cross-chain reshield without a valid one, so
         // a failed far leg can no longer land in the connected wallet unasked.
-        // A swap-send: the field is the recipient, so a failed far leg pays
-        // the sender's own wallet instead (unchanged: there is no separate
-        // field for it, and the recipient may control no address there).
-        fallbackForReview = (requestSendTo ? address : trimmedRecipient) as Address;
+        // A swap-send: the recipient field names who gets the note, so the
+        // fallback comes from its own field, also empty by default.
+        if (requestSendTo && !sendFallbackValid) {
+          throw new ReshieldPreflightError('Enter the address to pay if the swap cannot finish on the other network.');
+        }
+        fallbackForReview = (requestSendTo ? trimmedSendFallback : trimmedRecipient) as Address;
         const sessions = await createReshieldCrosschainSessions({ destinationChainId: requestDestination });
         if (!sessions) {
           throw new ReshieldPreflightError('Swapping to that network is not available yet.');
@@ -2174,7 +2187,7 @@ export function SwapModalProvider({ children }: { children: React.ReactNode }) {
     } finally {
       if (isCurrent()) setIsQuoting(false);
     }
-  }, [canReview, outputToken, amountWei, fromToken, slippage, chainId, sessionChainId, address, trimmedRecipient, swapSend, noteIdentity, destinationChainId, createReshieldCrosschainSessions, selectApprovedNotes, resolveSwapSession, log, swapErrorText]);
+  }, [canReview, outputToken, amountWei, fromToken, slippage, chainId, sessionChainId, address, trimmedRecipient, trimmedSendFallback, sendFallbackValid, swapSend, noteIdentity, destinationChainId, createReshieldCrosschainSessions, selectApprovedNotes, resolveSwapSession, log, swapErrorText]);
   useLayoutEffect(() => { getReshieldEstimateRef.current = getReshieldEstimate; });
 
   /**
@@ -3102,10 +3115,28 @@ export function SwapModalProvider({ children }: { children: React.ReactNode }) {
                     Enter the address to pay on {destinationName} if the swap cannot finish there.
                   </Text>
                 )}
-                {showRecipientField && crossChainReshield && crossChainSendField && (
-                  <Text className="text-[12px] leading-[17px] text-text-muted font-pp-regular">
-                    If the far side cannot complete, the bridged tokens go to your connected wallet on {destinationName}.
-                  </Text>
+                {crossChainReshield && crossChainSendField && (
+                  <View className="w-full gap-[6px]">
+                    <Text className="text-[13px] text-text-muted font-pp-medium">If this fails, send to (on {destinationName})</Text>
+                    <RecipientField
+                      invalid={!!(trimmedSendFallback && !sendFallbackValid)}
+                      // nw-keep(platform-css): web-only outlineStyle:'none' removes the focus ring — no className path; empty on native
+                      style={WEB_NO_OUTLINE}
+                      value={sendFallback}
+                      onChangeText={(v: string) => { invalidateQuoteRequests(); setSendFallback(v); }}
+                      placeholder="Fallback 0x address"
+                      // nw-keep(data-color): placeholder color is a TextInput sink (theme token, no className path)
+                      placeholderTextColor={colors.textSecondary}
+                      autoCapitalize="none"
+                      autoCorrect={false}
+                      testID="swap-send-fallback-input"
+                    />
+                    <Text className="text-[12px] leading-[17px] text-text-muted font-pp-regular" testID="swap-send-fallback-required">
+                      {trimmedSendFallback && !sendFallbackValid
+                        ? 'Enter a full wallet address.'
+                        : `If the swap cannot finish on ${destinationName}, the tokens are paid to this address as a public transfer.`}
+                    </Text>
+                  </View>
                 )}
                 {crossChain && (
                   <Text className="text-[12px] leading-[17px] text-text-muted font-pp-regular">
