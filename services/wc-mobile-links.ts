@@ -62,6 +62,19 @@ export function mobileOsFromUserAgent(ua: string | undefined, maxTouchPoints = 0
   return 'other';
 }
 
+/** Telegram's in-app browser. iOS exposes TelegramWebviewProxy (its UA does not
+ * name Telegram); Android's WebView puts "Telegram" in the UA. */
+export function isTelegramInAppBrowser(ua: string | undefined, hasWebviewProxy: boolean): boolean {
+  return hasWebviewProxy || /Telegram/i.test(ua ?? '');
+}
+
+/** Hint shown in Telegram's in-app browser, which often drops wallet links. */
+export function telegramOpenHint(os: MobileOs): string {
+  return os === 'ios'
+    ? 'In Telegram, tap ⋯ and choose Open in Safari.'
+    : 'In Telegram, tap ⋮ and choose Open in browser.';
+}
+
 /** A named row that would only hand Android the bare wc: URI, i.e. the generic
  * chooser, not the wallet its label names. */
 const BARE_PROBE = 'wc:probe@2?relay-protocol=irn&symKey=0';

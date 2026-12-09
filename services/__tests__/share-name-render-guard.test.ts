@@ -332,13 +332,20 @@ describe('the word "shares" never reaches a screen', () => {
     expect(hit('function f(a: Array<X>, shares: ReturnType<Y>) {')).toBe(false);
   });
 
+  // Copy the product owner wrote word for word, exempt by exact text only. The
+  // recommended-amounts hint names the pool shares on purpose: it explains why
+  // a chip's figure is not round (Mike on #158, DEV-550).
+  const APPROVED_COPY = new Set([
+    "'Recommended amounts are based on fluctuating Privacy Pools pool shares and are not rounded numbers'",
+  ]);
+
   test('no string literal or JSX text in UI or service copy says "shares"', () => {
     const offenders: string[] = [];
     for (const dir of SCAN_DIRS) {
       for (const file of scanSources(join(ROOT, dir))) {
         withoutComments(readFileSync(file, 'utf8')).split('\n').forEach((line, i) => {
           for (const c of copyOn(line)) {
-            if (SHARES_WORD.test(c)) offenders.push(`${relative(ROOT, file)}:${i + 1}: ${c.trim().slice(0, 120)}`);
+            if (SHARES_WORD.test(c) && !APPROVED_COPY.has(c.trim())) offenders.push(`${relative(ROOT, file)}:${i + 1}: ${c.trim().slice(0, 120)}`);
           }
         });
       }

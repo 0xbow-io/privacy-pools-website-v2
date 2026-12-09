@@ -2,6 +2,25 @@
 
 All notable changes to the Privacy Pools v2 web app are documented in this file.
 
+## [1.9.0] - 2026-12-08
+
+### Added
+- An empty account's My Pools shows an onboarding layout: a "Shield your first" button, a three-step "How Privacy Pools work" strip, and Start shielding focuses the Shield amount (#154).
+- The activity list says when a fee-only spend did not run, and Send refuses a plain send to your own address (#157). Incomplete receipts explain that funds stayed shielded, and the Send dialog is tidier (#162).
+
+### Changed
+- Suggested amounts on yield pools are round numbers, with a hint explaining why (#158).
+- Balances and other figures are grouped and drawn in the browser's number format, for example 12,368.19 in the US and 12.368,19 in Germany. Inputs keep the canonical format (#152).
+- anon-rpc 0.4.0-beta.3 with the Nym 0.1.3 and Nox 0.5.0 bundles its specifiers name, so Nym and Nox start again on the web (#149).
+- A cold load sends fewer ASP requests, paced 50 ms apart instead of 150 ms, with association-set leaves in the priority lane: Ethereum's leaves go out at 2.5 s instead of 24 s (#151).
+- Dependency advisories fixed, Node 22.23.5 and Bun 1.4.5, unused AI packages removed (#148).
+
+### Fixed
+- Mobile WalletConnect sends proper app metadata, shows a hint inside Telegram, and offers Try again only when pairing failed (#155).
+- A pending swap deposit shows on the yield pool instead of the legacy row (#156).
+- The All transactions card on Explore: the status filter only offers statuses a row can match, Completed no longer includes exits, private transfers no longer sit in "< $100", withdrawals show the payee the feed names, and the header count matches the list (#147).
+- Earned yield no longer shows a doubled "+", and no longer reads "Unavailable" right after a withdrawal (#150).
+
 ## [1.8.1] - 2026-12-05
 
 ### Fixed

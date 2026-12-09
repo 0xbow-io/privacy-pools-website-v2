@@ -1,5 +1,6 @@
+import { FilterIndicator } from '@/components/ui/selector-trigger';
+import { ActionNotice, ActionNoticeText } from '@/components/ui/dialog-notice';
 import { estimatedUsdLabel } from '@/services/estimated-usd';
-import { NoticeSurface } from '@/components/ui/notice-surface';
 import { OutputAmount } from '@/components/ui/output-usd';
 import { MenuOption, optionLabelColor , MenuSurface } from '@/components/ui/menu-controls';
 import { PairOutput } from '@/components/ui/pair-arrow';
@@ -42,7 +43,6 @@ import { KeySourceChangedError } from '@/components/sdk-provider';
 import { PasskeyTapRequiredError } from '@/services/passkey-unlock-plan';
 import { normalizeHex, truncateAddress } from '@/services/hex-format';
 import { SummaryDetails, OperationSummary } from '@/components/ui/operation-summary';
-import { DialogNotice } from '@/components/ui/dialog-notice';
 import { DialogText } from '@/components/ui/dialog-typography';
 import { FlowProgress } from '@/components/ui/flow-progress';
 import { staleBundleMessage } from '@/services/stale-bundle';
@@ -55,7 +55,7 @@ import {
   WITHDRAW_MAX_INPUTS,
   selectWithdrawInputs,
 } from '@/services/withdraw-note-selection';
-import { CaretDownIcon, CaretUpIcon, ModalInfoIcon } from '@/components/ui/modal-icons';
+import { ModalInfoIcon } from '@/components/ui/modal-icons';
 
 import { useActiveEvmChain } from '@/hooks/use-active-evm-chain';
 import { useOpLock } from '@/hooks/use-op-lock';
@@ -245,6 +245,7 @@ import { buildFeeBreakdown, gasCostUsd, tokenUsd, quoteGas, splitRelayerFee, swa
 import { AddressAutocomplete } from '@/components/contacts/address-autocomplete';
 import { confirmedRegistration } from '@/services/keystore-registry-events';
 import { useShareNameText, useShareRates } from '@/hooks/use-share-rates';
+import { SHARE_CHIP_HINT, shareChip, withdrawChipShares, type ShareChip } from '@/services/share-chips';
 import { useTorOperation } from '@/hooks/use-tor-operation';
 import { shareNumberAsUnderlying } from '@/services/share-rates';
 
@@ -5193,15 +5194,30 @@ export function WithdrawModalProvider({ children }: { children: React.ReactNode 
     bumpSelection();
   };
 
-  // Quick presets are underlying literals when the rate is known, shares otherwise.
+  // DEV-550: on a yield pool a chip is a ROUND SHARE COUNT, spent as is and
+  // read as its current value in the coin. Before the rate is in (and on a
+  // plain pool) the chip is the plain literal, as before.
+  const withdrawChipCoin = previewShareRate ? displayTokenSymbol(previewShareRate.underlyingSymbol) : '';
+  const withdrawChipFor = (preset: string): ShareChip | null => (previewShareRate && !isSui
+    ? shareChip(preset, previewShareRate, { stable: isStablecoin(withdrawChipCoin) })
+    : null);
+  /** The exact share count a yield-pool chip enters, or null for a plain literal. */
+  const withdrawChipExact = (preset: string): string | null => (withdrawChipFor(preset) ? withdrawChipShares(preset, selectedTokenDecimals) : null);
+  // A share chip is compared with the share ceiling as is; a literal crosses the entry boundary first.
+  const presetOutOfReach = (value: string, maxWei: bigint | null | undefined): boolean => (withdrawChipExact(value) !== null
+    ? presetExceedsWithdrawMax(value, maxWei, selectedTokenDecimals)
+    : amountField.presetExceedsMax(value) ?? presetExceedsWithdrawMax(value, maxWei, selectedTokenDecimals));
   const applyPresetAmount = (value: string) => {
     if (spendabilityBlocked) return;
     const maxWei = getWithdrawMaxWei(selectedToken, false);
-    if (amountField.presetExceedsMax(value) ?? presetExceedsWithdrawMax(value, maxWei, selectedTokenDecimals)) {
+    const exact = withdrawChipExact(value);
+    if (exact !== null
+      ? presetExceedsWithdrawMax(value, maxWei, selectedTokenDecimals)
+      : amountField.presetExceedsMax(value) ?? presetExceedsWithdrawMax(value, maxWei, selectedTokenDecimals)) {
       errorToast({ title: `You can withdraw up to ${spendableLabel(formatUnits(maxWei ?? 0n, selectedTokenDecimals), selectedToken, chainId)}.`, variant: 'warning' });
       return;
     }
-    applyShareAmount(amountField.toShares(value));
+    applyShareAmount(exact ?? amountField.toShares(value));
   };
 
   // FullWithdrawalGuard escape hatch: one tap resets the selection to 75%.
@@ -5440,8 +5456,8 @@ export function WithdrawModalProvider({ children }: { children: React.ReactNode 
                     ) : null}
                     <View className="flex-row flex-wrap gap-[8px] items-center">
                       {(usesNativeWithdrawPresets(selectedToken) ? QUICK_AMOUNTS_NATIVE : QUICK_AMOUNTS_STABLE).map((preset) => {
-                        const outOfReach = !spendabilityBlocked && (amountField.presetExceedsMax(preset)
-                          ?? presetExceedsWithdrawMax(preset, getWithdrawMaxWei(selectedToken, false), selectedTokenDecimals));
+                        const outOfReach = !spendabilityBlocked && presetOutOfReach(preset, getWithdrawMaxWei(selectedToken, false));
+                        const chip = withdrawChipFor(preset);
                         return (
                           <AmountPreset
                             key={preset}
@@ -5453,11 +5469,17 @@ export function WithdrawModalProvider({ children }: { children: React.ReactNode 
                             disabled={spendabilityBlocked}
                           >
 
-                              {isShareSymbol(selectedToken) ? presetChipLabel(compactAmountLabel(preset), amountField.unitLabel) : compactAmountLabel(preset)}
+                              {chip ? chip.label : isShareSymbol(selectedToken) ? presetChipLabel(compactAmountLabel(preset), amountField.unitLabel) : compactAmountLabel(preset)}
 
                           </AmountPreset>
                         );
                       })}
+                      {withdrawChipFor(QUICK_AMOUNTS_NATIVE[0]) ? (
+                        <HoverHint hint={SHARE_CHIP_HINT} wrap testID="withdraw-recommended-amounts-hint">
+                          {/* nw-keep(data-color): shared theme ink for an informational control */}
+                          <AppIcon name="info-circle-filled" size={16} color={colors.textSecondary} />
+                        </HoverHint>
+                      ) : null}
                     </View>
                   </AmountPanel>
                   )}
@@ -5548,83 +5570,86 @@ export function WithdrawModalProvider({ children }: { children: React.ReactNode 
                   ) : null}
                   {/* FullWithdrawalGuard: hard warning + ack at 100% selection. */}
                   {fullWithdrawalTripped && (
-                    <FullWithdrawalGuard
-                      acknowledged={guardState.acknowledged}
-                      onAcknowledge={(value) => dispatchGuard({ type: 'ack', value })}
-                      onEscape={handleFullWithdrawalEscape}
-                    />
+                    <View className="mt-[4px] w-full">
+                      <FullWithdrawalGuard
+                        acknowledged={guardState.acknowledged}
+                        onAcknowledge={(value) => dispatchGuard({ type: 'ack', value })}
+                        onEscape={handleFullWithdrawalEscape}
+                      />
+                    </View>
                   )}
                 </View>
 
-                {/* Target Address Input */}
-                <View className="w-full gap-[4px]">
-                  {/* Previous recipients + saved names, from this device only (components/contacts). */}
-                  <AddressAutocomplete
-                    value={targetInput}
-                    onSelect={handleTargetInputChange}
-                    formats={isStellar ? ['stellar'] : isSui ? ['sui'] : ['evm']}
-                    testID="withdraw-recipient"
-                  >
-                    {(bind) => (
-                  <FieldSurface action invalid={!!(targetError)} className="w-full flex-row items-center px-[16px] gap-[12px]">
-                    <RecipientField
-                      {...bind}
-                      embedded invalid={!!targetError}
-                      // nw-keep(platform-css): web-only outline reset + text cursor have no className path (empty on native)
-
+                <View className="w-full gap-[10px]">
+                  {/* Target Address Input */}
+                  <View className="w-full gap-[4px]">
+                    {/* Previous recipients + saved names, from this device only (components/contacts). */}
+                    <AddressAutocomplete
                       value={targetInput}
-                      placeholder={isStellar ? "Recipient Stellar address (G…)" : "Recipient 0x address"}
-                      onChangeText={handleTargetInputChange}
-                      testID="withdraw-recipient-input"
-                    />
-                  </FieldSurface>
-                    )}
-                  </AddressAutocomplete>
-                  {targetError ? (
-                    <FieldFeedback>
-                      {targetError}
-                    </FieldFeedback>
-                  ) : null}
-                  {!targetError && targetHelperText ? (
-                    <Text className="text-[12px] text-text-secondary font-pp-regular">
-                      {targetHelperText}
-                    </Text>
-                  ) : null}
+                      onSelect={handleTargetInputChange}
+                      formats={isStellar ? ['stellar'] : isSui ? ['sui'] : ['evm']}
+                      testID="withdraw-recipient"
+                    >
+                      {(bind) => (
+                    <FieldSurface action invalid={!!(targetError)} className="w-full flex-row items-center px-[16px] gap-[12px]">
+                      <RecipientField
+                        {...bind}
+                        embedded invalid={!!targetError}
+                        // nw-keep(platform-css): web-only outline reset + text cursor have no className path (empty on native)
+
+                        value={targetInput}
+                        placeholder={isStellar ? "Recipient Stellar address (G…)" : "Recipient 0x address"}
+                        onChangeText={handleTargetInputChange}
+                        testID="withdraw-recipient-input"
+                      />
+                    </FieldSurface>
+                      )}
+                    </AddressAutocomplete>
+                    {targetError ? (
+                      <FieldFeedback>
+                        {targetError}
+                      </FieldFeedback>
+                    ) : null}
+                    {!targetError && targetHelperText ? (
+                      <Text className="text-[12px] text-text-secondary font-pp-regular">
+                        {targetHelperText}
+                      </Text>
+                    ) : null}
+                  </View>
+
+                  {/* Gas Token Checkbox — not offered on the swap-exit route
+                      (relayWithdrawAndSwap has no extra-gas option).
+
+                      Honoured end to end since SDK v2.0 e75fdbec (#396): the flag
+                      goes into prepareWithdraw / registerAndWithdraw below, the SDK
+                      asks every relayer quote for the top-up and REFUSES a
+                      commitment whose routing carries nativeGas 0 when it was
+                      requested. Before that the SDK hardcoded extraGas:false and
+                      a ticked box only inflated ppv2's review quote (QA I-b,
+                      2026-09-02: 2.95 USDC shown, 1.44 charged, no ETH delivered),
+                      which is why this sat disabled for a few hours (9aad341). */}
+                  {/* Offered for a share too: its exit goes through the PPRouter,
+                      which requires the relayer to attach the committed nativeGas
+                      as msg.value and forwards it to the recipient (PPRouter.sol
+                      NativeGasMismatch + sendValue). Every prod pool is a share
+                      pool, so without this nobody on prod could be funded for gas
+                      on the way out. */}
+                  {supportsGasTokenOption && !isSwapExit && (
+                    <Pressable
+                      className="w-full flex-row items-center gap-[6px] max-[540px]:min-h-[32px]"
+                      onPress={handleGasTokenToggle}
+                      accessibilityRole="checkbox"
+                      accessibilityState={{ checked: gasTokenChecked }}
+                      testID="withdraw-gas-token"
+                    >
+                      <CheckboxIcon checked={gasTokenChecked} color={colors.textMuted} />
+                      <Text className="text-[14px] text-text font-pp-medium">
+                        Receive some Gas Token
+                      </Text>
+                      <ModalInfoIcon color={colors.textSecondary} />
+                    </Pressable>
+                  )}
                 </View>
-
-                {/* Gas Token Checkbox — not offered on the swap-exit route
-                    (relayWithdrawAndSwap has no extra-gas option).
-
-                    Honoured end to end since SDK v2.0 e75fdbec (#396): the flag
-                    goes into prepareWithdraw / registerAndWithdraw below, the SDK
-                    asks every relayer quote for the top-up and REFUSES a
-                    commitment whose routing carries nativeGas 0 when it was
-                    requested. Before that the SDK hardcoded extraGas:false and
-                    a ticked box only inflated ppv2's review quote (QA I-b,
-                    2026-09-02: 2.95 USDC shown, 1.44 charged, no ETH delivered),
-                    which is why this sat disabled for a few hours (9aad341). */}
-                {/* Offered for a share too: its exit goes through the PPRouter,
-                    which requires the relayer to attach the committed nativeGas
-                    as msg.value and forwards it to the recipient (PPRouter.sol
-                    NativeGasMismatch + sendValue). Every prod pool is a share
-                    pool, so without this nobody on prod could be funded for gas
-                    on the way out. */}
-                {supportsGasTokenOption && !isSwapExit && (
-                  <Pressable
-                    className="w-full flex-row items-center gap-[6px]"
-                    onPress={handleGasTokenToggle}
-                    accessibilityRole="checkbox"
-                    accessibilityState={{ checked: gasTokenChecked }}
-                    testID="withdraw-gas-token"
-                  >
-                    <CheckboxIcon checked={gasTokenChecked} color={colors.textMuted} />
-                    <Text className="text-[14px] text-text font-pp-medium">
-                      Receive some Gas Token
-                    </Text>
-                    <ModalInfoIcon color={colors.textSecondary} />
-                  </Pressable>
-                )}
-
 
                 {/* DEV-229 net-vs-gross, ON THE FORM STEP (Mike, 2026-08-26:
                     "where did the send exact checkbox go"). The control existed
@@ -5634,10 +5659,10 @@ export function WithdrawModalProvider({ children }: { children: React.ReactNode 
                     A full-balance or one-proof-Max entry has nothing to
                     add a fee on top of, so it states the real semantics instead
                     of showing a checkbox whose state would lie. */}
-                {!isSui && !isSwapExit && !batchPlan ? (
+                {!isSui && !isSwapExit && !batchPlan && !fullBalanceIntent ? (
                   maxGrossIntent ? (
                     <Text className="text-[11px] text-text-secondary font-pp-regular">
-                      {fullBalanceIntent ? 'Full balance' : 'One-transaction maximum'}: the relayer fee comes out of the withdrawn amount.
+                      One-transaction maximum: the relayer fee comes out of the withdrawn amount.
                     </Text>
                   ) : (
                     <View className="w-full gap-[3px]">
@@ -5759,7 +5784,7 @@ export function WithdrawModalProvider({ children }: { children: React.ReactNode 
                       className="flex-row items-center gap-[4px]" onPress={() => setRelayerSelectorOpen(v => !v)}>
                       <Text className="font-pp-sans-medium text-[14px] text-text">{selectedRelayer.name}</Text>
                       {/* nw-keep(data-color): vector icon uses the current theme token */}
-                      <AppIcon name={relayerSelectorOpen ? 'chevron-up' : 'chevron-down'} size={14} color={colors.textSecondary} />
+                      <FilterIndicator expanded={relayerSelectorOpen} size={14} color={colors.textSecondary} />
                     </Pressable>
                   </SummaryRow>}
                   {!isSui && <SummaryRow label="Quote expires">
@@ -5800,9 +5825,9 @@ export function WithdrawModalProvider({ children }: { children: React.ReactNode 
                   <Text className="text-[13px] text-text-secondary font-pp-regular">
                     Withdraw + swap. The relayer fee comes out of the entered amount before the swap.
                   </Text>
-                ) : !isStellar && maxGrossIntent ? (
+                ) : !isStellar && maxGrossIntent && !fullBalanceIntent ? (
                   <Text className="text-[13px] text-text-secondary font-pp-regular">
-                    {fullBalanceIntent ? 'Full balance' : 'One-transaction maximum'}: the relayer fee comes out of the withdrawn amount.
+                    One-transaction maximum: the relayer fee comes out of the withdrawn amount.
                   </Text>
                 ) : null}
 
@@ -5813,11 +5838,11 @@ export function WithdrawModalProvider({ children }: { children: React.ReactNode 
                 {/* Same consuming-fee refusal as the non-inline review: the inline
                     Confirm used to stay live beside an impossible quote (codex on 8a2b5e6). */}
                 {!swapSnapshot && feeRefusal ? (
-                  <View className="gap-[4px] rounded-inner border border-danger bg-warning-bg px-[12px] py-[10px]">
-                    <FieldFeedback>
+                  <ActionNotice tone="danger">
+                    <ActionNoticeText>
                       {feeRefusal}
-                    </FieldFeedback>
-                  </View>
+                    </ActionNoticeText>
+                  </ActionNotice>
                 ) : null}
                 {/* nw-keep(measured-or-inset): same CTA pinning as the inline variant above */}
                 <OperationActions inline={inlineHubActive} className="w-full flex-row gap-[12px]" style={{ marginTop: 'auto', marginBottom: 3 }}>
@@ -5855,9 +5880,9 @@ export function WithdrawModalProvider({ children }: { children: React.ReactNode 
                   <Text className="text-[11px] text-text-secondary font-pp-regular">
                     Withdraw + swap. The relayer fee comes out of the entered amount before the swap.
                   </Text>
-                ) : !isStellar && maxGrossIntent ? (
+                ) : !isStellar && maxGrossIntent && !fullBalanceIntent ? (
                   <Text className="text-[11px] text-text-secondary font-pp-regular">
-                    {fullBalanceIntent ? 'Full balance' : 'One-transaction maximum'}: the relayer fee comes out of the withdrawn amount.
+                    One-transaction maximum: the relayer fee comes out of the withdrawn amount.
                   </Text>
                 ) : null}
 
@@ -5885,7 +5910,7 @@ export function WithdrawModalProvider({ children }: { children: React.ReactNode 
                       <Text className="text-[14px] text-text-secondary font-pp-regular">
                         {selectedRelayer.name}
                       </Text>
-                      {relayerSelectorOpen ? <CaretUpIcon color={colors.text} /> : <CaretDownIcon color={colors.text} />}
+                      <FilterIndicator expanded={relayerSelectorOpen} size={16} color={colors.text} />
                     </Pressable>
                   </SummaryRow>
                   {relayerSelectorOpen && (
@@ -5976,11 +6001,11 @@ export function WithdrawModalProvider({ children }: { children: React.ReactNode 
                     against 5 USDC (Artem, 2026-08-28). Swap exits carry their
                     own quoted fee and are judged by the swap snapshot. */}
                 {!swapSnapshot && feeRefusal ? (
-                  <View className="gap-[4px] rounded-inner border border-danger bg-warning-bg px-[12px] py-[10px]">
-                    <FieldFeedback>
+                  <ActionNotice tone="danger">
+                    <ActionNoticeText>
                       {feeRefusal}
-                    </FieldFeedback>
-                  </View>
+                    </ActionNoticeText>
+                  </ActionNotice>
                 ) : null}
 
                 {/* Back + Confirm, the Send review's row verbatim */}
@@ -6044,11 +6069,11 @@ export function WithdrawModalProvider({ children }: { children: React.ReactNode 
                 <ModalTitle>
                   Withdrawal pending
                 </ModalTitle>
-                <NoticeSurface tone="warning" className="w-full p-[12px]">
-                  <FieldFeedback tone="warning">
+                <ActionNotice tone="warning">
+                  <ActionNoticeText>
                     {shareText(withdrawError)}
-                  </FieldFeedback>
-                </NoticeSurface>
+                  </ActionNoticeText>
+                </ActionNotice>
                 <PendingRelayNotice chainId={chainId} owner={connectedAddress} />
                 <OperationActions inline={inlineHubActive}>
                   <SecondaryButton
@@ -6081,9 +6106,9 @@ export function WithdrawModalProvider({ children }: { children: React.ReactNode 
                   Withdrawal Failed
                 </ModalTitle>
 
-                <DialogNotice tone="danger">
-                  <DialogText>{shareText(withdrawError) || 'Please try again.'}</DialogText>
-                </DialogNotice>
+                <ActionNotice tone="danger">
+                  <ActionNoticeText>{shareText(withdrawError) || 'Please try again.'}</ActionNoticeText>
+                </ActionNotice>
 
                 <OperationActions inline={inlineHubActive}>
                   <ActionButton onPress={() => {

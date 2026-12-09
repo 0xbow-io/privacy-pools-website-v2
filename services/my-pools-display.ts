@@ -23,9 +23,9 @@ export function transactionPrivacyRoute(tx: Pick<Transaction, 'type' | 'sentToOt
   return '';
 }
 
-/** A public event address can be the transaction caller. Only a payout field
- * or a locally reconstructed recipient can be called "Sent to". */
-export function transactionParty(tx: Pick<Transaction, 'type' | 'fullAddress' | 'direction' | 'recipient' | 'isLineageSynthetic' | 'recordedRecipient' | 'setupKind' | 'delivery' | 'viaSwap' | 'receivedAs' | 'sentToOther' | 'depositFor'>, direction: string | null, payee: string | null, scope: 'mine' | 'all' = 'mine', owner?: string | null, classificationPending = false) {
+/** In All, a withdrawal's feed address is its payee, which the ASP reads from the withdrawal's own transaction.
+ * In Mine, only a payout field or a locally reconstructed recipient can be called "Sent to". */
+export function transactionParty(tx: Pick<Transaction, 'type' | 'chainId' | 'fullAddress' | 'direction' | 'recipient' | 'payeeChainId' | 'isLineageSynthetic' | 'recordedRecipient' | 'setupKind' | 'delivery' | 'viaSwap' | 'receivedAs' | 'sentToOther' | 'depositFor'>, direction: string | null, payee: string | null, scope: 'mine' | 'all' = 'mine', owner?: string | null, classificationPending = false, networkName: (chainId: number) => string | undefined = () => undefined) {
   const party = (label: string, address: string | undefined | null, missing = scope === 'mine' && classificationPending ? LOADING_FIGURE : 'Address unknown') =>
     ({ label, value: address || missing, address: address || undefined });
   if (tx.type === 'Transfer') {
@@ -36,6 +36,11 @@ export function transactionParty(tx: Pick<Transaction, 'type' | 'fullAddress' | 
     return party('Recipient', null);
   }
   if (tx.type === 'Withdrawal' && !tx.setupKind && !tx.delivery) {
+    if (scope === 'all' && !tx.sentToOther) {
+      const bridged = tx.payeeChainId !== undefined && tx.payeeChainId !== tx.chainId;
+      const chain = bridged ? networkName(tx.payeeChainId!) ?? `chain ${tx.payeeChainId}` : null;
+      return party(chain ? `Sent to on ${chain}` : 'Sent to', tx.recipient || tx.fullAddress, 'Not listed');
+    }
     const payout = scope === 'mine' && (tx.recordedRecipient || tx.isLineageSynthetic) ? tx.fullAddress : undefined;
     return party('Sent to', (scope === 'mine' ? payee : undefined) || payout || (!tx.viaSwap && !tx.receivedAs && !tx.sentToOther ? tx.recipient : undefined), tx.sentToOther ? 'Private' : undefined);
   }
@@ -46,7 +51,7 @@ export function transactionParty(tx: Pick<Transaction, 'type' | 'fullAddress' | 
 export type LedgerStatus = { tone: 'positive' | 'claim' | 'waiting' | 'attention' | 'spent' | 'exited' | 'completed'; label: string };
 
 /** Pool approval and local spendability are distinct from transaction completion. */
-type StatusRow = Pick<Transaction, 'type' | 'status' | 'reviewStatus' | 'fundsState' | 'fundsReason' | 'noteStatus' | 'swapOut' | 'isOptimistic' | 'setupKind'>;
+type StatusRow = Pick<Transaction, 'type' | 'status' | 'reviewStatus' | 'fundsState' | 'fundsReason' | 'noteStatus' | 'swapOut' | 'isOptimistic' | 'setupKind' | 'incompleteAction'>;
 
 export function transactionLedgerStatus(tx: StatusRow, fullySpent: boolean): LedgerStatus | null {
   const execution = swapExecutionLabel(tx);
@@ -60,6 +65,8 @@ export function transactionFundsStatus(
 ): LedgerStatus | null {
   if ((tx.type === 'Exit' && tx.status === 'completed') || tx.status === 'exit' || tx.noteStatus?.toUpperCase() === 'EXITED')
     return { tone: 'exited', label: 'Exited' };
+  // DEV-432: only the relayer fee landed for an action this device submitted.
+  if (tx.incompleteAction) return { tone: 'attention', label: 'Fee only' };
   if (fullySpent) return { tone: 'spent', label: 'Fully spent' };
   const reviewed = !tx.setupKind && (tx.type === 'Deposit' || tx.type === 'Swap');
   if (tx.fundsState === 'at_risk' || (reviewed && ['declined', 'poi_required'].includes(tx.reviewStatus)) || tx.noteStatus?.toUpperCase() === 'REJECTED')
@@ -94,7 +101,7 @@ export function cardYieldEarned(earned: YieldEarnedRow, price: number): string {
   if (!(price > 0) || !Number.isFinite(price)) return text;
   const usd = amount * price;
   const value = lowerBound && usd < 0.01 ? '$0.00' : formatUsd(usd);
-  return `${value}${lowerBound ? '+' : ''}`;
+  return value;
 }
 
 /** Rank only known, unrounded USD values; unknowns retain their source order. */

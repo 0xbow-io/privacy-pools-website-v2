@@ -11,7 +11,8 @@ import type { Transaction } from '@/components/pools-provider';
 import { getChainConfig } from '@/config/chains';
 import { getTokenMetadata, isStablecoin } from '@/config/tokens';
 import { formatUsd } from '@/services/format-fiat';
-import { noteTimeMs } from '@/services/own-actions-core';
+import { noteTimeMs, type OwnActionKind } from '@/services/own-actions-core';
+import { feeOnlyOutcome } from '@/services/self-transfer-row';
 import { snapshotTimestampToMs, type UserSpend } from '@/services/outgoing-transfers';
 import { priceFromMap } from '@/services/price-map-merge';
 import { aggregateOutputStatus, hexKey, isSwapOutputRow, type OwnOutputProjection, type SwapLeg, type SwapOutLeg } from '@/services/swap-rows';
@@ -266,6 +267,10 @@ export function buildSpendRows(input: {
   /** This device's own setup actions (services/own-actions-core.ts), by spend
    *  tx: a relayed spend made only to register or to pay for the viewing key. */
   setupKindOf?: (chainId: number, txHash: string) => Transaction['setupKind'] | null;
+  /** What this device submitted for a spend tx (services/own-actions-core.ts).
+   *  Read only for fee-only spends, to tell an action that did not run from a
+   *  real transfer to myself (DEV-432). Local, never sent anywhere. */
+  ownActionKindOf?: (chainId: number, txHash: string) => OwnActionKind | null;
 }): Transaction[] {
   const rows: Transaction[] = [];
   const recordFor = (chainId: number, txHash: string) =>
@@ -293,6 +298,19 @@ export function buildSpendRows(input: {
     if (setupKind) {
       rows.push({ ...row, setupKind });
       continue;
+    }
+    if (spend.kind === 'fee') {
+      const outcome = feeOnlyOutcome(input.ownActionKindOf?.(chainId, spendTx), { spent: spend.inputCount, created: spend.outputCount });
+      if (outcome && 'incomplete' in outcome) {
+        rows.push({ ...row, incompleteAction: outcome.incomplete });
+        continue;
+      }
+      // A consolidation the chain shape alone did not recognise (an older
+      // one that also made a change note) but that did merge notes.
+      if (outcome && !row.noteCounts) {
+        rows.push({ ...row, noteCounts: outcome.consolidation });
+        continue;
+      }
     }
     const record = spend.kind === 'withdrawal' ? recordFor(chainId, spendTx) : null;
     if (record?.kind === 'cross-chain') {

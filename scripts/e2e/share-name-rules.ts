@@ -21,7 +21,16 @@
  */
 export type ShareNameHit = { match: string; snippet: string };
 
-export function findShareNames(text: string): ShareNameHit[] {
+export function findShareNames(input: string): ShareNameHit[] {
+  // Copy the product owner wrote word for word, exempt by exact text only (the
+  // same list as APPROVED_COPY in services/__tests__/share-name-render-guard.test.ts).
+  // The recommended-amounts hint names the pool shares on purpose (Mike on
+  // #158, DEV-550). Blanked to spaces so snippet offsets stay put.
+  const APPROVED_COPY = [
+    'Recommended amounts are based on fluctuating Privacy Pools pool shares and are not rounded numbers',
+  ];
+  let text = input;
+  for (const copy of APPROVED_COPY) text = text.split(copy).join(' '.repeat(copy.length));
   const SYMBOL = /\bpp(ETH|USDC|USDT|BNB)\b/gi;
   const PLURAL = /\bshares\b/gi;
   const SINGULAR = /\bshare\b/gi;

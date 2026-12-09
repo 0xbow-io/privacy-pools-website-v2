@@ -397,7 +397,10 @@ describe('real request construction reaches the egress allowlist', () => {
       await api.getYieldDeposits(11155111, '1272');
       await api.getPpUsdcRateHistory(11155111, undefined, SHARE);
       await api.getPpUsdcRateHistory(11155111, '1272', SHARE);
-      sent.push(...captured.map((c) => c.url.slice(ASP.length)));
+      const ours = captured.map((c) => c.url.slice(ASP.length));
+      // Every page asks for 5,000 rows, the ASP's maximum.
+      expect(ours.every((u) => new URL(u, ASP).searchParams.get('limit') === '5000')).toBe(true);
+      sent.push(...ours);
     });
     for (const feed of YIELD_FEEDS) {
       const urls = sent.filter((u) => u.includes(`/public/${feed}`));

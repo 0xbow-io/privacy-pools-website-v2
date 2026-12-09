@@ -7,6 +7,8 @@
 // for real money on Citrea. config/tokens.ts re-exports these, so every existing
 // caller is unchanged.
 
+import { displayDecimalMark, localizeFigures, readTypedAmount } from '@/services/number-locale';
+
 const STABLECOIN_SYMBOLS = new Set(['USDC', 'USDT', 'DAI', 'USDE', 'USDS', 'FRAX', 'LUSD', 'PYUSD', 'TUSD', 'FDUSD', 'U', 'USDG', 'PPUSDC', 'PPUSDT']);
 
 export function isStablecoin(symbol: string | undefined | null): boolean {
@@ -215,21 +217,46 @@ export function compactAmountLabel(text: string): string {
 /**
  * The amount input's text while the field is NOT being typed in: grouped when it
  * is a plain decimal ("4526.5" to "4,526.5", "4526." to "4,526."), as is
- * otherwise. While focused the field keeps the raw text, so the caret and the
- * keystrokes are never fought by the separators.
+ * otherwise. While focused the field has no separators, so the caret and the
+ * keystrokes are never fought by them (typedAmountDisplay).
  */
 export function amountInputDisplay(raw: string, focused: boolean): string {
-  if (focused || !/^\d+\.?\d*$/.test(raw)) return raw;
-  return groupThousands(raw);
+  if (focused) return typedAmountDisplay(raw);
+  if (!/^\d+\.?\d*$/.test(raw)) return raw;
+  // Shown in the reader's format ("4.526,5" in de-DE). A trailing "4526." keeps
+  // its mark, which localizeFigures would not see as part of the figure.
+  const trailing = raw.endsWith('.');
+  const shown = localizeFigures(groupThousands(trailing ? raw.slice(0, -1) : raw));
+  const mark = displayDecimalMark();
+  if (trailing) return `${shown}${mark}`;
+  // Where the decimal mark is ',' a grouped whole number reads "1.250", which
+  // pasted back is 1.25 (readTypedAmount keeps a lone dot a decimal). Rest it as
+  // "1.250,00" so the field never shows text that means another amount
+  // (Matthew on #152).
+  if (mark !== '.' && !raw.includes('.') && shown !== raw) return `${shown}${mark}00`;
+  return shown;
 }
 
 /**
- * What a typed or pasted amount means: separators dropped, nothing else
- * changed, so "4,526.50" reads as "4526.50". The only place display commas turn
- * back into an amount.
+ * A field's amount while it is being typed in: no thousands separators, the
+ * reader's decimal mark ("4526,5" in de-DE). A field that showed the canonical
+ * "4526.5" to a reader who types commas would end up holding both marks
+ * (Zeeshan on #152). Pass it to every amount field's `value`; what the field
+ * hands back goes through stripAmountSeparators.
+ */
+export function typedAmountDisplay(raw: string): string {
+  if (!/^\d*\.?\d*$/.test(raw)) return raw;
+  return raw.replace('.', displayDecimalMark());
+}
+
+/**
+ * What a typed or pasted amount means, as a plain decimal: "4,526.50" reads as
+ * "4526.50", and in a decimal-comma locale "12,50" reads as "12.50"
+ * (readTypedAmount). The only place display separators turn back into an
+ * amount: every field the user types an amount into goes through it.
  */
 export function stripAmountSeparators(text: string): string {
-  return text.replace(/,/g, '');
+  return readTypedAmount(text);
 }
 
 /**

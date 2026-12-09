@@ -27,7 +27,8 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAccount, useBalance, useReadContracts } from 'wagmi';
 import { erc20Abi, formatUnits } from 'viem';
 import type { Address } from 'viem';
-import { getPinnedYieldDeployments } from '@/config/yield';
+import { getConfiguredDepositRouteForPayToken, getPinnedYieldDeployments } from '@/config/yield';
+import { isSupersededLegacyPool } from '@/config/pool-paths';
 import apiClient from '@/services/api-client';
 import { buildPaidRequestTxHashSet } from '@/services/paid-requests-store';
 import { buildSentTxHashSet, readAllSentTransfers } from '@/services/sent-transfers-store';
@@ -42,7 +43,7 @@ import { useKeystoreRegistrationModal } from '@/components/keystore-registration
 import { buildOutgoingDepositTxHashSet } from '@/services/outgoing-deposits-store';
 import { buildOwnActionMap, isOwnDepositOutput, readAllOwnActions, type OwnAction } from '@/services/own-actions-store';
 import { readClaimedInputMap } from '@/services/claim-records-store';
-import type { NoteCounts } from '@/services/self-transfer-row';
+import type { IncompleteAction, NoteCounts } from '@/services/self-transfer-row';
 import { findOwnActionIn, noteTimeMs, ownDepositBridgeAllowed } from '@/services/own-actions-core';
 import { deriveStellarActivity, stellarSentRecipientLookup, type StellarActivityNote } from '@/services/stellar-activity';
 import { listStellarSentDeposits, readStellarClaimedNotes, readStellarDepositsFor } from '@/services/stellar/stellar-account';
@@ -89,7 +90,7 @@ import { LOADING_FIGURE } from '@/services/token-format';
 import { useTxActivity } from '@/components/tx-activity-provider';
 import { useLatchedWhile } from '@/hooks/use-latched-while';
 import { usePendingOwnRows } from '@/hooks/use-pending-own-rows';
-import { expiredPendingOwnRows, reconcileFeedRows } from '@/services/feed-reconciliation';
+import { expiredPendingOwnRows, pendingRowOnShare, reconcileFeedRows } from '@/services/feed-reconciliation';
 import { mergeChainResults, ownTransfersPendingChainIds, pendingHistoryChainIds } from '@/services/per-chain-history';
 import { readAllGlobalEventPages, type ChainEventsRead } from '@/services/global-events-pages';
 import { prunePendingOwnRows } from '@/services/pending-own-rows-store';
@@ -138,6 +139,8 @@ export type MyPool = {
   /** Full-precision decimal balance (no rounding) — safe for max-fill. */
   balanceTokenExact: string;
   pending: string;
+  pendingUsd?: number;
+  totalTokenExact?: string;
   pendingToken: string;
   /** Full-precision decimal pending balance (no rounding). */
   pendingTokenExact: string;
@@ -181,6 +184,8 @@ export type Transaction = {
   fullAddress: string;
   /** asp-v2#165, optional: the payout recipient of a withdrawal feed row. */
   recipient?: string;
+  /** Optional, on a withdrawal feed row: the chain a bridge paid `fullAddress` on. */
+  payeeChainId?: number;
   type: string;
   chain: string;
   chainId: number;
@@ -262,6 +267,10 @@ export type Transaction = {
   /** A relayed spend made only to set up the account (DEV-574): the gasless
    *  registration, or the gas top-up that pays for the viewing key. */
   setupKind?: 'registration' | 'gas-top-up';
+  /** On a 'self' row: this device submitted it as a swap, a withdrawal or a
+   *  consolidation, and only the relayer fee landed (DEV-432). From the local
+   *  own-action record only; absent on any other device. */
+  incompleteAction?: IncompleteAction;
   /** True for rows synthesized from local note lineage (#215), not from an ASP
    *  event. They're personal (only meaningful in the 'mine' scope) and are kept
    *  out of the global 'all' feed. */
@@ -292,9 +301,6 @@ export type PoolsData = {
    * field exists; read only by the recipient autocomplete.
    */
   ownPayoutRecipients?: PayoutRecord[];
-  /** The ASP's event total per public-feed chain (deposits, transfers,
-   *  withdrawals, ragequits), so a count is the protocol's, not the rows held. */
-  publicEventTotalsByChain?: Readonly<Record<number, number>>;
   priceMap: Record<string, number>;
   /** True while the USD price query is still in flight — every $ figure
    *  computes to 0 until it lands, so loading gates must treat this as
@@ -397,6 +403,8 @@ type PoolsContextType = {
    * exit from local notes instead (DEV-808).
    */
   activityUnavailable?: boolean;
+  /** Whether the protocol feed can establish zero activity across every visible chain. */
+  publicHistoryStatus: 'loading' | 'empty' | 'available' | 'unavailable';
   /** Entrypoint contract address scoping the events feed ('' = all pools). */
 };
 
@@ -519,6 +527,7 @@ function mapEventToTransaction(
     fullAddress: event.address,
     // asp-v2#165, optional: a withdrawal's payout recipient when the ASP names it.
     ...(typeof event.recipient === 'string' && event.recipient ? { recipient: event.recipient } : {}),
+    ...('payeeChainId' in event && typeof event.payeeChainId === 'number' ? { payeeChainId: event.payeeChainId } : {}),
     type: typeMap[rawType] || rawType,
     chain: getChainConfig(event.asset.chainId)?.displayName || event.asset.chainName || 'ETH',
     chainId: event.asset.chainId,
@@ -601,7 +610,7 @@ type TaggedEventSnapshot = Omit<SnapshotChainSections, 'drops'> & {
   dropsByChain: Record<number, EventSnapshotDrops>;
 };
 
-type FeedChainRows = { events: GlobalEvent[]; byChain: Record<number, GlobalEvent[]>; totalsByChain: Record<number, number>; completeByChain: Record<number, boolean>; allTotalsLoaded: boolean; loadedChainIds: number[] };
+type FeedChainRows = { events: GlobalEvent[]; byChain: Record<number, GlobalEvent[]>; totalsByChain: Record<number, number>; completeByChain: Record<number, boolean>; loadedChainIds: number[] };
 
 /**
  * Signal 3 for the deposits this wallet submitted, and which of them a pass has
@@ -659,11 +668,9 @@ function mergeFeedChains(
     totalsByChain[cid] = read.total;
     completeByChain[cid] = read.complete;
   }
-  // Totals are kept per chain in the cache (a later tick that fails for one
-  // chain falls back to its held total, not 0), but the header publishes them
-  // only once every visible chain has one, never a partial sum.
-  const allTotalsLoaded = chainIds.every((cid) => loadedChainIds.includes(cid));
-  return { events: [...rows.values()].flatMap((read) => read.events), byChain, totalsByChain, completeByChain, allTotalsLoaded, loadedChainIds };
+  // Totals are kept per chain, so a later tick that fails for one chain falls
+  // back to its held total, not 0.
+  return { events: [...rows.values()].flatMap((read) => read.events), byChain, totalsByChain, completeByChain, loadedChainIds };
 }
 
 // A fresh {} default made every render while the price query was pending a NEW
@@ -789,7 +796,7 @@ export function PoolsProvider({ children }: { children: ReactNode }) {
   const totalsScope = feedChainIds.join(',');
   const [indexedTotals, setIndexedTotals] = useState<{ scope: string; totals: Record<number, number>; recent?: GlobalEvent[] } | null>(null);
   const globalEventsKey = ['globalEvents', feedChainIds.join(',')];
-  const { data: eventsResponse, error: eventsError } = useQuery({
+  const { data: eventsResponse, error: eventsError, isFetching: fetchingEvents } = useQuery({
     queryKey: globalEventsKey,
     queryFn: async () => {
       // A tab that loaded with nobody looking fetches when someone arrives.
@@ -1312,6 +1319,14 @@ export function PoolsProvider({ children }: { children: ReactNode }) {
     snapshotFailed: eventSnapshotFailed,
   });
 
+  const publicHistoryStatus = eventsResponse?.events.length ? 'available'
+    : fetchingEvents ? 'loading'
+    : eventsError ? 'unavailable'
+    : !eventsResponse ? 'loading'
+    : feedChainIds.length > 0 && indexedTotals?.scope === totalsScope && feedChainIds.every(cid =>
+      eventsResponse.completeByChain?.[cid] && indexedTotals.totals[cid] === 0)
+      ? 'empty' : 'unavailable';
+
   const supportedTokenPrices = useMemo(
     // Guard against ASP price rows with a missing tokenSymbol — they'd
     // throw on the downstream `.toLowerCase()` inside a render-time
@@ -1521,7 +1536,30 @@ export function PoolsProvider({ children }: { children: ReactNode }) {
     // flow injected its optimistic row there. Pool/balance derivations keep
     // reading this; the own-history supplement joins the LIST only, below.
     const publicRows = reconciled.publicRows;
-    const feedEvents = [...reconciled.pendingRows, ...publicRows];
+    // DEV-416: our own pending row on a plain pool a share replaced is a
+    // deposit into that share (the legacy pool takes none), so it is shown on
+    // the share's row and never as "(legacy)". Feed rows are left alone: an old
+    // deposit really is in the legacy pool.
+    const ownPendingRows = reconciled.pendingRows.map((row) => {
+      const cid = Number(row.asset?.chainId);
+      const token = String(row.asset?.tokenAddress ?? '');
+      if (!Number.isFinite(cid) || !token || getChainConfig(cid)?.chainType !== 'evm') return row;
+      // Only a plain pool a share REPLACED: an open plain pool keeps its rows.
+      if (!isSupersededLegacyPool(resolveTokenSymbol(token, cid), cid)) return row;
+      const route = getConfiguredDepositRouteForPayToken(cid, {
+        address: token,
+        isNative: token.toLowerCase() === NATIVE_ASSET_ADDRESS.toLowerCase(),
+      });
+      const shareSymbol = route ? getKnownTokenMetadata(route.ppUSDC, cid)?.symbol : undefined;
+      if (!route || !shareSymbol) return row;
+      return pendingRowOnShare(row, {
+        address: route.ppUSDC,
+        symbol: shareSymbol,
+        decimals: route.ppUSDCDecimals,
+        assetsPerShare: rateFor(cid, route.ppUSDC)?.assetsPerShare,
+      });
+    });
+    const feedEvents = [...ownPendingRows, ...publicRows];
     // The transactions LIST stays a multi-chain aggregate (feedEvents, by
     // product direction), but every POOL/BALANCE derivation below keys its
     // maps by bare token address — and multiple EVM chains share the native
@@ -1852,7 +1890,7 @@ export function PoolsProvider({ children }: { children: ReactNode }) {
     // window. Our pending rows are flagged so a consumer can tell a row the
     // ASP has not confirmed from one it has.
     const feedRows: Transaction[] = [
-      ...reconciled.pendingRows.map((e) => ({ ...mapEventToTransaction(e, priceMap, transferTxHashes, withdrawalRouteTxHashes), isOptimistic: true })),
+      ...ownPendingRows.map((e) => ({ ...mapEventToTransaction(e, priceMap, transferTxHashes, withdrawalRouteTxHashes), isOptimistic: true })),
       ...publicRows.map((e) => mapEventToTransaction(e, priceMap, transferTxHashes, withdrawalRouteTxHashes)),
       ...reconciled.ownRows.map((e) => mapEventToTransaction(e, priceMap, transferTxHashes, withdrawalRouteTxHashes)),
     ];
@@ -2053,16 +2091,24 @@ export function PoolsProvider({ children }: { children: ReactNode }) {
       return storedExportByChain.get(cid) ?? null;
     };
     const storedNotesForChain = (cid: number) => storedExportForChain(cid)?.notes ?? [];
-    const sessionChainId = nonEvmAsset ? nonEvmAsset.chainId : defaultChain.id;
+    // The chain the live `notes` were loaded for (useNotes reads the SESSION
+    // chain), not the route chain: when the two disagreed, live notes got the
+    // route chain's badge, the session chain's stored export was counted again
+    // below, and the leaf gate could read ACTIVE notes as pending (DEV-416).
+    // null = the session is still switching: its live notes belong to no known
+    // chain yet, so the stored exports (every chain) stand in for them, the
+    // same rule as freshSpendNotes above.
+    const liveNotesChainId = nonEvmAsset ? nonEvmAsset.chainId : liveChainId;
+    const sessionChainId = liveNotesChainId ?? defaultChain.id;
     // Keyed by CHAIN + token: the native sentinel 0xeee… is shared by every EVM
     // chain, so a chain-blind key merged ETH and cBTC into one corrupted row.
     // otherLive: a live note that is neither balance nor pending (REJECTED,
     // INACTIVE). Its value is still the user's, so it keeps the row listed.
     const notesByToken = new Map<string, { balance: bigint; pending: bigint; otherLive?: boolean; count: number; symbol: string; tokenAddress: string; chainId: number }>();
-    for (const note of notes) {
+    for (const note of liveNotesChainId === null ? [] : notes) {
       const tokenAddr = String(note.tokenId || '');
       const key = nonEvmAsset ? `${nonEvmAsset.chainId}:${nonEvmAsset.ticker}` : `${sessionChainId}:${tokenAddr.toLowerCase()}`;
-      const symbol = nonEvmAsset ? nonEvmAsset.ticker : resolveTokenSymbol(tokenAddr, defaultChain.id);
+      const symbol = nonEvmAsset ? nonEvmAsset.ticker : resolveTokenSymbol(tokenAddr, sessionChainId);
       const entry = notesByToken.get(key) || { balance: 0n, pending: 0n, count: 0, symbol, tokenAddress: tokenAddr, chainId: sessionChainId };
       const val = BigInt(note.value);
       const status = String(note.status);
@@ -2208,7 +2254,7 @@ export function PoolsProvider({ children }: { children: ReactNode }) {
     // active chain does before leafState is ready.
     if (!nonEvmAsset && exportIdentity) {
       for (const cid of supportedChainIds) {
-        if (cid === sessionChainId) continue;
+        if (cid === liveNotesChainId) continue;
         if (getChainConfig(cid)?.chainType !== 'evm') continue;
         const stored = { notes: storedNotesForChain(cid) };
         for (const note of stored?.notes ?? []) {
@@ -2293,6 +2339,8 @@ export function PoolsProvider({ children }: { children: ReactNode }) {
         // rounded for layout, but a tap-to-max must never overshoot the
         // spendable balance, so it consumes this string.
         balanceTokenExact: formatUnits(BigInt(entry.balance), decimals),
+        totalTokenExact: formatUnits(BigInt(entry.balance) + BigInt(entry.pending), decimals),
+        pendingUsd: missingPending ? undefined : pendingUsdValue,
         pending: missingPending ? missingValue : formatUsd(pendingUsdValue),
         pendingToken: `${formatTokenBalance(pendingNum, entry.symbol)} ${entry.symbol}`, // raw-data: parsed as a number (action-hub); renders apply approxUnderlyingText
         pendingTokenExact: formatUnits(BigInt(entry.pending), decimals),
@@ -2358,7 +2406,9 @@ export function PoolsProvider({ children }: { children: ReactNode }) {
       });
       depositCandidatesByChain.set(cid, pool);
     };
-    for (const note of notes) addDepositCandidate(sessionChainId, note);
+    // Same rule as the balance loop: while the session switches, its live
+    // notes belong to no known chain, so they are not filed under the route's.
+    for (const note of liveNotesChainId === null ? [] : notes) addDepositCandidate(sessionChainId, note);
     if (!nonEvmAsset && exportIdentity) {
       for (const cid of supportedChainIds) {
         // Session chain NOT skipped, for the same reason as the identity
@@ -2784,6 +2834,7 @@ export function PoolsProvider({ children }: { children: ReactNode }) {
           const kind = findOwnActionIn(localActions, txHash, chainId)?.kind;
           return kind === 'setup-gas' ? 'gas-top-up' : kind === 'setup-register' ? 'registration' : null;
         },
+        ownActionKindOf: (chainId, txHash) => findOwnActionIn(localActions, txHash, chainId)?.kind ?? null,
       });
       lineageRows.push(...spendRows);
     }
@@ -2947,7 +2998,7 @@ export function PoolsProvider({ children }: { children: ReactNode }) {
     const ownPayoutRecipients = spendsReady
       ? recipientsFromOwnSpends({ spends: userSpends.list, feedRows: transactions, formatsFor: recipientFormatsFor })
       : [];
-    return { myPools, hiddenEmptyPools, myPoolsStats, availableAssets, allPools, transactions, recentPublicTransactions, lineageRows, ownPayoutRecipients, priceMap, pricesLoading, transferTxHashes, transactOutputsByTx, swapRouteKinds: swapRouteKindsByTx, anchorTxHashes, transferClassificationReady, spendClassificationPending, myDeposits, myExits, defaultChainId: defaultChain.id, internalTxHashes, unmatchedApprovedDeposits, depositOwnership, holdingsReady, portfolioHoldingsReady, hasStoredPortfolioNotes, portfolioClassification, historyPendingChainIds, ownTransfersPendingChainIds: ownTransfersPending, publicEventTotalsByChain: indexedTotals?.scope === totalsScope ? indexedTotals.totals : eventsResponse?.allTotalsLoaded ? eventsResponse.totalsByChain : {} };
+    return { myPools, hiddenEmptyPools, myPoolsStats, availableAssets, allPools, transactions, recentPublicTransactions, lineageRows, ownPayoutRecipients, priceMap, pricesLoading, transferTxHashes, transactOutputsByTx, swapRouteKinds: swapRouteKindsByTx, anchorTxHashes, transferClassificationReady, spendClassificationPending, myDeposits, myExits, defaultChainId: defaultChain.id, internalTxHashes, unmatchedApprovedDeposits, depositOwnership, holdingsReady, portfolioHoldingsReady, hasStoredPortfolioNotes, portfolioClassification, historyPendingChainIds, ownTransfersPendingChainIds: ownTransfersPending };
   // eslint-disable-next-line react-hooks/exhaustive-deps -- Record revisions invalidate reads from mutable swap and Stellar activity stores.
   }, [
     indexedTotals, totalsScope, historyPendingChainIds,
@@ -2963,6 +3014,7 @@ export function PoolsProvider({ children }: { children: ReactNode }) {
     shareRatesLoading, pendingPriceChains,
     eventSnapshot,
     activeChainId,
+    liveChainId,
     isEvmActive,
     evmIdentity,
     address,
@@ -3114,7 +3166,7 @@ export function PoolsProvider({ children }: { children: ReactNode }) {
   });
 
   return (
-    <PoolsContext.Provider value={{ data, yieldEarned, walletShareBalances, statistics: statistics || null, isLoading, error, activityUnavailable }}>
+    <PoolsContext.Provider value={{ data, yieldEarned, walletShareBalances, statistics: statistics || null, isLoading, error, activityUnavailable, publicHistoryStatus }}>
       {children}
     </PoolsContext.Provider>
   );

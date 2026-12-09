@@ -1,4 +1,4 @@
-import { NoticeSurface } from '@/components/ui/notice-surface';
+import { ActionNotice, ActionNoticeText } from '@/components/ui/dialog-notice';
 import { cardAmount } from '@/services/my-pools-display';
 import { useCompactPhoneLayout } from '@/hooks/use-window-layout';
 import { OperationActions } from '@/components/ui/dialog-actions';
@@ -6,7 +6,7 @@ import { FigureText, InlineFigureSkeleton } from '@/components/ui/share-figure';
 import { SupportingText } from '@/components/ui/typography';
 import { MenuSurface } from '@/components/ui/menu-controls';
 import { FieldFeedback, FieldSurface, RecipientField } from '@/components/ui/form-controls';
-import { ModalTitle, SummaryRow } from '@/components/ui/modal-parts';
+import { DIALOG_HEADER_TOP, ModalTitle, SummaryRow } from '@/components/ui/modal-parts';
 import { AmountPanel, AmountPanelHeader, AmountPanelLabel, ActionButton, AmountInput, SecondaryButton } from '@/components/ui/action-controls';
 import { AssetSelector } from '@/components/ui/asset-selector';
 import { selectStellarTransferForRelay, selectStellarInputs, maxStellarAmount } from '@/services/stellar-fee-selection';
@@ -21,7 +21,6 @@ import { useShareAmountField } from '@/hooks/use-share-amount-field';
 import { useBalanceDisplay } from '@/hooks/use-balance-display';
 import { sharesForUnderlyingCeil, underlyingOfSent, type ConvertedAtRate, type SentReadBack } from '@/services/underlying-amount-entry';
 import { preparedAmountData } from '@/services/prepared-amount-data';
-import { BalanceAmount } from '@/components/pools/balance-amount';
 import { crossFlowsEnabled } from '@/config/intent-lockdown';
 import { ReceiptExplorerLink } from '@/components/ui/explorer-privacy-hint';
 import { usePools } from '@/components/pools-provider';
@@ -114,6 +113,7 @@ import { ConsolidationPanel, ConsolidationSummary, ConsolidationGroupSummary } f
 import { useInlineOpsCapable } from '@/hooks/use-inline-ops-capable';
 import { useStellarFeeFor } from '@/hooks/use-stellar-fee-estimate';
 import { useTransferFeeEstimate } from '@/hooks/use-transfer-fee-estimate';
+import { plainSelfSendRefusal } from '@/services/self-transfer-row';
 import { consolidationSelectionError, consolidationGroups, consolidationNet, planConsolidation, resolveForcedInputs, unavailableConsolidationCommitments } from '@/services/consolidate-notes';
 import {
   getSwapOutputTokens,
@@ -158,7 +158,7 @@ import { SHIELDED_TRANSFER_GAS } from '@/services/transfer-fee-estimate';
 import { useShareNameText, useShareRates } from '@/hooks/use-share-rates';
 import { useTorOperation } from '@/hooks/use-tor-operation';
 import { costShareText, relayFeeText, shareWeiText, type ShareRate } from '@/services/share-rates';
-import { formatTokenBalanceDown, isStablecoin } from '@/services/token-format';
+import { formatTokenBalanceDown, isStablecoin, stripAmountSeparators, typedAmountDisplay } from '@/services/token-format';
 
 /** Every send path records the payee in the sent-transfers store AND the recipient history (backed up, feeds the autocomplete). */
 function recordSentTransfer(tx: SentTransfer): void {
@@ -1050,6 +1050,14 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
    * so rather than pretending otherwise.
    */
   const sendsToOwnAccount = !!connectedAddress && recipientAddress.trim().toLowerCase() === connectedAddress.toLowerCase();
+  // DEV-432: a plain same-asset send to your own account creates a note of
+  // your own plus change and does nothing else, so its only effect is the
+  // relayer fee (mainnet 0xaa704ed1: 1 note in, 2 out, fee only). Consolidate
+  // and a swap to yourself are the two self-sends that do something, and both
+  // keep working. Stellar refuses the same case in its own branch.
+  const plainSelfSendError = plainSelfSendRefusal({
+    evm: !isSui, consolidating: isConsolidating, swapSend: isSwapSend, toOwnAccount: sendsToOwnAccount,
+  });
   // Private when the output stays yours: a reshield (same chain, or across for
   // the pairs the SDK serves) on the Swap tab.
   const privateSwapRoute = isSwapSend && sendsToOwnAccount
@@ -1682,7 +1690,7 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
     ? suiActiveTotal > 0n && enteredAmount > 0 && !amountError && !!recipientAddress && !recipientError
     // Gross mode needs the fee figure before Review: without it the recipient's
     // net is unknown and Review would show the full typed amount (codex #2).
-    : selectedNotes.length > 0 && enteredAmount > 0 && !amountError && !!recipientAddress && !recipientError && !recipientEnsResolving
+    : selectedNotes.length > 0 && enteredAmount > 0 && !amountError && !!recipientAddress && !recipientError && !recipientEnsResolving && !plainSelfSendError
       && (!sendExactActive || relayFeeCeiled != null);
 
 
@@ -2053,6 +2061,11 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
 
     if (!connectedAddress) {
       reportTransferError('Wallet not connected.');
+      return;
+    }
+    // DEV-432: refuse before anything is proved, not only on the form.
+    if (plainSelfSendError) {
+      reportTransferError(plainSelfSendError);
       return;
     }
 
@@ -3480,6 +3493,7 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
     }
   }, [
     isSui, isStellar, suiSession, stellarSession, stellarActiveNotes, altDecimals,
+    plainSelfSendError,
     ensureInitialized, connectedAddress, amount, selectedSymbol, rateFor, selectedRate, noteFigure, recipientAddress,
     hideAddress, relayFeeEstimate, transferFeeFor, maxSpendableWei, sendTransactionAsync, walletAddress, sendExactActive,
     selectedNoteCommitments, enteredAmountWei, selectedTokenId, chainId, forcedInputs, feeDisplayGrain, selectedDecimals,
@@ -3784,6 +3798,7 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
     setAmount('');
   }, [step, transferAmountFormatted]);
 
+  const sendEntry = step === 'select-notes' && !consolidationShell;
   const TransferShell = consolidationShell ? ConsolidationShell : OpShell;
 
   const contextValue = useMemo(() => ({
@@ -3835,8 +3850,11 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
           isDark={isDark}
           onClose={requestCloseTransferModal}
           onCrashClose={closeTransferModal}
-          cardClassName={`relative items-center overflow-hidden border border-border bg-card-background ${step === 'select-notes' ? 'gap-[16px]' : 'gap-[20px]'} ${(step === 'loading' || step === 'success') ? 'justify-center' : ''} ${
-            isSheet
+          title={sendEntry ? 'Send Privately' : undefined}
+          cardClassName={`relative items-center overflow-hidden border border-border bg-card-background ${sendEntry ? 'gap-[6px]' : step === 'select-notes' ? 'gap-[16px]' : 'gap-[20px]'} ${(step === 'loading' || step === 'success') ? 'justify-center' : ''} ${
+            sendEntry
+              ? `${DIALOG_HEADER_TOP} ${isSheet ? 'w-full rounded-t-card rounded-b-none border-b-0 px-[16px] pb-[16px]' : 'w-[504px] max-w-[95%] rounded-card px-[24px] pb-[24px]'}`
+              : isSheet
               ? 'w-full max-w-full rounded-t-card rounded-b-none border-b-0 mb-0 px-[16px] py-[24px] pt-[28px]'
               : isMobile
                 ? 'w-[95%] max-w-[95%] rounded-card px-[16px] py-[24px]'
@@ -3864,13 +3882,6 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
             )}
             {step === 'select-notes' && !isConsolidating && (
               <>
-                {/* Title — hidden inline: the hub tab bar already says Send. */}
-                {!inlineHubActive && (<>
-                <ModalTitle>
-                  Send Privately
-                </ModalTitle>
-                </>)}
-
                 {!isSui && <PendingRelayNotice chainId={chainId} owner={connectedAddress} />}
 
                 {/* Asset selector — hidden inline with the title above (the
@@ -3914,8 +3925,8 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
                       compact={isMobile} className="min-w-0 flex-1"
                       // nw-keep(platform-css): web-only outlineStyle:none removes the focus ring; empty on native
 
-                      value={amountField.value}
-                      onChangeText={(text) => setAmount(sanitizeAmountInput(amountField.toShares(text), selectedDecimals))}
+                      value={typedAmountDisplay(amountField.value)}
+                      onChangeText={(text) => setAmount(sanitizeAmountInput(amountField.toShares(stripAmountSeparators(text)), selectedDecimals))}
                       testID="transfer-amount-input"
                       // The exact amount the send prepares (shares for a share),
                       // for the browser smoke to check against the rate. Web only.
@@ -3961,7 +3972,6 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
                     </View>
                   </AmountPanel>
                   )}
-                  <BalanceAmount view={balanceDisplay(amount || '0', selectedSymbol, chainId)} className="text-[12px] text-text-secondary" />
                   {amountField.error ? <FieldFeedback>{shareText(amountField.error)}</FieldFeedback> : null}
                   {amountError && (
                     <FieldFeedback>
@@ -4104,12 +4114,12 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
                       Stays private: the swapped amount comes back as a new note of your own.
                     </Text>
                   ) : null}
-                  {recipientError && (
+                  {(recipientError ?? plainSelfSendError) && (
                     <FieldFeedback>
-                      {recipientError}
+                      {recipientError ?? plainSelfSendError}
                     </FieldFeedback>
                   )}
-                  {!recipientError && recipientHelperText && (
+                  {!recipientError && !plainSelfSendError && recipientHelperText && (
                     <Text className="text-[12px] mt-[4px] text-text-secondary font-pp-regular">
                       {recipientHelperText}
                     </Text>
@@ -4312,19 +4322,46 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
             )}
 
 
+            {(step === 'unregistered-confirm' || step === 'review') && !isConsolidating && (
+              <>
+                {!inlineHubActive && <ModalTitle>Review Transfer</ModalTitle>}
+                {step === 'review' && !isSui && <PendingRelayNotice chainId={chainId} owner={connectedAddress} />}
+                <OperationSummary label="Recipient gets" amount={transferAmountFormatted} />
+                <SummaryDetails>
+                  <SummaryRow label="To">
+                      <View className="flex-row items-center gap-[6px]">
+                        <Text className="font-pp-sans-medium text-[14px] leading-[20px] text-text">{truncateAddress(recipientAddress)}</Text>
+                        <CopyIconButton value={recipientAddress} />
+                      </View>
+                    </SummaryRow>
+                  <SummaryRow label="Chain">
+                      <Text className="font-pp-sans-medium text-[14px] leading-[20px] text-text">{chainDisplayName}</Text>
+                    </SummaryRow>
+                  {shownFeeWei != null && (
+                    <SummaryRow label="Relayer fee">
+                      <Text className="font-pp-sans-medium text-[14px] leading-[20px] text-text" testID="transfer-review-fee">{feeFigure(shownFeeWei)}</Text>
+                    </SummaryRow>
+                  )}
+                  {relayFeeCeiled != null && (
+                    <FeeWarning breakdown={relayedFeeBreakdown(enteredAmountWei, relayFeeEstimate)} testID="transfer-fee-warning" />
+                  )}
+                  {/* Stellar: the relayer's fee comes on top of the amount. */}
+                  {isStellar && (
+                    <SummaryRow label="Relayer fee">
+                      <Text className="font-pp-sans-medium text-[14px] leading-[20px] text-text" testID="stellar-transfer-fee">{stellarFeeEstimate === null ? 'Estimate unavailable' : `${formatUnits(stellarFeeEstimate, altDecimals)} ${altSymbol}`}</Text>
+                    </SummaryRow>
+                  )}
+                </SummaryDetails>
+              </>
+            )}
+
             {/* Step: Unregistered recipient confirmation */}
             {step === 'unregistered-confirm' && (
               <>
-                <ModalTitle>
-                  Recipient needs a claim receipt
-                </ModalTitle>
-
-                <NoticeSurface tone="warning" className="w-full p-[12px]">
-                  <FieldFeedback tone="warning">
-                    {truncateAddress(recipientAddress)}
-                    <CopyIconButton value={recipientAddress} />
-                    {' '}needs a one-time receipt to claim this transfer. Send it to them after you confirm.
-                  </FieldFeedback>
+                <ActionNotice tone="warning" title="Recipient needs a claim receipt">
+                  <ActionNoticeText>
+                    Send the one-time receipt to this recipient after you confirm so they can claim the transfer.
+                  </ActionNoticeText>
                   {/* The same explainer the Shield card's hint opens: what the
                       link is, what the recipient does with it, and the fee. */}
                   <Pressable
@@ -4334,9 +4371,9 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
                     className="mt-[8px]"
                     testID="transfer-unregistered-learn-more"
                   >
-                    <FieldFeedback tone="warning" className="underline">{LEARN_MORE_UNREGISTERED_LABEL}</FieldFeedback>
+                    <ActionNoticeText className="underline">{LEARN_MORE_UNREGISTERED_LABEL}</ActionNoticeText>
                   </Pressable>
-                </NoticeSurface>
+                </ActionNotice>
 
                 <OperationActions inline={inlineHubActive} className="flex-row gap-[12px] w-full">
                   <SecondaryButton
@@ -4383,38 +4420,6 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
             )}
             {step === 'review' && !isConsolidating && (
               <>
-                {!inlineHubActive && <ModalTitle>Review Transfer</ModalTitle>}
-
-                {!isSui && <PendingRelayNotice chainId={chainId} owner={connectedAddress} />}
-
-                <OperationSummary label="Recipient gets" amount={transferAmountFormatted} />
-                <SummaryDetails>
-                  <SummaryRow label="To">
-                      <View className="flex-row items-center gap-[6px]">
-                        <Text className="font-pp-sans-medium text-[14px] leading-[20px] text-text">{truncateAddress(recipientAddress)}</Text>
-                        <CopyIconButton value={recipientAddress} />
-                      </View>
-                    </SummaryRow>
-                  <SummaryRow label="Chain">
-                      <Text className="font-pp-sans-medium text-[14px] leading-[20px] text-text">{chainDisplayName}</Text>
-                    </SummaryRow>
-                  {shownFeeWei != null && (
-                    <SummaryRow label="Relayer fee">
-                      <Text className="font-pp-sans-medium text-[14px] leading-[20px] text-text" testID="transfer-review-fee">{feeFigure(shownFeeWei)}</Text>
-                    </SummaryRow>
-                  )}
-                  {relayFeeCeiled != null && (
-                    <FeeWarning breakdown={relayedFeeBreakdown(enteredAmountWei, relayFeeEstimate)} testID="transfer-fee-warning" />
-                  )}
-                  {/* Stellar: the relayer's fee comes on top of the amount. */}
-                  {isStellar && (
-                    <SummaryRow label="Relayer fee">
-                      <Text className="font-pp-sans-medium text-[14px] leading-[20px] text-text" testID="stellar-transfer-fee">{stellarFeeEstimate === null ? 'Estimate unavailable' : `${formatUnits(stellarFeeEstimate, altDecimals)} ${altSymbol}`}</Text>
-                    </SummaryRow>
-                  )}
-                </SummaryDetails>
-
-                {/* Buttons */}
                 <OperationActions inline={inlineHubActive} className="flex-row gap-[12px] w-full">
                   <SecondaryButton
                     onPress={() => {
@@ -4488,33 +4493,33 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
                     <ModalTitle>
                       {isConsolidating ? 'Consolidation outcome unknown' : 'Transfer outcome unknown'}
                     </ModalTitle>
-                    <NoticeSurface tone="warning" className="w-full p-[12px]">
-                      <FieldFeedback tone="warning">
-                        {isConsolidating ? 'This consolidation may still complete. Check your balance and history before trying again.' : 'The transfer may or may not have gone through. Keep the receipt below until you have verified it. If it did not land, your balance is unchanged after a sync and you can send again.'}
-                      </FieldFeedback>
-                    </NoticeSurface>
+                    <ActionNotice tone="warning">
+                      <ActionNoticeText>
+                        {isConsolidating ? 'This consolidation may still complete. Check your balance and history before trying again.' : 'Keep the receipt and verify the transfer before retrying. If it didn’t land, sync your balance before sending again.'}
+                      </ActionNoticeText>
+                    </ActionNotice>
                   </>
                 ) : relayPending === 'pending' ? (
                   <>
                     <ModalTitle>
                       {isConsolidating ? 'Consolidation pending' : 'Transfer pending'}
                     </ModalTitle>
-                    <NoticeSurface tone="warning" className="w-full p-[12px]">
-                      <FieldFeedback tone="warning">
-                        {isConsolidating ? 'Your consolidation is waiting to be included in a block. Your balance and history update automatically when it completes. Do not consolidate these notes again while it is pending.' : 'The relayer accepted the transfer. Your balance and history update when it confirms. The funds are reserved. Avoid sending again.'}
-                      </FieldFeedback>
-                    </NoticeSurface>
+                    <ActionNotice tone="warning">
+                      <ActionNoticeText>
+                        {isConsolidating ? 'Your consolidation is awaiting confirmation. Do not consolidate these notes again while it’s pending. Your balance and history will update automatically.' : 'The relayer accepted the transfer. These funds are reserved until it confirms. Avoid sending again.'}
+                      </ActionNoticeText>
+                    </ActionNotice>
                   </>
                 ) : relayPending === 'other-spend' ? (
                   <>
                     <ModalTitle>
                       Funds already spent
                     </ModalTitle>
-                    <NoticeSurface tone="warning" className="w-full p-[12px]">
-                      <FieldFeedback tone="warning">
-                        {isConsolidating ? 'These notes were already spent by an earlier operation. Nothing was spent twice. Press Back to choose from the updated notes.' : 'An earlier attempt spent the funds this transfer used, so this attempt cannot land. Nothing was spent twice. Check your history for the result of the earlier transfer.'}
-                      </FieldFeedback>
-                    </NoticeSurface>
+                    <ActionNotice tone="warning">
+                      <ActionNoticeText>
+                        {isConsolidating ? 'These notes were already spent by an earlier operation. Nothing was spent twice. Press Back to choose from the updated notes.' : 'An earlier transfer spent these funds. Nothing was spent twice. Check your history for the earlier transfer.'}
+                      </ActionNoticeText>
+                    </ActionNotice>
                   </>
                 ) : (
                   <>

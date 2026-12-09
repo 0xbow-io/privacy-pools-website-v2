@@ -41,7 +41,7 @@ const CompactRow = memo(function CompactRow({ tx, age, fullySpent, onOpen, befor
   const amountView = balanceDisplay(shownAmount, tx.asset, tx.chainId, tx.tokenAddress);
   const legs = swapLegTexts(tx, leg => balanceDisplay(leg.tokenAmount, leg.asset, leg.chainId, leg.tokenAddress).text);
   const title = myPoolsTransactionTitle(rowTypeLabel(tx));
-  return <View testID="compact-transaction-row" className="transaction-ledger-row relative -mx-[8px] flex-row items-center gap-[4px] min-[360px]:gap-[8px] rounded-control px-[10px] py-[8px]">
+  return <View testID="compact-transaction-row" className="ledger-action-row relative -mx-[8px] flex-row items-center gap-[4px] min-[360px]:gap-[8px] rounded-control px-[10px] py-[8px]">
     <Pressable accessibilityRole="button" accessibilityLabel={`View details for ${title} on ${tx.chain}, ${age}`}
       onPress={() => onOpen(tx)} className="interaction-surface absolute inset-0 rounded-control" />
     <PoolAssetLink asset={tx.asset} chainId={tx.chainId} beforeNavigate={beforeNavigate} />

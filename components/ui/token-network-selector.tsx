@@ -1,3 +1,4 @@
+import { CARD_SURFACE } from '@/components/ui/card';
 import { SearchField } from '@/components/ui/form-controls';
 import { displayTokenSymbol } from '@/services/share-display';
 import React, { useState } from 'react';
@@ -6,8 +7,6 @@ import { DIALOG_HEADER_BOTTOM, DIALOG_HEADER_TOP, ModalCloseButton } from './mod
 import { View, Text, Pressable, Platform, ScrollView, useWindowDimensions } from 'react-native';
 import { Modal } from './modal';
 import { MenuOption } from './menu-controls';
-import { Colors } from '@/constants/theme';
-import { useTheme } from '@/components/theme-provider';
 
 import { ChainLogo, chainLogoChainFor } from '@/components/ui/chain-logo';
 import { TokenNetworkIcon } from '@/components/ui/token-network-icon';
@@ -59,8 +58,6 @@ export function TokenNetworkSelector({
 }) {
   // Android back closes the picker instead of leaving the app.
   useBackHandler(true, onClose);
-  const { colorScheme } = useTheme();
-  const colors = Colors[colorScheme];
   const { width } = useWindowDimensions();
   // Narrow screens (320-390px phones): the fixed 240px network pane would
   // squeeze the token pane into unusability — stack the panes vertically
@@ -73,7 +70,7 @@ export function TokenNetworkSelector({
   const picker = (
     <View className="absolute inset-0 z-[1000000] items-center justify-center bg-overlay p-[20px]">
       <Pressable className="absolute inset-0" onPress={onClose} />
-      <View role="dialog" accessibilityViewIsModal aria-label={tokenTitle} className={`h-[600px] max-h-[90%] w-full max-w-[760px] overflow-hidden rounded-card border border-border bg-card-background ${stacked ? 'flex-col' : 'flex-row'}`}>
+      <View role="dialog" accessibilityViewIsModal aria-label={tokenTitle} className={`h-[600px] max-h-[90%] w-full max-w-[760px] overflow-hidden ${CARD_SURFACE} ${stacked ? 'flex-col' : 'flex-row'}`}>
         {/* Left: token list */}
         <View className={`flex-1 px-[16px] pb-[16px] ${DIALOG_HEADER_TOP}`}>
           <View className={`flex-row items-center justify-between ${DIALOG_HEADER_BOTTOM}`}>
@@ -83,8 +80,6 @@ export function TokenNetworkSelector({
           <SearchField
             className="mb-[8px]"
             placeholder="Search name or paste address…"
-            // nw-keep(data-color): placeholder color is a TextInput sink (theme token, no className path)
-            placeholderTextColor={colors.textMuted}
             value={tokenSearch}
             onChangeText={setTokenSearch}
           />
@@ -121,8 +116,6 @@ export function TokenNetworkSelector({
           <SearchField
             className="mb-[8px]"
             placeholder="Search network"
-            // nw-keep(data-color): placeholder color is a TextInput sink (theme token, no className path)
-            placeholderTextColor={colors.textMuted}
             value={networkSearch}
             onChangeText={setNetworkSearch}
           />

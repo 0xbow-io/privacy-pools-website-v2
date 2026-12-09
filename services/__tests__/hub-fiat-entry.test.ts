@@ -122,7 +122,9 @@ describe('the hub wires dollar entry', () => {
 
   test('Withdraw and Shield share asset-based presets', () => {
     expect(src).toContain('isStablecoin(displayTokenSymbol(tokenMeta.symbol))');
-    expect(src).toContain("(a === 'shield' ? shieldPresets : withdrawPresets)");
+    // DEV-550: on a yield pool both lists carry their round share chips.
+    expect(src).toContain('shieldPresets.map((preset) => ({ preset, chip: null }))');
+    expect(src).toContain(': withdrawPresets.map((preset) => ({');
   });
 
   test('the recommended-amount chips read in dollars in dollar mode', () => {

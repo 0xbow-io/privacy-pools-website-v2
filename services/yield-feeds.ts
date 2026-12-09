@@ -10,21 +10,13 @@
 //     what a ppUSDC holder actually earned, AFTER the protocol yield fee.
 //   • GROSS Aave supply APY — the same yield BEFORE the fee, derived as
 //     gross = net / (1 − feeBps).
-// Every display must say which one it is. The math below mirrors
+// Every display must say which one it is. The gross derivation below mirrors
 // apps/api-gateway/src/utils/yield-apy.util.ts on
 // asp-v2@feat/yield-portfolio-data verbatim (same formula, same bps rounding,
-// same null-on-degenerate-input rules) so client-derived series and the
-// server's headline figure can never disagree methodologically.
+// same null-on-degenerate-input rules).
 // ─────────────────────────────────────────────────────────────────────────
 
-import type {
-  PpUsdcApyWindow,
-  PpUsdcRateSnapshot,
-  PpUsdcVaultMetricsResponse,
-} from '@/services/api-types';
-
-/** Seconds in a year — the annualization base (parity with the ASP util). */
-export const YEAR_SECONDS = 365 * 24 * 60 * 60;
+import type { PpUsdcVaultMetricsResponse } from '@/services/api-types';
 
 /**
  * HTTP status the feeds answer with while the chain has no yield pool
@@ -69,16 +61,16 @@ export async function loadYieldFeed<T>(load: () => Promise<T>): Promise<YieldFee
 // must drain pages until the feed says caught-up.
 
 /**
- * The server's page cap (PublicService.YIELD_FEED_PAGE_SIZE on
- * asp-v2@feat/yield-portfolio-data). Documentation only — the drain below
- * deliberately does NOT use it as a stop signal, so a server-side page-size
- * change can never make the client drop rows.
+ * The server's default page size (PublicService.YIELD_FEED_PAGE_SIZE). An ASP
+ * that answers `hasMore` says when the feed ends. One that does not (it
+ * predates the `limit` parameter, which it ignores) serves pages of exactly
+ * this many rows, and the drain below falls back to that rule.
  */
 export const YIELD_FEED_PAGE_SIZE = 1000;
 
 /**
- * Drain guard: at most this many pages per drain (25 × 1000-row pages = 25k
- * rows), so a runaway feed — or a buggy cursor — can never turn one query
+ * Drain guard: at most this many pages per drain (25k rows at the old
+ * 1000-row pages), so a runaway feed — or a buggy cursor — can never turn one query
  * into an unbounded request storm.
  */
 export const YIELD_FEED_MAX_PAGES = 25;
@@ -100,10 +92,9 @@ export type DrainedYieldFeed<TPage, TRow> = {
 };
 
 /**
- * Fetches feed pages until caught-up: an EMPTY page is the only data-driven
- * stop (a "short page < page size" heuristic would drop rows if the server
- * ever shrank its page size), guarded by a non-advancing-cursor check and the
- * YIELD_FEED_MAX_PAGES cap. Also compatible with the pre-pagination protocol
+ * Fetches feed pages until caught-up: the page's `hasMore` when the ASP sends
+ * it, otherwise an empty or short page (see the loop), guarded by a
+ * non-advancing-cursor check and the YIELD_FEED_MAX_PAGES cap. Also compatible with the pre-pagination protocol
  * (one all-rows page whose lastSyncedId is the head): the follow-up request
  * comes back empty and the drain stops. Errors (including the dormant-feed
  * 404) propagate to the caller — run the drain inside loadYieldFeed().
@@ -112,6 +103,8 @@ export async function drainYieldFeedPages<TPage, TRow>(params: {
   fetchPage: (sinceId: string | undefined) => Promise<TPage>;
   rowsOf: (page: TPage) => readonly TRow[];
   cursorOf: (page: TPage) => string;
+  /** The page's `hasMore`, or undefined from an ASP that predates it. */
+  hasMoreOf?: (page: TPage) => boolean | undefined;
   /** Resume point from a previous drain; omit to bootstrap from the start. */
   sinceId?: string;
   maxPages?: number;
@@ -125,8 +118,11 @@ export async function drainYieldFeedPages<TPage, TRow>(params: {
   let pages = 1;
   let reason: YieldFeedDrainReason = 'complete';
   while (pageRows.length > 0) {
-    // Post-5f6b522 protocol: pages are capped at YIELD_FEED_PAGE_SIZE rows and
-    // a SHORT page means caught up — stopping here (rather than probing for an
+    // An ASP that answers `hasMore` settles it, whatever the page size.
+    const hasMore = params.hasMoreOf?.(page);
+    if (hasMore === false) break;
+    // Otherwise the post-5f6b522 protocol: pages are capped at
+    // YIELD_FEED_PAGE_SIZE rows and a SHORT page means caught up — stopping here (rather than probing for an
     // empty page) both saves a request per drain and, more importantly, means
     // a transient failure on that pointless probe can no longer throw away a
     // fully drained feed. A page LARGER than the cap can only be the old
@@ -135,7 +131,7 @@ export async function drainYieldFeedPages<TPage, TRow>(params: {
     // (If the server ever REDUCES its page size, a full mid-feed page would
     // read as short and end the drain early — that is a protocol change and
     // gets caught by the backend mirror tests, not silently papered over.)
-    if (pageRows.length !== YIELD_FEED_PAGE_SIZE) break;
+    if (hasMore === undefined && pageRows.length !== YIELD_FEED_PAGE_SIZE) break;
     const next = params.cursorOf(page);
     // A non-advancing or REGRESSING cursor can only be a server bug; keeping
     // going would refetch the same rows forever (or ping-pong between two
@@ -175,28 +171,6 @@ function advances(next: string, cursor: string | undefined): boolean {
     }
   }
   return next !== cursor;
-}
-
-/**
- * Annualized (compounded) growth of assets-per-share between two observations,
- * in basis points. null when the inputs can't yield a rate (non-positive rate,
- * zero/negative elapsed time, non-finite result) — exactly the ASP util's
- * contract. This is the NET ppUSDC realized APY; the fee is already inside the
- * exchangeRate.
- */
-export function netRealizedApyBps(params: {
-  fromRate: string | number;
-  toRate: string | number;
-  fromMs: number;
-  toMs: number;
-}): number | null {
-  const from = Number(params.fromRate);
-  const to = Number(params.toRate);
-  const elapsedSeconds = (params.toMs - params.fromMs) / 1000;
-  if (!(from > 0) || !(to > 0) || !Number.isFinite(elapsedSeconds) || elapsedSeconds <= 0) return null;
-  const apy = Math.pow(to / from, YEAR_SECONDS / elapsedSeconds) - 1;
-  if (!Number.isFinite(apy)) return null;
-  return Math.round(apy * 10_000);
 }
 
 /**
@@ -283,133 +257,4 @@ export function resolveYieldApy(params: {
     return { percent: params.envApyPercent, source: 'env-placeholder', windowDays: null };
   }
   return UNAVAILABLE_YIELD_APY;
-}
-
-// ── Rate-history → net realized APY series ───────────────────────────────
-
-/** Chart period label → the feed's trailing window param. */
-export const APY_PERIOD_WINDOWS: Record<'7D' | '30D' | '3M', PpUsdcApyWindow> = {
-  '7D': '7d',
-  '30D': '30d',
-  '3M': '90d',
-};
-
-export type ApyPeriodLabel = keyof typeof APY_PERIOD_WINDOWS;
-
-/** Display order of the chart's period switcher. */
-export const APY_PERIOD_LABELS: readonly ApyPeriodLabel[] = ['7D', '30D', '3M'];
-
-export const APY_WINDOW_DAYS: Record<PpUsdcApyWindow, number> = {
-  '7d': 7,
-  '30d': 30,
-  '90d': 90,
-};
-
-/** Minimal shape the series derivation needs from a rate snapshot. */
-export type RateObservation = Pick<PpUsdcRateSnapshot, 'exchangeRate' | 'observationTimestamp'>;
-
-export type NetApySeriesPoint = {
-  /** Right edge of the sample (the newer observation), ms epoch. */
-  timestampMs: number;
-  /** NET ppUSDC realized APY over this sample's span, basis points. */
-  netApyBps: number;
-  /** Span the sample annualizes, seconds (methodology, for labelling). */
-  sampleWindowSeconds: number;
-};
-
-/** A snapshot reduced to the two numbers the rate math needs. */
-export type ParsedRateObservation = { rate: number; tsMs: number };
-
-/** Parses + sorts raw snapshots, dropping rows that can't carry rate math. */
-export function parseRateObservations(
-  snapshots: readonly RateObservation[],
-): ParsedRateObservation[] {
-  const parsed: ParsedRateObservation[] = [];
-  for (const snapshot of snapshots) {
-    const rate = Number(snapshot.exchangeRate);
-    const tsMs = Date.parse(snapshot.observationTimestamp);
-    if (!(rate > 0) || !Number.isFinite(tsMs)) continue;
-    parsed.push({ rate, tsMs });
-  }
-  parsed.sort((a, b) => a.tsMs - b.tsMs);
-  return parsed;
-}
-
-/**
- * NET ppUSDC realized APY series over the trailing `windowSeconds`, at most
- * `maxPoints` samples, derived from exchangeRate deltas with the SAME
- * methodology as the server's headline figure (annualized compounded growth) —
- * only the span differs: each plotted sample annualizes one stride of
- * observations, so the chart shows realized-APY movement inside the window
- * rather than one number. Samples are taken newest-first (the head is always
- * plotted) and returned oldest→newest; each carries its own span so the UI can
- * label the methodology honestly. A stride shorter than the snapshot cadence
- * would annualize rounding noise — the stride is never below one observation
- * gap by construction.
- */
-export function deriveNetApySeries(
-  snapshots: readonly RateObservation[],
-  opts: { windowSeconds: number; maxPoints: number },
-): NetApySeriesPoint[] {
-  const observations = parseRateObservations(snapshots);
-  if (observations.length < 2) return [];
-  const latestMs = observations[observations.length - 1].tsMs;
-  const windowStartMs = latestMs - Math.max(1, opts.windowSeconds) * 1000;
-  const inWindow = observations.filter((o) => o.tsMs >= windowStartMs);
-  if (inWindow.length < 2) return [];
-
-  const maxPoints = Math.max(1, Math.floor(opts.maxPoints));
-  const stride = Math.max(1, Math.ceil((inWindow.length - 1) / maxPoints));
-  const points: NetApySeriesPoint[] = [];
-  for (let i = inWindow.length - 1; i - stride >= 0 && points.length < maxPoints; i -= stride) {
-    const to = inWindow[i];
-    const from = inWindow[i - stride];
-    const netApyBps = netRealizedApyBps({
-      fromRate: from.rate,
-      toRate: to.rate,
-      fromMs: from.tsMs,
-      toMs: to.tsMs,
-    });
-    if (netApyBps === null) continue;
-    points.push({
-      timestampMs: to.tsMs,
-      netApyBps,
-      sampleWindowSeconds: (to.tsMs - from.tsMs) / 1000,
-    });
-  }
-  return points.reverse();
-}
-
-/** Series as display percents, oldest→newest (empty when nothing is derivable). */
-export function netApySeriesPercents(points: readonly NetApySeriesPoint[]): number[] {
-  return points.map((p) => p.netApyBps / 100);
-}
-
-/**
- * Compact label for a sample's span ("45m" / "6h" / "3d"), so the chart can
- * state WHAT each plotted point annualizes instead of implying it is the same
- * trailing figure as the headline APY. null when there is no span to describe.
- */
-export function formatSampleSpan(seconds: number | null | undefined): string | null {
-  if (seconds == null || !Number.isFinite(seconds) || seconds <= 0) return null;
-  if (seconds < 60 * 60) return `${Math.max(1, Math.round(seconds / 60))}m`;
-  if (seconds < 48 * 60 * 60) return `${Math.round(seconds / 3600)}h`;
-  return `${Math.round(seconds / 86_400)}d`;
-}
-
-/**
- * A drain that stopped for ANY reason but 'complete' is a partial feed —
- * publishing it as ok is exactly the stale-chart bug the drain exists to
- * prevent (the page cap or a stalled cursor would otherwise surface the OLDEST
- * rows as if current, and a bootstrap refetch never recovers the suffix).
- * Throwing turns it into a real failure: visible, never silently wrong data.
- *
- * Lives here rather than in the hook because the public-feed grid drains these
- * feeds too, and a second private copy is how the two would drift.
- */
-export function requireCompleteDrain<T extends { reason: string }>(drained: T): T {
-  if (drained.reason !== 'complete') {
-    throw new Error(`yield feed drain incomplete (${drained.reason})`);
-  }
-  return drained;
 }

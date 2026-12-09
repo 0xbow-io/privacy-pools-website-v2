@@ -1,5 +1,6 @@
 import { Skeleton } from '@/components/ui/skeleton';
 import { splitLoadingFigures } from '@/services/token-format';
+import { localizeFigures } from '@/services/number-locale';
 
 /** The fields of a balance view (services/share-balance-display.ts) a figure needs. */
 type FigureView = { text: string; symbol: string; loading?: boolean };
@@ -12,7 +13,7 @@ export function InlineFigureSkeleton({ testID, width = 40, height = 10, label = 
 
 /** Keep the complete amount and its denomination together while loading. */
 export function ShareFigure({ view, testID }: { view: FigureView; testID?: string }) {
-  return view.loading ? <InlineFigureSkeleton width={72} testID={testID} /> : <>{view.text}</>;
+  return view.loading ? <InlineFigureSkeleton width={72} testID={testID} /> : <>{localizeFigures(view.text)}</>;
 }
 
 /**
@@ -26,8 +27,9 @@ export function FigureText({ text, testID, loadingWidth = 72 }: { text: string |
   if (/^…(?: [A-Za-z][A-Za-z0-9._-]*)?$/.test(text.trim())) {
     return <InlineFigureSkeleton width={loadingWidth} testID={testID} />;
   }
-  const parts = splitLoadingFigures(text);
-  if (parts.length === 1) return <>{text}</>;
+  // The one place a figure gets the reader's separators (services/number-locale.ts).
+  const parts = splitLoadingFigures(localizeFigures(text));
+  if (parts.length === 1) return <>{parts[0]}</>;
   return (
     <>
       {parts.map((part, i) => (

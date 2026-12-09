@@ -1,3 +1,4 @@
+import { DialogTitle } from '@/components/ui/dialog-typography';
 import { ModalCloseButton, SheetHandle } from '@/components/ui/modal-parts';
 import { Modal } from '@/components/ui/modal';
 import type { ReactNode } from 'react';
@@ -24,6 +25,7 @@ export function OpShell({
   cardStyle,
   closeBlocked,
   showClose = true,
+  title,
   onCrashClose,
   children,
 }: {
@@ -37,6 +39,7 @@ export function OpShell({
   /** The provider's close is refused right now (swap executing, withdrawal loading). */
   closeBlocked?: boolean;
   showClose?: boolean;
+  title?: string;
   /** What the crash fallback's button runs; the provider's real close, not a leave-confirm. */
   onCrashClose?: () => void;
   children: ReactNode;
@@ -57,7 +60,7 @@ export function OpShell({
       <InlineOpPortal>
         {/* relative: the card children include absolutely-positioned bits
             (close button). gap matches the overlay card rhythm. */}
-        <View className="relative w-full grow items-center gap-[16px]">{children}</View>
+        <View className="relative w-full grow items-center gap-[16px] max-[540px]:gap-[12px]">{children}</View>
       </InlineOpPortal>
     );
   }
@@ -73,7 +76,12 @@ export function OpShell({
       />
       <View role="dialog" className={`${cardClassName} max-h-[94%]`} style={cardStyle}>
         {isSheet && <SheetHandle />}
-        {showClose && <ModalCloseButton floating disabled={closeBlocked} onPress={onClose} />}
+        {title ? (
+          <View className="w-full flex-row items-center justify-between">
+            <DialogTitle className="flex-1">{title}</DialogTitle>
+            {showClose && <ModalCloseButton disabled={closeBlocked} onPress={onClose} />}
+          </View>
+        ) : showClose && <ModalCloseButton floating disabled={closeBlocked} onPress={onClose} />}
         <ScrollView className="w-full grow-0 shrink" contentContainerClassName="items-center gap-[16px]" keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" showsVerticalScrollIndicator={false}>
           {children}
         </ScrollView>

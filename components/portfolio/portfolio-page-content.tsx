@@ -1,10 +1,12 @@
 import { RouteScrollView } from '@/components/ui/route-scroll-view';
 import { useTheme } from '@/components/theme-provider';
 import { Colors, PoolChartColors } from '@/constants/theme-data';
+import { AwaitingSignInRow } from '@/components/pools/my-pools-onboarding';
+import { CardSignInButton } from '@/components/ui/action-controls';
+import { CardHeading, Card, CARD_CONTENT_INSET, LedgerHeadingRow } from '@/components/ui/card';
 import { PortfolioHistory } from './portfolio-history';
 import { PAGE_CONTENT_TOP_GAP } from '@/services/page-layout';
 import { PageContent } from '@/components/ui/page-content';
-import { CardSignInButton } from '@/components/ui/action-controls';
 import { useTabBarClearance } from '@/hooks/use-tab-bar-clearance';
 // RULE (Pat 2026-10-21): underlying is DISPLAY ONLY. All maths, MAX,
 // amounts, validation, quotes, relayer and on-chain values stay in shares
@@ -19,7 +21,7 @@ import { useTabBarClearance } from '@/hooks/use-tab-bar-clearance';
 import { LooseShareUnwrap } from '@/components/yield/loose-share-unwrap';
 import { poolDisplayLabel } from '@/config/pool-paths';
 import { displayTokenSymbol, tokenAmountLabel } from '@/services/share-display';
-import { useMemo, type ReactNode } from 'react';
+import { useMemo } from 'react';
 import { View } from 'react-native';
 import { Redirect } from 'expo-router';
 import { useAccount } from 'wagmi';
@@ -35,7 +37,6 @@ import { PortfolioProvider, usePortfolio } from '@/components/portfolio-provider
 import { useSdkContext } from '@/components/sdk-provider';
 import { useOpenDepositModal } from '@/components/deposit-modal-provider';
 import { getChainConfig } from '@/config/chains';
-import { useResolvedYieldApy } from '@/hooks/use-yield-feeds';
 import { useChainRouter } from '@/hooks/use-chain-router';
 import { useWalletUnlockGate } from '@/hooks/use-wallet-unlock-gate';
 import { useSeedDerivationModal } from '@/components/seed-derivation-modal-provider';
@@ -71,20 +72,18 @@ export function PortfolioPageContent() {
   }
   return (
     <PortfolioProvider locked={signedOut}>
-      <PortfolioBody signedOut={signedOut} signInAction={signedOut && <CardSignInButton testID="portfolio-sign-in" retry={keyInitFailed} onPress={() => keyInitFailed ? retryKeyInit() : openSeedDerivationModal()} />} />
+      <PortfolioBody signedOut={signedOut} onUnlock={() => keyInitFailed ? retryKeyInit() : openSeedDerivationModal()} retry={keyInitFailed} />
     </PortfolioProvider>
   );
 }
 
-function PortfolioBody({ signedOut, signInAction }: { signedOut: boolean; signInAction: ReactNode }) {
+function PortfolioBody({ signedOut, retry, onUnlock }: { onUnlock: () => void; signedOut: boolean; retry: boolean }) {
   const { colorScheme } = useTheme();
   const tabClearance = useTabBarClearance();
   const { isConnected, address } = useAccount();
-  const { sessionAddress, identityMode } = useSdkContext();
+  const { sessionAddress, identityMode, keysReady, isSyncing, isInitializing, sessionResuming, error: sessionError } = useSdkContext();
   const summaryOwner = identityMode === 'key' ? sessionAddress : address;
   const { positions, totalValue, totalValueFormatted, pendingDisplay, hasPositions, chainDisplayName, chainId, refreshingHoldings, isLoading: portfolioLoading, yieldEarnedDisplay } = usePortfolio();
-  // Live APY for real yield rows (feed first, env placeholder second).
-  const liveApy = useResolvedYieldApy({ chainId });
   const openDepositModal = useOpenDepositModal();
   // Allocation over ACTIVE spendable USD only — rows and totals share the
   // same numerator/denominator, so the bar can never exceed 100% (codex P1).
@@ -100,6 +99,7 @@ function PortfolioBody({ signedOut, signInAction }: { signedOut: boolean; signIn
         color: PoolChartColors[displayTokenSymbol(p.tokenSymbol).toUpperCase()]?.[colorScheme] ?? Colors[colorScheme].textSecondary,
         percentage,
         symbol: displayTokenSymbol(p.tokenSymbol),
+        poolSymbol: p.shareSymbol ?? p.tokenSymbol,
         chainId: p.chainId ?? chainId,
         chain: getChainConfig(p.chainId ?? chainId)?.displayName ?? chainDisplayName,
         quantity: p.tokenLoading ? tokenAmountLabel('…', p.tokenSymbol) : p.tokenUnavailable ? 'Value temporarily unavailable' : tokenAmountLabel(p.balanceFormatted, p.tokenSymbol),
@@ -119,6 +119,7 @@ function PortfolioBody({ signedOut, signInAction }: { signedOut: boolean; signIn
         return {
           id: `${rowChainId}:${p.tokenAddress.toLowerCase()}`,
           poolName: poolDisplayLabel(p.shareSymbol ?? p.tokenSymbol, rowChainId),
+          tokenAddress: p.tokenAddress,
           canonicalPoolSymbol: p.shareSymbol ?? p.tokenSymbol,
           // The position's own chain — every row used to be labeled with the
           // ACTIVE chain, so a Citrea holding read as Ethereum (qwen3.8 review).
@@ -127,14 +128,13 @@ function PortfolioBody({ signedOut, signInAction }: { signedOut: boolean; signIn
           myValueToken: p.tokenLoading ? tokenAmountLabel('…', p.tokenSymbol) : p.tokenUnavailable
             ? 'Value temporarily unavailable'
             : tokenAmountLabel(p.balanceFormatted, p.tokenSymbol),
+          allocation: portfolioAssets.find(asset => asset.chainId === rowChainId && asset.poolSymbol === (p.shareSymbol ?? p.tokenSymbol)),
           myValueUsd: p.usdLoading ? '…' : p.valueUnavailable ? '—' : p.valueUsdFormatted,
           shareHint: p.shareHint,
           pendingLabel: p.pendingLabel,
           pendingUsd: p.pendingUsd,
           earnedUsd: p.earnedUsd,
-          // A real ppUSDC position keeps its identity: venue + live APY (the
-          // ASP net realized APY when the feed answers, else the configured
-          // placeholder), and it is the only row that expands to APY history.
+          // The row resolves APY from its own chain and vault.
           // Earned to date from the SDK's flow accounting (null renders "—").
           // Never substitute the redeemable total.
           ...(p.isYield
@@ -143,7 +143,6 @@ function PortfolioBody({ signedOut, signInAction }: { signedOut: boolean; signIn
                 earnedText: p.earnedText ?? null,
                 earnedLoading: !signedOut && p.earnedLoading === true,
                 venueLabel: 'Aave v3',
-                aprText: liveApy.percent != null ? `${liveApy.percent.toFixed(2)}%` : null,
                 actionSymbol: p.shareSymbol,
                 shareAddress: p.tokenAddress,
               }
@@ -155,7 +154,7 @@ function PortfolioBody({ signedOut, signInAction }: { signedOut: boolean; signIn
 
       return rows;
     },
-    [chainDisplayName, chainId, positions, liveApy.percent, signedOut],
+    [chainDisplayName, chainId, positions, portfolioAssets, signedOut],
   );
 
   // A fully discovered, empty account also has a known zero.
@@ -190,6 +189,14 @@ function PortfolioBody({ signedOut, signInAction }: { signedOut: boolean; signIn
   const assets = portfolioAssets.length ? portfolioAssets : previous?.assets ?? [];
 
 
+  const visitor = !isConnected && !sessionAddress && identityMode !== 'key' && !isInitializing && !sessionResuming;
+  const showUnlock = !visitor && signedOut;
+  const signInAction = showUnlock && <CardSignInButton retry={retry} onPress={onUnlock} testID="portfolio-sign-in" />;
+  const firstDeposit = !!sessionAddress && keysReady && !isSyncing && !sessionError && !signedOut && !portfolioLoading && !hasPositions && mappedPositions.length === 0
+    && pools.portfolioClassification === 'ready'
+    && pools.portfolioHoldingsReady && !pools.spendClassificationPending && !pools.historyPendingChainIds.length
+    && !pools.myDeposits.length && !pools.myExits.length && !pools.hasStoredPortfolioNotes;
+  const hasSavedDisplay = showingSaved || mappedPositions.length > 0;
   return (
     <View className="flex-1 bg-background">
       <Header />
@@ -200,39 +207,50 @@ function PortfolioBody({ signedOut, signInAction }: { signedOut: boolean; signIn
 
         <PageContent className="min-h-screen gap-[20px]">
           <LooseShareUnwrap />
-          <PortfolioStats
+          {visitor ? null : showUnlock && !hasSavedDisplay ? <Card noPadding testID="portfolio-summary">
+            <View className={`${CARD_CONTENT_INSET} pb-[12px]`}>
+              <LedgerHeadingRow><CardHeading title="Portfolio" /></LedgerHeadingRow>
+              {/* Center the prompt across the card, including the 56px title band and 12px footer inset. */}
+              <View className="relative -top-[22px]">
+                <AwaitingSignInRow subject="portfolio" retry={retry} onPress={onUnlock}
+                  testID="portfolio-summary-empty" actionID="portfolio-sign-in" />
+              </View>
+            </View>
+          </Card> : <PortfolioStats
+            firstDeposit={firstDeposit}
             signInAction={signInAction}
-            lastSynced={showingSaved}
+            positions={displayPositions}
+            refreshing={refreshingHoldings}
             locked={signedOut}
-            netValue={portfolioLoading || !summary.balance ? previous?.balance ?? summary.balance : summary.balance}
+            netValue={signedOut || portfolioLoading || !summary.balance ? previous?.balance ?? summary.balance : summary.balance}
             netValueLoading={portfolioLoading && !previous?.balance}
-            pending={pendingDisplay.loading || !pendingDisplay.text ? previous?.pending ?? pendingDisplay.text : pendingDisplay.text}
+            pending={signedOut || pendingDisplay.loading || !pendingDisplay.text ? previous?.pending ?? pendingDisplay.text : pendingDisplay.text}
             pendingLoading={pendingDisplay.loading && !previous?.pending}
-            assetsCount={positions.length}
-            yieldEarnedUsd={yieldEarnedTile?.text ?? priorEarned ?? null}
+            yieldEarnedUsd={firstDeposit ? '$0.00' : yieldEarnedTile?.text ?? priorEarned ?? null}
             yieldEarnedLoading={yieldEarnedTile?.loading === true && !priorEarned}
             breakdownLoading={allocationLoading && !assets.length}
             assetsLabel={hasPositions ? 'Allocation unavailable' : 'No assets yet'}
             hasData={assets.length > 0}
             assets={assets}
-          />
+          />}
           {(isConnected || !!sessionAddress) && <PointsCard locked={signedOut} />}
           {/* The yield POSITION is a row in All positions, so the page is one
               list of what you hold. */}
           <AllPositions
+            firstDeposit={firstDeposit}
             locked={signedOut}
             refreshing={refreshingHoldings || signedOut}
             positionsCount={mappedPositions.length}
             isConnected={isConnected || !!sessionAddress}
-            loading={portfolioLoading}
+            loading={!visitor && !showUnlock && portfolioLoading}
             hasPositions={hasPositions || mappedPositions.length > 0}
             onDeposit={() => openDepositModal()}
             positions={displayPositions}
           />
           {/* Activity lives here rather than in its own bar tab (Ameen, QA
               2026-10-25): the same collapsible feed My balances carries. */}
-          <PortfolioHistory locked={signedOut} key={sessionAddress} />
-          <MyTransactionsSection />
+          {!visitor && !firstDeposit && (!showUnlock || hasSavedDisplay) && <PortfolioHistory locked={signedOut} key={sessionAddress} />}
+          <MyTransactionsSection portfolio visitor={visitor} />
         </PageContent>
         <Footer />
       </RouteScrollView>

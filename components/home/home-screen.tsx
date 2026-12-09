@@ -138,7 +138,7 @@ export function HomeScreen() {
   const hasAccount = isConnected || !!sessionAddress;
   // Prioritize the active form when a web navigation mounts the dashboard.
   const deferredAccount = useDeferredValue(hasAccount);
-  const showAccountCards = hasAccount && (Platform.OS !== 'web' || deferredAccount);
+  const showAccountCards = !hasAccount || (Platform.OS !== 'web' || deferredAccount);
   // Remember the initial visit only for entrance motion; it
   // must never override the current account when deciding what is visible.
   const [landingVisit, setLandingVisit] = useState(() => Platform.OS === 'web' && !hasAccount
@@ -518,7 +518,6 @@ export function HomeScreen() {
         </Animated.View>
 
         {/* Permanent account cards: left on desktop, stacked below on small screens. */}
-        {hasAccount && (
           <View
             testID="home-personal-cards"
             className={splitMounted ? 'flex-1 min-w-0' : 'w-full mt-[24px]'}
@@ -528,7 +527,6 @@ export function HomeScreen() {
           >
             {showAccountCards && <MyPoolsSections />}
           </View>
-        )}
         {landingHero && (
           <View className={showTabBar ? 'w-full items-center pt-[12px]' : 'absolute left-0 right-0 bottom-[24px] items-center'}>
             <Pressable onPress={scrollToStory} accessibilityRole="button" className="min-h-[44px] items-center justify-center gap-[6px]" testID="front-scroll-hint">

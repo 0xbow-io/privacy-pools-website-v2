@@ -43,7 +43,7 @@ try {
   // The same HTML serves every SPA route. Any stored session or deep link
   // must bypass the early hero, including when checking storage throws.
   for (const [path, storage] of [
-    ['/?action=withdraw'], ['/#tx=fixture'], ['/ecosystem'],
+    ['/?action=withdraw'], ['/#tx=fixture'], ['/ecosystem'], ['/portfolio'], ['/explore'], ['/chains/ethereum/usdc'],
     ['/', 'localStorage'], ['/', 'sessionStorage'], ['/', 'blocked'],
   ]) {
     const page = await browser.newPage();
@@ -56,6 +56,8 @@ try {
     await page.route('**/*.js', route => route.abort());
     await page.goto(new URL(path, base).href);
     assert.equal(await page.locator('#landing-document').isVisible(), false, path);
+    const showBootBrand = path !== '/ecosystem' && storage !== 'blocked';
+    assert.equal(await page.locator('#app-boot .boot-brand').isVisible(), showBootBrand, path);
     await page.close();
   }
 

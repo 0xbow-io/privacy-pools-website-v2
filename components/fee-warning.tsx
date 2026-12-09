@@ -1,4 +1,4 @@
-import { NoticeSurface } from '@/components/ui/notice-surface';
+import { ActionNotice } from '@/components/ui/dialog-notice';
 import { TOOLTIP_SURFACE } from '@/components/ui/tooltip-surface';
 import { AppIcon } from '@/components/ui/app-icon';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
@@ -183,9 +183,9 @@ export function FeeWarning({ breakdown, testID = 'fee-warning' }: { breakdown: F
         <AppIcon name="info-circle" size={13} color={severe ? colors.danger : colors.warning} />
       </Pressable>
       {!web && expanded ? (
-        <NoticeSurface tone={severe ? "danger" : "warning"} inset className="mt-[8px] px-[12px] py-[10px]">
+        <ActionNotice tone={severe ? "danger" : "warning"} className="mt-[8px]">
           <BreakdownBody b={breakdown} />
-        </NoticeSurface>
+        </ActionNotice>
       ) : null}
       {web && anchor ? (
         <TooltipPortal>

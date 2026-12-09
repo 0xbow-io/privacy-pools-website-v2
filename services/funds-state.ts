@@ -266,14 +266,16 @@ export function matchesStatusFilter(
   if (filter === 'All') return true;
   const execution = swapExecutionLabel(row);
   if (execution) return filter === (execution === 'Delivering' ? 'Pending' : 'Completed');
+  const exited = row.status === 'exit' || (row.type === 'Exit' && row.status === 'completed') || row.noteStatus?.toUpperCase() === 'EXITED';
   if (filter === 'Approved') return poolEntryReview(row) === 'approved';
   if (filter === 'Pending') return row.status === 'pending' || poolEntryReview(row) === 'pending';
-  if (filter === 'Fully spent') return !!fullySpentDeposit && row.status !== 'exit' && row.noteStatus?.toUpperCase() !== 'EXITED';
-  if (filter === 'Exited') return row.status === 'exit' || (row.type === 'Exit' && row.status === 'completed') || row.noteStatus?.toUpperCase() === 'EXITED';
+  if (filter === 'Fully spent') return !!fullySpentDeposit && !exited;
+  if (filter === 'Exited') return exited;
   if (filter === 'Proof required') return row.fundsReason === 'poi_required' || row.reviewStatus === 'poi_required';
   if (filter === 'Rejected') return row.fundsReason === 'asp_declined' || row.fundsReason === 'note_rejected' || row.reviewStatus === 'declined' || row.noteStatus?.toUpperCase() === 'REJECTED';
   if (filter === 'Register to spend') return row.fundsState === 'claim';
-  if (filter === 'Completed') return row.status === 'completed';
+  // An exit completes too, but its row reads Exited.
+  if (filter === 'Completed') return row.status === 'completed' && !exited;
   return false;
 }
 

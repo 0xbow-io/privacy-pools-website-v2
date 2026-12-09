@@ -9,6 +9,7 @@ import { smartWalletActive } from '@/config/smart-wallet';
 import { makeEmbeddedConnector } from '@/config/embedded';
 import { EMBEDDED_CONNECTOR_ID } from '@/services/embedded-wallet';
 import { blockTimeByChain } from '@/services/chain-block-time';
+import { walletConnectMetadata } from '@/services/wc-metadata';
 
 // wagmi's walletConnect connector loads the provider via a dynamic
 // `import('@walletconnect/ethereum-provider')` (a webpack optional-peer
@@ -54,8 +55,9 @@ if (__DEV__ && walletConnectEnabled) {
 // When the embedded smart wallet is active (web only when the flag is set), it
 // goes first so it's the default "create wallet, no seedphrase" onboarding.
 // injected()/walletConnect() remain for "connect existing wallet".
+const wcMetadata = walletConnectMetadata(typeof window === 'undefined' ? undefined : window.location.origin);
 const externalConnectors = walletConnectEnabled
-  ? [injected(), walletConnect({ projectId, showQrModal: false })]
+  ? [injected(), walletConnect({ projectId, showQrModal: false, ...(wcMetadata ? { metadata: wcMetadata } : {}) })]
   : [injected()];
 const connectors = smartWalletActive()
   ? [makeEmbeddedConnector(), ...externalConnectors]

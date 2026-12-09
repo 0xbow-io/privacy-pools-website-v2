@@ -15,24 +15,6 @@ export function ModalInfoIcon({ color = '#999999' }: { color?: string }) {
   return <AppIcon name="info-circle-filled" size={16} color={color} />;
 }
 
-/** 16px solid caret, collapsed state. */
-export function CaretDownIcon({ color = '#000000' }: { color?: string }) {
-  return (
-    <Svg width={16} height={16} viewBox="0 0 16 16" fill="none">
-      <Path d="M12 6L8 11L4 6H12Z" fill={color} />
-    </Svg>
-  );
-}
-
-/** 16px solid caret, expanded state. */
-export function CaretUpIcon({ color = '#000000' }: { color?: string }) {
-  return (
-    <Svg width={16} height={16} viewBox="0 0 16 16" fill="none">
-      <Path d="M4 10L8 5L12 10H4Z" fill={color} />
-    </Svg>
-  );
-}
-
 /** 48px success mark for the settled state of a flow. */
 export function CheckCircleIcon({ color = '#00ACC4' }: { color?: string }) {
   return (

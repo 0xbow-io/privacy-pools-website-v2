@@ -14,7 +14,7 @@ const FIELDS = [
   ['components/home/action-hub.tsx', 'testID="hub-amount-input"', 'amountField.toShares(text)'],
   ['components/withdraw-modal-provider.tsx', 'testID="withdraw-amount-input"', 'amountField.toShares(stripAmountSeparators(typed))'],
   ['components/pools/pool-action-panel.tsx', 'testID="pool-amount-input"', 'amountField.toShares(text)'],
-  ['components/transfer-modal-provider.tsx', 'testID="transfer-amount-input"', 'amountField.toShares(text)'],
+  ['components/transfer-modal-provider.tsx', 'testID="transfer-amount-input"', 'amountField.toShares(stripAmountSeparators(text))'],
 ] as const;
 
 describe('amount fields expose the amount they prepare', () => {
