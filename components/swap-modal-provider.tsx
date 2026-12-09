@@ -3115,7 +3115,9 @@ export function SwapModalProvider({ children }: { children: React.ReactNode }) {
                     Enter the address to pay on {destinationName} if the swap cannot finish there.
                   </Text>
                 )}
-                {crossChainReshield && crossChainSendField && (
+                {/* Only a send to someone else uses it: with your own address
+                    as the recipient the recipient field is the fallback. */}
+                {crossChainReshield && crossChainSendField && swapSend && (
                   <View className="w-full gap-[6px]">
                     <Text className="text-[13px] text-text-muted font-pp-medium">If this fails, send to (on {destinationName})</Text>
                     <RecipientField
