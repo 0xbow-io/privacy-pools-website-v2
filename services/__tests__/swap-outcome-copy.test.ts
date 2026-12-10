@@ -25,7 +25,7 @@ describe('swapOutcomeTitle', () => {
 
 describe('recoveredWhere', () => {
   test('the chain that actually received the funds', () => {
-    expect(recoveredWhere(true, 'Ethereum', 'BNB Chain')).toContain('on Ethereum');
+    expect(recoveredWhere(true, 'Ethereum', 'BNB Chain')).toBe('the bridge issued a refund on Ethereum');
     expect(recoveredWhere(false, 'Ethereum', 'BNB Chain')).toContain('on BNB Chain');
   });
   test('REFUNDED is the refund substatus, PARTIAL is not', () => {

@@ -60,7 +60,7 @@ try {
   const sheet=page.getByTestId('token-select-sheet');
   await sheet.getByRole('button',{name:'Optimism',exact:true}).click();
   await sheet.getByTestId(process.env.CROSS==='same'?'token-select-row-ppUSDC':'token-select-row-ppETH').click();
-  await page.getByTestId('swap-recipient-input').fill(s.address);
+  await page.getByTestId('swap-send-fallback-input').fill(s.address);
   await sleep(15000);
  }
  await page.waitForFunction(() => /[0-9]/.test(document.querySelector('[data-testid="hub-swap-output-note"]')?.textContent ?? ''), undefined, {timeout:90000});

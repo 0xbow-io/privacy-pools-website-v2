@@ -1130,9 +1130,9 @@ export function ActionHub({
       outputTokenAddress: swapOutToken?.address ?? null,
       destinationChainId: swapDestChainId,
       // The flow validates, checks registration and routes it. An open row
-      // that is empty stays "a note of your own".
+      // that is empty still needs a recipient before Review.
       recipient: swapRecipientOpen ? swapRecipient.trim() : '',
-      recipientOpen: swapRecipientOpen && swapRecipient.trim() !== '',
+      recipientOpen: swapRecipientOpen,
     });
   }, [isFocused, action, swapInline, swapInlineSend, swapStep, syncSwapForm, amount, tokenMetaAddress, tokenMeta.symbol, swapOutToken, swapDestChainId, swapRecipientOpen, swapRecipient]);
   // A settled private swap-send spent the Send amount, the same as a settled
@@ -1557,7 +1557,8 @@ export function ActionHub({
         : swapRecipientRoute.kind === 'reshield-transfer' && swapRecipientRegistration === 'unknown'
           ? 'Couldn’t check this address right now. Try again in a moment.'
           : null;
-  const swapRecipientBlocks = swapRecipientRoute.kind === 'invalid' || swapRecipientRoute.kind === 'refused'
+  const swapRecipientBlocks = (swapRecipientOpen && !swapRecipient.trim())
+    || swapRecipientRoute.kind === 'invalid' || swapRecipientRoute.kind === 'refused'
     || (swapRecipientRoute.kind === 'reshield-transfer' && swapRecipientRegistration === 'unknown');
   // Every price on this card comes off the public-feed grid, never a query.
   //
