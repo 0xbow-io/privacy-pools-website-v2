@@ -145,7 +145,7 @@ describe('Tor configuration', () => {
     for (const p of settings.TOR_PROVIDERS) expect(harness.knownWorker(p.id).requiredConfig.length > 0).toBe(p.needsGateway);
     expect(settings.TOR_PROVIDERS.map(p => [p.id, p.workerHash])).toEqual([
       ['tor-js', '0x5b62f358ce7a2b94ee9bc3a0e6a08757db68fa08fc348276f31eda788aec818b'],
-      ['nym', '0xa1a1eb87e3afdc86f98224b89b9a3854a25d1f6e39bf662132bf9db62bedc3d7'],
+      ['nym', '0x80cc46ab85f7ea7aa244a7e33161bfd1f6c5dbf14bb79d1b108065e1f4908569'],
       ['nox', '0x86e3a3c944cf3a27a8cfe97cd9845ff41bb4e54c78f4511ec0812a3435941cf1'],
     ]);
     for (const p of settings.TOR_PROVIDERS) {
