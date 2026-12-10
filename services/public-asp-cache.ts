@@ -1,5 +1,6 @@
 import type { Hash } from '@privacy-pools-v2/sdk';
 import { LEGACY_CONFIG } from '@/config/env';
+import { createAllPoolRead, findPool } from '@/services/all-pool-asp-read';
 import { createBulkLabelCache } from '@/services/bulk-label-cache';
 import {
   feedLabelDecisions,
@@ -105,12 +106,25 @@ export function feedAssociationSet(chainId: number | string): string {
 // Async chunks can evaluate this module more than once. Share one cache so
 // concurrent SDK and public queries reuse the same fetch and persisted snapshot.
 const LEAF_CACHE_FLAG = '__ppv2LeafCache';
+
+// Every pool's root and decisions in one request each, shared by the chains' feeds. A pool the answer leaves
+// out, or a gateway without the route, falls back to that pool's own request.
+const allPoolRoots = createAllPoolRead(async () => {
+  const { default: apiClient } = await import('@/services/api-client');
+  return (await apiClient.getAllAssociationSetRoots()).roots;
+});
+const allPoolDecisions = createAllPoolRead(async () => {
+  const { default: apiClient } = await import('@/services/api-client');
+  return (await apiClient.getAllLabelDecisions()).pools;
+});
 export const approvedLabelCache = ((): ReturnType<typeof createBulkLabelCache> => {
   const existing = (globalThis as Record<string, unknown>)[LEAF_CACHE_FLAG];
   if (existing) return existing as ReturnType<typeof createBulkLabelCache>;
   const created = createBulkLabelCache({
     fetchRoot: async (chainId: number) => {
       const entrypoint = await resolveConfiguredEntrypoint(chainId).catch(() => undefined);
+      const shared = entrypoint ? findPool(await allPoolRoots(), chainId, entrypoint) : undefined;
+      if (shared) return String(shared.root);
       const { default: apiClient } = await import('@/services/api-client');
       const res = await apiClient.getAssociationSetRoot(String(chainId), entrypoint);
       return res?.root !== undefined && res.root !== null ? String(res.root) : null;
@@ -212,8 +226,9 @@ export async function bulkApprovedLabels(
  * The ONLY thing in the app that requests /labels/*. It is called by the public
  * feed scheduler on a fixed grid and by nothing else — see
  * services/label-decision-feed.ts for why, and services/public-feeds.ts for the
- * registration. Both routes are fetched together so a half-snapshot ("rejected
- * landed, poi-required did not") cannot exist.
+ * registration. Every pool's decisions come from one shared /labels/decisions
+ * request; a pool it leaves out fetches its two routes together, so a
+ * half-snapshot ("rejected landed, poi-required did not") cannot exist.
  */
 export async function fetchPoolLabelDecisions(chainId: number): Promise<LabelDecisions> {
   if (LEGACY_CONFIG) return { rejected: [], poiRequired: [], entrypoint: null };
@@ -221,6 +236,14 @@ export async function fetchPoolLabelDecisions(chainId: number): Promise<LabelDec
   // No pool scope means no request: a chain-wide /labels call would be a
   // different question than the one we are allowed to ask.
   if (!entrypoint) throw new Error('ASP label decisions unavailable');
+  const shared = findPool(await allPoolDecisions(), chainId, entrypoint);
+  if (shared) {
+    return {
+      rejected: shared.rejected.map(normalizeHashString),
+      poiRequired: shared.poiRequired.map(normalizeHashString),
+      entrypoint,
+    };
+  }
   const { default: apiClient } = await import('@/services/api-client');
   const [rejected, poiRequired] = await Promise.all([
     apiClient.getRejectedLabels(String(chainId), entrypoint),

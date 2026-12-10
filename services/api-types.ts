@@ -189,11 +189,21 @@ export interface AssociationSetRootResponse {
   root: string;
 }
 
+/** Every enabled pool's root. A pool whose root failed is left out: unknown, never empty. */
+export interface AssociationSetRootsResponse {
+  roots: { chainId: string; entrypoint: string; root: string }[];
+}
+
 export interface AssociationSetLeavesResponse {
   leaves: string[];
 }
 
 // ── Labels ───────────────────────────────────────────────────
+
+/** Every enabled pool's rejected and poi-required labels. A pool whose lists failed is left out: unknown, never none. */
+export interface LabelDecisionsResponse {
+  pools: { chainId: string; entrypoint: string; rejected: string[]; poiRequired: string[] }[];
+}
 
 export interface LabelStatusResponse {
   status: 'pending' | 'approved' | 'rejected' | 'unknown';
