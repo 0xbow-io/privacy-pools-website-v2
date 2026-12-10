@@ -3005,12 +3005,6 @@ export function SwapModalProvider({ children }: { children: React.ReactNode }) {
                   </View>
                 )}
 
-                {isReshield && crossChainReshield && (
-                  <FieldFeedback tone="warning" className="w-full">
-                    If delivery on {destinationName} fails, the funds can be paid to the public fallback wallet.
-                  </FieldFeedback>
-                )}
-
                 {/* Recipient — collapsed by default (defaults to your wallet).
                     Cross-chain always shows it, INCLUDING on the inline hub:
                     the payout lands on another chain, so the address is a
@@ -3024,11 +3018,11 @@ export function SwapModalProvider({ children }: { children: React.ReactNode }) {
                 {showRecipientField && (
                 <>
                 <View className="w-full flex-row items-center gap-[8px]">
-                  <Text className="flex-1 text-[13px] text-text-muted font-pp-medium">
+                  <Text className={crossChainReshield && !crossChainSendField ? "flex-1 font-pp-sans-medium text-[14px] text-text" : "flex-1 text-[13px] text-text-muted font-pp-medium"}>
                     {crossChainSendField
                       ? `Recipient (on ${destinationName})`
                       : crossChainReshield
-                      ? `If this fails, send to (on ${destinationName})`
+                      ? `Fallback address on ${destinationName}`
                       : `Recipient${crossChain ? ` (on ${destinationName})` : ''}`}
                   </Text>
                   {!crossChain && !crossChainReshield && (
@@ -3063,7 +3057,7 @@ export function SwapModalProvider({ children }: { children: React.ReactNode }) {
                     style={WEB_NO_OUTLINE}
                     value={recipient}
                     onChangeText={editRecipient}
-                    placeholder="Recipient 0x address"
+                    placeholder={crossChainReshield && !crossChainSendField ? "0x address" : "Recipient 0x address"}
                     // nw-keep(data-color): placeholder color is a TextInput sink (theme token, no className path)
                     placeholderTextColor={colors.textSecondary}
                     autoCapitalize="none"
@@ -3110,23 +3104,23 @@ export function SwapModalProvider({ children }: { children: React.ReactNode }) {
                     </Pressable>
                   </View>
                 )}
-                {showRecipientField && crossChainReshield && !crossChainSendField && trimmedRecipient === '' && (
+                {showRecipientField && crossChainReshield && !crossChainSendField && (
                   <Text className="text-[12px] leading-[17px] text-text-muted font-pp-regular" testID="swap-fallback-required">
-                    Enter the address to pay on {destinationName} if the swap cannot finish there.
+                    Any leftover tokens go here publicly. If the deposit fails, the full bridged amount goes here.
                   </Text>
                 )}
                 {/* Only a send to someone else uses it: with your own address
                     as the recipient the recipient field is the fallback. */}
                 {crossChainReshield && crossChainSendField && swapSend && (
                   <View className="w-full gap-[6px]">
-                    <Text className="text-[13px] text-text-muted font-pp-medium">If this fails, send to (on {destinationName})</Text>
+                    <Text className="font-pp-sans-medium text-[14px] text-text">Fallback address on {destinationName}</Text>
                     <RecipientField
                       invalid={!!(trimmedSendFallback && !sendFallbackValid)}
                       // nw-keep(platform-css): web-only outlineStyle:'none' removes the focus ring — no className path; empty on native
                       style={WEB_NO_OUTLINE}
                       value={sendFallback}
                       onChangeText={(v: string) => { invalidateQuoteRequests(); setSendFallback(v); }}
-                      placeholder="Fallback 0x address"
+                      placeholder="0x address"
                       // nw-keep(data-color): placeholder color is a TextInput sink (theme token, no className path)
                       placeholderTextColor={colors.textSecondary}
                       autoCapitalize="none"
@@ -3136,7 +3130,7 @@ export function SwapModalProvider({ children }: { children: React.ReactNode }) {
                     <Text className="text-[12px] leading-[17px] text-text-muted font-pp-regular" testID="swap-send-fallback-required">
                       {trimmedSendFallback && !sendFallbackValid
                         ? 'Enter a full wallet address.'
-                        : `If the swap cannot finish on ${destinationName}, the tokens are paid to this address as a public transfer.`}
+                        : 'Any leftover tokens go here publicly. If the deposit fails, the full bridged amount goes here.'}
                     </Text>
                   </View>
                 )}
