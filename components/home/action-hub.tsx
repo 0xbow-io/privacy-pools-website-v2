@@ -1557,7 +1557,8 @@ export function ActionHub({
         : swapRecipientRoute.kind === 'reshield-transfer' && swapRecipientRegistration === 'unknown'
           ? 'Couldn’t check this address right now. Try again in a moment.'
           : null;
-  const swapRecipientBlocks = swapRecipientRoute.kind === 'invalid' || swapRecipientRoute.kind === 'refused'
+  const swapRecipientBlocks = (swapRecipientOpen && !swapRecipient.trim())
+    || swapRecipientRoute.kind === 'invalid' || swapRecipientRoute.kind === 'refused'
     || (swapRecipientRoute.kind === 'reshield-transfer' && swapRecipientRegistration === 'unknown');
   // Every price on this card comes off the public-feed grid, never a query.
   //

@@ -84,6 +84,6 @@ describe('Swap: the far-side fallback is never pre-filled with the wallet', () =
   test('a cross-chain swap-send fallback is its own field, empty by default', () => {
     expect(text).toContain("const [sendFallback, setSendFallback] = useState('');");
     expect(text).not.toMatch(/setSendFallback\([^)]*(sessionAddress|address)/);
-    expect(text).toContain('(!hubRecipientDriven || recipientValid)');
+    expect(text).toContain('(!(hubRecipientDriven || crossChainSendField) || recipientValid)');
   });
 });

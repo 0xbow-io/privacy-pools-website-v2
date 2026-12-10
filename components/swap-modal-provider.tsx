@@ -586,10 +586,7 @@ export function SwapModalProvider({ children }: { children: React.ReactNode }) {
   // session of the form and never converts into the next (see amountField).
   const [formSession, setFormSession] = useState(0);
   const [recipient, setRecipient] = useState('');
-  // A cross-chain swap-send: the recipient field names who gets the note, so
-  // the address a failed far leg pays out to is asked for separately. Never
-  // pre-filled with the connected wallet, which would link the sender to the
-  // send on the destination chain (Mike, 2026-12-09).
+  // A cross-chain reshield always asks where to pay out if private delivery fails.
   const [sendFallback, setSendFallback] = useState('');
   // The recipient is YOUR wallet by default and the field stays hidden — a
   // swap-to-self is the overwhelmingly common case, and an always-visible
@@ -1035,9 +1032,8 @@ export function SwapModalProvider({ children }: { children: React.ReactNode }) {
     // reshield to yourself (see the copy under the field).
     && (!thirdPartyRecipient || swapSendOutputOk)
     && !recipientTypedButInvalid
-    // A cross-chain swap-send pays a failed far leg to an address the sender
-    // typed, never to the connected wallet by default.
-    && (!hubRecipientDriven || recipientValid)
+    // Clearing an explicitly requested recipient must not switch the swap to self.
+    && (!(hubRecipientDriven || crossChainSendField) || recipientValid)
     && !!outputToken
     && !isQuoting
     && spendabilityResolved;
@@ -2011,11 +2007,9 @@ export function SwapModalProvider({ children }: { children: React.ReactNode }) {
       let display: ReshieldDisplay;
       let fallbackForReview: Address | undefined;
       if (crossChainRequest) {
-        // The far leg's only recourse. A key-only session has no address the
-        // user controls on the destination chain, so it cannot take this route.
         if (!address) {
           throw new ReshieldPreflightError(
-            'Swapping to another network needs a connected wallet: it is the address the destination pays out to if the far side cannot complete.',
+            'Connect a wallet to swap to another network.',
           );
         }
         // The address the user typed, never a default: the field starts empty
@@ -3449,12 +3443,8 @@ export function SwapModalProvider({ children }: { children: React.ReactNode }) {
                 )}
                 {claimUrl && reshieldSnapshot.recipientBlind && (
                   delivery?.status === 'recovered' || delivery?.status === 'failed' ? (
-                    /* DEV-425 class: the far side paid the fallback address
-                       instead of depositing, so there is no note to claim. */
                     <FieldFeedback className="w-full" testID="swap-claim-link-void">
-                      {delivery?.status === 'recovered'
-                        ? 'No deposit was made for the recipient, so the claim link will not work. The funds went to your fallback address.'
-                        : 'No deposit was made for the recipient, so the claim link will not work.'}
+                      No deposit was made for the recipient, so the claim link will not work.
                     </FieldFeedback>
                   ) : (
                     <View className="w-full gap-[10px] rounded-control border border-border bg-background-secondary p-[14px]">
@@ -3512,7 +3502,7 @@ export function SwapModalProvider({ children }: { children: React.ReactNode }) {
                       : delivery.status === 'recovered' && !delivery.refunded && reshieldSnapshot.fallbackAddress
                       ? <>The deposit on {getChainConfig(reshieldSnapshot.destinationChainId)?.displayName ?? `chain ${reshieldSnapshot.destinationChainId}`} didn’t complete. The bridged funds went to the fallback address {reshieldSnapshot.fallbackAddress.slice(0, 6)}…{reshieldSnapshot.fallbackAddress.slice(-4)}<CopyIconButton value={reshieldSnapshot.fallbackAddress} leading=" " /> on {getChainConfig(reshieldSnapshot.destinationChainId)?.displayName ?? `chain ${reshieldSnapshot.destinationChainId}`} as a public transfer.</>
                       : delivery.status === 'recovered'
-                      ? `The deposit on ${getChainConfig(reshieldSnapshot.destinationChainId)?.displayName ?? `chain ${reshieldSnapshot.destinationChainId}`} did not run, so ${recoveredWhere(delivery.refunded, sourceChainName, getChainConfig(reshieldSnapshot.destinationChainId)?.displayName ?? `chain ${reshieldSnapshot.destinationChainId}`)}. It is in your wallet, not in the pool.`
+                      ? `The deposit on ${getChainConfig(reshieldSnapshot.destinationChainId)?.displayName ?? `chain ${reshieldSnapshot.destinationChainId}`} did not run, so ${recoveredWhere(delivery.refunded, sourceChainName, getChainConfig(reshieldSnapshot.destinationChainId)?.displayName ?? `chain ${reshieldSnapshot.destinationChainId}`)}.`
                       : delivery.status === 'failed'
                         ? `The deposit on ${getChainConfig(reshieldSnapshot.destinationChainId)?.displayName ?? `chain ${reshieldSnapshot.destinationChainId}`} did not complete${delivery.detail ? `: ${deliveryShareText(delivery.detail)}` : ''}. LI.FI pays the fallback address on that chain when the far side cannot deposit.`
                         : `${deliveryProgress ?? 'Tracking the bridge…'} Deposit pending on ${getChainConfig(reshieldSnapshot.destinationChainId)?.displayName ?? `chain ${reshieldSnapshot.destinationChainId}`}.`}
