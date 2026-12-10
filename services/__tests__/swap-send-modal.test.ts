@@ -41,7 +41,8 @@ describe('Review: a registered recipient discovers the note, an unregistered one
     // DEV-510: the hub Swap tab's recipient row sets sendHandoff via syncInlineForm,
     // so the same registration gate and reshield-transfer route apply to it.
     const sync = between(source, 'const syncInlineForm = useCallback', '// --- Form edit helpers');
-    expect(sync).toMatch(/if \(typed\) \{\s*setRecipient\(typed\);\s*setSendHandoff\(true\);/);
+    expect(sync).toContain('setSendHandoff(patch.recipientOpen)');
+    expect(sync).not.toContain('setSendFallback(');
     expect(source).toContain('const modalRecipientField = (sameChainReshield && (!inlineHubActive || inlineSend || sendHandoff)) || crossChainSendField;');
     // Across chains the field is the FALLBACK unless the Send tab handed off a
     // recipient: typing in the plain Swap form never gives the note away.
@@ -204,8 +205,8 @@ describe('leaving a swap-send that did not settle', () => {
 
 describe('cross-chain private swap-send (reshield-and-transfer-crosschain)', () => {
   test('the fallback for a send is its own typed field, never the recipient or the connected wallet', () => {
-    expect(estimate).toContain('fallbackForReview = (requestSendTo ? trimmedSendFallback : trimmedRecipient) as Address;');
-    expect(estimate).toContain('if (requestSendTo && !sendFallbackValid)');
+    expect(estimate).toContain('fallbackForReview = trimmedSendFallback as Address;');
+    expect(estimate).toContain('if (!sendFallbackValid)');
   });
 
   test('Review prices the transfer estimate, and refuses a plain output first', () => {
