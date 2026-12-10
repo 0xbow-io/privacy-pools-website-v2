@@ -6,7 +6,7 @@ import { PairOutput } from '@/components/ui/pair-arrow';
 import { OperationActions } from '@/components/ui/dialog-actions';
 import { Skeleton } from '@/components/ui/skeleton';
 import { ModalTitle, SummaryRow } from '@/components/ui/modal-parts';
-import { AmountMetadata, AmountPanel, AmountPanelLabel, AmountPanelHeader, ActionButton, AmountInput, AmountValue, RecipientToggle, SecondaryButton } from '@/components/ui/action-controls';
+import { AmountPreset, AmountMetadata, AmountPanel, AmountPanelLabel, AmountPanelHeader, ActionButton, AmountInput, AmountValue, RecipientToggle, SecondaryButton } from '@/components/ui/action-controls';
 import { AssetSelector } from '@/components/ui/asset-selector';
 import { AppIcon } from '@/components/ui/app-icon';
 import { lifiFeeText } from '@/services/lifi-fee-display';
@@ -30,7 +30,7 @@ import { destinationCallsVersion, reshieldDestinationStillValid, subscribeDestin
 import { ENS_UNSUPPORTED_MESSAGE, isPotentialEnsName } from '@/services/ens';
 import { ReceiptExplorerLink } from '@/components/ui/explorer-privacy-hint';
 import { WEB_NO_OUTLINE } from '@/components/ui/web-style-shims';
-import { View, Text, Pressable, Platform, TextInput, ScrollView, Linking } from 'react-native';
+import { View, Text, Pressable, Platform, TextInput, ScrollView, Linking, useWindowDimensions } from 'react-native';
 
 import { useAccount } from 'wagmi';
 import { Colors } from '@/constants/theme';
@@ -459,6 +459,7 @@ export function SwapModalProvider({ children }: { children: React.ReactNode }) {
   const colors = Colors[colorScheme];
   // Phone web: the privacy note folds into a hint so the CTA stays above the fold.
   const isMobile = useCompactPhoneLayout();
+  const narrowPreset = useWindowDimensions().width <= 360;
   const isSheet = isMobile;
   const { log } = useDebug();
   const { data: poolsData, isLoading: poolsLoading } = usePools();
@@ -3163,7 +3164,7 @@ export function SwapModalProvider({ children }: { children: React.ReactNode }) {
                       accessibilityState={{ expanded: slippageOpen || !!customSlippageError }}
                       testID="swap-slippage-toggle"
                     >
-                      <Text className="text-[13px] text-text-muted font-pp-medium">Max slippage</Text>
+                      <Text className="font-pp-sans-medium text-[14px] text-text">Max slippage</Text>
                       <View className="flex-row items-center gap-[4px]">
                         <Text className="text-[13px] text-text font-pp-medium">{slippageLabel(slippage)}</Text>
                         {/* nw-keep(data-color): glyph colour is a runtime theme token (vector-icon sink) */}
@@ -3171,18 +3172,21 @@ export function SwapModalProvider({ children }: { children: React.ReactNode }) {
                       </View>
                     </Pressable>
                   ) : (
-                    <Text className="w-full text-[13px] text-text-muted font-pp-medium">Max slippage</Text>
+                    <Text className="w-full font-pp-sans-medium text-[14px] text-text">Max slippage</Text>
                   )}
                   {(!isMobile || slippageOpen || !!customSlippageError) && <View className="flex-row gap-[6px]">
                     {SLIPPAGE_OPTIONS.map((s) => {
                       const selected = s === slippage;
                       return (
-                        <ChoiceButton key={s} compact selected={selected} label={`${(s * 100).toFixed(1)}%`}
+                        <AmountPreset key={s} onCard selected={selected} aria-pressed={selected}
+                          size={narrowPreset ? 'compact' : 'small'}
                           onPress={() => {
                             setCustomSlippageDraft('');
                             setCustomSlippageError(null);
                             editSlippage(s);
-                          }} />
+                          }}>
+                          {`${(s * 100).toFixed(1)}%`}
+                        </AmountPreset>
                       );
                     })}
                     {/* Custom is a field, not a chip that opens something. The
@@ -3191,10 +3195,10 @@ export function SwapModalProvider({ children }: { children: React.ReactNode }) {
                         as soon as what is typed is valid, so there is no Apply to
                         forget; an invalid or out-of-range value simply does not
                         apply and says why underneath. */}
-                    <View className={`h-[32px] flex-row items-center rounded-control px-[10px] ${customSlippageError ? 'border border-danger' : customSelected ? 'bg-control-surface' : 'bg-background-secondary'}`}>
+                    <View className={`min-h-[28px] flex-row items-center rounded-control px-[8px] ${customSlippageError ? 'bg-danger-bg' : customSelected ? 'bg-selection-surface dark:bg-control-pressed' : 'bg-background-secondary dark:bg-control-surface'}`}>
                       <TextInput
                         testID="swap-slippage-custom-input"
-                        className={`text-[13px] self-stretch w-[46px] p-0 m-0 text-text ${customSelected ? 'font-pp-bold' : 'font-pp-regular'}`}
+                        className="text-[12px] self-stretch w-[46px] p-0 m-0 text-text font-pp-medium"
                         // nw-keep(platform-css): web-only outlineStyle:none removes the focus ring; empty on native
                         style={WEB_NO_OUTLINE}
                         value={customSlippageDraft}
