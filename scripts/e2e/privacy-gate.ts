@@ -84,6 +84,7 @@ export function resolveHosts(config: {
       'relayer-v2-prod-149184580131.us-east1.run.app',
       'relayer-v2-staging-149184580131.us-east1.run.app',
       'relayer-v2-testing-149184580131.us-east1.run.app',
+      'relayer-v2-test-0xbow-1035995691873.us-central1.run.app',
       'testnet-relayer.privacypools.com',
     ],
     // Exact origin: a subdomain of our own site is not automatically ours, and

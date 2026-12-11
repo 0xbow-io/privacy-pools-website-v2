@@ -2,6 +2,7 @@ import type { Address, Hex } from '@/services/sdk-types';
 import { SEPOLIA_POOL_ADDRESS } from '@/config/env';
 import {
   CURRENT_RELAY,
+  CURRENT_RELAYER_SIGNER,
   RELAY_PROCESSOR_BY_VAULT,
   resolveSepoliaRelayerBaseUrl,
 } from '@/config/relayer-eras';
@@ -32,11 +33,12 @@ import { ACTIVE_DEPLOYMENTS_BY_CHAIN } from '@/config/environments';
 // 2026-06-09. If transfers start reverting with PoolVault_ProofContextMismatch
 // again, first check whether the relayer flipped the transfer route again.
 
-// EOA the relayer backend signs from on Sepolia. It is the on-chain caller for
-// the TRANSFER route (direct PoolVault.transact), so it is the transfer
-// processor. Also the default fee-recipient surfaced in the withdrawal review UI.
-export const SEPOLIA_RELAYER_SIGNER_ADDRESS =
-  '0x4Ba5fF376865b370790A56276C63e7984DCFf1f7' as Address;
+// EOA the selected pool's relayer signs from on Sepolia (each era has its own
+// relayer, see config/relayer-eras.ts). It is the on-chain caller for the
+// TRANSFER route (direct PoolVault.transact), so it is the transfer processor.
+// Also the default fee-recipient surfaced in the withdrawal review UI.
+export const SEPOLIA_RELAYER_SIGNER_ADDRESS = (RELAY_PROCESSOR_BY_VAULT[SEPOLIA_POOL_ADDRESS.toLowerCase()]?.signer ??
+  CURRENT_RELAYER_SIGNER) as Address;
 
 // Resolve from the effective vault, including explicit env overrides, so the
 // relay URL and proof processor always follow the same deployment as the pool.
