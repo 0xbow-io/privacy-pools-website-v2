@@ -13,21 +13,25 @@ export type RelayEra = {
   relay: string;
   /** Whether the era's relayer posts TRANSFERS from the signer EOA (issue #217). */
   transfersViaSignerEoa: boolean;
+  /** The EOA the era's relayer signs from: the TRANSFER proof processor and the fee receiver. */
+  signer: string;
   /** The hosted relayer instance serving this era's pool, if not the current one. */
   relayerBaseUrl?: string;
   supportsBatchWithdrawals: boolean;
 };
 
 // V8 is the default: its rotated verifiers match the frontend ceremony keys.
-// The testing service advertises this exact pool/entrypoint/relay tuple.
+// 0xbow's test relayer serves this exact pool/entrypoint/relay tuple.
 export const CURRENT_RELAY = '0x87a5BFbAd7cA6B1FF3d9E631877B5930f17C24B0';
-export const CURRENT_RELAYER_BASE_URL = 'https://relayer-v2-testing-149184580131.us-east1.run.app';
+export const CURRENT_RELAYER_BASE_URL = 'https://relayer-v2-test-0xbow-1035995691873.us-central1.run.app';
+export const CURRENT_RELAYER_SIGNER = '0x8A425CF2C4a738e48E1387D828f2cD43Ec87FFC4';
 
 export const RELAY_PROCESSOR_BY_VAULT: Record<string, RelayEra> = {
   '0x4deceef285a24ca05999870887c895042731d7cb': {
     relay: CURRENT_RELAY,
     supportsBatchWithdrawals: false,
     transfersViaSignerEoa: true,
+    signer: CURRENT_RELAYER_SIGNER,
     relayerBaseUrl: CURRENT_RELAYER_BASE_URL,
   },
   // Preserve explicit V9 routing; changing the default does not move its notes.
@@ -35,6 +39,7 @@ export const RELAY_PROCESSOR_BY_VAULT: Record<string, RelayEra> = {
     supportsBatchWithdrawals: true,
     relay: '0x7430cc030d7eb8C83E76cD983996982C8C054204',
     transfersViaSignerEoa: true,
+    signer: '0x4Ba5fF376865b370790A56276C63e7984DCFf1f7',
     relayerBaseUrl: 'https://relayer-v2-staging-149184580131.us-east1.run.app',
   },
 };

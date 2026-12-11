@@ -3,7 +3,7 @@ import { CURRENT_RELAY, RELAY_PROCESSOR_BY_VAULT, relaySupportsBatchWithdrawals,
 import { SEPOLIA_DEFAULT_POOL } from '@/config/sepolia-deployment';
 
 const STAGING = 'https://relayer-v2-staging-149184580131.us-east1.run.app';
-const TESTING = 'https://relayer-v2-testing-149184580131.us-east1.run.app';
+const TESTING = 'https://relayer-v2-test-0xbow-1035995691873.us-central1.run.app';
 const V8_VAULT = '0x4DECEef285a24CA05999870887C895042731D7cB';
 const V9_VAULT = '0x09b94d3127019298757a6ceeb7911922085f7c01';
 
@@ -23,6 +23,11 @@ describe('Sepolia pool and relayer routing', () => {
   test('explicit V9 selection retains its own relay and service', () => {
     expect(resolveSepoliaRelayerBaseUrl(V9_VAULT, undefined)).toBe(STAGING);
     expect(RELAY_PROCESSOR_BY_VAULT[V9_VAULT].relay).toBe('0x7430cc030d7eb8C83E76cD983996982C8C054204');
+  });
+
+  test('each era carries the signer its own relayer posts transfers from', () => {
+    expect(RELAY_PROCESSOR_BY_VAULT[V8_VAULT.toLowerCase()].signer).toBe('0x8A425CF2C4a738e48E1387D828f2cD43Ec87FFC4');
+    expect(RELAY_PROCESSOR_BY_VAULT[V9_VAULT].signer).toBe('0x4Ba5fF376865b370790A56276C63e7984DCFf1f7');
   });
 
   test('batch withdrawals require a capable relay on Sepolia', () => {
