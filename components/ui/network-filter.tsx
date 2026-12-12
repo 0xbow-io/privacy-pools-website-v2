@@ -110,7 +110,9 @@ export function NetworkFilter<Key extends string | number>({ networks, selected,
     </ScrollView>
   </>;
 
-  return <View ref={anchor} collapsable={false} className={`relative min-w-0 shrink self-end ${picker ? "max-w-[52%]" : "-mr-[13px]"}`}>
+  // The 13px pull-out only fits the 24px card inset. On phones the inset is
+  // 16px, and the bordered trigger ended up 3px from the card edge (QA).
+  return <View ref={anchor} collapsable={false} className={`relative min-w-0 shrink self-end ${picker ? "max-w-[52%]" : "min-[640px]:-mr-[13px]"}`}>
     <Pressable ref={trigger} accessibilityRole="button" accessibilityLabel={`Filter networks, ${label}`} accessibilityState={{ expanded: open }}
       aria-expanded={open} aria-controls={open ? panelId : undefined} testID="network-filter-trigger"
       onPress={() => open ? close() : onOpen('Networks')}
