@@ -978,17 +978,19 @@ export function PaymentRequestModalProvider({ children }: { children: React.Reac
     setBackupUrgent(false);
   }, [requestDraftKey, mode]);
 
-  // Whether the CREATED request is recoverable from wallet keys alone:
-  // registered v2 payments are rediscovered via scanCatchAll with the
-  // registered viewing key, and SDK-native ones re-derive their per-request
-  // key from the seed — losing the pay link strands NEITHER. Only legacy v1
-  // (unregistered) requests need the URL kept, so only they get the warning.
+  // Whether the CREATED request is recoverable from wallet keys alone.
+  // Only registered v2 payments are: scanCatchAll rediscovers them with the
+  // registered viewing key. SDK-native (V3) requests are NOT. The SDK's
+  // PaymentRequestService.generate draws paymentId and every slot noteSecret
+  // from generateSecret() (random bytes), and the per-request key is derived
+  // FROM that stored paymentId, so the seed alone cannot rebuild it and
+  // catch-all scanning cannot find V3 notes (DEV-301, DEV-894). Those, and
+  // legacy v1 requests, need the link kept, so they get the warning.
   const createdRequestKeyRecoverable = useMemo(() => {
     if (!outputPayload) return false;
     try {
       const parsed = JSON.parse(outputPayload) as { kind?: string; version?: number };
-      return parsed.kind === 'ppv2-sdk-payment-request'
-        || (parsed.kind === 'ppv2-payment-request' && parsed.version === 2);
+      return parsed.kind === 'ppv2-payment-request' && parsed.version === 2;
     } catch {
       return false;
     }
@@ -4569,10 +4571,10 @@ export function PaymentRequestModalProvider({ children }: { children: React.Reac
                       <Text className="font-pp-sans-medium text-[13px] text-text">{copiedPayLink ? 'Copied' : 'Copy'}</Text>
                     </Pressable>
                   </View>
-                  {/* Only legacy v1 (unregistered) requests are stranded by a
-                      lost link. Registered/SDK-native payments rediscover
-                      from wallet keys, and warning there contradicted the
-                      Ready notice saying exactly that. */}
+                  {/* Shown unless the request is registered v2, the only kind
+                      scanCatchAll rediscovers from wallet keys. SDK-native
+                      (V3) and legacy v1 requests are stranded by a lost link
+                      (see createdRequestKeyRecoverable). */}
                   {!createdRequestKeyRecoverable && !backupFileText && !backupUrgent && (
                     <Text className="font-pp-sans text-[13px] leading-[19px] text-text-secondary">
                       Keep a copy. If you and the payer lose the link, you may need this browser to recover the payment.
