@@ -1,4 +1,3 @@
-import { FilterIndicator } from './selector-trigger';
 import { useCallback, useLayoutEffect, useId, useRef, useState } from 'react';
 import { View, Text, Pressable, ScrollView, Platform, useWindowDimensions } from 'react-native';
 import { useTheme } from '@/components/theme-provider';
@@ -27,6 +26,7 @@ export function LedgerColumnFilter({ column, open, onOpen, alignEnd, width, sear
   column: FilterColumn; open: boolean; onOpen: (value: string | null) => void;
   alignEnd: boolean; width: number; search?: string; onSearch?: (value: string) => void; alignLabelEnd?: boolean; iconOnly?: boolean;
 }) {
+  const { colorScheme } = useTheme();
   const viewport = useWindowDimensions();
   const bottomClearance = useTabBarClearance();
   const anchor = useRef<View>(null);
@@ -72,7 +72,8 @@ export function LedgerColumnFilter({ column, open, onOpen, alignEnd, width, sear
       onPress={toggle}
       className={`my-pools-filter-control interaction-control active:bg-control-pressed relative z-[99999] min-h-[28px] flex-row items-center rounded-control py-[3px] gap-[5px] px-[4px] ${column.active ? 'bg-surface-raised ' : 'bg-transparent'}`}>
       <LedgerColumnLabel label={column.label} iconOnly={iconOnly} />
-      <FilterIndicator expanded={open} />
+      {/* A funnel, not a chevron: an arrow next to a column name reads as sort (QA). */}
+      <AppIcon name="filter" size={14} color={Colors[colorScheme].textSecondary} />
     </Pressable>
     {open && Platform.OS !== 'web' && (
       <UtilityDialog visible onClose={close} title={`Filter ${column.label.toLowerCase()}`} size="compact"
