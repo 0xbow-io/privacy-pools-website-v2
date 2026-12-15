@@ -742,7 +742,6 @@ export function PaymentRequestModalProvider({ children }: { children: React.Reac
   const pathnameRef = useRef(pathname);
   useLayoutEffect(() => { pathnameRef.current = pathname; });
   const [copiedPayLink, setCopiedPayLink] = useState(false);
-  const [copiedOutput, setCopiedOutput] = useState(false);
   const [copiedPayload, setCopiedPayload] = useState(false);
   // When the modal is opened via the /pay/[encoded] page after the user
   // already picked their intent (Pay via Wallet vs Pay via Private
@@ -981,24 +980,6 @@ export function PaymentRequestModalProvider({ children }: { children: React.Reac
     setBackupSaved(false);
     setBackupUrgent(false);
   }, [requestDraftKey, mode]);
-
-  // Whether the CREATED request is recoverable from wallet keys alone.
-  // Only registered v2 payments are: scanCatchAll rediscovers them with the
-  // registered viewing key. SDK-native (V3) requests are NOT. The SDK's
-  // PaymentRequestService.generate draws paymentId and every slot noteSecret
-  // from generateSecret() (random bytes), and the per-request key is derived
-  // FROM that stored paymentId, so the seed alone cannot rebuild it and
-  // catch-all scanning cannot find V3 notes (DEV-301, DEV-894). Those, and
-  // legacy v1 requests, need the link kept, so they get the warning.
-  const createdRequestKeyRecoverable = useMemo(() => {
-    if (!outputPayload) return false;
-    try {
-      const parsed = JSON.parse(outputPayload) as { kind?: string; version?: number };
-      return parsed.kind === 'ppv2-payment-request' && parsed.version === 2;
-    } catch {
-      return false;
-    }
-  }, [outputPayload]);
 
   // A cancelled or failed create must not leave the download armed for the
   // next request, which would silently write a file the user did not ask for.
@@ -1326,21 +1307,6 @@ export function PaymentRequestModalProvider({ children }: { children: React.Reac
     };
   }, [openRequestPaymentModal, openPayViaTransferModal, openReceivePaymentModal, outputPayload, statusMessage, errorMessage, warningMessage]);
 
-  // "Copy backup" copies the BACKUP when the seller has one (the unregistered
-  // path builds a real account backup); otherwise the payload is the only
-  // restorable artefact and it is what gets copied. "Copy payload" below is
-  // always the raw payload.
-  const handleCopyOutput = useCallback(async () => {
-    if (!canUseBrowserApis() || !outputPayload) return;
-    await navigator.clipboard.writeText(backupFileText ?? outputPayload);
-    // Receipt secured — the close warning can stand down.
-    setSuiReceiptLifecycle((prev) => (prev === 'at-risk' ? 'secured' : prev));
-    toast({ title: 'Copied to clipboard.' });
-    setErrorMessage(null);
-    setCopiedOutput(true);
-    setTimeout(() => setCopiedOutput(false), 2000);
-  }, [backupFileText, outputPayload, toast]);
-
   const handleCopyPayload = useCallback(async () => {
     if (!canUseBrowserApis() || !outputPayload) return;
     await navigator.clipboard.writeText(outputPayload);
@@ -1354,7 +1320,6 @@ export function PaymentRequestModalProvider({ children }: { children: React.Reac
   // Keep the copy-button "Copied!" affordance in sync with the rest of the
   // modal reset so a stale flag can't linger if state changes before the timer.
   useEffect(() => {
-    if (!isOpen) setCopiedOutput(false);
     if (!isOpen) setCopiedPayload(false);
   }, [isOpen]);
 
@@ -1390,24 +1355,60 @@ export function PaymentRequestModalProvider({ children }: { children: React.Reac
     setErrorMessage(null);
   }, [outputPayload, toast]);
 
+  const handleDownloadBackup = async () => {
+    if (!sdkPaymentId) return;
+    const epoch = opEpochRef.current;
+    let text = backupFileText;
+    setErrorMessage(null);
+    // Never substitute the shareable payload for a missing recovery file.
+    if (!text) {
+      if (isStellar) {
+        const backup = stellarSession.exportRequestBackup();
+        const owner = stellarSession.wallet.address;
+        if (owner && backup?.paymentIds.includes(sdkPaymentId)) {
+          stellarBackupRef.current = { fileName: `privacy-pools-request-backup-${owner}.json`, owner, paymentIds: backup.paymentIds };
+          text = backup.payload;
+        }
+      } else {
+        text = await buildBackupText(sdkPaymentId);
+        if (epoch !== opEpochRef.current) return;
+        if (text) backupOwnerRef.current = address ?? null;
+      }
+      if (!text) {
+        setErrorMessage('Could not prepare the request backup. Please try again.');
+        return;
+      }
+      setBackupFileText(text);
+    }
+
+    let saved: boolean;
+    if (isStellar) {
+      const result = await saveStellarBackupWithProof(text);
+      if (result === 'cancelled') return;
+      saved = result !== 'failed';
+    } else if (canProveBackupSave()) {
+      // Only a confirmed write permits sign-out to purge the owner's records.
+      const owner = backupOwnerRef.current;
+      const result = await saveBackupWithProof(text, `privacy-pools-request-backup-${(owner ?? '').toLowerCase()}.json`);
+      if (result === 'cancelled') return;
+      if (result === 'saved') void notePaymentRequestBackupDelivered(owner, text);
+      saved = result === 'saved' || saveBackupFile(text);
+    } else {
+      saved = saveBackupFile(text);
+    }
+    if (epoch !== opEpochRef.current) return;
+    if (saved) {
+      setBackupSaved(true);
+      setBackupUrgent(false);
+      toast({ title: BACKUP_SAVED_TOAST });
+    } else {
+      toast({ title: 'Your browser refused the download. Check its download settings.', variant: 'destructive' });
+    }
+  };
+
   const handleDownloadOutput = useCallback(async () => {
     if (!canUseBrowserApis() || !outputPayload || !address) return;
-    // The shared SDK request omits the recovery secrets. Retry the export
-    // if the recovery file was unavailable when this request was created.
-    let text = backupFileText;
-    if (!text && mode === 'request' && !isSui && !isStellar) {
-      const request = JSON.parse(outputPayload);
-      if (request.kind === 'ppv2-sdk-payment-request') {
-        text = await buildBackupText(request.paymentId);
-        if (!text) {
-          setErrorMessage('Could not prepare the request backup. Please try again.');
-          return;
-        }
-        backupOwnerRef.current = address;
-        setBackupFileText(text);
-      }
-    }
-    const blob = new Blob([text ?? outputPayload], { type: 'application/json' });
+    const blob = new Blob([outputPayload], { type: 'application/json' });
     const url = window.URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
@@ -1419,7 +1420,7 @@ export function PaymentRequestModalProvider({ children }: { children: React.Reac
     setSuiReceiptLifecycle((prev) => (prev === 'at-risk' ? 'secured' : prev));
     toast({ title: 'Downloaded payload.' });
     setErrorMessage(null);
-  }, [address, chainId, mode, isSui, isStellar, backupFileText, outputPayload, buildBackupText, toast]);
+  }, [address, chainId, mode, outputPayload, toast]);
 
   // DEV-383: on a virgin wallet session the key derivation waits for the
   // SeedDerivationModal's explicit Sign, and these inline handlers used to
@@ -4080,6 +4081,11 @@ export function PaymentRequestModalProvider({ children }: { children: React.Reac
     // the (unrendered) sender field it used to arrive through is gone.
   }, [amountInput, colors.success, createdAmountLabel, colors.textMuted, mode, outputPayload, previewPayExpired, previewPayRequest, previewReceipt, previewReceiptToken, previewRequestToken, requestSignatureStatus, requestCoin, txHash, verifiedWalletLabel, verifiedWalletUrl, balanceDisplay, chainId]);
 
+  // A shareable request link replaces the raw JSON controls. Receipts and
+  // requests without a link (including Sui) still need their export actions.
+  const canExportPayload = !!outputPayload && (mode !== 'request' || !payLink);
+  const showExport = canExportPayload && exportOptionsOpen;
+
   const requestCreateAction = (
     <OperationActions inline={inlineHubActive}>
       <ActionButton
@@ -4470,116 +4476,56 @@ export function PaymentRequestModalProvider({ children }: { children: React.Reac
 
               {mode === 'request' && payLink ? (
                 <>
-                  {backupFileText ? (
-                    /* The seller chose not to register, so this file is the
-                       only way the request survives this browser. It used to
-                       be a sentence pointing at a button under More; now the
-                       button is here, and its handler is synchronous so the
-                       press still counts as a gesture. */
-                    <View className="w-full gap-[8px] rounded-control border border-accent p-[12px]">
-                      <Text className="font-pp-regular text-[12px] leading-[17px] text-text-secondary">
-                        {backupSaved
-                          ? 'Backup downloaded. Keep it: it restores this request in any browser you sign into with this wallet.'
-                          : 'Keep the pay link and download a backup so you can recover this payment if the browser is cleared.'}
-                      </Text>
-                      {/* Once the file is on disk the same button again is just
-                          noise (Pat, 2026-08-31), so the saved state keeps only
-                          a quiet way to fetch another copy. The full-width
-                          button belongs to the case that still needs doing. */}
+                  <View className="gap-[8px]">
+                    <Text className="font-pp-sans-semi-bold text-[15px] leading-[22px] text-text">
+                      Send this link to get paid
+                    </Text>
+                    {/* Focusing the field copies it: reaching for a link input is
+                        already the "I want this link" gesture (Pat, 2026-08-28).
+                        The copy icon sits INSIDE the field at the end (Pat,
+                        2026-08-31) — the affordance a link box is expected to
+                        carry, and the only visible one on a device with no
+                        pointer to focus with. Both call the same handler, so
+                        either one marks the links secured. */}
+                    <View
+                      className={`${CONTROL_HEIGHT} w-full flex-row items-center gap-[8px] rounded-control border px-[12px] ${copiedPayLink ? 'border-accent' : 'border-control-border'}`}
+                    >
+                      <BaseTextInput
+                        editable={false}
+                        selectTextOnFocus
+                        value={payLink}
+                        onFocus={() => { void handleCopyPayLink(); }}
+                        className="min-w-0 flex-1 self-stretch py-0 font-pp-regular text-[14px] text-text"
+                      />
                       <Pressable
-                        onPress={() => {
-                          if (stellarBackupRef.current) {
-                            void saveStellarBackupWithProof(backupFileText).then((result) => {
-                              if (result === 'cancelled') return;
-                              const ok = result !== 'failed';
-                              setBackupSaved(ok);
-                              if (ok) { setBackupUrgent(false); toast({ title: BACKUP_SAVED_TOAST }); }
-                              else toast({ title: 'Your browser refused the download. Check its download settings.', variant: 'destructive' });
-                            });
-                            return;
-                          }
-                          const text = backupFileText;
-                          const owner = backupOwnerRef.current;
-                          const settle = (ok: boolean) => {
-                            setBackupSaved(ok);
-                            if (ok) { setBackupUrgent(false); toast({ title: BACKUP_SAVED_TOAST }); }
-                            else toast({ title: 'Your browser refused the download. Check its download settings.', variant: 'destructive' });
-                          };
-                          // No way to confirm a save here: the plain download,
-                          // synchronously, while the press still counts.
-                          if (!canProveBackupSave()) { settle(saveBackupFile(text)); return; }
-                          // A confirmed save is the only proof that lets
-                          // sign-out purge this request.
-                          void (async () => {
-                            const saved = await saveBackupWithProof(text, `privacy-pools-request-backup-${(owner ?? '').toLowerCase()}.json`);
-                            if (saved === 'cancelled') return;
-                            if (saved === 'saved') void notePaymentRequestBackupDelivered(owner, text);
-                            settle(saved === 'saved' || saveBackupFile(text));
-                          })();
-                        }}
+                        onPress={() => { void handleCopyPayLink(); }}
                         accessibilityRole="button"
-                        testID="request-backup-download"
-                        className={backupSaved
-                          ? 'self-start py-[2px]'
-                          : 'interaction-feedback items-center justify-center rounded-control border border-border px-[16px] py-[10px]'}
+                        accessibilityLabel={copiedPayLink ? 'Pay link copied' : 'Copy the pay link'}
+                        testID="request-pay-link-copy"
+                        hitSlop={4}
+                        className="self-stretch flex-row items-center gap-[6px] px-[4px]"
                       >
-                        <Text className={backupSaved
-                          ? 'font-pp-regular text-[12px] text-text-secondary underline'
-                          : 'font-pp-semi-bold text-[13px] text-text'}>
-                          {backupSaved ? 'Download again' : 'Download backup'}
-                        </Text>
+                        {/* nw-keep(data-color): glyph color is a runtime theme token (vector-icon sink) */}
+                        <AppIcon
+                          name={copiedPayLink ? "check" : "copy"}
+                          size={16}
+                          color={copiedPayLink ? colors.success : colors.textSecondary}
+                        />
+                        <Text className="font-pp-sans-medium text-[13px] text-text">{copiedPayLink ? 'Copied' : 'Copy'}</Text>
                       </Pressable>
                     </View>
-                  ) : backupUrgent ? (
-                    <Text className="font-pp-regular text-[12px] leading-[17px] text-text-secondary">
-                      Keep the pay link and save a backup under Backup and export to recover the payment in another browser.
-                    </Text>
-                  ) : null}
-                  <Text className="font-pp-sans-semi-bold text-[15px] leading-[22px] text-text">
-                    Send this link to get paid
-                  </Text>
-                  {/* Focusing the field copies it: reaching for a link input is
-                      already the "I want this link" gesture (Pat, 2026-08-28).
-                      The copy icon sits INSIDE the field at the end (Pat,
-                      2026-08-31) — the affordance a link box is expected to
-                      carry, and the only visible one on a device with no
-                      pointer to focus with. Both call the same handler, so
-                      either one marks the links secured. */}
-                  <View
-                    className={`${CONTROL_HEIGHT} w-full flex-row items-center gap-[8px] rounded-control border px-[12px] ${copiedPayLink ? 'border-accent' : 'border-control-border'}`}
-                  >
-                    <BaseTextInput
-                      editable={false}
-                      selectTextOnFocus
-                      value={payLink}
-                      onFocus={() => { void handleCopyPayLink(); }}
-                      className="min-w-0 flex-1 self-stretch py-0 font-pp-regular text-[14px] text-text"
-                    />
-                    <Pressable
-                      onPress={() => { void handleCopyPayLink(); }}
-                      accessibilityRole="button"
-                      accessibilityLabel={copiedPayLink ? 'Pay link copied' : 'Copy the pay link'}
-                      testID="request-pay-link-copy"
-                      hitSlop={4}
-                      className="self-stretch flex-row items-center gap-[6px] px-[4px]"
-                    >
-                      {/* nw-keep(data-color): glyph color is a runtime theme token (vector-icon sink) */}
-                      <AppIcon
-                        name={copiedPayLink ? "check" : "copy"}
-                        size={16}
-                        color={copiedPayLink ? colors.success : colors.textSecondary}
-                      />
-                      <Text className="font-pp-sans-medium text-[13px] text-text">{copiedPayLink ? 'Copied' : 'Copy'}</Text>
-                    </Pressable>
                   </View>
-                  {/* Shown unless the request is registered v2, the only kind
-                      scanCatchAll rediscovers from wallet keys. SDK-native
-                      (V3) and legacy v1 requests are stranded by a lost link
-                      (see createdRequestKeyRecoverable). */}
-                  {!createdRequestKeyRecoverable && !backupFileText && !backupUrgent && (
-                    <Text className="font-pp-sans text-[13px] leading-[19px] text-text-secondary">
-                      Keep a copy. If you and the payer lose the link, you may need this browser to recover the payment.
-                    </Text>
+                  {sdkPaymentId && (
+                    <View className="gap-[8px]">
+                      <Text className="font-pp-sans-semi-bold text-[15px] leading-[22px] text-text">
+                        {backupSaved ? 'Backup downloaded' : 'Payment recovery'}
+                      </Text>
+                      <Text className="font-pp-sans text-[14px] leading-[20px] text-text-secondary">
+                        {backupSaved
+                          ? 'Keep the file private. You’ll need it if you clear your browser data.'
+                          : 'Save a backup to recover this payment if you clear your browser data.'}
+                      </Text>
+                    </View>
                   )}
                 </>
               ) : null}
@@ -4595,11 +4541,11 @@ export function PaymentRequestModalProvider({ children }: { children: React.Reac
                   <DialogButton onPress={handleCopyReceiveLink}>Copy receipt link</DialogButton>
                 </>
               ) : null}
-            {!!outputPayload && (
+            {canExportPayload && (
               <CardDisclosureHeader inset title="Backup and export" expanded={exportOptionsOpen}
                 onPress={() => setExportOptionsOpen(open => !open)} testID="request-backup-disclosure" />
             )}
-            {outputPayload && exportOptionsOpen ? (
+            {showExport ? (
               <View className="gap-[8px]">
                 <View className="flex-row flex-wrap items-center justify-between gap-[8px]">
                   <Text className="font-pp-sans-semi-bold text-[15px] leading-[22px] text-text">
@@ -4621,37 +4567,13 @@ export function PaymentRequestModalProvider({ children }: { children: React.Reac
                 />
               </View>
             ) : null}
-            {(!!txHash || (!!outputPayload && exportOptionsOpen)) && (
+            {(!!txHash || showExport) && (
             <View className="flex-row flex-wrap items-center gap-[8px]">
-              {Platform.OS === 'web' ? (
-                <>
-                  {/* Sharing the link IS the task — a request nobody receives
-                      is not a request — so it leads, and the payload
-                      copy/download move behind More (Pat, 2026-08-28). */}
-                  {/* No Share Pay Link button: the link field itself copies on
-                      focus (Pat, 2026-08-28), which is the gesture people
-                      already make when they mean to grab a link. Same handler,
-                      same toast. */}
-                  {outputPayload && exportOptionsOpen ? (
-                    <>
-                      {/* "Backup" rather than "JSON": it is the thing that gets
-                          the payment back, which is what the user needs to
-                          know. The file is still JSON. */}
-                      {backupFileText && <DialogButton onPress={handleCopyOutput}>
-                        {copiedOutput ? 'Copied!' : 'Copy backup'}
-                      </DialogButton>}
-                      <DialogButton
-                        onPress={handleDownloadOutput}
-                        disabled={!outputPayload} className={backupUrgent ? "border-accent" : ""}>Save backup</DialogButton>
-
-
-                    </>
-                  ) : null}
-
-                </>
-              ) : outputPayload && exportOptionsOpen ? (
+              {showExport && (Platform.OS === 'web' ? (
+                <DialogButton onPress={handleDownloadOutput}>Save backup</DialogButton>
+              ) : (
                 <DialogButton onPress={handleShareOutput}>Share</DialogButton>
-              ) : null}
+              ))}
               {txHash ? (
                 <ReceiptExplorerLink url={getExplorerTxUrl(txChainId ?? chainId, txHash)}
                   label={`View on ${getExplorerName(txChainId ?? chainId)}`} explorerName={getExplorerName(txChainId ?? chainId)} />
@@ -4689,7 +4611,21 @@ export function PaymentRequestModalProvider({ children }: { children: React.Reac
               </View>
             ) : null}
 
-            {(mode !== 'request' || !!outputPayload) && (
+            {sdkPaymentId ? (
+              <OperationActions inline={inlineHubActive}>
+                <View className="w-full flex-row flex-wrap items-center justify-end gap-[10px]">
+                  <DialogButton
+                    testID="request-backup-download"
+                    disabled={isBusy}
+                    onPress={handleDownloadBackup}
+                    leading={<AppIcon name="download" size={16} color={colors.text} />}
+                  >
+                    {backupSaved ? 'Download again' : 'Download backup'}
+                  </DialogButton>
+                  <DialogButton variant="primary" className="max-[540px]:flex-1" onPress={closePaymentRequestModal}>Done</DialogButton>
+                </View>
+              </OperationActions>
+            ) : (mode !== 'request' || !!outputPayload) && (
               <OperationActions inline={inlineHubActive}>
                 <ActionButton className="w-full" onPress={closePaymentRequestModal}>
                   {busyAction ? leavePaymentLabel(payPhase) : 'Done'}
