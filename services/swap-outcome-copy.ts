@@ -22,8 +22,8 @@ export function swapOutcomeTitle(delivery: SwapDelivery, sourceName: string, sub
 /** Where a recovered swap's funds went: the chain that actually received them. */
 export function recoveredWhere(refunded: boolean | undefined, sourceName: string, destinationName: string): string {
   return refunded
-    ? `the bridge refunded the amount to your wallet on ${sourceName}`
-    : `the bridge paid your address on ${destinationName} instead`;
+    ? `the bridge issued a refund on ${sourceName}`
+    : `the bridge paid the fallback address on ${destinationName} instead`;
 }
 
 /** LI.FI substatus → refunded to the source chain. */
