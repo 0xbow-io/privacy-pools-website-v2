@@ -4136,7 +4136,7 @@ export function PaymentRequestModalProvider({ children }: { children: React.Reac
       {children}
       <RequestShell inline={inlineHubActive} isOpen={isOpen} onClose={closePaymentRequestModal}
         title={mode === 'request' ? 'Payment request' : mode === 'pay' ? 'Pay request' : 'Receive payment'}
-        description={mode === 'request' ? 'Generate a link to request money privately' : address
+        description={mode === 'request' ? (outputPayload ? undefined : 'Generate a link to request money privately') : address
           ? <>Wallet {truncateAddress(address)} <CopyIconButton value={address} /></>
           : 'Connect your wallet to use this flow.'}>
           <LazyModalBody>{() => <>
@@ -4176,6 +4176,7 @@ export function PaymentRequestModalProvider({ children }: { children: React.Reac
 
               {mode === 'request' ? (
                 <>
+                  {!outputPayload && (<>
                   {/* Inline (hub) the asset is picked by the amount card's token
                       pill, which writes straight into this provider — one
                       control, and it cannot name an asset the payload will not
@@ -4209,10 +4210,6 @@ export function PaymentRequestModalProvider({ children }: { children: React.Reac
                     )}
                   </View>
                   </>) : null}
-                  {/* The editable half of the form hides once a request is
-                      created. The card above already states token/amount, and
-                      Done (or switching the token) brings the form back. */}
-                  {!outputPayload && (<>
                   {/* Same split as the token: inline, the hub's amount card owns
                       the figure and pushes it here. */}
                   {!inlineHubActive ? (<>
