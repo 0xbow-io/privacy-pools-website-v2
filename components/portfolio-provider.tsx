@@ -25,7 +25,7 @@ import { getChainConfig } from '@/config/chains';
 import { getPinnedYieldDeployments } from '@/config/yield';
 import { getKnownTokenMetadata, isStablecoin, formatTokenBalance } from '@/config/tokens';
 import { buildPortfolioPositions } from '@/services/portfolio-positions';
-import { formatUsdPrecise } from '@/services/format-fiat';
+import { formatUsdPrecise, formatUsd as formatYieldUsd } from '@/services/format-fiat';
 import { tokenAmountLabel } from '@/services/share-display';
 import { usePoolSession } from '@/hooks/use-pool-session';
 import {
@@ -315,7 +315,10 @@ export function PortfolioProvider({ children, locked }: { children: ReactNode; l
     ? FIGURE_LOADING
     : sessionAddress && keysReady && !sessionError && !incompleteHoldings && !hasPositions && !poolsData.hasStoredPortfolioNotes
       ? { text: formatUsd(0), loading: false }
-      : zeroYield && incompleteHoldings ? null : yieldEarnedTileDisplay(yieldEarnedUsd, formatUsd);
+      // Rounded DOWN like the balance header badge and the per-row column
+      // (format-fiat formatUsd): rounding to the nearest cent here read
+      // $0.15 beside a $0.14 badge for 0.149 earned (Matthew, PR #170).
+      : zeroYield && incompleteHoldings ? null : yieldEarnedTileDisplay(yieldEarnedUsd, formatYieldUsd);
   const pendingDisplay = pendingValueDisplay({
     pageLoading: cold || (pricesLoading && pendingValueUnavailable) || (pendingValue === 0 && awaitingZero),
     accountSyncing: awaitingZero,
