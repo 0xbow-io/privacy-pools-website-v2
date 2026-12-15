@@ -653,9 +653,6 @@ export function PaymentRequestModalProvider({ children }: { children: React.Reac
   const suiReceiptLifecycleRef = useRef(suiReceiptLifecycle);
   useLayoutEffect(() => { suiReceiptLifecycleRef.current = suiReceiptLifecycle; });
 
-  // A freshly created request link may be the only recoverable copy of its
-  // payment key, and an unsecured Sui receipt is the only copy of the
-  // requester's note secret — warn before closing until they're saved.
   // Claim flow: a receipt import is DEVICE-LOCAL until the note is anchored
   // on-chain (viewing-key registration + self-transfer). The claim reuses the
   // same machinery as the import-note page. The receipt's chain and owner
@@ -759,10 +756,6 @@ export function PaymentRequestModalProvider({ children }: { children: React.Reac
    *
    * Promise-based so the create handler can await the answer inline.
    */
-  // Set when the seller chose "Download recovery file" over registering. The
-  // request's key does not exist until the request does, so the choice is
-  // recorded here and honoured the moment creation succeeds.
-  const pendingKeyDownloadRef = useRef(false);
   // The backup file's save target, opened AT the "Download backup" press (the
   // picker needs that gesture) and written once the request exists. A write
   // through it is proof the file is on disk, which is what lets sign-out purge
@@ -977,6 +970,7 @@ export function PaymentRequestModalProvider({ children }: { children: React.Reac
     setCreatedAmountLabel(null);
     setBackupFileText(null);
     backupOwnerRef.current = null;
+    stellarBackupRef.current = null;
     setBackupSaved(false);
     setBackupUrgent(false);
   }, [requestDraftKey, mode]);
@@ -1003,7 +997,7 @@ export function PaymentRequestModalProvider({ children }: { children: React.Reac
       return;
     }
     opEpochRef.current += 1;
-    pendingKeyDownloadRef.current = false;
+    answerUnregistered('cancel');
     stellarBackupRef.current = null;
     pendingBackupTargetRef.current = null;
     setBackupFileText(null);
@@ -1036,7 +1030,7 @@ export function PaymentRequestModalProvider({ children }: { children: React.Reac
     setPendingAutoTarget(null);
     setRequestSignatureStatus('unsigned');
     setVerifiedSignerEnsName(null);
-  }, [resetClaim]);
+  }, [answerUnregistered, resetClaim]);
 
   const closePaymentRequestModal = useCallback(() => {
     // Closing mid-PAYMENT is NOT allowed (QA 2026-08-26). resetState() below
@@ -1442,6 +1436,8 @@ export function PaymentRequestModalProvider({ children }: { children: React.Reac
 
     if (!isSui && !isStellar && !ensureConnected()) return;
     if (gateOnLockedSession(() => { void handleCreateRequestRef.current?.(); })) return;
+    const epoch = opEpochRef.current;
+    const live = () => epoch === opEpochRef.current;
     // Freeze the draft NOW: the fields stay editable during the awaits below,
     // and the Ready card must render the request that was CREATED, not the
     // live inputs (codex r3: a 1 ETH request could display as Ready for a
@@ -1464,6 +1460,7 @@ export function PaymentRequestModalProvider({ children }: { children: React.Reac
           amount: amountStroops,
           onStage: (stage) => setStatusMessage(describeStellarStage(stage)),
         });
+        if (!live()) return;
         const request = stellarSdkPaymentRequestPayload(sdkRequest, STELLAR_TESTNET_ID);
         setStatusMessage(null);
         setOutputPayload(JSON.stringify(request, null, 2));
@@ -1490,7 +1487,8 @@ export function PaymentRequestModalProvider({ children }: { children: React.Reac
         // way a payment to it is found, so its backup downloads right away,
         // and the panel under the link keeps the button if the browser
         // refuses the download.
-        const backup = stellarSession.exportRequestBackup();
+        const exported = stellarSession.exportRequestBackup();
+        const backup = exported?.paymentIds.includes(request.paymentId) ? exported : null;
         stellarBackupRef.current = backup
           ? { fileName: `privacy-pools-request-backup-${stellarAddress}.json`, owner: stellarAddress, paymentIds: backup.paymentIds }
           : null;
@@ -1503,11 +1501,12 @@ export function PaymentRequestModalProvider({ children }: { children: React.Reac
         // The backup story is told once, by the panel under the pay link (as on EVM).
         setWarningMessage(null);
       } catch (error) {
+        if (!live()) return;
         setStatusMessage(null);
         const raw = error instanceof Error ? error.message : String(error);
         setErrorMessage(/reject|denied|cancel|declined/i.test(raw) ? 'Request cancelled in your wallet.' : stellarErrorMessage(raw));
       } finally {
-        setIsBusy(false);
+        if (live()) setIsBusy(false);
       }
       return;
     }
@@ -1580,6 +1579,9 @@ export function PaymentRequestModalProvider({ children }: { children: React.Reac
       throw error;
     }
 
+    if (!live()) return;
+    // A cancelled or failed attempt must not arm a later request's download.
+    let downloadRequested = false;
     setIsBusy(true);
     setStatusMessage(null);
     setWarningMessage(null);
@@ -1606,6 +1608,7 @@ export function PaymentRequestModalProvider({ children }: { children: React.Reac
       // either returns a usable session or throws — the outer
       // try/catch surfaces an actionable error to the user.
       const session = await ensureInitialized();
+      if (!live()) return;
       if (includeWalletAddress) {
         let registeredViewingKey: Hex | null = null;
         // The seller's OWN account: the bulk viewing-key registry and this
@@ -1621,6 +1624,7 @@ export function PaymentRequestModalProvider({ children }: { children: React.Reac
           log('warn', 'PaymentRequest', 'Seller viewing-key check failed; not guessing', ownKeyErr);
           throw new Error(REGISTRY_SYNCING_MESSAGE);
         }
+        if (!live()) return;
         if (ownKey.state === 'unknown') {
           log('warn', 'PaymentRequest', 'Seller viewing-key registry is not current yet; not guessing');
           throw new Error(REGISTRY_SYNCING_MESSAGE);
@@ -1635,6 +1639,7 @@ export function PaymentRequestModalProvider({ children }: { children: React.Reac
         // explaining the loss afterwards.
         if (!registeredViewingKey) {
           const choice = await askUnregistered();
+          if (!live()) return;
           if (choice === 'cancel') { setIsBusy(false); return; }
           if (choice === 'register') {
             const registered = await new Promise<boolean>((resolve) => {
@@ -1646,6 +1651,7 @@ export function PaymentRequestModalProvider({ children }: { children: React.Reac
                 onCancel: () => resolve(false),
               });
             });
+            if (!live()) return;
             if (!registered) { setIsBusy(false); return; }
             // Re-read the published key so this request takes the registered
             // (seed-recoverable) path rather than the per-request one.
@@ -1673,11 +1679,12 @@ export function PaymentRequestModalProvider({ children }: { children: React.Reac
             // Unregistered by choice: the request's key does not exist until the
             // request does, so record the intent and download the moment it is
             // created. Keep the close guard active while preparing the file.
-            pendingKeyDownloadRef.current = true;
+            downloadRequested = true;
             setBackupUrgent(true);
           }
         }
 
+        if (!live()) return;
         if (registeredViewingKey) {
           let request: PaymentRequestPayloadV2 = {
             kind: 'ppv2-payment-request',
@@ -1713,10 +1720,11 @@ export function PaymentRequestModalProvider({ children }: { children: React.Reac
             } catch {
               signatureWarning = 'Request created unsigned. The payer can still pay, but they cannot verify who created it.';
             } finally {
-              setStatusMessage(null);
+              if (live()) setStatusMessage(null);
             }
           }
 
+          if (!live()) return;
           setOutputPayload(JSON.stringify(request, null, 2));
           setCreatedAmountLabel(frozenAmountLabel);
           const createdPayLink = canUseBrowserApis()
@@ -1756,6 +1764,7 @@ export function PaymentRequestModalProvider({ children }: { children: React.Reac
         }
       }
 
+      if (!live()) return;
       const sdkRequest = await session.generatePaymentRequest({
         amount: amountHex,
         tokenId: selectedToken.address,
@@ -1822,6 +1831,7 @@ export function PaymentRequestModalProvider({ children }: { children: React.Reac
       // shape is kept so old builds' decoders and the paste-parser stay
       // symmetric. Sanitize BEFORE signing so the signature verifies
       // against the payload the payer actually receives.
+      if (!live()) return;
       let shareableRequest = sanitizePaymentRequestPayloadForSharing(request, { includeWalletAddress }) as PaymentRequestPayloadV3;
 
       if (shouldSignRequest) {
@@ -1850,10 +1860,11 @@ export function PaymentRequestModalProvider({ children }: { children: React.Reac
         } catch {
           signatureWarning = 'Request created unsigned. The payer can still pay, but they cannot verify who created it.';
         } finally {
-          setStatusMessage(null);
+          if (live()) setStatusMessage(null);
         }
       }
 
+      if (!live()) return;
       setOutputPayload(JSON.stringify(shareableRequest, null, 2));
       setCreatedAmountLabel(frozenAmountLabel);
       if (canUseBrowserApis()) {
@@ -1869,23 +1880,21 @@ export function PaymentRequestModalProvider({ children }: { children: React.Reac
           bumpPaymentRequestRevision();
         }
       }
-      if (!includeWalletAddress) {
-        // A blind request uses a local SDK record even for a registered wallet.
-        const backup = await buildBackupText(sdkRequest.paymentId);
-        backupOwnerRef.current = backup ? address : null;
-        setBackupFileText(backup);
-        // Start the download on creation. A browser can drop an async click,
-        // so keep the explicit save action and the local recovery record.
-        saveBackupFile(backup);
-        setBackupUrgent(true);
-      } else if (pendingKeyDownloadRef.current) {
-        pendingKeyDownloadRef.current = false;
-        stellarBackupRef.current = null;
-        const text = await buildBackupText(sdkRequest.paymentId);
+      // Prepare the recovery file even when registration fell back to V3.
+      // Done can close the form during export. Finish an agreed download,
+      // but never publish its file or saved state into a later form.
+      const targetPromise = pendingBackupTargetRef.current;
+      pendingBackupTargetRef.current = null;
+      const text = await buildBackupText(sdkRequest.paymentId);
+      if (live()) {
         backupOwnerRef.current = text ? address : null;
         setBackupFileText(text);
-        const target = pendingBackupTargetRef.current ? await pendingBackupTargetRef.current : null;
-        pendingBackupTargetRef.current = null;
+      }
+      if (!includeWalletAddress) {
+        saveBackupFile(text);
+        if (live()) setBackupUrgent(true);
+      } else if (downloadRequested) {
+        const target = await targetPromise;
         // Normally this lands and the seller already has the file, so the panel
         // below settles to a confirmation. It can still be refused (a browser
         // that blocks a download not tied to a gesture, or a dismissed save
@@ -1900,11 +1909,13 @@ export function PaymentRequestModalProvider({ children }: { children: React.Reac
         } else {
           wrote = saveBackupFile(text);
         }
+        if (!live()) return;
         setBackupSaved(wrote);
         setBackupUrgent(!wrote);
         if (wrote) toast({ title: BACKUP_SAVED_TOAST });
       }
 
+      if (!live()) return;
       toast({
         title: shareableRequest.signature
           ? `Signed payment request created for ${balanceDisplay(amountInput, requestCoin, chainId).text}.`
@@ -1921,10 +1932,15 @@ export function PaymentRequestModalProvider({ children }: { children: React.Reac
         signed: !!shareableRequest.signature,
       });
     } catch (error) {
+      if (!live()) return;
+      pendingBackupTargetRef.current = null;
+      setBackupUrgent(false);
       setErrorMessage(error instanceof Error ? error.message : 'Failed to create payment request.');
     } finally {
-      setStatusMessage(null);
-      setIsBusy(false);
+      if (live()) {
+        setStatusMessage(null);
+        setIsBusy(false);
+      }
     }
   }, [ensureConnected, address, amountInput, chainId, ensureInitialized, log, selectedToken, sellerName, includeWalletAddress, shouldSignRequest, signTypedDataAsync, isSui, suiSession, isStellar, stellarSession, toast, saveBackupFile, requestRate, requestCoin, askUnregistered, balanceDisplay, buildBackupText, gateOnLockedSession, openKeystoreRegistrationModal]);
 
