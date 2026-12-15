@@ -30,6 +30,12 @@ describe('Sepolia pool and relayer routing', () => {
     expect(RELAY_PROCESSOR_BY_VAULT[V9_VAULT].signer).toBe('0x4Ba5fF376865b370790A56276C63e7984DCFf1f7');
   });
 
+  test('V8 keeps the old testing signer for history only', () => {
+    const v8 = RELAY_PROCESSOR_BY_VAULT[V8_VAULT.toLowerCase()];
+    expect(v8.pastSigners).toEqual(['0x4Ba5fF376865b370790A56276C63e7984DCFf1f7']);
+    expect(v8.pastSigners).not.toContain(v8.signer);
+  });
+
   test('batch withdrawals require a capable relay on Sepolia', () => {
     expect(relaySupportsBatchWithdrawals(11155111, V8_VAULT)).toBe(false);
     expect(relaySupportsBatchWithdrawals(11155111)).toBe(false);

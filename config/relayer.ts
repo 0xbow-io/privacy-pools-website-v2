@@ -65,6 +65,15 @@ export const SEPOLIA_TRANSFER_PROCESSOR_ADDRESS: Address =
     : SEPOLIA_RELAYER_SIGNER_ADDRESS;
 export const SEPOLIA_WITHDRAWAL_PROCESSOR_ADDRESS: Address = SEPOLIA_RELAY_PROCESSOR_ADDRESS;
 
+// Signers the selected era's relayer posted transfers from before its current
+// one. Only for reading history: proofs bind SEPOLIA_TRANSFER_PROCESSOR_ADDRESS.
+// Empty when the era routes transfers through the relay contract, since its
+// signer was never the transfer caller then.
+const SEPOLIA_PAST_TRANSFER_CALLERS: readonly string[] =
+  selectedRelayEra && selectedRelayEra.transfersViaSignerEoa === false
+    ? []
+    : (selectedRelayEra?.pastSigners ?? []).map((a) => a.toLowerCase());
+
 // ---------------------------------------------------------------------------
 // Per-chain resolvers.
 //
@@ -103,14 +112,19 @@ export function getTransferProcessorAddress(chainId: number): Address {
  * Was a Transacted log with this caller submitted on the relayer's TRANSFER
  * route (services/transact-shape.ts says why that matters)? False when the
  * chain's transfer and withdrawal processors are the same address, since the
- * caller then cannot tell the routes apart.
+ * caller then cannot tell the routes apart. On Sepolia the era's past signers
+ * count too, so logs posted before a relayer signer rotation keep their route.
  */
 export function isTransferRouteCaller(caller: unknown, chainId: number | undefined): boolean {
   // Snapshot data is not validated per field, and this runs during render.
   if (typeof caller !== 'string' || chainId === undefined) return false;
   const transfer = getTransferProcessorAddress(chainId).toLowerCase();
-  if (transfer === getWithdrawalProcessorAddress(chainId).toLowerCase()) return false;
-  return caller.toLowerCase() === transfer;
+  const withdrawal = getWithdrawalProcessorAddress(chainId).toLowerCase();
+  if (transfer === withdrawal) return false;
+  const c = caller.toLowerCase();
+  if (c === transfer) return true;
+  if (chainId !== 11155111 || ACTIVE_DEPLOYMENTS_BY_CHAIN[chainId] || c === withdrawal) return false;
+  return SEPOLIA_PAST_TRANSFER_CALLERS.includes(c);
 }
 
 /** The relayer's signer EOA — also the default fee receiver shown in review UIs. */

@@ -15,6 +15,12 @@ export type RelayEra = {
   transfersViaSignerEoa: boolean;
   /** The EOA the era's relayer signs from: the TRANSFER proof processor and the fee receiver. */
   signer: string;
+  /**
+   * EOAs this era's relayer signed transfers from before `signer`. Their logs
+   * on chain still came in on the transfer route, so history keeps reading
+   * them as transfers. Never bound into a new proof.
+   */
+  pastSigners?: readonly string[];
   /** The hosted relayer instance serving this era's pool, if not the current one. */
   relayerBaseUrl?: string;
   supportsBatchWithdrawals: boolean;
@@ -32,6 +38,8 @@ export const RELAY_PROCESSOR_BY_VAULT: Record<string, RelayEra> = {
     supportsBatchWithdrawals: false,
     transfersViaSignerEoa: true,
     signer: CURRENT_RELAYER_SIGNER,
+    // The previous testing relayer posted every earlier V8 transfer from here.
+    pastSigners: ['0x4Ba5fF376865b370790A56276C63e7984DCFf1f7'],
     relayerBaseUrl: CURRENT_RELAYER_BASE_URL,
   },
   // Preserve explicit V9 routing; changing the default does not move its notes.
