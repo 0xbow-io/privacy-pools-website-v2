@@ -632,7 +632,11 @@ export function PaymentRequestModalProvider({ children }: { children: React.Reac
   // Amount/token FROZEN at create time — the Ready card must describe the
   // payload it created, not the live (still-editable) draft (codex r3, P2).
   const [createdAmountLabel, setCreatedAmountLabel] = useState<string | null>(null);
-  const [payLink, setPayLink] = useState<string | null>(null);
+  // Keep the recovery ID with the link. SDK links redact the note secrets,
+  // including when registration fell back to V3. Registered V2 needs no file.
+  const [requestLink, setRequestLink] = useState<{ url: string; paymentId?: string } | null>(null);
+  const payLink = requestLink?.url ?? null;
+  const sdkPaymentId = mode === 'request' ? requestLink?.paymentId : undefined;
   const [receiveLink, setReceiveLink] = useState<string | null>(null);
   // Whether the CURRENT links have been secured (copied). Reset whenever a
   // link changes; the close guard warns only about unsecured links.
@@ -688,7 +692,7 @@ export function PaymentRequestModalProvider({ children }: { children: React.Reac
   // will still have it. Saved, the warning is a reminder to keep it and does
   // NOT ask for another download (Pat, 2026-08-31); unsaved, it asks for the
   // download that has not happened.
-  const hasBrowserOnlyRequest = !!backupFileText || backupUrgent;
+  const hasBrowserOnlyRequest = !!sdkPaymentId || !!backupFileText || backupUrgent;
   const backupAtRisk = hasBrowserOnlyRequest && !backupSaved;
   useTabCloseGuard(
     ((!!payLink || !!receiveLink) && !linksSecured)
@@ -970,7 +974,7 @@ export function PaymentRequestModalProvider({ children }: { children: React.Reac
     if (suiReceiptLifecycleRef.current === 'at-risk') return;
     setOutputPayload('');
     setExportOptionsOpen(false);
-    setPayLink(null);
+    setRequestLink(null);
     setCreatedAmountLabel(null);
     setBackupFileText(null);
     backupOwnerRef.current = null;
@@ -1037,7 +1041,7 @@ export function PaymentRequestModalProvider({ children }: { children: React.Reac
     setCreatedAmountLabel(null);
     setSellerName('');
     setIncludeWalletAddress(false);
-    setPayLink(null);
+    setRequestLink(null);
     setReceiveLink(null);
     setTxHash(null);
     setTxChainId(null);
@@ -1466,7 +1470,7 @@ export function PaymentRequestModalProvider({ children }: { children: React.Reac
         const stellarPayLink = canUseBrowserApis()
           ? withStellarLinkParams(`${shareLinkBase()}/pay#${encodeStellarBlindRequest(request)}`, ACTIVE_APP_ENVIRONMENT, { stagingMainnet: STAGING_MAINNET_EXPLICIT })
           : null;
-        if (stellarPayLink) setPayLink(stellarPayLink);
+        if (stellarPayLink) setRequestLink({ url: stellarPayLink, paymentId: request.paymentId });
         // Listed under Payment Requests (this tab, and kept in this browser
         // with the request). Paid once the SDK marks the request FULFILLED
         // (payment-requests-card).
@@ -1667,7 +1671,7 @@ export function PaymentRequestModalProvider({ children }: { children: React.Reac
           } else {
             // Unregistered by choice: the request's key does not exist until the
             // request does, so record the intent and download the moment it is
-            // created. backupUrgent keeps the UI leading with it until then.
+            // created. Keep the close guard active while preparing the file.
             pendingKeyDownloadRef.current = true;
             setBackupUrgent(true);
           }
@@ -1717,7 +1721,7 @@ export function PaymentRequestModalProvider({ children }: { children: React.Reac
           const createdPayLink = canUseBrowserApis()
             ? `${shareLinkBase()}/pay#${encodePaymentRequestPayloadForUrl(request)}`
             : null;
-          if (createdPayLink) setPayLink(createdPayLink);
+          if (createdPayLink) setRequestLink({ url: createdPayLink });
           // Session-scoped listing (product call): the request must show in the
           // Payment Requests menu NOW, but registered requests are stateless by
           // design — nothing durable to differ across devices.
@@ -1853,7 +1857,7 @@ export function PaymentRequestModalProvider({ children }: { children: React.Reac
       setCreatedAmountLabel(frozenAmountLabel);
       if (canUseBrowserApis()) {
         const link = `${shareLinkBase()}/pay#${encodePaymentRequestPayloadForUrl(shareableRequest, { includeWalletAddress })}`;
-        setPayLink(link);
+        setRequestLink({ url: link, paymentId: request.paymentId });
         if (includeWalletAddress) {
           // Keep the consented link for Copy link. Rebuilding from private SDK
           // records alone must always strip the stored owner.
