@@ -330,7 +330,7 @@ try {
   await hubPage('swap').getByText(SLIPPAGE, { exact: true }).click();
   // The far-side fallback has no default any more (it used to be the
   // connected wallet): name it, explicitly, as this account.
-  const fallbackField = page.getByTestId('swap-recipient-input').filter({ visible: true });
+  const fallbackField = page.getByTestId('swap-send-fallback-input').filter({ visible: true });
   if (await fallbackField.count()) await fallbackField.first().fill(acct.address);
   await shot('swap-form');
 

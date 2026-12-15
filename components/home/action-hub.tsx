@@ -115,6 +115,7 @@ import { previewReshieldInput, previewInputAmount, previewIsIdentity, previewOut
 import { sizeConvertingDeposit } from '@/services/cross-pay-sizing';
 import { useTxActivity } from '@/components/tx-activity-provider';
 import { InlineOpHost } from '@/components/inline-op-portal';
+import { requestAssetPicker } from '@/services/request-asset-picker';
 import { requestTokenSheet } from '@/services/token-sheet-host';
 import { registerSwapTabHandoff, clearSwapSendDraft, type SwapTabHandoffRequest } from '@/services/swap-handoff';
 import { swapTabRecipientRoute } from '@/services/swap-tab-recipient';
@@ -592,12 +593,7 @@ export function ActionHub({
   const [swapOutSheetOpen, setSwapOutSheetOpen] = useState(false);
   // "All chains" on the receive sheet: list every destination's tokens at once.
   const [swapOutSheetAllChains, setSwapOutSheetAllChains] = useState(false);
-  // The Request tab's asset picker. Its own flag and its own publisher below:
-  // the shield sheet lists wallet holdings and other chains' pool assets, and a
-  // request can only ever emit THIS chain's pool catalog.
   const [requestSheetOpen, setRequestSheetOpen] = useState(false);
-  // Chain filter chip inside the request sheet; null = list every chain.
-  const [requestSheetNetwork, setRequestSheetNetwork] = useState<number | null>(null);
 
   const { isConnected: walletConnected, address: unifiedAddress } = useMultiChainWallet();
   // Request warns (without blocking) while the account can't receive privately.
@@ -1130,9 +1126,9 @@ export function ActionHub({
       outputTokenAddress: swapOutToken?.address ?? null,
       destinationChainId: swapDestChainId,
       // The flow validates, checks registration and routes it. An open row
-      // that is empty stays "a note of your own".
+      // that is empty still needs a recipient before Review.
       recipient: swapRecipientOpen ? swapRecipient.trim() : '',
-      recipientOpen: swapRecipientOpen && swapRecipient.trim() !== '',
+      recipientOpen: swapRecipientOpen,
     });
   }, [isFocused, action, swapInline, swapInlineSend, swapStep, syncSwapForm, amount, tokenMetaAddress, tokenMeta.symbol, swapOutToken, swapDestChainId, swapRecipientOpen, swapRecipient]);
   // A settled private swap-send spent the Send amount, the same as a settled
@@ -1557,7 +1553,8 @@ export function ActionHub({
         : swapRecipientRoute.kind === 'reshield-transfer' && swapRecipientRegistration === 'unknown'
           ? 'Couldn’t check this address right now. Try again in a moment.'
           : null;
-  const swapRecipientBlocks = swapRecipientRoute.kind === 'invalid' || swapRecipientRoute.kind === 'refused'
+  const swapRecipientBlocks = (swapRecipientOpen && !swapRecipient.trim())
+    || swapRecipientRoute.kind === 'invalid' || swapRecipientRoute.kind === 'refused'
     || (swapRecipientRoute.kind === 'reshield-transfer' && swapRecipientRegistration === 'unknown');
   // Every price on this card comes off the public-feed grid, never a query.
   //
@@ -2164,55 +2161,28 @@ export function ActionHub({
 
   const publishRequestSheet = useCallback(() => {
     if (!requestSheetOpen) return false;
-    const pools = [...listShieldPools(), ...stellarWidgetPools()];
-    requestTokenSheet({
-      tokens: pools.map((p) => ({
-        symbol: p.symbol,
-        address: p.address,
-        decimals: p.decimals,
-        chainId: p.chainId,
-        name: `${poolDisplayLabel(p.symbol, p.chainId)} Pool`,
-      })),
-      networks: [...new Set(pools.map((p) => p.chainId))].map((id) => ({
-        id,
-        name: getChainConfig(id)?.displayName ?? `Chain ${id}`,
-      })),
-      selectedAddress: requestToken.address,
-      // The selection's own chain: an address alone is ambiguous across chains
-      // (shared native sentinel), so the sheet needs this to tick the right row.
-      selectedChainId: requestToken.chainId,
-      multiNetworkFilter: true,
-      activeNetworkId: requestSheetNetwork,
-      chainId: requestSheetNetwork ?? chainId,
-      isSui,
-      title: 'Request',
-      balanceMode: 'none',
-      onSelectToken: (t) => {
-        if (!isFocused) return;
-        const targetChain = t.chainId ?? requestSheetNetwork ?? chainId;
-        setRequestSheetOpen(false);
-        setRequestSheetNetwork(null);
-        void (async () => {
-          if (targetChain !== chainId) {
-            // The payload, the keystore lookup and the SDK session are all
-            // scoped to the app's active chain, so the switch has to COMMIT
-            // before the token is written. A refused switch keeps the old
-            // asset rather than creating a request the create path would
-            // stamp with the wrong chain.
-            if (openPoolPageFor(targetChain, t.symbol, { kind: 'request', address: t.address })) return;
-            const outcome = await selectChain(targetChain);
-            if (outcome !== 'committed') return;
-          }
-          // The sheet hands back the object we passed, so this address is the
-          // catalog's own string — which the provider's exact-case find needs.
-          setPendingRequestPick({ fromChainId: chainId, address: t.address, chainId: targetChain });
-        })();
-      },
-      onSelectNetwork: (id) => setRequestSheetNetwork(id),
-      onClose: () => { setRequestSheetOpen(false); setRequestSheetNetwork(null); },
-    });
+    requestTokenSheet(requestAssetPicker(requestToken, (t) => {
+      if (!isFocused) return;
+      const targetChain = t.chainId ?? chainId;
+      setRequestSheetOpen(false);
+      void (async () => {
+        if (targetChain !== chainId) {
+          // The payload, the keystore lookup and the SDK session are all
+          // scoped to the app's active chain, so the switch has to COMMIT
+          // before the token is written. A refused switch keeps the old
+          // asset rather than creating a request the create path would
+          // stamp with the wrong chain.
+          if (openPoolPageFor(targetChain, t.symbol, { kind: 'request', address: t.address })) return;
+          const outcome = await selectChain(targetChain);
+          if (outcome !== 'committed') return;
+        }
+        // The sheet hands back the object we passed, so this address is the
+        // catalog's own string — which the provider's exact-case find needs.
+        setPendingRequestPick({ fromChainId: chainId, address: t.address, chainId: targetChain });
+      })();
+    }, () => setRequestSheetOpen(false)));
     return true;
-  }, [requestSheetOpen, requestSheetNetwork, chainId, isSui, isFocused, requestToken.address, requestToken.chainId, selectChain, openPoolPageFor]);
+  }, [requestSheetOpen, chainId, isFocused, requestToken, selectChain, openPoolPageFor]);
 
   // A Withdraw or Send pool picked on another chain re-opens its inline flow
   // only once a render carries the new chain (services/pool-pick-reopen.ts).
@@ -2390,7 +2360,6 @@ export function ActionHub({
     setPoolSheetOpen(false);
     setPoolSheetNetwork(null);
     setRequestSheetOpen(false);
-    setRequestSheetNetwork(null);
     setSwapOutSheetOpen(false);
     setSwapOutSheetAllChains(false);
   }), [navigation]);

@@ -76,6 +76,7 @@ export function NetworkFilter<Key extends string | number>({ networks, selected,
   const all = [...networks.keys()];
   const isAll = selected.length === 0;
   const label = isAll ? ALL : selected.length === 1 ? networks.get(selected[0]) ?? String(selected[0]) : `${selected.length} networks`;
+  const triggerLabel = !picker && viewport.width < 430 && label === 'Robinhood Chain' ? 'Robinhood' : label;
   const needle = query.trim().toLowerCase();
   const matches = all.filter(key => !needle || (networks.get(key) ?? String(key)).toLowerCase().includes(needle));
   const toggle = (key: Key) => {
@@ -110,13 +111,15 @@ export function NetworkFilter<Key extends string | number>({ networks, selected,
     </ScrollView>
   </>;
 
-  return <View ref={anchor} collapsable={false} className={`relative min-w-0 shrink self-end ${picker ? "max-w-[52%]" : "-mr-[13px]"}`}>
+  // The 13px pull-out only fits the 24px card inset. On phones the inset is
+  // 16px, and the bordered trigger ended up 3px from the card edge (QA).
+  return <View ref={anchor} collapsable={false} className={`relative min-w-0 shrink self-end ${picker ? "max-w-[52%]" : "min-[640px]:-mr-[13px]"}`}>
     <Pressable ref={trigger} accessibilityRole="button" accessibilityLabel={`Filter networks, ${label}`} accessibilityState={{ expanded: open }}
       aria-expanded={open} aria-controls={open ? panelId : undefined} testID="network-filter-trigger"
       onPress={() => open ? close() : onOpen('Networks')}
       className={`${BUTTON_HEIGHT} menu-option-focus interaction-control flex-row items-center gap-[6px] rounded-control border border-control-border px-[12px] active:bg-control-pressed ${isAll ? 'bg-transparent' : 'bg-surface-raised'} ${open ? 'z-[99999]' : ''}`}>
-      {!isAll && <MarkStack networks={selected} />}
-      <Text numberOfLines={1} className={`min-w-0 shrink max-w-[160px] ${ACTION_CARD_LABEL_TYPE} text-text`}>{label}</Text>
+      {!isAll && (picker || viewport.width >= (selected.length === 1 ? 380 : 420)) && <MarkStack networks={selected} />}
+      <Text numberOfLines={1} className={`min-w-0 shrink max-w-[160px] ${ACTION_CARD_LABEL_TYPE} text-text`}>{triggerLabel}</Text>
       <FilterIndicator expanded={open} color={colors.text} />
     </Pressable>
     {open && touch && <UtilityDialog visible onClose={close} title="Networks" size="compact" dismissOnBackdrop bodyTestID="network-filter-menu">
