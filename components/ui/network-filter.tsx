@@ -117,7 +117,7 @@ export function NetworkFilter<Key extends string | number>({ networks, selected,
       aria-expanded={open} aria-controls={open ? panelId : undefined} testID="network-filter-trigger"
       onPress={() => open ? close() : onOpen('Networks')}
       className={`${BUTTON_HEIGHT} menu-option-focus interaction-control flex-row items-center gap-[6px] rounded-control border border-control-border px-[12px] active:bg-control-pressed ${isAll ? 'bg-transparent' : 'bg-surface-raised'} ${open ? 'z-[99999]' : ''}`}>
-      {!isAll && <MarkStack networks={selected} />}
+      {!isAll && (picker || viewport.width >= (selected.length === 1 ? 380 : 420)) && <MarkStack networks={selected} />}
       <Text numberOfLines={1} className={`min-w-0 shrink max-w-[160px] ${ACTION_CARD_LABEL_TYPE} text-text`}>{label}</Text>
       <FilterIndicator expanded={open} color={colors.text} />
     </Pressable>
