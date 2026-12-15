@@ -2,6 +2,11 @@
 
 All notable changes to the Privacy Pools v2 web app are documented in this file.
 
+## [1.9.1] - 2026-12-15
+
+### Fixed
+- Nym in the anon-rpc setting starts again: the app pins anon-rpc-worker 0.1.5, the bundle Nym's specifier now names, instead of 0.1.3 (#165).
+
 ## [1.9.0] - 2026-12-08
 
 ### Added
