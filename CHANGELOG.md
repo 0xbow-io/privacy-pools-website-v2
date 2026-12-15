@@ -6,6 +6,11 @@ All notable changes to the Privacy Pools v2 web app are documented in this file.
 
 ### Fixed
 - Nym in the anon-rpc setting starts again: the app pins anon-rpc-worker 0.1.5, the bundle Nym's specifier now names, instead of 0.1.3 (#165).
+- A cross-chain swap that sends to someone else asks for a public fallback address, kept separate from the private recipient and shown in a callout (#163).
+- The keep-a-copy warning is back on payment requests, with backup actions on the success screen and a shared asset picker in the request modal (#167).
+- The network filter stays inside the card padding on phones, and the Explore network picker stays inline with the Pools title (#168).
+- Column filters show a filter icon instead of a sort chevron (#169).
+- Yield earned is priced the same way as the balance header, and rounds down like the badge (#170).
 
 ## [1.9.0] - 2026-12-08
 
