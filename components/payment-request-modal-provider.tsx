@@ -4,7 +4,7 @@ import { CONTROL_HEIGHT } from '@/components/ui/action-card-styles';
 import { compactPhoneLayout } from '@/services/header-nav';
 import { useWindowLayout } from '@/hooks/use-window-layout';
 import { InlineAction } from '@/components/ui/inline-action';
-import { ChoiceButton , FieldFeedback, BaseTextInput } from '@/components/ui/form-controls';
+import { FieldFeedback, BaseTextInput } from '@/components/ui/form-controls';
 import { OperationActions } from '@/components/ui/dialog-actions';
 import { DialogActions, DialogFrame } from '@/components/ui/utility-dialog';
 import { DialogDetail, DialogText } from '@/components/ui/dialog-typography';
@@ -12,7 +12,7 @@ import { DialogButton } from '@/components/ui/dialog-button';
 import { InfoHint } from '@/components/ui/info-hint';
 import { SelectionMark } from '@/components/ui/selection-mark';
 import { SupportingText } from '@/components/ui/typography';
-import { AmountPanel, AmountPanelHeader, AmountPanelLabel, ActionButton, AmountInput } from '@/components/ui/action-controls';
+import { AmountPanel, AmountPanelHeader, AmountPanelLabel, ActionButton, AmountInput, AmountMetadata } from '@/components/ui/action-controls';
 import { getEntrypointDepositableTokens, getTokenMetadata } from '@/config/tokens';
 import { stripAmountSeparators, typedAmountDisplay } from '@/services/token-format';
 
@@ -32,14 +32,18 @@ import { paymentRequestRecipientLabel, requestSignatureChoice } from '@/services
 // in that same boundary. No other operation converts display back.
 import { useBalanceDisplay } from '@/hooks/use-balance-display';
 
-import { BalanceAmount } from '@/components/pools/balance-amount';
-import { TokenMark } from '@/components/ui/token-network-icon';
+import { estimatedUsdLabel } from '@/services/estimated-usd';
+import { AssetSelector } from '@/components/ui/asset-selector';
+import { TokenSelectSheet, type TokenSelectSheetToken } from '@/components/ui/token-select-sheet';
+import { requestAssetPicker } from '@/services/request-asset-picker';
+import { mustLeavePoolPageToSwitch } from '@/services/pool-page-chain-switch';
+import { poolHubTabPath, registerPoolHubHandoff } from '@/services/pool-hub-handoff';
 import { sdkErrorText } from '@/services/sdk-error-amounts';
 import { ReceiptExplorerLink } from '@/components/ui/explorer-privacy-hint';
 import { CardDisclosureHeader } from '@/components/ui/card';
 import { requestWalletRefusalFor } from '@/services/request-wallet-availability';
 import { setReceiveSetup } from '@/services/receive-setup';
-import { isSupersededLegacyPool, poolDisplayLabel } from '@/config/pool-paths';
+import { getPoolPath, isSupersededLegacyPool, poolDisplayLabel } from '@/config/pool-paths';
 import React, { useLayoutEffect, createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { ACTIVE_ENVIRONMENT } from '@/config/environments';
 import { tokenAmountLabel, isShareSymbol, displayTokenSymbol } from '@/services/share-display';
@@ -129,7 +133,7 @@ import { useRequireConnection } from '@/hooks/use-require-connection';
 import { useTabCloseGuard } from '@/hooks/use-tab-close-guard';
 import { useDebug } from '@/components/debug-provider';
 import { useTxActivity } from '@/components/tx-activity-provider';
-import { usePathname } from 'expo-router';
+import { usePathname, useRouter } from 'expo-router';
 import { OperationSummary } from '@/components/ui/operation-summary';
 import { FlowProgress } from '@/components/ui/flow-progress';
 import { useKeystoreRegistrationModal } from '@/components/keystore-registration-modal-provider';
@@ -497,6 +501,12 @@ const NATIVE_ASSET_ADDRESS = '0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee';
 
 
 
+function requestTokensForChain(chainId: number) {
+  return getEntrypointDepositableTokens(chainId)
+    .filter(t => !isSupersededLegacyPool(t.symbol, chainId))
+    .map(t => ({ ...t, address: t.address as Hex }));
+}
+
 export function PaymentRequestModalProvider({ children }: { children: React.ReactNode }) {
   const { colorScheme } = useTheme();
   const colors = Colors[colorScheme];
@@ -561,7 +571,7 @@ export function PaymentRequestModalProvider({ children }: { children: React.Reac
   // payer to know each output's note secret, so the blind noteAddressHash
   // model is not usable — the payer generates the recipient's secret and
   // returns it in the receipt).
-  const { isSui, isStellar, selectChain } = useChainRouter();
+  const { activeChainId, isSui, isStellar, selectChain } = useChainRouter();
   // Stellar requests are created here (isStellar branch of the create handler)
   // and paid from the /pay page through the Send flow; the EVM/Sui PAY paths
   // below cannot handle one. Read through a ref so those entry points can
@@ -609,10 +619,12 @@ export function PaymentRequestModalProvider({ children }: { children: React.Reac
   // canonical token contract. Superseded native pools are excluded; the
   // current share row is the request option for that coin.
   const requestableTokens = useMemo(
-    () => getEntrypointDepositableTokens(chainId).filter((t) => !isSupersededLegacyPool(t.symbol, chainId)).map((t) => ({ ...t, address: t.address as Hex })),
+    () => requestTokensForChain(chainId),
     [chainId],
   );
   const [selectedTokenAddress, setSelectedTokenAddress] = useState<Hex>(() => requestableTokens[0].address);
+  const [assetPickerOpen, setAssetPickerOpen] = useState(false);
+  const [switchingAsset, setSwitchingAsset] = useState(false);
   const [amountInput, setAmountInput] = useState('');
   const [sellerName, setSellerName] = useState('');
   const [includeWalletAddress, setIncludeWalletAddress] = useState(false);
@@ -736,6 +748,7 @@ export function PaymentRequestModalProvider({ children }: { children: React.Reac
   // the user had walked away from. The pathname at hand-off time is the
   // ownership token: resume only if we are still on the surface that asked.
   const pathname = usePathname();
+  const router = useRouter();
   const pathnameRef = useRef(pathname);
   useLayoutEffect(() => { pathnameRef.current = pathname; });
   const [copiedPayLink, setCopiedPayLink] = useState(false);
@@ -930,7 +943,7 @@ export function PaymentRequestModalProvider({ children }: { children: React.Reac
       // Resolve against the PICK's chain when it names one (a cross-chain pick
       // races the chain switch); otherwise this chain's live catalog.
       const catalog: { address: Hex; decimals: number }[] = patch.tokenChainId !== undefined
-        ? getEntrypointDepositableTokens(patch.tokenChainId).filter((t) => !isSupersededLegacyPool(t.symbol, patch.tokenChainId!)).map((t) => ({ ...t, address: t.address as Hex }))
+        ? requestTokensForChain(patch.tokenChainId)
         : requestableTokensRef.current;
       // Case-INSENSITIVE match, then store the catalog's OWN string:
       // selectedToken compares with === against checksummed registry
@@ -997,6 +1010,8 @@ export function PaymentRequestModalProvider({ children }: { children: React.Reac
       return;
     }
     opEpochRef.current += 1;
+    setAssetPickerOpen(false);
+    setSwitchingAsset(false);
     answerUnregistered('cancel');
     stellarBackupRef.current = null;
     pendingBackupTargetRef.current = null;
@@ -4101,6 +4116,40 @@ export function PaymentRequestModalProvider({ children }: { children: React.Reac
   // requests without a link (including Sui) still need their export actions.
   const canExportPayload = !!outputPayload && (mode !== 'request' || !payLink);
   const showExport = canExportPayload && exportOptionsOpen;
+  const modalDraft = mode === 'request' && !inlineHubActive && !outputPayload;
+  const requestUsd = isOpen && modalDraft && !isSui
+    ? estimatedUsdLabel(balanceDisplay(amountInput || '0', requestCoin, activeChainId).usd)
+    : null;
+
+  const selectRequestAsset = async (token: TokenSelectSheetToken) => {
+    setAssetPickerOpen(false);
+    const target = token.chainId ?? activeChainId;
+    const asset = target === STELLAR_TESTNET_ID ? null : requestTokensForChain(target)
+      .find(t => t.address.toLowerCase() === token.address.toLowerCase());
+    if (!asset && target !== STELLAR_TESTNET_ID) return;
+    if (target !== activeChainId) {
+      // A pool page owns its chain. Use its Request tab handoff instead of
+      // switching the wallet under a page that still names the previous pool.
+      if (mustLeavePoolPageToSwitch({ targetChainId: target, targetChainType: getChainConfig(target)?.chainType, currentChainId: activeChainId, pathname })) {
+        const path = getPoolPath(token.symbol, target);
+        const id = registerPoolHubHandoff({ pathname: path, chainId: target, selection: { kind: 'request', address: token.address } });
+        // The web URL bridge closes the modal on navigation. Closing it
+        // manually would pop the history entry while replacing the route.
+        if (Platform.OS !== 'web') closePaymentRequestModal();
+        router.replace(poolHubTabPath(path, 'request', id) as Parameters<typeof router.replace>[0]);
+        return;
+      }
+      const epoch = opEpochRef.current;
+      setSwitchingAsset(true);
+      const outcome = await selectChain(target);
+      if (epoch !== opEpochRef.current) return;
+      setSwitchingAsset(false);
+      if (outcome !== 'committed') return;
+    }
+    // Stellar always requests XLM. Never write its contract into the EVM draft.
+    if (asset) setSelectedTokenAddress(asset.address);
+    setAmountInput(current => sanitizeAmountInput(current, token.decimals));
+  };
 
   const requestCreateAction = (
     <OperationActions inline={inlineHubActive}>
@@ -4109,7 +4158,7 @@ export function PaymentRequestModalProvider({ children }: { children: React.Reac
       // nw-keep(platform-css): preserve the reference inline CTA placement.
       style={inlineHubActive && !compact ? { marginTop: 'auto', marginBottom: 3 } : undefined}
       onPress={handleCreateRequest}
-      disabled={isBusy || requestRateLoading || !(Number(amountInput) > 0)}
+      disabled={isBusy || switchingAsset || requestRateLoading || !(Number(amountInput) > 0)}
     >
       {isBusy ? 'Creating...' : !(Number(amountInput) > 0) ? 'Enter an amount' : requestRateLoading ? 'Waiting for vault rate' : 'Create Request'}
       </ActionButton>
@@ -4203,57 +4252,28 @@ export function PaymentRequestModalProvider({ children }: { children: React.Reac
               {mode === 'request' ? (
                 <>
                   {!outputPayload && (<>
-                  {/* Inline (hub) the asset is picked by the amount card's token
-                      pill, which writes straight into this provider — one
-                      control, and it cannot name an asset the payload will not
-                      carry. Every NON-inline surface (pool pages, the re-issue
-                      button, ?modal=request, native) has no hub to borrow that
-                      pill from, so it keeps these chips. */}
-                  {!inlineHubActive ? (<>
-                  <Text className="font-pp-semi-bold text-[12px] text-text-secondary">Token</Text>
-                  <View className="flex-row flex-wrap gap-[8px]">
-                    {isSui || isStellar ? (
-                      // Sui / Stellar requests are always for the native asset
-                      // (SUI / XLM): offering the EVM token list would
-                      // mislabel what the request emits.
-                      <View className="flex-row items-center gap-[6px] rounded-control border border-text bg-card-background px-[12px] py-[8px]">
-                        <TokenMark symbol={requestTokenSymbol} size={16} />
-                        <Text className="font-pp-medium text-[13px] text-text">{displayTokenSymbol(requestTokenSymbol)}</Text>
+                  {!inlineHubActive && (
+                    <AmountPanel compact={compact} className="w-full" focusWithin>
+                      <AmountPanelHeader><AmountPanelLabel>You request</AmountPanelLabel></AmountPanelHeader>
+                      <View className="flex-row items-center justify-between gap-[8px]">
+                        <AmountInput
+                          compact={compact} className="min-w-0 flex-1" fitToWidth
+                          value={typedAmountDisplay(amountInput)}
+                          onChangeText={text => setAmountInput(sanitizeAmountInput(stripAmountSeparators(text), requestTokenDecimals))}
+                          editable={!isBusy && !switchingAsset}
+                          testID="request-amount-input"
+                        />
+                        <AssetSelector
+                          symbol={requestTokenSymbol} chainId={activeChainId}
+                          expanded={assetPickerOpen} disabled={isBusy || switchingAsset}
+                          onPress={isSui ? undefined : () => setAssetPickerOpen(true)}
+                          accessibilityLabel={`Request in ${requestCoin} on ${getChainConfig(activeChainId)?.displayName ?? activeChainId}`}
+                          testID="request-token-selected"
+                        />
                       </View>
-                    ) : (
-                      requestableTokens.map((token) => {
-                        return (
-                          <ChoiceButton key={token.address} selected={selectedTokenAddress === token.address} disabled={isBusy} label={poolDisplayLabel(token.symbol, chainId)}
-                            leading={<TokenMark symbol={token.symbol} size={16} />}
-                            onPress={() => {
-                              setSelectedTokenAddress(token.address);
-                              // Re-clamp the typed amount to the new token's precision (QA-3 follow-up).
-                              const nextDecimals = getTokenMetadata(token.address, chainId).decimals;
-                              setAmountInput((a) => sanitizeAmountInput(a, nextDecimals));
-                            }} />
-                        );
-                      })
-                    )}
-                  </View>
-                  </>) : null}
-                  {/* Same split as the token: inline, the hub's amount card owns
-                      the figure and pushes it here. */}
-                  {!inlineHubActive ? (<>
-                  <AmountPanel compact={compact} className="w-full" focusWithin><AmountPanelHeader><AmountPanelLabel>You request</AmountPanelLabel><Text className="font-pp-sans-medium text-[15px] text-text">{displayTokenSymbol(requestTokenSymbol)}</Text></AmountPanelHeader>
-                  <AmountInput
-                    value={typedAmountDisplay(amountInput)}
-                    onChangeText={(text) => setAmountInput(sanitizeAmountInput(stripAmountSeparators(text), requestTokenDecimals))}
-
-                    // nw-keep(data-color): placeholder color is a TextInput sink (theme token, no className path)
-
-
-                    compact={compact}
-                    editable={!isBusy}
-                    testID="request-amount-input"
-
-                  />
-                  <BalanceAmount view={balanceDisplay(amountInput || '0', requestCoin, chainId)} className="text-[14px] leading-[20px] text-text-secondary" /></AmountPanel>
-                  </>) : null}
+                      {requestUsd && <AmountMetadata>{requestUsd}</AmountMetadata>}
+                    </AmountPanel>
+                  )}
                   {!isSui && !isStellar && (
                     <View className="flex-row items-center gap-[6px]">
                       <Pressable accessibilityRole="checkbox" accessibilityLabel="Include my wallet address"
@@ -4650,6 +4670,9 @@ export function PaymentRequestModalProvider({ children }: { children: React.Reac
             )}
           </>}</LazyModalBody>
       </RequestShell>
+      {isOpen && !inlineHubActive && mode === 'request' && !outputPayload && assetPickerOpen && (
+        <TokenSelectSheet inModal {...requestAssetPicker(requestToken, selectRequestAsset, () => setAssetPickerOpen(false))} />
+      )}
     </PaymentRequestModalContext.Provider>
   );
 }
