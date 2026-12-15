@@ -47,7 +47,7 @@ function PoolHeadings({ columns, filters, open, onOpen, width, compact }: { colu
   const control = (filter: FilterColumn, index: number) => <LedgerColumnFilter column={filter} open={open === filter.label} onOpen={onOpen} alignEnd={index > 0} alignLabelEnd={!compact && index > 0} width={width} />;
   if (compact) {
     if (width < 480) return null;
-    return <LedgerHeader testID="explore-pool-headings" className="mx-[12px] mb-[4px] gap-x-[24px] gap-y-[4px]">
+    return <LedgerHeader testID="explore-pool-headings" className="mx-[4px] min-[640px]:mx-[12px] mb-[4px] gap-x-[24px] gap-y-[4px]">
       {filters.map((filter, index) => <View key={filter.label} className={open === filter.label ? 'z-[99999]' : 'z-[1]'}>{control(filter, index)}</View>)}
     </LedgerHeader>;
   }
@@ -77,7 +77,7 @@ const AssetRow = memo(function AssetRow({ row, columns, wideColumns, compact, gr
     value={!row ? null : column.key === 'deposited' ? row.totalDepositedTokenText ?? null : column.key === 'avgDeposit' ? row.avgDepositTokenText ?? null : column.key === 'medianDeposit' ? row.medianDepositTokenText ?? null : column.get(row)}
     loading={!row || (wideStat(column) && row.tokenLoading)} detailLoading={!row} detail={wideStat(column) && (row ? column.get(row) : LOADING_FIGURE)} />;
   return <View testID={row ? "explore-pool-ledger-row" : "explore-pool-loading-row"} className={`relative ${CARD_CONTENT_INSET} py-[12px]`}>
-    {row && <Pressable className="absolute inset-y-[4px] inset-x-[12px] rounded-control interaction-surface"
+    {row && <Pressable className="absolute inset-[4px] min-[640px]:inset-x-[12px] rounded-control interaction-surface"
       onPress={() => router.push(getPoolPath(row.symbol, row.chainId) as Parameters<typeof router.push>[0])}
       accessibilityRole="button" accessibilityLabel={`${symbol} pool statistics on ${chainLabel}`}
       testID={`stats-pool-row-${row.chainId}-${row.symbol}`} />}
@@ -206,14 +206,17 @@ export function StatsAssetCards({ stats, clipOffscreen }: { stats: GlobalStatist
 
   // Keep dropdowns free to extend past their rows while open.
   const clipRows = clipOffscreen && openColumn === null;
+  const clearFilters = () => { setColumnValues({}); setChainFilter(new Set()); setOpenColumn(null); };
   const header = (
-    <View className={`z-[99999] min-h-[32px] flex-row items-center max-[440px]:flex-col max-[440px]:items-stretch min-[541px]:min-h-[62px] justify-between gap-[10px] overflow-visible ${CARD_CONTENT_INSET} pt-[14px] pb-0 min-[541px]:pb-[10px]`}>
+    <View className={`z-[99999] min-h-[32px] flex-row items-center min-[541px]:min-h-[62px] justify-between gap-[10px] overflow-visible ${CARD_CONTENT_INSET} pt-[14px] pb-0 min-[541px]:pb-[10px]`}>
       <View className="flex-row items-baseline gap-[6px]">
         <CardTitle>Pools</CardTitle>
         {loadingDirectory ? <View aria-hidden accessibilityElementsHidden importantForAccessibility="no-hide-descendants"><Skeleton width={20} height={20} /></View> : !(error && assets.length === 0) && <CardCount>{rows.length}</CardCount>}
       </View>
       <View className="ml-auto min-w-0 shrink flex-row items-center gap-[4px] overflow-visible">
-        {(hasColumnFilters || chainFilter.size > 0) && <ClearFiltersButton toolbar testID="pools-clear-filters" onPress={() => { setColumnValues({}); setChainFilter(new Set()); setOpenColumn(null); }} />}
+        {(hasColumnFilters || chainFilter.size > 0) && (
+          <ClearFiltersButton toolbar short={viewport.width < 360} testID="pools-clear-filters" onPress={clearFilters} />
+        )}
         {/* Only worth a control when there is something to choose between. */}
         {chainOptions.length >= 2 ? (
           <NetworkFilter networks={new Map(chainOptions.map(chain => [chain.id, chain.label]))}
