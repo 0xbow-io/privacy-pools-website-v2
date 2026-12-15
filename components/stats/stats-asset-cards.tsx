@@ -47,7 +47,7 @@ function PoolHeadings({ columns, filters, open, onOpen, width, compact }: { colu
   const control = (filter: FilterColumn, index: number) => <LedgerColumnFilter column={filter} open={open === filter.label} onOpen={onOpen} alignEnd={index > 0} alignLabelEnd={!compact && index > 0} width={width} />;
   if (compact) {
     if (width < 480) return null;
-    return <LedgerHeader testID="explore-pool-headings" className="mx-[12px] mb-[4px] gap-x-[24px] gap-y-[4px]">
+    return <LedgerHeader testID="explore-pool-headings" className="mx-[4px] min-[640px]:mx-[12px] mb-[4px] gap-x-[24px] gap-y-[4px]">
       {filters.map((filter, index) => <View key={filter.label} className={open === filter.label ? 'z-[99999]' : 'z-[1]'}>{control(filter, index)}</View>)}
     </LedgerHeader>;
   }
@@ -77,7 +77,7 @@ const AssetRow = memo(function AssetRow({ row, columns, wideColumns, compact, gr
     value={!row ? null : column.key === 'deposited' ? row.totalDepositedTokenText ?? null : column.key === 'avgDeposit' ? row.avgDepositTokenText ?? null : column.key === 'medianDeposit' ? row.medianDepositTokenText ?? null : column.get(row)}
     loading={!row || (wideStat(column) && row.tokenLoading)} detailLoading={!row} detail={wideStat(column) && (row ? column.get(row) : LOADING_FIGURE)} />;
   return <View testID={row ? "explore-pool-ledger-row" : "explore-pool-loading-row"} className={`relative ${CARD_CONTENT_INSET} py-[12px]`}>
-    {row && <Pressable className="absolute inset-y-[4px] inset-x-[12px] rounded-control interaction-surface"
+    {row && <Pressable className="absolute inset-[4px] min-[640px]:inset-x-[12px] rounded-control interaction-surface"
       onPress={() => router.push(getPoolPath(row.symbol, row.chainId) as Parameters<typeof router.push>[0])}
       accessibilityRole="button" accessibilityLabel={`${symbol} pool statistics on ${chainLabel}`}
       testID={`stats-pool-row-${row.chainId}-${row.symbol}`} />}
