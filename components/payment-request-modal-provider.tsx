@@ -300,12 +300,14 @@ const missingProvider = () => {
 /** Presentation switch: the classic <Modal> overlay, or re-parented into the
  *  desktop hub's inline host (modal-less). Content and state are identical. */
 function RequestShell({
+  draftLayout,
   inline,
   isOpen,
   title, description,
   onClose,
   children,
 }: {
+  draftLayout?: string;
   inline: boolean;
   isOpen: boolean;
   title: string; description: React.ReactNode;
@@ -322,7 +324,7 @@ function RequestShell({
   }
   return (
     <DialogFrame visible={isOpen} title={title} description={description} onClose={onClose}>
-      {children}
+      {draftLayout ? <View className={draftLayout}>{children}</View> : children}
     </DialogFrame>
   );
 }
@@ -4117,6 +4119,8 @@ export function PaymentRequestModalProvider({ children }: { children: React.Reac
   const canExportPayload = !!outputPayload && (mode !== 'request' || !payLink);
   const showExport = canExportPayload && exportOptionsOpen;
   const modalDraft = mode === 'request' && !inlineHubActive && !outputPayload;
+  // Account for the checkbox's 44px desktop and 32px mobile hit targets.
+  const walletGap = modalDraft && !isSui && !isStellar ? 'gap-[8px] max-[540px]:gap-[12px]' : undefined;
   const requestUsd = isOpen && modalDraft && !isSui
     ? estimatedUsdLabel(balanceDisplay(amountInput || '0', requestCoin, activeChainId).usd)
     : null;
@@ -4210,6 +4214,7 @@ export function PaymentRequestModalProvider({ children }: { children: React.Reac
     >
       {children}
       <RequestShell inline={inlineHubActive} isOpen={isOpen} onClose={closePaymentRequestModal}
+        draftLayout={walletGap && `min-h-0 shrink ${includeWalletAddress ? 'gap-[16px]' : walletGap}`}
         title={mode === 'request' ? 'Payment request' : mode === 'pay' ? 'Pay request' : 'Receive payment'}
         description={mode === 'request' ? (outputPayload ? undefined : 'Generate a link to request money privately') : address
           ? <>Wallet {truncateAddress(address)} <CopyIconButton value={address} /></>
@@ -4230,7 +4235,10 @@ export function PaymentRequestModalProvider({ children }: { children: React.Reac
               <ActionNotice tone="danger"><ActionNoticeText>{shareText(errorMessage)}</ActionNoticeText></ActionNotice>
             ) : null}
 
-            <ScrollView ref={requestBodyRef} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" className={inlineHubActive ? "flex-1" : "min-h-0 shrink"} contentContainerClassName={inlineHubActive ? "gap-[16px] justify-start pb-[4px] max-[540px]:gap-[12px] max-[540px]:pb-0" : "gap-[16px] justify-start pb-[4px]"}>
+            <ScrollView ref={requestBodyRef} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" className={inlineHubActive ? "flex-1" : "min-h-0 shrink"} contentContainerClassName={
+              walletGap ?? (inlineHubActive ? "gap-[16px] justify-start pb-[4px] max-[540px]:gap-[12px] max-[540px]:pb-0"
+                : "gap-[16px] justify-start pb-[4px]")
+            }>
               {mode === 'request' && !!outputPayload && (
                 <OperationSummary receipt label="Request created" amount={previewCardProps.amountLabel} />
               )}
@@ -4617,7 +4625,7 @@ export function PaymentRequestModalProvider({ children }: { children: React.Reac
             </View>
             )}
             </ScrollView>
-            {!inlineHubActive && mode === 'request' && !outputPayload && requestCreateAction}
+            {modalDraft && requestCreateAction}
 
             {/* Unregistered-seller choice, before the request exists.
                 NOT framed as "where should payments arrive": there is no choice
