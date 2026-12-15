@@ -17,6 +17,7 @@ import { formatUnits, parseUnits } from 'viem';
 import { usePools } from '@/components/pools-provider';
 import { useChainRouter } from '@/hooks/use-chain-router';
 import { useShareRates } from '@/hooks/use-share-rates';
+import { underlyingPriceFor } from '@/services/share-rates';
 
 import { useChainPrices } from '@/hooks/use-all-chains-price-map';
 import { priceFromMap } from '@/services/price-map-merge';
@@ -219,7 +220,12 @@ export function PortfolioProvider({ children, locked }: { children: ReactNode; l
         p.tokenSymbol,
         source?.holdsShares ?? p.withdrawEnabled,
       );
-      earnedRows.push({ earned, underlyingPriceUsd: priceFor('', p.tokenSymbol, p.chainId) });
+      // The same price the balance header's "yield earned" badge uses
+      // (components/pools/my-privacy-pools.tsx), so the two figures agree.
+      // A symbol lookup with a $1 stablecoin fallback could land on the other
+      // side of a half cent: $0.14 in the header, $0.15 in this tile (QA).
+      const rate = rateFor(p.chainId, p.tokenAddress);
+      earnedRows.push({ earned, underlyingPriceUsd: rate ? underlyingPriceFor(rate, priceMap) : priceFor('', p.tokenSymbol, p.chainId) });
       return earned;
     };
 
@@ -268,7 +274,7 @@ export function PortfolioProvider({ children, locked }: { children: ReactNode; l
       hasPositions: aggregated.hasPositions,
       yieldEarnedUsd: totalYieldEarnedUsd(earnedRows),
     };
-  }, [poolsData.myPools, priceMap, chainId, yieldSources, yieldEarned, balanceDisplay, pendingPriceChains, ratesLoading]);
+  }, [poolsData.myPools, priceMap, chainId, yieldSources, yieldEarned, balanceDisplay, pendingPriceChains, ratesLoading, rateFor]);
 
   const { status: connectionStatus } = useAccount();
   const reconnecting = !sessionAddress && (connectionStatus === 'reconnecting' || connectionStatus === 'connecting');
