@@ -72,8 +72,7 @@ export function LedgerColumnFilter({ column, open, onOpen, alignEnd, width, sear
       onPress={toggle}
       className={`my-pools-filter-control interaction-control active:bg-control-pressed relative z-[99999] min-h-[28px] flex-row items-center rounded-control py-[3px] gap-[5px] px-[4px] ${column.active ? 'bg-surface-raised ' : 'bg-transparent'}`}>
       <LedgerColumnLabel label={column.label} iconOnly={iconOnly} />
-      {/* A funnel, not a chevron: an arrow next to a column name reads as sort (QA). */}
-      <AppIcon name="filter" size={14} color={Colors[colorScheme].textSecondary} />
+      <AppIcon name="filter" size={16} color={Colors[colorScheme].textSecondary} />
     </Pressable>
     {open && Platform.OS !== 'web' && (
       <UtilityDialog visible onClose={close} title={`Filter ${column.label.toLowerCase()}`} size="compact"

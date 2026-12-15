@@ -56,7 +56,7 @@ import IconExternalLink from '@tabler/icons-react-native/IconExternalLink';
 import IconEye from '@tabler/icons-react-native/IconEye';
 import IconEyeOff from '@tabler/icons-react-native/IconEyeOff';
 import IconFileText from '@tabler/icons-react-native/IconFileText';
-import IconFilter from '@tabler/icons-react-native/IconFilter';
+import IconFilter2 from '@tabler/icons-react-native/IconFilter2';
 import IconFingerprint from '@tabler/icons-react-native/IconFingerprint';
 import IconFlame from '@tabler/icons-react-native/IconFlame';
 import IconGasStation from '@tabler/icons-react-native/IconGasStation';
@@ -170,7 +170,7 @@ const icons = {
   'eye': IconEye,
   'eye-off': IconEyeOff,
   'file-text': IconFileText,
-  'filter': IconFilter,
+  'filter': IconFilter2,
   'fingerprint': IconFingerprint,
   'flame': IconFlame,
   'gas-station': IconGasStation,
