@@ -27,7 +27,7 @@ import { requestWalletRefusalFor } from '@/services/request-wallet-availability'
 import { ReceiptWrongNetworkCopy } from '@/components/receipt-wrong-network';
 import { resolveEnsName } from '@/services/ens';
 import { getStoredPaymentRequestRecord, reloadPaymentRequestsInSession, restorePaymentRequestFromPayload } from '@/services/payment-request-recovery';
-import { decodePaymentRequestPayloadFromUrl, PAYMENT_REQUEST_EXPIRED_MESSAGE, verifyPaymentRequestSignature, type PaymentRequestPayload, type PaymentRequestPayloadV2, type PaymentRequestPayloadV3 } from '@/services/payment-requests';
+import { decodePaymentRequestPayloadFromUrl, PAYMENT_LINK_DAMAGED_MESSAGE, PaymentLinkDamagedError, PAYMENT_REQUEST_EXPIRED_MESSAGE, verifyPaymentRequestSignature, type PaymentRequestPayload, type PaymentRequestPayloadV2, type PaymentRequestPayloadV3 } from '@/services/payment-requests';
 import type { Hex } from '@/services/sdk-types';
 import { isStellarRequestLink } from '@/services/stellar/stellar-request';
 import { StellarPayRequestScreen } from '@/components/stellar-pay-request';
@@ -90,12 +90,14 @@ function EvmPayRequestScreen({ encoded }: { encoded?: string }) {
   const { selectChain } = useChainRouter();
   const sessionChainId = useSessionChainId();
   const { connectWallet } = useSupportedWalletConnection();
-  const request = useMemo(() => {
-    if (!encoded) return null;
+  // A link that reads but fails its integrity check is damaged, not unknown:
+  // the payer is told so, and that the sender has to send it again.
+  const { request, damaged } = useMemo(() => {
+    if (!encoded) return { request: null, damaged: false };
     try {
-      return decodePaymentRequestPayloadFromUrl(encoded);
-    } catch {
-      return null;
+      return { request: decodePaymentRequestPayloadFromUrl(encoded), damaged: false };
+    } catch (error) {
+      return { request: null, damaged: error instanceof PaymentLinkDamagedError };
     }
   }, [encoded]);
 
@@ -509,9 +511,15 @@ function EvmPayRequestScreen({ encoded }: { encoded?: string }) {
           </>
         ) : (
           <>
-            <DialogNotice tone="warning" title="Invalid payment link">
-              <DialogText>This request link could not be decoded. Ask the sender to create a new one.</DialogText>
-            </DialogNotice>
+            {damaged ? (
+              <DialogNotice testID="pay-link-damaged" tone="warning" title="Damaged payment link">
+                <DialogText>{PAYMENT_LINK_DAMAGED_MESSAGE}</DialogText>
+              </DialogNotice>
+            ) : (
+              <DialogNotice tone="warning" title="Invalid payment link">
+                <DialogText>This request link could not be decoded. Ask the sender to create a new one.</DialogText>
+              </DialogNotice>
+            )}
           </>
         )}
     </ShareLinkDialog>
