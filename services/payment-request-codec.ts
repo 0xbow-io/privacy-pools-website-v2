@@ -1,6 +1,7 @@
 import { poseidon1 } from 'poseidon-lite/poseidon1';
 import { keccak256, toBytes, verifyTypedData } from 'viem';
 
+import { CHECKED_PAYMENT_LINKS_ENABLED } from '@/config/checked-payment-links';
 import { NoteStatus } from '@/services/sdk-types';
 import { isStellarContractAddress } from '@/services/stellar/strkey';
 import type { AccountExport, Hex, Hash, Address, PublicKey, Secret } from '@/services/sdk-types';
@@ -483,7 +484,8 @@ const MARKER_REQUEST_V3 = 0x03;
 const MARKER_REQUEST_V3_EXPIRING = 0x04;
 /**
  * Checked forms of 0x03 and 0x04. Unchecked links stay readable, so links
- * already shared keep working.
+ * already shared keep working. Written only with the build flag in
+ * config/checked-payment-links.ts.
  */
 const MARKER_REQUEST_V3_CHECKED = 0x05;
 const MARKER_REQUEST_V3_EXPIRING_CHECKED = 0x06;
@@ -575,7 +577,11 @@ function base64UrlToBytes(value: string): Uint8Array {
   return bytes;
 }
 
-function packPaymentRequestV3(payload: PaymentRequestPayloadV3): Uint8Array {
+function checksumOf(bytes: Uint8Array): Uint8Array {
+  return keccak256(bytes, 'bytes').subarray(0, CHECKSUM_BYTES);
+}
+
+function packPaymentRequestV3(payload: PaymentRequestPayloadV3, checksum: boolean): Uint8Array {
   const rawAmount = payload.amount.startsWith('0x') || payload.amount.startsWith('0X')
     ? payload.amount.slice(2)
     : payload.amount;
@@ -587,7 +593,9 @@ function packPaymentRequestV3(payload: PaymentRequestPayloadV3): Uint8Array {
   const expiresAt = payload.expiresAt !== undefined ? normalizeExpiresAt(payload.expiresAt) : undefined;
 
   const parts: number[] = [];
-  parts.push(expiresAt !== undefined ? MARKER_REQUEST_V3_EXPIRING : MARKER_REQUEST_V3);
+  parts.push(expiresAt !== undefined
+    ? (checksum ? MARKER_REQUEST_V3_EXPIRING_CHECKED : MARKER_REQUEST_V3_EXPIRING)
+    : (checksum ? MARKER_REQUEST_V3_CHECKED : MARKER_REQUEST_V3));
   const c = payload.chainId >>> 0;
   parts.push((c >>> 24) & 0xff, (c >>> 16) & 0xff, (c >>> 8) & 0xff, c & 0xff);
   for (const b of hexToBytes(payload.paymentId, 32)) parts.push(b);
@@ -610,11 +618,12 @@ function packPaymentRequestV3(payload: PaymentRequestPayloadV3): Uint8Array {
     }
     parts.push(...tail);
   }
-  return new Uint8Array(parts);
-}
-
-function checksumOf(bytes: Uint8Array): Uint8Array {
-  return keccak256(bytes, 'bytes').subarray(0, CHECKSUM_BYTES);
+  const packed = new Uint8Array(parts);
+  if (!checksum) return packed;
+  const link = new Uint8Array(packed.length + CHECKSUM_BYTES);
+  link.set(packed);
+  link.set(checksumOf(packed), packed.length);
+  return link;
 }
 
 /** The bytes a checked link covers, once its checksum matches them. */
@@ -1131,7 +1140,14 @@ function encodePublicRequestJson(payload: PaymentRequestPayloadV2 | PaymentReque
   return toBase64Url(JSON.stringify({ kind: payload.kind, version: payload.version, ...publicFields, ...fields }));
 }
 
-export function encodePaymentRequestPayloadForUrl(payload: PaymentRequestPayload, { includeWalletAddress = false } = {}): string {
+/**
+ * The link fragment for a request. `checksum` writes an unsigned SDK request
+ * under 0x05 or 0x06 and defaults to the build flag.
+ */
+export function encodePaymentRequestPayloadForUrl(
+  payload: PaymentRequestPayload,
+  { includeWalletAddress = false, checksum = CHECKED_PAYMENT_LINKS_ENABLED } = {},
+): string {
   if (payload.kind === 'ppv2-sdk-payment-request') {
     // Choke point: no matter what a caller passes, the encoded link carries
     // neither the per-request private key nor any recipient noteSecret.
@@ -1139,7 +1155,7 @@ export function encodePaymentRequestPayloadForUrl(payload: PaymentRequestPayload
     if (shareable.signature || shareable.recipientAddress) {
       return encodePublicRequestJson(shareable);
     }
-    return bytesToBase64Url(packPaymentRequestV3(shareable));
+    return bytesToBase64Url(packPaymentRequestV3(shareable, checksum));
   }
   if (payload.version === 2 && payload.signature) {
     return encodePublicRequestJson(payload);

@@ -1,7 +1,9 @@
 import { describe, expect, test } from 'bun:test';
 
+import { CHECKED_PAYMENT_LINKS_ENABLED } from '@/config/checked-payment-links';
 import {
   decodePaymentRequestPayloadFromUrl,
+  encodePaymentRequestPayloadForUrl,
   PaymentLinkDamagedError,
   type PaymentRequestPayloadV3,
 } from '@/services/payment-request-codec';
@@ -21,6 +23,11 @@ function decodeReason(base64url: string): PaymentLinkDamagedError['reason'] | nu
     throw error;
   }
   return null;
+}
+
+/** A vector's request fields as the payload the app shares. */
+function asRequest(fields: object): PaymentRequestPayloadV3 {
+  return { kind: 'ppv2-sdk-payment-request', version: 1, createdAt: '', ...fields } as unknown as PaymentRequestPayloadV3;
 }
 
 function publicFields(decoded: PaymentRequestPayloadV3) {
@@ -45,6 +52,26 @@ describe('checked payment links, over the shared vectors', () => {
       expect(Buffer.from(vector.checked.base64url, 'base64url').toString('hex')).toBe(vector.checked.hex.slice(2));
     });
   }
+
+  for (const vector of vectors.cases) {
+    const request = asRequest(vector.request);
+
+    test(`${vector.name}: the encoder writes the checked link only when asked`, () => {
+      expect(encodePaymentRequestPayloadForUrl(request, { checksum: true })).toBe(vector.checked.base64url);
+      expect(encodePaymentRequestPayloadForUrl(request, { checksum: false })).toBe(vector.unchecked.base64url);
+    });
+
+    test(`${vector.name}: by default this build still shares the unchecked link`, () => {
+      expect(CHECKED_PAYMENT_LINKS_ENABLED).toBe(false);
+      expect(encodePaymentRequestPayloadForUrl(request)).toBe(vector.unchecked.base64url);
+    });
+  }
+
+  test('a signed or address-bearing request stays JSON with the checksum on', () => {
+    const request = asRequest({ ...vectors.cases[0].request, recipientAddress: '0x7742c09a07645f6984f4d06b5a1b7f5b618e763c' });
+    const encoded = encodePaymentRequestPayloadForUrl(request, { includeWalletAddress: true, checksum: true });
+    expect(Buffer.from(encoded, 'base64url')[0]).toBe(0x7b);
+  });
 
   for (const vector of vectors.refused) {
     test(`${vector.name} is refused as damaged (${vector.error})`, () => {
