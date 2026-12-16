@@ -1,3 +1,4 @@
+import { poseidon1 } from 'poseidon-lite/poseidon1';
 import { keccak256, toBytes, verifyTypedData } from 'viem';
 
 import { NoteStatus } from '@/services/sdk-types';
@@ -392,6 +393,42 @@ export async function assertPaymentRequestPayable(
   return isPaymentRequestExpired(signable, nowMs)
     ? { payable: false, reason: 'expired' }
     : { payable: true, signed: true };
+}
+
+/** What a payer sees for a link that fails an integrity check. */
+export const PAYMENT_LINK_DAMAGED_MESSAGE = 'This payment request link is damaged. Ask the sender to send it again.';
+
+/**
+ * Thrown when a payment link reads but fails an integrity check, so the UI can
+ * call it damaged rather than unreadable. `tag`: the tag is not
+ * Poseidon(paymentId), so one of the two changed on the way.
+ */
+export class PaymentLinkDamagedError extends Error {
+  readonly reason: 'tag';
+  constructor(reason: 'tag') {
+    super(PAYMENT_LINK_DAMAGED_MESSAGE);
+    this.name = 'PaymentLinkDamagedError';
+    this.reason = reason;
+  }
+}
+
+/**
+ * The SDK's request tag, Poseidon([paymentId]) over BN254. paymentId is read
+ * big-endian and reduced into the field, as circomlib and the SDK do.
+ */
+export function paymentRequestTag(paymentId: Hex): Hex {
+  return `0x${poseidon1([BigInt(paymentId)]).toString(16).padStart(64, '0')}` as Hex;
+}
+
+/**
+ * A payer fulfils against the tag the link carries, and the requester scans
+ * for Poseidon(paymentId). A link where the two disagree would pay a note the
+ * requester never finds, so it is refused as damaged.
+ */
+function assertPaymentRequestTag(payload: PaymentRequestPayloadV3): void {
+  if (payload.tag.toLowerCase() !== paymentRequestTag(payload.paymentId)) {
+    throw new PaymentLinkDamagedError('tag');
+  }
 }
 
 function toBase64Url(value: string): string {
@@ -910,7 +947,7 @@ export function parsePaymentRequestPayload(raw: string): PaymentRequestPayload {
         throw new Error('Payment request SDK-native noteSecretsMap entry is invalid.');
       }
     }
-    return {
+    const request: PaymentRequestPayloadV3 = {
       kind: 'ppv2-sdk-payment-request',
       version: 1,
       chainId: sdk.chainId,
@@ -928,6 +965,8 @@ export function parsePaymentRequestPayload(raw: string): PaymentRequestPayload {
       createdAt: typeof sdk.createdAt === 'string' ? sdk.createdAt : '',
       signature: parseSignature(sdk.signature),
     };
+    assertPaymentRequestTag(request);
+    return request;
   }
 
   const base = parsed as Partial<PaymentRequestPayloadV1 | PaymentRequestPayloadV2> & { version?: number };
@@ -1074,7 +1113,9 @@ export function decodePaymentRequestPayloadFromUrl(encoded: string): PaymentRequ
     return parsePaymentRequestPayload(decoded);
   }
   if (bytes[0] === MARKER_REQUEST_V3 || bytes[0] === MARKER_REQUEST_V3_EXPIRING) {
-    return unpackPaymentRequestV3(bytes);
+    const request = unpackPaymentRequestV3(bytes);
+    assertPaymentRequestTag(request);
+    return request;
   }
   return unpackPaymentRequest(bytes);
 }
