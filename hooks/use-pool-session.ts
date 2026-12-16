@@ -22,6 +22,7 @@ export function usePoolSession() {
     createReshieldCrosschainSessions: ctx.createReshieldCrosschainSessions,
     sessionForChain: ctx.sessionForChain,
     keysReady: ctx.keysReady,
+    walletSignPhase: ctx.walletSignPhase,
     unconfirmedExitCommitments: ctx.unconfirmedExitCommitments,
     clearUnconfirmedExit: ctx.clearUnconfirmedExit,
     refreshNotes: ctx.refreshNotes,
