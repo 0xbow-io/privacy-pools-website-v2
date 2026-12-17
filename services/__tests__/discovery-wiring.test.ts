@@ -288,7 +288,7 @@ for (const pause of ['primary', 'build', 'discovery', 'export', 'none']) {
     const wait = (stage: string) => stage === pause ? new Promise<void>(resolve => { release = resolve; reached(); }) : Promise.resolve();
     const run = compile(`${code}; return syncAllChains;`, {
       useCallback: (fn: unknown) => fn, sweepChains, allChainsFlightsRef: { current: new WeakMap() }, ...feedReady(), setSyncChainsLeft: () => {}, committedSessionRef, batchSessionParamsRef, deriveEpochRef,
-      poolSession: null, sessionTarget: null, effectiveAddress: 'wallet-a', chainId: 1,
+      poolSession: null, sessionTarget: null, effectiveAddress: 'wallet-a', chainId: 1, PAYER_ONLY_SESSIONS: new WeakSet(),
       supportedChainIds: [1, 10], getChainConfig: () => ({ chainType: 'evm' }),
       queryableEvmChainIds: () => [1, 10],
       syncFromSnapshot: async () => { await wait('primary'); return {}; },
