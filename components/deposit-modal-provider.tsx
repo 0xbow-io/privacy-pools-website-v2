@@ -21,8 +21,8 @@ import { relaunchReady } from '@/services/deposit-relaunch';
 import { ownRegistrationRefusal } from '@/services/keystore-identity-status';
 import { simulateWithAllowanceOverride } from '@/services/allowance-override-sim';
 import { KEY_SESSION_DEPOSIT_FOR_COPY } from '@/services/recipient-registration-hint';
-import { canShieldWithoutSignIn, payerLaunchStillCurrent, payerSessionCacheable, payerSessionKey } from '@/services/payer-deposit';
-import { yieldVaultProbeState } from '@/services/yield-vault-probe';
+import { canShieldWithoutSignIn, payerLaunchStillCurrent, payerSessionKey } from '@/services/payer-deposit';
+import { yieldVaultProbeVersion, yieldVaultUsable } from '@/services/yield-vault-probe';
 import { submitWalletTransaction } from '@/services/wallet-submit';
 import { buildDepositApprovalCalls, submitApprovedDeposit } from '@/services/deposit-batch';
 import { walletCapabilities } from '@/services/wallet-signature-timeout';
@@ -111,7 +111,7 @@ import { FlowProgress } from '@/components/ui/flow-progress';
 
 import { invalidateTransactionCaches } from '@/services/cache';
 import { NoteStatus, type Note, type PoolSession, type YieldDeployment } from '@/services/sdk-types';
-import { getConfiguredDepositRouteForPayToken, getConfiguredNativeYieldDeployment, getConfiguredYieldDepositDeploymentForUnderlying, getConfiguredYieldDeploymentForAsset, getConfiguredYieldDeployments, getNativeYieldDepositDeployment, getYieldDepositDeploymentForUnderlying, getYieldDeploymentsForChain, VAULT_DEPOSITS_PAUSED_MESSAGE, YIELD_APY_PERCENT, YIELD_OPT_OUT_FEE, yieldDepositsPausedOnChain, yieldOptOutFeeActive } from '@/config/yield';
+import { getConfiguredDepositRouteForPayToken, getConfiguredNativeYieldDeployment, getConfiguredYieldDepositDeploymentForUnderlying, getConfiguredYieldDeploymentForAsset, getNativeYieldDepositDeployment, getYieldDepositDeploymentForUnderlying, getYieldDeploymentsForChain, VAULT_DEPOSITS_PAUSED_MESSAGE, YIELD_APY_PERCENT, YIELD_OPT_OUT_FEE, yieldDepositsPausedOnChain, yieldOptOutFeeActive } from '@/config/yield';
 import { PP_ROUTER_QUOTE_ABI, toYieldDepositFor } from '@/services/yield-deposit-for';
 import { toNativeYieldDeposit } from '@/services/yield-native-deposit';
 import { useYieldVaultProbeVersion } from '@/hooks/use-yield-vault-probe';
@@ -724,28 +724,20 @@ export function DepositModalProvider({ children }: { children: React.ReactNode }
     createPayerDepositSession,
   } = usePoolSession();
   // Shield for someone else without signing in (services/payer-deposit.ts): a
-  // keyless session for the connected wallet, built when such a launch is
-  // pressed (the same moment a sign-in would have built the real one) and
-  // reused by the confirm that follows. Keyed on chain + wallet.
-  // A double press shares the build in flight rather than starting a second.
-  // A session whose vault probe could not reach the chain serves only the
-  // launch that built it (payerSessionCacheable).
-  const payerSessionRef = useRef<{ key: string; session: PoolSession; reusable: boolean } | null>(null);
+  // double presses share one local build. A change to the set of verified
+  // vaults invalidates the session, which snapshots its routes at creation.
+  const payerSessionRef = useRef<{ key: string; session: PoolSession } | null>(null);
   const payerSessionInFlightRef = useRef<{ key: string; promise: Promise<PoolSession> } | null>(null);
   const getPayerSession = useCallback(async (targetChainId: number): Promise<PoolSession> => {
     const payer = connectedAddress;
     if (!payer) throw new Error('Connect a wallet to shield. Nothing was sent.');
-    const key = payerSessionKey(targetChainId, payer);
+    const key = payerSessionKey(targetChainId, payer, yieldVaultProbeVersion());
     if (payerSessionRef.current?.key === key) return payerSessionRef.current.session;
     if (payerSessionInFlightRef.current?.key === key) return payerSessionInFlightRef.current.promise;
     const promise = (async () => {
       const session = await createPayerDepositSession(targetChainId, payer);
       if (!session) throw new Error('Connect a wallet on a supported network to shield. Nothing was sent.');
-      const probes = getConfiguredYieldDeployments(targetChainId)
-        .map((d) => yieldVaultProbeState(targetChainId, d.ppUSDC));
-      // Held either way so the relaunch that follows finds it; the confirm
-      // drops a non-reusable one as soon as it has taken it.
-      payerSessionRef.current = { key, session, reusable: payerSessionCacheable(probes) };
+      payerSessionRef.current = { key, session };
       return session;
     })();
     payerSessionInFlightRef.current = { key, promise };
@@ -755,8 +747,6 @@ export function DepositModalProvider({ children }: { children: React.ReactNode }
       if (payerSessionInFlightRef.current?.promise === promise) payerSessionInFlightRef.current = null;
     }
   }, [connectedAddress, createPayerDepositSession]);
-  // Shown on the Shield card while the payer session builds (it probes the
-  // vault on chain, which can take a while), so the press visibly did something.
   const [payerPreparing, setPayerPreparing] = useState(false);
   // Bumped by every new launch, reset, page change (cancelPendingRelaunch) and
   // modal close: a payer session that lands after one of those is dropped.
@@ -1756,11 +1746,14 @@ export function DepositModalProvider({ children }: { children: React.ReactNode }
     }
     // Not signed in and depositing for someone else: the keyless payer session
     // serves it and nothing here reads or writes this wallet's own account
-    // (services/payer-deposit.ts). Converting another token or bridging still
-    // builds on the unlock, so those ask for the sign-in now and run again.
+    // (services/payer-deposit.ts). A cold vault also requires the ordinary
+    // session. Never kick off vault discovery from the payer's Shield press.
     const payerOnly = !keysReadyRef.current && !keyOwnedDeposit && depositRecipientRef.current !== null;
-    if (payerOnly && (swapDepositActive || (crossChainPoolIdRef.current !== null && crossChainPoolIdRef.current !== chainId))) {
-      openSeedDerivationModal({ onSigned: () => { void handleConfirmRef.current(); } });
+    const payerRoute = payerOnly ? getConfiguredDepositRouteForPayToken(chainId, selectedToken) : undefined;
+    if (payerOnly && (swapDepositActive || (crossChainPoolIdRef.current !== null && crossChainPoolIdRef.current !== chainId)
+      || (payerRoute && !yieldVaultUsable(chainId, payerRoute.ppUSDC)))) {
+      errorToast({ title: 'After signing in, check the recipient and amount and press Shield again. Nothing was sent.' });
+      openSeedDerivationModal();
       return;
     }
 
@@ -1803,12 +1796,7 @@ export function DepositModalProvider({ children }: { children: React.ReactNode }
       }
 
       const session = payerOnly
-        ? await getPayerSession(chainId).then((s) => {
-          // Built while a vault was unreachable: this deposit only, the next
-          // launch builds afresh and probes again.
-          if (payerSessionRef.current?.session === s && !payerSessionRef.current.reusable) payerSessionRef.current = null;
-          return s;
-        })
+        ? await getPayerSession(chainId)
         : sdkReady && poolSession
           ? poolSession
           : await ensureInitialized();
@@ -1925,12 +1913,13 @@ export function DepositModalProvider({ children }: { children: React.ReactNode }
         if (registration === 'unregistered' && payerOnly) {
           // The claim backup below is sealed to the payer's own viewing key,
           // which a wallet that has not signed in does not have. Nothing is
-          // signed yet: ask for the sign-in and run this deposit again, which
-          // then takes the ordinary claim-link path.
+          // signed yet. The user can change or leave the form during unlock,
+          // so only a fresh press may start the claim-link deposit.
           log('info', 'Deposit', 'Unregistered recipient while not signed in: asking for the sign-in', { chainId: depositChainId });
           releaseTx();
           setStep('deposit');
-          openSeedDerivationModal({ onSigned: () => { void handleConfirmRef.current(); } });
+          errorToast({ title: 'After signing in, check the recipient and amount and press Shield again to create a claim link. Nothing was sent.' });
+          openSeedDerivationModal();
           return;
         }
         if (registration === 'unregistered') {
@@ -2719,9 +2708,11 @@ export function DepositModalProvider({ children }: { children: React.ReactNode }
       // Re-read, like liveDeployment: a probe that flipped since render decides
       // this too, and it is what says "no approval, fund with value" below.
       const liveYieldIsNative = selectedToken.isNative && liveDeployment?.nativeMode === true;
-      // A payer-only session was built at this launch, and building it is what
-      // verified the vault, so the render-time flag can be a probe behind. Its
-      // live equivalent (a verified deployment, no conversion) decides instead.
+      // A vault that lost verification during preparation must never turn
+      // this into a plain deposit to a different pool.
+      if (payerRoute && !liveDeployment) {
+        throw new Error('The yield vault is no longer verified. Nothing was sent.');
+      }
       const yieldAvailableNow = payerOnly ? !!liveDeployment && !swapDepositActive : yieldAvailable;
       const useYieldPath = yieldAvailableNow && yieldOn && !!liveDeployment;
       depositErrorReportRef.current.isYield = useYieldPath;
@@ -3713,7 +3704,7 @@ export function DepositModalProvider({ children }: { children: React.ReactNode }
     } finally {
       releaseTx();
     }
-  }, [walletBalanceLoading, walletBalanceWei, depositVettingFeeBps, amount, assertCanDeposit, keystoreStatusForChain, chainId, walletChainId, wagmiConfig, validationError, depositMinPayWei, depositMinIsEstimate, refetchMinAssets, connectedAddress, connector, depositOwnerAddress, yieldAvailable, yieldDeployment, ensureInitialized, exportAccount, getCommittedManagers, isSui, isStellar, stellarOwner, suiSession, stellarSession, keyOwnedDeposit, log, openKeystoreRegistrationModal, noteManager, poolSession, publicClient, queryClient, refreshNotes, sdkError, sdkReady, selectedToken, sendWalletTx, switchChainAsync, beginTx, endTx, payToken, swapDepositActive, reportDepositError, createCrossChainShieldSession, signTypedDataAsync, chainConfig?.displayName, gasReserveWei, yieldOn, getPayerSession, openSeedDerivationModal]);
+  }, [walletBalanceLoading, walletBalanceWei, depositVettingFeeBps, amount, assertCanDeposit, keystoreStatusForChain, chainId, walletChainId, wagmiConfig, validationError, depositMinPayWei, depositMinIsEstimate, refetchMinAssets, connectedAddress, connector, depositOwnerAddress, yieldAvailable, yieldDeployment, ensureInitialized, exportAccount, getCommittedManagers, isSui, isStellar, stellarOwner, suiSession, stellarSession, keyOwnedDeposit, log, openKeystoreRegistrationModal, noteManager, poolSession, publicClient, queryClient, refreshNotes, sdkError, sdkReady, selectedToken, sendWalletTx, switchChainAsync, beginTx, endTx, payToken, swapDepositActive, reportDepositError, createCrossChainShieldSession, signTypedDataAsync, chainConfig?.displayName, gasReserveWei, yieldOn, getPayerSession, openSeedDerivationModal, errorToast]);
 
   // Same-tick double-press guard — see hooks/use-op-lock.ts.
   const handleConfirm = useCallback(() => withOpLock(handleConfirmUnlocked)(), [withOpLock, handleConfirmUnlocked]);
@@ -3748,7 +3739,7 @@ export function DepositModalProvider({ children }: { children: React.ReactNode }
       openSeedDerivationModal({ onSigned: relaunch });
       return false;
     }
-    if (payerSessionRef.current?.key === payerSessionKey(chainId, connectedAddress)) return true;
+    if (payerSessionRef.current?.key === payerSessionKey(chainId, connectedAddress, yieldVaultProbeVersion())) return true;
     // The launch generation is bumped by every new launch, reset, modal close
     // and page change (cancelPendingRelaunch), and the hub cancels when the
     // recipient or amount is edited. A build that lands after any of those,
@@ -3759,13 +3750,15 @@ export function DepositModalProvider({ children }: { children: React.ReactNode }
     setPayerPreparing(true);
     void getPayerSession(chainId).then(
       () => {
-        if (!payerLaunchStillCurrent(launched, current())) return;
+        if (payerLaunchGenRef.current !== launched.gen) return;
         setPayerPreparing(false);
+        if (!payerLaunchStillCurrent(launched, current())) return;
         relaunch();
       },
       (err: unknown) => {
-        if (!payerLaunchStillCurrent(launched, current())) return;
+        if (payerLaunchGenRef.current !== launched.gen) return;
         setPayerPreparing(false);
+        if (!payerLaunchStillCurrent(launched, current())) return;
         log('error', 'Deposit', 'Payer-only session could not be built', err);
         reportDepositError('Could not prepare this deposit. Try again in a moment. Nothing was sent.', err);
       },

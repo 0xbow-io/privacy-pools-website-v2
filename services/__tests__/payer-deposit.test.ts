@@ -7,7 +7,6 @@ import {
   createPayerOnlyKeystoreManager,
   payerDepositRecipient,
   payerLaunchStillCurrent,
-  payerSessionCacheable,
   payerSessionKey,
 } from '../payer-deposit';
 import { recipientRegistrationHint } from '../recipient-registration-hint';
@@ -185,6 +184,30 @@ describe('wiring (source)', () => {
   const service = readFileSync(new URL('../pool-session-service.ts', import.meta.url), 'utf8');
   const provider = readFileSync(new URL('../../components/deposit-modal-provider.tsx', import.meta.url), 'utf8');
 
+  test('a payer launch only uses pinned addresses and previously verified vaults', () => {
+    const sdk = readFileSync(new URL('../../components/sdk-provider.tsx', import.meta.url), 'utf8');
+    const start = sdk.indexOf('const createPayerDepositSession = useCallback');
+    const factory = sdk.slice(start, sdk.indexOf('PAYER_ONLY_SESSIONS.add', start));
+    expect(factory).not.toContain('apiClient.getEntrypoints');
+    expect(factory).toContain('ACTIVE_DEPLOYMENTS_BY_CHAIN[targetChainId]');
+    expect(service).toContain('const configuredYields = payerOnly ? [] : getConfiguredYieldDeployments(chainId);');
+    expect(provider).toContain('payerRoute && !yieldVaultUsable(chainId, payerRoute.ppUSDC)');
+    expect(provider).toContain('payerRoute && !liveDeployment');
+  });
+
+  test('edits to either side of the quote or the exact share target cancel a pending launch', () => {
+    const hub = readFileSync(new URL('../../components/home/action-hub.tsx', import.meta.url), 'utf8');
+    const start = hub.indexOf('const payerIntent =');
+    const intent = hub.slice(start, hub.indexOf('cancelPayerLaunch();', start));
+    for (const field of ['shieldQuoteKey', 'payMeta.symbol', 'shieldRecipient', 'shieldExactShares', 'useLayoutEffect']) {
+      expect(intent).toContain(field);
+    }
+    const quote = hub.slice(hub.indexOf('const shieldQuoteKey ='), hub.indexOf('const [rawShieldQuote'));
+    for (const field of ['chainId', 'connectedAddress', 'payTokenAddr', 'amount', 'shieldPool?.chainId', 'shieldPool?.address']) {
+      expect(quote).toContain(field);
+    }
+  });
+
   test('a payer-only session never touches the stored payment requests', () => {
     expect(service).toContain('const keystoreManager = payerOnly ? createPayerOnlyKeystoreManager() : params.keystoreManager;');
     expect(service).toMatch(/if \(!payerOnly\) \{\s*await migratePaymentRequestStateToOwner/);
@@ -208,15 +231,18 @@ describe('wiring (source)', () => {
   test('an unregistered recipient while not signed in asks for the sign-in before anything is signed', () => {
     const i = provider.indexOf("if (registration === 'unregistered' && payerOnly) {");
     expect(i).toBeGreaterThan(-1);
+    const handoff = provider.slice(i, provider.indexOf("if (registration === 'unregistered')", i));
+    expect(handoff).toContain('openSeedDerivationModal();');
+    expect(handoff).not.toContain('handleConfirmRef.current()');
     expect(i).toBeLessThan(provider.indexOf('getCommittedManagers().keystoreManager?.getViewingKeyPair()'));
   });
 });
 
-test('payer session cache: one key per network and wallet, none after an unreachable vault', () => {
-  expect(payerSessionKey(1, ` ${PAYER.toUpperCase().replace('0X', '0x')}`)).toBe(`1:${PAYER}`);
-  expect(payerSessionCacheable(['ok', 'missing', 'unverified'])).toBe(true);
-  expect(payerSessionCacheable(['ok', 'unreachable'])).toBe(false);
-  expect(payerSessionCacheable([])).toBe(true);
+test('payer sessions are scoped to wallet, network and vault verification version', () => {
+  expect(payerSessionKey(1, PAYER.toUpperCase(), 3)).toBe(payerSessionKey(1, PAYER, 3));
+  expect(payerSessionKey(1, PAYER, 3)).not.toBe(payerSessionKey(1, PAYER, 4));
+  expect(payerSessionKey(1, PAYER, 3)).not.toBe(payerSessionKey(10, PAYER, 3));
+  expect(payerSessionKey(1, PAYER, 3)).not.toBe(payerSessionKey(1, RECIPIENT, 3));
 });
 
 test('a payer launch is current only while generation, network and wallet are unchanged', () => {
@@ -257,7 +283,7 @@ describe('passUnlockGate (production callback)', () => {
     const env = {
       keysReadyRef: { current: false },
       isSuiChain: false, isStellar: false, identityMode: 'wallet', connectedAddress: PAYER, chainId: 1,
-      canShieldWithoutSignIn, payerSessionKey, payerLaunchStillCurrent,
+      canShieldWithoutSignIn, payerSessionKey, payerLaunchStillCurrent, yieldVaultProbeVersion: () => 1,
       payerSessionRef: { current: null },
       payerLaunchGenRef: { current: 0 },
       inlineLaunchGenRef: { current: 0 },
@@ -307,7 +333,18 @@ describe('passUnlockGate (production callback)', () => {
       h.resolve();
       await settle();
       expect(h.state.relaunches).toBe(0);
+      expect(h.state.preparing.at(-1)).toBe(false);
     }
+  });
+
+  test('a failure after a wallet switch frees the button without showing an obsolete error', async () => {
+    const h = harness();
+    h.press();
+    h.env.payerTargetRef.current = { chainId: 1, payer: RECIPIENT };
+    h.reject(new Error('old wallet'));
+    await settle();
+    expect(h.state.preparing.at(-1)).toBe(false);
+    expect(h.state.errors).toEqual([]);
   });
 
   test('a failed build after a cancel reports nothing', async () => {

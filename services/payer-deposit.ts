@@ -81,19 +81,9 @@ export function canShieldWithoutSignIn(c: {
   return payerDepositRecipient(c.recipientAddress, c.payerAddress) !== null;
 }
 
-/** Cache key of a payer-only session: one per network and paying wallet. */
-export function payerSessionKey(chainId: number, payer: string | null | undefined): string {
-  return `${chainId}:${(payer ?? '').trim().toLowerCase()}`;
-}
-
-/**
- * May a freshly built payer-only session be reused by the next launch?
- * Building it is what probes the chain's yield vaults. A vault that could not
- * be reached reads as unusable, and a cached session would keep that answer
- * for every later deposit, so such a session serves only this launch.
- */
-export function payerSessionCacheable(vaultProbeStates: readonly string[]): boolean {
-  return !vaultProbeStates.includes('unreachable');
+/** A session attaches only the vaults already verified when it was built. */
+export function payerSessionKey(chainId: number, payer: string | null | undefined, probeVersion = 0): string {
+  return [chainId, (payer ?? '').trim().toLowerCase(), probeVersion].join(':');
 }
 
 /**

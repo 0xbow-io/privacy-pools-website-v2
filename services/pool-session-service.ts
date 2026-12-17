@@ -287,7 +287,9 @@ export async function createPoolSession(params: CreatePoolSessionParams) {
   // the deposit falls back to a plain shield. An RPC failure records
   // 'unreachable', which is also treated as unusable: a vault we cannot verify
   // is a vault we do not route money into, and session creation carries on.
-  const configuredYields = getConfiguredYieldDeployments(chainId);
+  // The keyless session starts on a Shield press. It may attach the verified
+  // deployments below, but must never trigger a new round of vault RPCs.
+  const configuredYields = payerOnly ? [] : getConfiguredYieldDeployments(chainId);
   for (const configuredYield of configuredYields) {
     const chainCfg = getChainConfig(chainId);
     const rpcUrls = (chainCfg?.rpcUrls ?? (chainCfg?.rpcUrl ? [chainCfg.rpcUrl] : [])).filter(Boolean);

@@ -77,6 +77,7 @@ import { coinbaseTwoTapProof, CoinbaseConfirmNextTapError, isCoinbaseAppCannotSi
 import { BaseAppCannotSignError } from '@/services/base-app-passkey-choice';
 import { isCoinbaseWalletIdentity, isWalletConnectConnector, requestWalletSignature, resolveWalletIdentity, walletProvider, type SignatureStage, type WalletConnector } from '@/services/wallet-signature-timeout';
 import { useTxActivity } from '@/components/tx-activity-provider';
+import { ACTIVE_DEPLOYMENTS_BY_CHAIN } from '@/config/environments';
 import { getChainConfig, isSupportedEvmChainId, queryableEvmChainIds, supportedChainIds } from '@/config/chains';
 import {
   clearReceiveSetupForAddress,
@@ -4023,8 +4024,9 @@ export function SdkProvider({ children }: { children: React.ReactNode }) {
       if (fromBlock === undefined || !localPool || !isAddress(localPool) || !localKeystore || !isAddress(localKeystore)) {
         throw new Error(`Missing pool/keystore config for chain ${targetChainId}`);
       }
-      const entrypointCfg = await resolveEntrypointChainConfigFor(targetChainId, localPool, () => apiClient.getEntrypoints());
-      const rawEntrypoint = entrypointCfg?.entrypoint;
+      // Never fetch the ASP feed on a Shield press. Only a local pin can
+      // authorize the payer-only session on this network.
+      const rawEntrypoint = ACTIVE_DEPLOYMENTS_BY_CHAIN[targetChainId]?.entrypoint;
       if (typeof rawEntrypoint !== 'string' || !isAddress(rawEntrypoint)) {
         throw new Error(`No entrypoint for chain ${targetChainId}`);
       }
