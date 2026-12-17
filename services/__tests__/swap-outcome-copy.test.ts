@@ -164,3 +164,13 @@ describe('the swap result screen', () => {
     expect(src).toContain('setBridgePhase(bridgePhaseOf(status));');
   });
 });
+
+test('a stopped delivery tracker never promises live updates', async () => {
+  const { swapTrackingNotice } = await import('../swap-outcome-copy');
+  const pending = { status: 'pending' as const };
+  expect(swapTrackingNotice(pending, true, false)).toBeNull();
+  expect(swapTrackingNotice(pending, false, false)).toContain('paused');
+  expect(swapTrackingNotice(pending, true, true)).toContain('stopped');
+  expect(swapTrackingNotice({ status: 'done' }, false, true)).toBeNull();
+  expect(swapTrackingNotice(null, false, false)).toBeNull();
+});

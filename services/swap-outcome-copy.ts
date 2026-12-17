@@ -129,6 +129,14 @@ export const SWAP_IF_CLOSED = 'If you close it, the swap keeps going. Your activ
 export const SWAP_SEND_IF_CLOSED = 'If you close it, the swap keeps going. Your activity lists it as sent.';
 export const SWAP_EXECUTING_KEEP_OPEN = 'Keep this window open until the swap is sent.';
 
+/** Delivery can remain pending after the status reader has gone quiet. */
+export function swapTrackingNotice(delivery: SwapDelivery, canTrack: boolean, timedOut: boolean): string | null {
+  if (delivery?.status !== 'pending') return null;
+  if (timedOut) return 'Live tracking stopped after two hours. Delivery is unconfirmed. Check the bridge status before trying again.';
+  if (!canTrack) return 'Live tracking is paused. Delivery is unconfirmed. Check the bridge status before trying again.';
+  return null;
+}
+
 export function swapStayGuidance(delivery: SwapDelivery, forOther = false): string[] {
   return delivery?.status === 'pending' ? [SWAP_KEEP_OPEN, forOther ? SWAP_SEND_IF_CLOSED : SWAP_IF_CLOSED] : [];
 }
