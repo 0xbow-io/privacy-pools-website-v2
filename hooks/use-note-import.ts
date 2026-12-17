@@ -7,6 +7,7 @@ import { getAccount } from 'wagmi/actions';
 import { registrationOwnerUnchanged } from '@/services/wallet-tx-fees';
 import { clearRegistrationBatch } from '@/services/registration-batch';
 import { submitWalletRegistrationBatch } from '@/services/wallet-registration-batch';
+import { registrationReceiptError, waitForRegistration } from '@/services/pending-registration-tx';
 import { usePoolSession } from '@/hooks/use-pool-session';
 import { useRelayerQuote } from '@/hooks/use-relayer';
 import { useDebug } from '@/components/debug-provider';
@@ -703,9 +704,9 @@ export function useNoteImport() {
           account: address, chainId, to: call.to, data: call.data, value: BigInt(call.value),
         });
         onLeg?.(index + 1, calls.length, 'confirming');
-        const receipt = await publicClient.waitForTransactionReceipt({ hash: registrationTxHash, timeout: 180_000 });
-        if (receipt.status !== 'success') {
-          throw new Error('Inbox setup failed on-chain. Your funds are still saved on this device. Retry.');
+        const receipt = await waitForRegistration(publicClient, registrationTxHash, 180_000);
+        if (receipt !== 'success') {
+          throw new Error(registrationReceiptError(receipt) + ' Your funds are still saved on this device.');
         }
       }
     }

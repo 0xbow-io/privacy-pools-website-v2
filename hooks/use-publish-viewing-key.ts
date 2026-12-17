@@ -2,6 +2,7 @@ import { useCallback } from 'react';
 import { useAccount, useConfig, usePublicClient, useSwitchChain } from 'wagmi';
 import type { Address as ViemAddress, Hex } from 'viem';
 
+import { registrationReceiptError, waitForRegistration } from '@/services/pending-registration-tx';
 import { usePoolSession } from '@/hooks/use-pool-session';
 import { useSessionChainId } from '@/hooks/use-session-chain-id';
 import { useDebug } from '@/components/debug-provider';
@@ -174,9 +175,9 @@ export function usePublishViewingKey(chainId: number) {
       throw err;
     }
     setStatus('Waiting for confirmation…');
-    const receipt = await publicClient.waitForTransactionReceipt({ hash, timeout: 180_000 });
-    if (receipt.status !== 'success') {
-      throw new Error(`Publishing the viewing key reverted onchain (tx ${hash}).`);
+    const receipt = await waitForRegistration(publicClient, hash, 180_000);
+    if (receipt !== 'success') {
+      throw new Error(registrationReceiptError(receipt));
     }
     confirmedRegistration(sessionAddress ?? address, chainId, true);
     setReceiveSetup(sessionAddress ?? address, chainId, 'complete', 'onchain');
