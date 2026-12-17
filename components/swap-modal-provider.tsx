@@ -86,7 +86,7 @@ import { isRelayerNullifierInFlight, isRelayWaitTimeout, relayInFlightMessage } 
 import { isPendingRelayBlocked } from '@/services/pending-relays-core';
 import { assertNoPendingRelay } from '@/services/pending-relays-store';
 import { PendingRelayNotice } from '@/components/pending-relay-notice';
-import { bridgePhaseOf, crossChainSwapSteps, isRefundSubstatus, ownNoteValue, recoveredWhere, swapOutcomeTitle, swapResultIndicator, swapResultNextStep, swapResultOutput, swapStayGuidance, SWAP_EXECUTING_KEEP_OPEN, type BridgePhase } from '@/services/swap-outcome-copy';
+import { bridgePhaseOf, crossChainSwapSteps, isRefundSubstatus, ownNoteValue, recoveredWhere, swapOutcomeTitle, swapResultIndicator, swapResultNextStep, swapResultOutput, swapStayGuidance, swapTrackingNotice, SWAP_EXECUTING_KEEP_OPEN, type BridgePhase } from '@/services/swap-outcome-copy';
 import { reshieldConsentFloor } from '@/services/reshield-consent';
 import { checkRecipientRegistration } from '@/components/deposit-modal-provider';
 import { isCheckableRecipient, LEARN_MORE_UNREGISTERED_LABEL, UNREGISTERED_DEPOSIT_DOCS_URL , swapSendUnregisteredNotice } from '@/services/recipient-registration-hint';
@@ -703,6 +703,7 @@ export function SwapModalProvider({ children }: { children: React.ReactNode }) {
   // The live "what the bridge is doing now" line, kept OUT of `delivery` on
   // purpose: `delivery` is a dependency of the polling effect, so writing this
   // into it would tear down and rebuild the interval on every substatus change.
+  const [trackingTimedOut, setTrackingTimedOut] = useState(false);
   const [deliveryProgress, setDeliveryProgress] = useState<string | null>(null);
   // Which leg the far side is on, from the same status responses. UI only.
   const [bridgePhase, setBridgePhase] = useState<BridgePhase | null>(null);
@@ -1108,6 +1109,7 @@ export function SwapModalProvider({ children }: { children: React.ReactNode }) {
       // how long this loop has lived, which stopped being the same thing once
       // the effect could be rebuilt by an unrelated render.
       if (elapsed >= BRIDGE_POLL_MAX_MS) {
+        setTrackingTimedOut(true);
         setDeliveryProgress(
           "Still no bridge update after a while. Check the transaction on the destination chain's explorer.",
         );
@@ -1135,6 +1137,7 @@ export function SwapModalProvider({ children }: { children: React.ReactNode }) {
         // (services/swap-flows, guide §9) — NOT_FOUND in particular means LiFi
         // hasn't indexed the source tx yet, not a failure.
         if (!isTerminalSwapStatus(status)) {
+          setTrackingTimedOut(false);
           setDeliveryProgress(describeSwapStatus(status).text);
           setBridgePhase(bridgePhaseOf(status));
           return;
@@ -1281,6 +1284,7 @@ export function SwapModalProvider({ children }: { children: React.ReactNode }) {
     setTxChainId(null);
     setDelivery(null);
     setDeliveryProgress(null);
+    setTrackingTimedOut(false);
     setBridgePhase(null);
     setResultNoteWei(null);
     setClaimUrl(null);
@@ -2881,6 +2885,9 @@ export function SwapModalProvider({ children }: { children: React.ReactNode }) {
     : '';
   const reshieldCrossChain = !!reshieldSnapshot && reshieldSnapshot.destinationChainId !== (txChainId ?? chainId);
   const reshieldForOther = !!reshieldSnapshot?.recipient;
+  // Match the existing poller's eligibility, including a switch to the destination.
+  const trackingNotice = swapTrackingNotice(delivery, pendingDeliveryChainId !== null && !!txHash, trackingTimedOut);
+  const stayGuidance = trackingNotice ? [] : swapStayGuidance(delivery, reshieldForOther);
   const reshieldInputText = reshieldSnapshot
     ? balanceDisplay(formatUnits(reshieldSnapshot.grossWei, reshieldSnapshot.fromToken.decimals), reshieldSnapshot.fromToken.symbol, txChainId ?? chainId).text
     : '';
@@ -3488,16 +3495,21 @@ export function SwapModalProvider({ children }: { children: React.ReactNode }) {
                   inputWhere={sourceChainName}
                   {...(reshieldOutput ? { outputLabel: reshieldOutputLabel, outputText: reshieldOutputText, outputWhere: reshieldOutputWhere } : {})}
                 />
-                {reshieldCrossChain && (
+                {reshieldCrossChain && trackingNotice && (
+                  <ActionNotice tone="warning" testID="swap-tracking-inactive">
+                    <ActionNoticeText>{trackingNotice}</ActionNoticeText>
+                  </ActionNotice>
+                )}
+                {reshieldCrossChain && !trackingNotice && (
                   <FlowSteps
                     testID="swap-progress-steps"
                     steps={crossChainSwapSteps({ delivery, phase: bridgePhase, sourceName: sourceChainName, destinationName: reshieldDestName })}
                     activeDetail={deliveryProgress ?? 'Tracking the bridge…'}
                   />
                 )}
-                {reshieldCrossChain && swapStayGuidance(delivery, reshieldForOther).length > 0 && (
+                {reshieldCrossChain && stayGuidance.length > 0 && (
                   <ActionNotice testID="swap-keep-open">
-                    {swapStayGuidance(delivery, reshieldForOther).map((line) => (
+                    {stayGuidance.map((line) => (
                       <ActionNoticeText key={line}>{line}</ActionNoticeText>
                     ))}
                   </ActionNotice>
