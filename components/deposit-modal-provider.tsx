@@ -21,7 +21,8 @@ import { relaunchReady } from '@/services/deposit-relaunch';
 import { ownRegistrationRefusal } from '@/services/keystore-identity-status';
 import { simulateWithAllowanceOverride } from '@/services/allowance-override-sim';
 import { KEY_SESSION_DEPOSIT_FOR_COPY } from '@/services/recipient-registration-hint';
-import { canShieldWithoutSignIn } from '@/services/payer-deposit';
+import { canShieldWithoutSignIn, payerLaunchStillCurrent, payerSessionCacheable, payerSessionKey } from '@/services/payer-deposit';
+import { yieldVaultProbeState } from '@/services/yield-vault-probe';
 import { submitWalletTransaction } from '@/services/wallet-submit';
 import { buildDepositApprovalCalls, submitApprovedDeposit } from '@/services/deposit-batch';
 import { walletCapabilities } from '@/services/wallet-signature-timeout';
@@ -110,7 +111,7 @@ import { FlowProgress } from '@/components/ui/flow-progress';
 
 import { invalidateTransactionCaches } from '@/services/cache';
 import { NoteStatus, type Note, type PoolSession, type YieldDeployment } from '@/services/sdk-types';
-import { getConfiguredDepositRouteForPayToken, getConfiguredNativeYieldDeployment, getConfiguredYieldDepositDeploymentForUnderlying, getConfiguredYieldDeploymentForAsset, getNativeYieldDepositDeployment, getYieldDepositDeploymentForUnderlying, getYieldDeploymentsForChain, VAULT_DEPOSITS_PAUSED_MESSAGE, YIELD_APY_PERCENT, YIELD_OPT_OUT_FEE, yieldDepositsPausedOnChain, yieldOptOutFeeActive } from '@/config/yield';
+import { getConfiguredDepositRouteForPayToken, getConfiguredNativeYieldDeployment, getConfiguredYieldDepositDeploymentForUnderlying, getConfiguredYieldDeploymentForAsset, getConfiguredYieldDeployments, getNativeYieldDepositDeployment, getYieldDepositDeploymentForUnderlying, getYieldDeploymentsForChain, VAULT_DEPOSITS_PAUSED_MESSAGE, YIELD_APY_PERCENT, YIELD_OPT_OUT_FEE, yieldDepositsPausedOnChain, yieldOptOutFeeActive } from '@/config/yield';
 import { PP_ROUTER_QUOTE_ABI, toYieldDepositFor } from '@/services/yield-deposit-for';
 import { toNativeYieldDeposit } from '@/services/yield-native-deposit';
 import { useYieldVaultProbeVersion } from '@/hooks/use-yield-vault-probe';
@@ -555,6 +556,10 @@ type DepositModalContextType = {
   }) => void;
   /** Leave inline mode (dismiss the progress/success panel in the host). */
   resetInlineDeposit: () => void;
+  /** A not-signed-in shield for someone else is building its keyless session (services/payer-deposit.ts). */
+  payerPreparing: boolean;
+  /** Drop that launch: the recipient or amount it was pressed for changed. */
+  cancelPayerLaunch: () => void;
   flow: DepositFlowView;
 };
 
@@ -595,6 +600,8 @@ const DepositModalContext = createContext<DepositModalContextType>({
   isOpen: false,
   startInlineDeposit: missingProvider,
   resetInlineDeposit: missingProvider,
+  payerPreparing: false,
+  cancelPayerLaunch: () => {},
   flow: DEFAULT_FLOW,
 });
 
@@ -720,16 +727,43 @@ export function DepositModalProvider({ children }: { children: React.ReactNode }
   // keyless session for the connected wallet, built when such a launch is
   // pressed (the same moment a sign-in would have built the real one) and
   // reused by the confirm that follows. Keyed on chain + wallet.
-  const payerSessionRef = useRef<{ key: string; session: PoolSession } | null>(null);
-  const payerLaunchGenRef = useRef(0);
+  // A double press shares the build in flight rather than starting a second.
+  // A session whose vault probe could not reach the chain serves only the
+  // launch that built it (payerSessionCacheable).
+  const payerSessionRef = useRef<{ key: string; session: PoolSession; reusable: boolean } | null>(null);
+  const payerSessionInFlightRef = useRef<{ key: string; promise: Promise<PoolSession> } | null>(null);
   const getPayerSession = useCallback(async (targetChainId: number): Promise<PoolSession> => {
-    const key = `${targetChainId}:${(connectedAddress ?? '').toLowerCase()}`;
+    const payer = connectedAddress;
+    if (!payer) throw new Error('Connect a wallet to shield. Nothing was sent.');
+    const key = payerSessionKey(targetChainId, payer);
     if (payerSessionRef.current?.key === key) return payerSessionRef.current.session;
-    const session = await createPayerDepositSession(targetChainId);
-    if (!session) throw new Error('Connect a wallet on a supported network to shield. Nothing was sent.');
-    payerSessionRef.current = { key, session };
-    return session;
+    if (payerSessionInFlightRef.current?.key === key) return payerSessionInFlightRef.current.promise;
+    const promise = (async () => {
+      const session = await createPayerDepositSession(targetChainId, payer);
+      if (!session) throw new Error('Connect a wallet on a supported network to shield. Nothing was sent.');
+      const probes = getConfiguredYieldDeployments(targetChainId)
+        .map((d) => yieldVaultProbeState(targetChainId, d.ppUSDC));
+      // Held either way so the relaunch that follows finds it; the confirm
+      // drops a non-reusable one as soon as it has taken it.
+      payerSessionRef.current = { key, session, reusable: payerSessionCacheable(probes) };
+      return session;
+    })();
+    payerSessionInFlightRef.current = { key, promise };
+    try {
+      return await promise;
+    } finally {
+      if (payerSessionInFlightRef.current?.promise === promise) payerSessionInFlightRef.current = null;
+    }
   }, [connectedAddress, createPayerDepositSession]);
+  // Shown on the Shield card while the payer session builds (it probes the
+  // vault on chain, which can take a while), so the press visibly did something.
+  const [payerPreparing, setPayerPreparing] = useState(false);
+  // Bumped by every new launch, reset, page change (cancelPendingRelaunch) and
+  // modal close: a payer session that lands after one of those is dropped.
+  const payerLaunchGenRef = useRef(0);
+  // The network and wallet a payer launch must still match when its session lands.
+  const payerTargetRef = useRef({ chainId, payer: connectedAddress as string | undefined });
+  useLayoutEffect(() => { payerTargetRef.current = { chainId, payer: connectedAddress }; });
 
   // The review step is gone: the form shows the full cost picture inline and
   // its CTA goes straight to confirm (feat/ui-overhaul UX).
@@ -772,6 +806,16 @@ export function DepositModalProvider({ children }: { children: React.ReactNode }
   const cancelPendingRelaunch = useCallback(() => {
     inlineLaunchGenRef.current += 1;
     setPendingRelaunch(null);
+    // A payer-only session still building belongs to the launch this cancels.
+    payerLaunchGenRef.current += 1;
+    setPayerPreparing(false);
+  }, []);
+  // Only the payer-only launch, for the hub's edits to the recipient or amount:
+  // a parked cross-chain relaunch is not this one's to drop. The build itself
+  // carries on and is cached for the next press.
+  const cancelPayerLaunch = useCallback(() => {
+    payerLaunchGenRef.current += 1;
+    setPayerPreparing(false);
   }, []);
   // Read through a ref inside async flows (the registration handoff) so a
   // continuation restores the surface that was actually active at handoff.
@@ -1759,7 +1803,12 @@ export function DepositModalProvider({ children }: { children: React.ReactNode }
       }
 
       const session = payerOnly
-        ? await getPayerSession(chainId)
+        ? await getPayerSession(chainId).then((s) => {
+          // Built while a vault was unreachable: this deposit only, the next
+          // launch builds afresh and probes again.
+          if (payerSessionRef.current?.session === s && !payerSessionRef.current.reusable) payerSessionRef.current = null;
+          return s;
+        })
         : sdkReady && poolSession
           ? poolSession
           : await ensureInitialized();
@@ -3687,7 +3736,8 @@ export function DepositModalProvider({ children }: { children: React.ReactNode }
     if (keysReadyRef.current) return true;
     const payerOnly = canShieldWithoutSignIn({
       keysReady: false,
-      isSui,
+      isSui: isSuiChain,
+      isStellar,
       identityMode,
       recipientAddress: launch.recipientAddress,
       payerAddress: connectedAddress,
@@ -3698,23 +3748,34 @@ export function DepositModalProvider({ children }: { children: React.ReactNode }
       openSeedDerivationModal({ onSigned: relaunch });
       return false;
     }
-    if (payerSessionRef.current?.key === `${chainId}:${(connectedAddress ?? '').toLowerCase()}`) return true;
-    const gen = payerLaunchGenRef.current;
+    if (payerSessionRef.current?.key === payerSessionKey(chainId, connectedAddress)) return true;
+    // The launch generation is bumped by every new launch, reset, modal close
+    // and page change (cancelPendingRelaunch), and the hub cancels when the
+    // recipient or amount is edited. A build that lands after any of those,
+    // or on another network or wallet, is dropped: it must never prompt the
+    // wallet for a deposit the screen no longer shows.
+    const launched = { gen: payerLaunchGenRef.current, chainId, payer: connectedAddress };
+    const current = () => ({ gen: payerLaunchGenRef.current, ...payerTargetRef.current });
+    setPayerPreparing(true);
     void getPayerSession(chainId).then(
-      () => { if (payerLaunchGenRef.current === gen) relaunch(); },
+      () => {
+        if (!payerLaunchStillCurrent(launched, current())) return;
+        setPayerPreparing(false);
+        relaunch();
+      },
       (err: unknown) => {
-        if (payerLaunchGenRef.current !== gen) return;
+        if (!payerLaunchStillCurrent(launched, current())) return;
+        setPayerPreparing(false);
         log('error', 'Deposit', 'Payer-only session could not be built', err);
         reportDepositError('Could not prepare this deposit. Try again in a moment. Nothing was sent.', err);
       },
     );
     return false;
-  }, [isSui, identityMode, connectedAddress, chainId, openSeedDerivationModal, getPayerSession, log, reportDepositError]);
+  }, [isSuiChain, isStellar, identityMode, connectedAddress, chainId, openSeedDerivationModal, getPayerSession, log, reportDepositError]);
 
   const openDepositModal = useCallback(function openDepositModal(options?: { tokenSymbol?: string; tokenAddress?: string; initialAmount?: string; recipientAddress?: string; exactShares?: ShareChipTarget }) {
     depositErrorReportRef.current = { phase: 'validate' };
     opEpochRef.current += 1;
-    payerLaunchGenRef.current += 1;
     cancelPendingRelaunch();
     // The wallet-picker and seed-derivation gates are EVM session concerns; the
     // Sui session derives its keys from a wallet signature inside deposit().
@@ -3780,6 +3841,10 @@ export function DepositModalProvider({ children }: { children: React.ReactNode }
 
   const closeDepositModal = useCallback(() => {
     opEpochRef.current += 1;
+    // A payer-only launch whose session is still building must not relaunch
+    // into a closed surface (it would prompt the wallet with nothing on screen).
+    payerLaunchGenRef.current += 1;
+    setPayerPreparing(false);
     // A pending Pay-with consent gate holds the flow on an unresolved promise.
     // Closing without settling it would leave the deposit hung mid-flow with
     // the tx-activity gate still held, so treat a close as a decline — safe,
@@ -3827,7 +3892,6 @@ export function DepositModalProvider({ children }: { children: React.ReactNode }
   }) {
     // A new launch supersedes any relaunch still parked from an earlier one.
     depositErrorReportRef.current = { phase: 'validate' };
-    payerLaunchGenRef.current += 1;
     cancelPendingRelaunch();
     if (!isSui) {
       if (!ensureConnected()) return;
@@ -4394,8 +4458,10 @@ export function DepositModalProvider({ children }: { children: React.ReactNode }
     isOpen,
     startInlineDeposit,
     resetInlineDeposit,
+    payerPreparing,
+    cancelPayerLaunch,
     flow,
-  }), [openDepositModal, closeDepositModal, isOpen, startInlineDeposit, resetInlineDeposit, flow]);
+  }), [openDepositModal, closeDepositModal, isOpen, startInlineDeposit, resetInlineDeposit, payerPreparing, cancelPayerLaunch, flow]);
 
   return (
     <OpenDepositContext.Provider value={openDepositModal}>

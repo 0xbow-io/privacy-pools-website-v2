@@ -63,8 +63,10 @@ export function payerDepositRecipient(raw: string | null | undefined, payer: str
  */
 export function canShieldWithoutSignIn(c: {
   keysReady: boolean;
-  /** Sui and Stellar unlock inside their own flows. */
+  /** Sui unlocks inside its own flow. */
   isSui: boolean;
+  /** Stellar unlocks inside its own flow too, and its recipients are not EVM addresses. */
+  isStellar: boolean;
   identityMode: 'wallet' | 'key' | string | null | undefined;
   recipientAddress: string | null | undefined;
   payerAddress: string | null | undefined;
@@ -73,8 +75,37 @@ export function canShieldWithoutSignIn(c: {
   /** Pool on another network: a bridge. */
   crossChain: boolean;
 }): boolean {
-  if (c.keysReady || c.isSui || c.identityMode === 'key') return false;
+  if (c.keysReady || c.isSui || c.isStellar || c.identityMode === 'key') return false;
   if (!c.payerAddress) return false;
   if (c.convertsPayToken || c.crossChain) return false;
   return payerDepositRecipient(c.recipientAddress, c.payerAddress) !== null;
+}
+
+/** Cache key of a payer-only session: one per network and paying wallet. */
+export function payerSessionKey(chainId: number, payer: string | null | undefined): string {
+  return `${chainId}:${(payer ?? '').trim().toLowerCase()}`;
+}
+
+/**
+ * May a freshly built payer-only session be reused by the next launch?
+ * Building it is what probes the chain's yield vaults. A vault that could not
+ * be reached reads as unusable, and a cached session would keep that answer
+ * for every later deposit, so such a session serves only this launch.
+ */
+export function payerSessionCacheable(vaultProbeStates: readonly string[]): boolean {
+  return !vaultProbeStates.includes('unreachable');
+}
+
+/**
+ * Does a payer-only launch still describe what is on screen when its session
+ * finishes building? Anything that moved (network, wallet, recipient, amount)
+ * means the user is no longer asking for that deposit, so it must not run.
+ */
+export function payerLaunchStillCurrent(
+  launched: { gen: number; chainId: number; payer: string | null | undefined },
+  now: { gen: number; chainId: number; payer: string | null | undefined },
+): boolean {
+  return launched.gen === now.gen
+    && launched.chainId === now.chainId
+    && payerSessionKey(launched.chainId, launched.payer) === payerSessionKey(now.chainId, now.payer);
 }

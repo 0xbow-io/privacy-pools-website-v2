@@ -20,6 +20,7 @@ function ctaDisabled(env: {
   shieldPricing: boolean;
   shieldDepositsPaused: boolean;
   directVaultDisabled: boolean;
+  payerPreparing?: boolean;
 }): boolean {
   const match = SOURCE.match(/const ctaDisabled = ([\s\S]*?);\n/);
   if (!match) throw new Error('ctaDisabled is gone or was reshaped: update this guard');
@@ -42,9 +43,15 @@ const BASE = {
   shieldPricing: false,
   shieldDepositsPaused: false,
   directVaultDisabled: false,
+  payerPreparing: false,
 };
 
 
+
+test('a shield building its payer-only session disables the CTA (no double press)', () => {
+  expect(ctaDisabled({ ...BASE, payerPreparing: true })).toBe(true);
+  expect(ctaDisabled({ ...BASE, a: 'withdraw', payerPreparing: true })).toBe(false);
+});
 
 test('a shield still pricing its conversion disables the CTA', () => {
   expect(ctaDisabled({ ...BASE, shieldPricing: true })).toBe(true);

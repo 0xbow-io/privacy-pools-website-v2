@@ -95,6 +95,10 @@ const SNAPSHOT_READY_WAIT_MS = 15_000;
 // Lazy-loaded to avoid pulling snarkjs/ffjavascript at page load
 const getPoolSessionService = () => import('@/services/sdk-runtime');
 const getSdkSetup = () => import('@/services/sdk-runtime');
+// Every keyless payer-only session (createPayerDepositSession). exportAccount
+// refuses them: exporting one would write its empty note set over the stored
+// notes of the wallet that paid.
+const PAYER_ONLY_SESSIONS = new WeakSet<object>();
 
 // Key derivation now uses the SDK's canonical HKDF scheme via
 // services/sdk-setup (buildSecretDerivationPayload +
@@ -810,7 +814,7 @@ interface SdkContextValue {
    * (services/payer-deposit.ts). Only `prepareDepositFor` can succeed on it;
    * every key read throws. Never committed, cached or exported.
    */
-  createPayerDepositSession: (chainId: number) => Promise<PoolSession | null>;
+  createPayerDepositSession: (chainId: number, payerAddress: string) => Promise<PoolSession | null>;
   keysReady: boolean;
   notesRevision: number;
   /**
@@ -2828,6 +2832,10 @@ export function SdkProvider({ children }: { children: React.ReactNode }) {
   ): Promise<AccountExport | null> => {
     const sessionToExport = sessionOverride ?? poolSession;
     if (!sessionToExport || !effectiveAddress) return null;
+    if (PAYER_ONLY_SESSIONS.has(sessionToExport)) {
+      log('error', 'SDK', 'Refused to export a payer-only session: it holds no account');
+      return null;
+    }
     // Persist under the exported session's COMMITTED identity. For the live
     // session that is sessionTarget (never the render's chainId — mid
     // connector-switch the render already points at the NEW chain while
@@ -3970,8 +3978,13 @@ export function SdkProvider({ children }: { children: React.ReactNode }) {
   }, [buildSessionForChain]);
 
   /** See the context type: a keyless session to shield for someone else. */
-  const createPayerDepositSession = useCallback(async (targetChainId: number): Promise<PoolSession | null> => {
+  const createPayerDepositSession = useCallback(async (targetChainId: number, payerAddress: string): Promise<PoolSession | null> => {
     if (!address || !isSupportedEvmChainId(targetChainId)) return null;
+    // One source for the payer: the caller keys its cache on the wallet it saw,
+    // and the session must be built for that same wallet, never a newer one.
+    if (payerAddress.toLowerCase() !== address.toLowerCase()) {
+      throw new Error('Wallet changed. Press Shield again. Nothing was sent.');
+    }
     const payer = address;
     const targetConfig = getChainConfig(targetChainId);
     const fromBlock = targetConfig?.contracts?.fromBlock;
@@ -4014,6 +4027,7 @@ export function SdkProvider({ children }: { children: React.ReactNode }) {
       ...(fromBlock !== undefined ? { deploymentBlock: Number(fromBlock) } : {}),
       payerOnly: true,
     })) as unknown as PoolSession;
+    PAYER_ONLY_SESSIONS.add(session as unknown as object);
     log('info', 'SDK', 'Payer-only session created for a deposit to another address', { chainId: targetChainId });
     return session;
   }, [address, log]);

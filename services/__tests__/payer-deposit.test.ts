@@ -1,10 +1,14 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
+import ts from 'typescript';
 import {
   PayerOnlyKeysError,
   canShieldWithoutSignIn,
   createPayerOnlyKeystoreManager,
   payerDepositRecipient,
+  payerLaunchStillCurrent,
+  payerSessionCacheable,
+  payerSessionKey,
 } from '../payer-deposit';
 import { recipientRegistrationHint } from '../recipient-registration-hint';
 
@@ -14,6 +18,7 @@ const RECIPIENT = '0x2222222222222222222222222222222222222222';
 const base = {
   keysReady: false,
   isSui: false,
+  isStellar: false,
   identityMode: 'wallet' as const,
   recipientAddress: RECIPIENT,
   payerAddress: PAYER,
@@ -46,6 +51,7 @@ describe('canShieldWithoutSignIn', () => {
     expect(canShieldWithoutSignIn({ ...base, keysReady: true })).toBe(false);
     expect(canShieldWithoutSignIn({ ...base, identityMode: 'key' })).toBe(false);
     expect(canShieldWithoutSignIn({ ...base, isSui: true })).toBe(false);
+    expect(canShieldWithoutSignIn({ ...base, isStellar: true })).toBe(false);
     expect(canShieldWithoutSignIn({ ...base, payerAddress: undefined })).toBe(false);
   });
 });
@@ -67,7 +73,11 @@ test('the payer-only keystore holds no key: every read throws', () => {
     () => km.markRegistered(1),
     () => km.applyRotation('0x1', '0x2'),
   ];
-  for (const read of reads) expect(read).toThrow(PayerOnlyKeysError);
+  for (const read of reads) {
+    let thrown: unknown;
+    try { read(); } catch (e) { thrown = e; }
+    expect(thrown).toBeInstanceOf(PayerOnlyKeysError);
+  }
 });
 
 // The claim this whole change rests on, checked against the vendored SDK's own
@@ -143,7 +153,8 @@ describe('SDK deposit delegate with the payer-only keystore', () => {
 
   test('a deposit for yourself on the same session refuses before any proof', async () => {
     const { deposit } = await build();
-    await expect(deposit.prepareDeposit({ tokenId: TOKEN, value: '0x64' } as never)).rejects.toThrow(PayerOnlyKeysError);
+    const thrown = await deposit.prepareDeposit({ tokenId: TOKEN, value: '0x64' } as never).then(() => null, (e: unknown) => e);
+    expect(thrown).toBeInstanceOf(PayerOnlyKeysError);
   });
 });
 
@@ -199,4 +210,129 @@ describe('wiring (source)', () => {
     expect(i).toBeGreaterThan(-1);
     expect(i).toBeLessThan(provider.indexOf('getCommittedManagers().keystoreManager?.getViewingKeyPair()'));
   });
+});
+
+test('payer session cache: one key per network and wallet, none after an unreachable vault', () => {
+  expect(payerSessionKey(1, ` ${PAYER.toUpperCase().replace('0X', '0x')}`)).toBe(`1:${PAYER}`);
+  expect(payerSessionCacheable(['ok', 'missing', 'unverified'])).toBe(true);
+  expect(payerSessionCacheable(['ok', 'unreachable'])).toBe(false);
+  expect(payerSessionCacheable([])).toBe(true);
+});
+
+test('a payer launch is current only while generation, network and wallet are unchanged', () => {
+  const launched = { gen: 3, chainId: 1, payer: PAYER };
+  expect(payerLaunchStillCurrent(launched, { gen: 3, chainId: 1, payer: PAYER.toUpperCase().replace('0X', '0x') })).toBe(true);
+  expect(payerLaunchStillCurrent(launched, { gen: 4, chainId: 1, payer: PAYER })).toBe(false);
+  expect(payerLaunchStillCurrent(launched, { gen: 3, chainId: 10, payer: PAYER })).toBe(false);
+  expect(payerLaunchStillCurrent(launched, { gen: 3, chainId: 1, payer: RECIPIENT })).toBe(false);
+});
+
+// The production gate, run with stand-ins: a session that lands after the
+// launch was cancelled (page change, reset, close, new launch, edited card)
+// must never relaunch, so no wallet prompt appears for a stale deposit.
+describe('passUnlockGate (production callback)', () => {
+  const path = new URL('../../components/deposit-modal-provider.tsx', import.meta.url);
+  const ast = ts.createSourceFile('deposit.tsx', readFileSync(path, 'utf8'), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const callbackOf = (name: string) => {
+    let found: ts.Expression | undefined;
+    const visit = (node: ts.Node) => {
+      if (ts.isVariableDeclaration(node) && node.name.getText(ast) === name) {
+        found = (node.initializer as ts.CallExpression).arguments[0];
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(ast);
+    if (!found) throw new Error(`missing ${name}`);
+    return found.getText(ast);
+  };
+  const gateSource = callbackOf('passUnlockGate');
+  const cancelSource = callbackOf('cancelPendingRelaunch');
+
+  function harness() {
+    let resolveBuild!: () => void;
+    let rejectBuild!: (e: unknown) => void;
+    const state = {
+      relaunches: 0, seedPrompts: 0, preparing: [] as boolean[], errors: [] as string[], builds: 0,
+    };
+    const env = {
+      keysReadyRef: { current: false },
+      isSuiChain: false, isStellar: false, identityMode: 'wallet', connectedAddress: PAYER, chainId: 1,
+      canShieldWithoutSignIn, payerSessionKey, payerLaunchStillCurrent,
+      payerSessionRef: { current: null },
+      payerLaunchGenRef: { current: 0 },
+      inlineLaunchGenRef: { current: 0 },
+      payerTargetRef: { current: { chainId: 1, payer: PAYER } },
+      setPayerPreparing: (v: boolean) => state.preparing.push(v),
+      setPendingRelaunch: () => {},
+      openSeedDerivationModal: () => { state.seedPrompts += 1; },
+      getPayerSession: () => { state.builds += 1; return new Promise<void>((res, rej) => { resolveBuild = res; rejectBuild = rej; }); },
+      log: () => {},
+      reportDepositError: (m: string) => state.errors.push(m),
+    };
+    const compile = (src: string) => new Function(...Object.keys(env), ts.transpileModule(`return (${src});`, {
+      compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None },
+    }).outputText)(...Object.values(env));
+    const gate = compile(gateSource) as (l: object, r: () => void) => boolean;
+    const cancel = compile(cancelSource) as () => void;
+    const press = () => gate({ recipientAddress: RECIPIENT, convertsPayToken: false, crossChain: false }, () => { state.relaunches += 1; });
+    return { env, state, gate, cancel, press, resolve: () => resolveBuild(), reject: (e: unknown) => rejectBuild(e) };
+  }
+  const settle = () => new Promise((r) => setTimeout(r, 0));
+
+  test('builds once, shows preparing, then relaunches', async () => {
+    const h = harness();
+    expect(h.press()).toBe(false);
+    expect(h.state.preparing).toEqual([true]);
+    h.resolve();
+    await settle();
+    expect(h.state.relaunches).toBe(1);
+    expect(h.state.preparing).toEqual([true, false]);
+    expect(h.state.seedPrompts).toBe(0);
+  });
+
+  test('a cancel (page change, reset, close) while building drops the relaunch', async () => {
+    const h = harness();
+    h.press();
+    h.cancel();
+    h.resolve();
+    await settle();
+    expect(h.state.relaunches).toBe(0);
+  });
+
+  test('a network or wallet change while building drops the relaunch', async () => {
+    for (const moved of [{ chainId: 10, payer: PAYER }, { chainId: 1, payer: RECIPIENT }]) {
+      const h = harness();
+      h.press();
+      h.env.payerTargetRef.current = moved;
+      h.resolve();
+      await settle();
+      expect(h.state.relaunches).toBe(0);
+    }
+  });
+
+  test('a failed build after a cancel reports nothing', async () => {
+    const h = harness();
+    h.press();
+    h.cancel();
+    h.reject(new Error('rpc down'));
+    await settle();
+    expect(h.state.errors).toEqual([]);
+  });
+
+  test('self shield and conversions still ask for the sign-in', () => {
+    const h = harness();
+    expect(h.gate({ recipientAddress: undefined, convertsPayToken: false, crossChain: false }, () => {})).toBe(false);
+    expect(h.gate({ recipientAddress: RECIPIENT, convertsPayToken: true, crossChain: false }, () => {})).toBe(false);
+    expect(h.state.seedPrompts).toBe(2);
+    expect(h.state.builds).toBe(0);
+  });
+});
+
+test('exportAccount refuses payer-only sessions', () => {
+  const sdk = readFileSync(new URL('../../components/sdk-provider.tsx', import.meta.url), 'utf8');
+  expect(sdk).toContain('PAYER_ONLY_SESSIONS.add(session as unknown as object);');
+  const exportStart = sdk.indexOf('const exportAccount = useCallback(');
+  const refusal = sdk.indexOf('if (PAYER_ONLY_SESSIONS.has(sessionToExport))', exportStart);
+  expect(refusal).toBeGreaterThan(exportStart);
+  expect(refusal).toBeLessThan(sdk.indexOf('saveStoredAccountExport(data', exportStart));
 });
