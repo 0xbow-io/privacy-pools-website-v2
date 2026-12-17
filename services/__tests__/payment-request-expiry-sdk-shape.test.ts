@@ -7,6 +7,7 @@ import {
   isPaymentRequestExpired,
   isValidSdkPaymentRequestPayload,
   normalizeExpiresAt,
+  paymentRequestTag,
   SHARED_NOTE_SECRET_PLACEHOLDER,
   type PaymentRequestPayloadV3,
 } from '@/services/payment-request-codec';
@@ -26,7 +27,7 @@ const sdkShaped = (): PaymentRequestPayloadV3 => ({
   version: 1,
   chainId: 1,
   paymentId: h('12'),
-  tag: h('34'),
+  tag: paymentRequestTag(h('12')),
   paymentPubKey: h('ab') as unknown as PublicKey,
   tokenId: '0xdac17f958d2ee523a2206206994597c13d831ec7' as Hex,
   amount: '0x16e360' as Hex,
