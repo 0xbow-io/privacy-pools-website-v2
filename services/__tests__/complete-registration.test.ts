@@ -22,6 +22,7 @@ import {
   joinChainNames,
   markFinishSetupFromClaim,
   partialReceiveChains,
+  receiptKeysUnchanged,
   receiveSetupAdvances,
   receiveSetupFromIdentity,
   receiveSetupVersion,
@@ -199,10 +200,28 @@ describe('the partial state machine', () => {
   test('a viewing-key receipt seen after the modal closed completes setup', () => {
     const modal = read('components/keystore-registration-modal-provider.tsx');
     const watcher = modal.slice(modal.indexOf('const watchSentRegistration = ('), modal.indexOf('} else if (outcome === \'reverted\')'));
-    expect(watcher).toContain("if (leg) confirmedRegistration(owner, chainId, leg === 'viewing-key');");
-    expect(watcher).toMatch(/if \(leg === 'viewing-key'\) \{\n[^}]*setReceiveSetup\(owner, chainId, 'complete', 'onchain'\);/);
+    expect(watcher).toContain('const sameKeys = receiptKeysUnchanged(sentWithKeys, getCommittedManagers().keystoreManager);');
+    expect(watcher).toContain("if (leg && sameKeys) confirmedRegistration(owner, chainId, leg === 'viewing-key');");
+    expect(watcher).toMatch(/if \(leg === 'viewing-key' && sameKeys\) \{\n[^}]*setReceiveSetup\(owner, chainId, 'complete', 'onchain'\);/);
+    // Otherwise the registry read, which cannot invent a registration.
+    expect(watcher.indexOf('await keystoreStatusForChain(chainId)')).toBeGreaterThan(watcher.indexOf("if (leg === 'viewing-key' && sameKeys)"));
     expect(modal).toContain("sentLeg = 'viewing-key';");
     expect(modal).toContain("sentLeg = 'keystore';");
+    // Captured from the keys the calldata is built with, before any send.
+    const run = modal.slice(modal.indexOf('const session = crossChainTarget'));
+    expect(run.indexOf('sentWithKeys = getCommittedManagers().keystoreManager;')).toBeGreaterThan(-1);
+    expect(run.indexOf('sentWithKeys = getCommittedManagers().keystoreManager;')).toBeLessThan(run.indexOf('sendRegistrationLeg('));
+  });
+
+  test('a late receipt is recorded only for the keys that sent it', () => {
+    const sent = {};
+    expect(receiptKeysUnchanged(sent, sent)).toBe(true);
+    // Unlock source switched on the same address: new keys, nothing of theirs on chain.
+    expect(receiptKeysUnchanged(sent, {})).toBe(false);
+    // Torn down (no committed keys), or never captured.
+    expect(receiptKeysUnchanged(sent, null)).toBe(false);
+    expect(receiptKeysUnchanged(null, sent)).toBe(false);
+    expect(receiptKeysUnchanged(null, null)).toBe(false);
   });
 
   test('onchain answers win, except a failed read over a known state', () => {

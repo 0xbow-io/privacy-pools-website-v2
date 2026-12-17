@@ -58,6 +58,17 @@ export function receiveSetupAdvances(previous: ReceiveSetupState, next: ReceiveS
   return SETUP_RANK[next] > SETUP_RANK[previous];
 }
 
+/**
+ * Whether a registration receipt seen late still belongs to the keys the app
+ * holds now. A source switch on the same address (signature to passkey or
+ * back) swaps the keys while the receipt is pending; recording the receipt
+ * then would mark the NEW keys registered when only the old ones are on chain.
+ * Unknown keys at either end never match.
+ */
+export function receiptKeysUnchanged(sentWith: object | null | undefined, current: object | null | undefined): boolean {
+  return !!sentWith && sentWith === current;
+}
+
 // A store rather than a context: the claim hook is mounted above the
 // registration modal provider.
 type Listener = () => void;

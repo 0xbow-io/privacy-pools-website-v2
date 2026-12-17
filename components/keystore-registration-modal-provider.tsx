@@ -26,7 +26,7 @@ import { registrationTopUpEnabled } from '@/config/cold-start';
 import { describeInsufficientGas, classifyRegistrationError, collectErrorText, isAuthPolicyAlreadySetError, describeRegistrationError, REGISTRATION_TX_PENDING_MESSAGE, describeUnpayableWallet, registrationBlockedByGas, GASLESS_REGISTRATION_CONFIRM_BODY, GASLESS_REGISTRATION_CONFIRM_BODY_TOP_UP, GASLESS_REGISTRATION_CONFIRM_PRIMARY, GASLESS_REGISTRATION_CONFIRM_TITLE, GASLESS_REGISTRATION_NOTICE, GASLESS_REGISTRATION_NOTICE_TITLE, GASLESS_REGISTRATION_PRIMARY, HIGH_FEE_WARNING, isHighFeeShare, GASLESS_REGISTRATION_TOP_UP_NOTE, GASLESS_TOP_UP_CONFIRM_BODY, GASLESS_TOP_UP_CONFIRM_PRIMARY, GASLESS_TOP_UP_NOTICE, GASLESS_TOP_UP_NOTICE_TITLE, GASLESS_TOP_UP_PRIMARY, type GaslessRegistrationEligibility, type QuotedRegistrationPlan } from '@/services/gasless-registration';
 import { getPendingRegistration, subscribePendingRegistration, trackPendingRegistration } from '@/services/pending-registration-tx';
 import { formatGasTopUp } from '@/services/gas-top-up';
-import { describeFinishSetupGas, describePublishViewingKey, FINISH_SETUP_BODY, FINISH_SETUP_PRIMARY, FINISH_SETUP_TITLE, PUBLISH_VIEWING_KEY_PRIMARY, PUBLISH_VIEWING_KEY_TITLE, receiveSetupFromIdentity, setReceiveSetup, VIEWING_KEY_GAS_LIMIT } from '@/services/receive-setup';
+import { describeFinishSetupGas, describePublishViewingKey, FINISH_SETUP_BODY, FINISH_SETUP_PRIMARY, FINISH_SETUP_TITLE, PUBLISH_VIEWING_KEY_PRIMARY, PUBLISH_VIEWING_KEY_TITLE, receiptKeysUnchanged, receiveSetupFromIdentity, setReceiveSetup, VIEWING_KEY_GAS_LIMIT } from '@/services/receive-setup';
 import { priceWalletTx, registrationOwnerUnchanged, walletTxFields, type FeeReadClient } from '@/services/wallet-tx-fees';
 import { ownRegistrationResultRefusal } from '@/services/keystore-scope';
 import { confirmedRegistration, onConfirmedRegistration } from '@/services/keystore-registry-events';
@@ -251,6 +251,7 @@ export function KeystoreRegistrationModalProvider({ children }: { children: Reac
     sessionForChain,
     keystoreStatusForChain,
     sessionAddress,
+    getCommittedManagers,
   } = usePoolSession();
   // The gasless path acts on the chain this open registers on, not the app's:
   // a cross-chain open otherwise priced, spent and registered on the active
@@ -725,6 +726,8 @@ export function KeystoreRegistrationModalProvider({ children }: { children: Reac
     let sentHash: Hex | null = null;
     // Which leg `sentHash` is: a confirmed viewing-key leg completes setup.
     let sentLeg: 'keystore' | 'viewing-key' | null = null;
+    // The keys the calldata was built from, for the late-receipt check below.
+    let sentWithKeys: object | null = null;
     // Keeps waiting on a hash THIS wallet broadcast (never a relayed one, see
     // the privacy rules), so the outcome is known even after the modal closes.
     const watchSentRegistration = (hash: Hex, leg: 'keystore' | 'viewing-key' | null) => {
@@ -749,8 +752,13 @@ export function KeystoreRegistrationModalProvider({ children }: { children: Reac
           // like the in-modal success does: the registry read below lags the
           // chain by a feed window, and a 'partial' from it kept the card
           // yellow until a reload.
-          if (leg) confirmedRegistration(owner, chainId, leg === 'viewing-key');
-          if (leg === 'viewing-key') {
+          // Only while the keys that sent it are still the session's: after a
+          // source switch on the same address the receipt says nothing about
+          // the new keys, so fall through to the registry read, which cannot
+          // invent a registration.
+          const sameKeys = receiptKeysUnchanged(sentWithKeys, getCommittedManagers().keystoreManager);
+          if (leg && sameKeys) confirmedRegistration(owner, chainId, leg === 'viewing-key');
+          if (leg === 'viewing-key' && sameKeys) {
             // The viewing key is the last leg: setup is complete.
             setReceiveSetup(owner, chainId, 'complete', 'onchain');
             markRegistered(owner, chainId);
@@ -859,6 +867,7 @@ export function KeystoreRegistrationModalProvider({ children }: { children: Reac
       const session = crossChainTarget
         ? await sessionForChain(chainId)
         : await ensureInitialized();
+      sentWithKeys = getCommittedManagers().keystoreManager;
       if (!session) {
         throw new Error(`Could not reach ${getChainConfig(chainId)?.displayName ?? `chain ${chainId}`} to register there.`);
       }
@@ -1125,6 +1134,7 @@ export function KeystoreRegistrationModalProvider({ children }: { children: Reac
     sessionForChain,
     chainId,
     ensureInitialized,
+    getCommittedManagers,
     identityMode,
     keystoreManager,
     keystoreStatusForChain,
