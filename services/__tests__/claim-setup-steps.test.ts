@@ -3,7 +3,7 @@ import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { claimProgressSurface, claimRegistrationNotice, claimRelayedRegistration, claimSetupLegMessage, claimSetupPlan, claimSetupSteps, type ClaimFundingView } from '@/services/claim-setup-steps';
+import { claimProgressSurface, claimRegistrationNotice, claimRelayedRegistration, knownNativeBalanceWei, claimSetupLegMessage, claimSetupPlan, claimSetupSteps, type ClaimFundingView } from '@/services/claim-setup-steps';
 
 const ROOT = join(new URL('.', import.meta.url).pathname, '..', '..');
 const read = (rel: string) => readFileSync(join(ROOT, rel), 'utf8');
@@ -185,5 +185,39 @@ describe('fresh-wallet claim says the relayer registers it (QA, Ameen 2026-12-17
       expect(src).toContain('relayTopsUpGas={relayTopsUpGas}');
     }
     expect(read('hooks/use-note-import.ts')).toContain('const relayTopsUpGas = registrationTopUpEnabled(chainId, process.env.EXPO_PUBLIC_REGISTRATION_TOP_UP_CHAINS);');
+  });
+});
+
+describe('native balance before Claim comes only from the app holdings read (PR #177 review)', () => {
+  const NATIVE = '0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE';
+  const native = (balance: bigint) => [{ address: NATIVE.toLowerCase(), balance }];
+
+  test('a loaded read with no native entry is a zero balance (the read leaves zero out)', () => {
+    expect(knownNativeBalanceWei([], NATIVE, true)).toBe(0n);
+    expect(claimRelayedRegistration({ setupState: 'unregistered', funding: estimate(knownNativeBalanceWei([], NATIVE, true), 10n * GWEI) })).toBe('yes');
+  });
+
+  test('a read that does not cover the chain, or has not answered, stays unknown (hedged)', () => {
+    expect(knownNativeBalanceWei([], NATIVE, false)).toBeUndefined();
+    expect(claimRelayedRegistration({ setupState: 'unregistered', funding: estimate(knownNativeBalanceWei([], NATIVE, false), 10n * GWEI) })).toBe('maybe');
+  });
+
+  test('a known funded balance shows no notice, with or without a gas price', () => {
+    expect(knownNativeBalanceWei(native(ETH), NATIVE, true)).toBe(ETH);
+    expect(knownNativeBalanceWei(native(ETH), NATIVE, false)).toBe(ETH);
+    for (const gas of [10n * GWEI, null]) {
+      expect(claimRelayedRegistration({ setupState: 'unregistered', funding: estimate(knownNativeBalanceWei(native(ETH), NATIVE, true), gas) })).toBe('no');
+      expect(claimRelayedRegistration({ setupState: 'unknown', funding: estimate(knownNativeBalanceWei(native(ETH), NATIVE, true), gas) })).toBe('no');
+    }
+  });
+
+  test('both the notice and the claim page read the balance through the loaded-aware helper', () => {
+    for (const rel of ['components/claim-registration-notice.tsx', 'app/import-note/[encoded].tsx']) {
+      expect(read(rel)).toContain('knownNativeBalanceWei(walletTokensOn(');
+    }
+    // No probe on page load: the claim's balance read stays on press.
+    for (const rel of ['app/import-note/[encoded].tsx', 'components/import-note-modal-provider.tsx', 'components/claim-registration-notice.tsx']) {
+      expect(read(rel)).not.toContain('probeClaimFunding');
+    }
   });
 });

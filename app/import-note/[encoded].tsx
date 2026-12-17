@@ -36,8 +36,8 @@ import { isViewingKeyGasShort, usePublishViewingKey } from '@/hooks/use-publish-
 import { useKeystoreRegistrationModal } from '@/components/keystore-registration-modal-provider';
 import { formatGasTopUp } from '@/services/gas-top-up';
 import { FeeWarning } from '@/components/fee-warning';
-import { claimProgressSurface, claimSetupPlan, claimSetupSteps } from '@/services/claim-setup-steps';
-import { useWalletTokens } from '@/components/wallet-tokens-provider';
+import { claimProgressSurface, claimSetupPlan, claimSetupSteps, knownNativeBalanceWei } from '@/services/claim-setup-steps';
+import { useWalletTokens, useWalletTokensLoaded } from '@/components/wallet-tokens-provider';
 import { NATIVE_ASSET_ADDRESS } from '@/config/environments';
 import { useFeePricing } from '@/hooks/use-fee-pricing';
 import { useTransferFeeEstimate } from '@/hooks/use-transfer-fee-estimate';
@@ -183,7 +183,9 @@ function EvmImportNoteScreen({ encoded }: { encoded?: string }) {
   const walletTokensOn = useWalletTokens();
   // Read from data the page already holds (wallet balances, fee pricing).
   // undefined / null: not loaded yet, or the read failed.
-  const nativeBalanceWei = walletTokensOn(receiptChainId).find((t) => t.address.toLowerCase() === NATIVE_ASSET_ADDRESS)?.balance;
+  const walletTokensLoaded = useWalletTokensLoaded();
+  // A missing native entry is 0n only once the holdings read covered this chain.
+  const nativeBalanceWei = knownNativeBalanceWei(walletTokensOn(receiptChainId), NATIVE_ASSET_ADDRESS, walletTokensLoaded(receiptChainId));
   const claimGasPriceWei = feePricing.gasPriceOf(receiptChainId);
   const walletPays = nativeBalanceWei !== undefined && claimGasPriceWei !== null
     && decideRegistrationPath({ supported: true, balanceWei: nativeBalanceWei, gasPriceWei: claimGasPriceWei }).reason === 'funded';

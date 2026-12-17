@@ -87,6 +87,27 @@ export function claimRelayedRegistration(args: { setupState: ReceiveSetupState; 
 }
 
 /**
+ * The wallet's native balance from the app's holdings read, or `undefined`
+ * when that read does not cover the chain or has not answered yet.
+ *
+ * The holdings read (components/wallet-tokens-provider.tsx) runs only for
+ * chains on a custom RPC, and leaves out a zero native balance. So a missing
+ * native entry is 0n only once that read has answered for this chain. Nothing
+ * here adds a request: before Claim the claim pages know only what that
+ * app-lifetime read already fetched (the claim's own balance read runs on
+ * press, and moving it to page load would make opening a link a request).
+ */
+export function knownNativeBalanceWei(
+  tokens: readonly { address: string; balance: bigint }[],
+  nativeAddress: string,
+  readLoaded: boolean,
+): bigint | undefined {
+  const native = tokens.find((t) => t.address.toLowerCase() === nativeAddress.toLowerCase());
+  if (native) return native.balance;
+  return readLoaded ? 0n : undefined;
+}
+
+/**
  * The notice shown before Claim when {@link claimRelayedRegistration} is not
  * 'no'. `gasTopUp`: the chain asks the relayer for a native gas top-up
  * (config/cold-start.ts `registrationTopUpEnabled`), so the wallet ends up

@@ -1,12 +1,12 @@
 import { DialogNotice } from '@/components/ui/dialog-notice';
 import { DialogText } from '@/components/ui/dialog-typography';
-import { useWalletTokens } from '@/components/wallet-tokens-provider';
+import { useWalletTokens, useWalletTokensLoaded } from '@/components/wallet-tokens-provider';
 import { getChainConfig } from '@/config/chains';
 import { NATIVE_ASSET_ADDRESS } from '@/config/environments';
 import { useFeePricing } from '@/hooks/use-fee-pricing';
 import { useReceiveSetup } from '@/hooks/use-receive-setup';
 import type { ClaimFunding } from '@/hooks/use-note-import';
-import { claimRegistrationNotice, claimRelayedRegistration } from '@/services/claim-setup-steps';
+import { claimRegistrationNotice, claimRelayedRegistration, knownNativeBalanceWei } from '@/services/claim-setup-steps';
 
 /**
  * Before Claim: says that a relayer will register this wallet out of the
@@ -25,8 +25,10 @@ export function ClaimRegistrationNotice({ chainId, ownerLabel, claimFunding, rel
 }) {
   const { state: setupState } = useReceiveSetup(chainId);
   const walletTokensOn = useWalletTokens();
+  const walletTokensLoaded = useWalletTokensLoaded();
   const feePricing = useFeePricing(chainId);
-  const balanceWei = walletTokensOn(chainId).find((t) => t.address.toLowerCase() === NATIVE_ASSET_ADDRESS)?.balance;
+  // undefined (hedged copy) unless the app's holdings read covers this chain.
+  const balanceWei = knownNativeBalanceWei(walletTokensOn(chainId), NATIVE_ASSET_ADDRESS, walletTokensLoaded(chainId));
   const registration = claimRelayedRegistration({
     setupState,
     funding: claimFunding
