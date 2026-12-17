@@ -1,3 +1,4 @@
+import { Modal } from '@/components/ui/modal';
 import { NetworkFilter } from './network-filter';
 import { FigureText, InlineFigureSkeleton } from '@/components/ui/share-figure';
 import { Skeleton, SkeletonGroup } from '@/components/ui/skeleton';
@@ -222,6 +223,7 @@ function ShareYieldSubtitle({ chainId, shareAddress, fallback, suffix }: {
 
 
 export function TokenSelectSheet({
+  inModal = false,
   tokens,
   networks,
   selectedAddress,
@@ -238,6 +240,8 @@ export function TokenSelectSheet({
   allowCustomSelection = false,
   hideZeroBalances = false,
 }: {
+  /** Open over another dialog and keep Escape and native back on the picker. */
+  inModal?: boolean;
   /** Assets the pool accepts on the ACTIVE chain (caller's config). */
   tokens: TokenSelectSheetToken[];
   networks: TokenSelectSheetNetwork[];
@@ -870,8 +874,8 @@ export function TokenSelectSheet({
     ...visibleRows.filter((r) => r.section === 'pools'),
   ], [visibleRows]);
 
-  return (
-    <PickerSheetFrame title={title} closeLabel="Close token selector" testID="token-select-sheet" onClose={onClose} onEscape={dismiss}>
+  const sheet = (
+    <PickerSheetFrame modalOwnsEscape={inModal} title={title} closeLabel="Close token selector" testID="token-select-sheet" onClose={onClose} onEscape={dismiss}>
         <View className="z-[20] flex-row items-center gap-[8px] px-[16px]" onLayout={({ nativeEvent: { layout } }) => setFilterRowBottom(layout.y + layout.height)}>
           <SearchField picker={multiNetworkFilter}
             className="min-w-0 flex-1"
@@ -1003,4 +1007,5 @@ export function TokenSelectSheet({
 
     </PickerSheetFrame>
   );
+  return inModal ? <Modal transparent visible animationType="none" onRequestClose={dismiss}>{sheet}</Modal> : sheet;
 }

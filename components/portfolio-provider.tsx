@@ -17,6 +17,7 @@ import { formatUnits, parseUnits } from 'viem';
 import { usePools } from '@/components/pools-provider';
 import { useChainRouter } from '@/hooks/use-chain-router';
 import { useShareRates } from '@/hooks/use-share-rates';
+import { underlyingPriceFor } from '@/services/share-rates';
 
 import { useChainPrices } from '@/hooks/use-all-chains-price-map';
 import { priceFromMap } from '@/services/price-map-merge';
@@ -24,7 +25,7 @@ import { getChainConfig } from '@/config/chains';
 import { getPinnedYieldDeployments } from '@/config/yield';
 import { getKnownTokenMetadata, isStablecoin, formatTokenBalance } from '@/config/tokens';
 import { buildPortfolioPositions } from '@/services/portfolio-positions';
-import { formatUsdPrecise } from '@/services/format-fiat';
+import { formatUsdPrecise, formatUsd as formatYieldUsd } from '@/services/format-fiat';
 import { tokenAmountLabel } from '@/services/share-display';
 import { usePoolSession } from '@/hooks/use-pool-session';
 import {
@@ -204,6 +205,15 @@ export function PortfolioProvider({ children, locked }: { children: ReactNode; l
     // Earned per yield row, in the underlying the row is shown in. Read from
     // PoolsProvider, which computes it on its own cadence; nothing here asks.
     const earnedRows: { earned: YieldEarnedRow; underlyingPriceUsd: number }[] = [];
+    // One USD price for earned yield, used by both the tile total and the
+    // per-row column, and the same one the balance header's "yield earned"
+    // badge uses (components/pools/my-privacy-pools.tsx). A symbol lookup with
+    // a $1 stablecoin fallback could land on the other side of a half cent:
+    // $0.14 in the header, $0.15 in the tile (QA 2026-12-14).
+    const earnedPriceFor = (p: (typeof aggregated.positions)[number]): number => {
+      const rate = p.chainId === undefined ? undefined : rateFor(p.chainId, p.tokenAddress);
+      return rate ? underlyingPriceFor(rate, priceMap) : priceFor('', p.tokenSymbol, p.chainId);
+    };
     const earnedFor = (p: (typeof aggregated.positions)[number]): YieldEarnedRow | null => {
       if (!p.isYield) return null;
       // A yield row with no chain has no figure; it must still count, or the
@@ -219,7 +229,7 @@ export function PortfolioProvider({ children, locked }: { children: ReactNode; l
         p.tokenSymbol,
         source?.holdsShares ?? p.withdrawEnabled,
       );
-      earnedRows.push({ earned, underlyingPriceUsd: priceFor('', p.tokenSymbol, p.chainId) });
+      earnedRows.push({ earned, underlyingPriceUsd: earnedPriceFor(p) });
       return earned;
     };
 
@@ -244,7 +254,7 @@ export function PortfolioProvider({ children, locked }: { children: ReactNode; l
         valueUsdFormatted: formatUsd(p.activeValueUsd),
         pendingLabel,
         pendingUsd: p.pendingBalance > 0 ? (rowPricePending && p.pendingValueUnavailable) || (pendingView?.loading && ratesLoading) ? '…' : p.pendingValueUnavailable ? '—' : formatUsd(p.pendingValueUsd) : null,
-        earnedUsd: earned?.state === 'ok' ? earned.display.amount === 0 || priceFor('', p.tokenSymbol, p.chainId) > 0 ? cardYieldEarned(earned, priceFor('', p.tokenSymbol, p.chainId)) : rowPricePending ? '…' : null : null,
+        earnedUsd: earned?.state === 'ok' ? earned.display.amount === 0 || earnedPriceFor(p) > 0 ? cardYieldEarned(earned, earnedPriceFor(p)) : rowPricePending ? '…' : null : null,
         tokenLoading: shareView?.loading === true && ratesLoading,
         usdLoading: (rowPricePending && p.valueUnavailable) || (shareView?.loading === true && ratesLoading),
         isYield: p.isYield,
@@ -268,7 +278,7 @@ export function PortfolioProvider({ children, locked }: { children: ReactNode; l
       hasPositions: aggregated.hasPositions,
       yieldEarnedUsd: totalYieldEarnedUsd(earnedRows),
     };
-  }, [poolsData.myPools, priceMap, chainId, yieldSources, yieldEarned, balanceDisplay, pendingPriceChains, ratesLoading]);
+  }, [poolsData.myPools, priceMap, chainId, yieldSources, yieldEarned, balanceDisplay, pendingPriceChains, ratesLoading, rateFor]);
 
   const { status: connectionStatus } = useAccount();
   const reconnecting = !sessionAddress && (connectionStatus === 'reconnecting' || connectionStatus === 'connecting');
@@ -305,7 +315,10 @@ export function PortfolioProvider({ children, locked }: { children: ReactNode; l
     ? FIGURE_LOADING
     : sessionAddress && keysReady && !sessionError && !incompleteHoldings && !hasPositions && !poolsData.hasStoredPortfolioNotes
       ? { text: formatUsd(0), loading: false }
-      : zeroYield && incompleteHoldings ? null : yieldEarnedTileDisplay(yieldEarnedUsd, formatUsd);
+      // Rounded DOWN like the balance header badge and the per-row column
+      // (format-fiat formatUsd): rounding to the nearest cent here read
+      // $0.15 beside a $0.14 badge for 0.149 earned (Matthew, PR #170).
+      : zeroYield && incompleteHoldings ? null : yieldEarnedTileDisplay(yieldEarnedUsd, formatYieldUsd);
   const pendingDisplay = pendingValueDisplay({
     pageLoading: cold || (pricesLoading && pendingValueUnavailable) || (pendingValue === 0 && awaitingZero),
     accountSyncing: awaitingZero,

@@ -131,9 +131,11 @@ export const TOR_PROVIDERS: readonly TorProvider[] = ([
   {
     id: 'nym',
     label: 'Nym',
-    // @nymproject/anon-rpc-worker 0.1.3, as the specifier named it on 2026-12-01
-    // (verified that day: nymtech/anon-rpc-worker at 20a1bad builds this hash).
-    workerHash: '0xa1a1eb87e3afdc86f98224b89b9a3854a25d1f6e39bf662132bf9db62bedc3d7',
+    // @nymproject/anon-rpc-worker 0.1.6, as the specifier named it on 2026-12-15
+    // (verified that day: the npm 0.1.6 bundle hashes to this. 0.1.6 is
+    // nymtech/anon-rpc-worker 6899df4, which only moves mix-fetch 3.1.1 to 3.1.2
+    // on top of 0.1.5, the release that carries the header fix from #1).
+    workerHash: '0x35255b1e54ab32f29d988d56f2741a1baafdc0e27d23029869721a2b754a3485',
     needsGateway: false,
     webOnly: true,
     hint: 'The Nym mixnet. Calls leave from a Nym exit, so the endpoint never sees your address. About 18 MB to download.',

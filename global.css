@@ -200,11 +200,11 @@ html .interaction-focus-border:focus-visible { border-color: var(--pp-text-secon
   outline-offset: 2px;
 }
 
-/* Amount shortcuts are momentary actions, not persistent selections. */
-.amount-preset:focus { outline: none; }
-.amount-preset:focus-visible {
-  outline: 2px solid var(--pp-focus-ring);
-  outline-offset: 2px;
+/* Keep keyboard focus distinct from the selected slippage fill. */
+.amount-preset.interaction-control { outline: none; }
+.amount-preset:focus-visible > * {
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 @media (prefers-reduced-motion: no-preference) {
   .amount-preset { transition: transform 180ms cubic-bezier(.2, .8, .2, 1); }
@@ -402,7 +402,7 @@ button.dismiss-icon:focus-visible { outline: none !important; }
    navigation retains a neutral inset cue instead of the browser blue halo. */
 /* Browsers also make overflowing divs focusable without a tabindex. */
 :is(div, button, a, [role="button"], [role="link"], [role="tab"], [role="checkbox"], [role="menuitem"], [tabindex]):focus { outline: none; }
-:is(div:not([tabindex="-1"]), button, a, [role="button"], [role="link"], [role="tab"], [role="checkbox"], [role="menuitem"], [tabindex]:not([tabindex="-1"])):focus-visible:not(input):not(textarea) {
+:is(div:not([tabindex="-1"]), button, a, [role="button"], [role="link"], [role="tab"], [role="checkbox"], [role="menuitem"], [tabindex]:not([tabindex="-1"])):focus-visible:not(input):not(textarea):not(.amount-preset) {
   outline: 2px solid var(--pp-focus-ring);
   outline-offset: -2px;
 }
