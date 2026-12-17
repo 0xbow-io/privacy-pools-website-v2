@@ -231,6 +231,10 @@ describe('cross-chain private swap-send (reshield-and-transfer-crosschain)', () 
   });
 
   test('a delivered cross-chain send reads as done, not pending', () => {
-    expect(source).toContain("reshieldSnapshot.recipient && delivery?.status === 'done'");
+    // The title and the leg list both read the delivery, for a send as for an
+    // own swap (the steps and output figure are pinned in swap-outcome-copy.test).
+    expect(source).toContain("reshieldCrossChain && delivery?.status !== 'done' ? 'Swap submitted' : 'Swap complete'");
+    expect(source).toContain('crossChainSwapSteps({ delivery, phase: bridgePhase,');
+    expect(source).toContain("reshieldCrossChain && delivery && delivery.status !== 'pending'");
   });
 });
