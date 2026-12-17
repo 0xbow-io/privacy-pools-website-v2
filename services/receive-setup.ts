@@ -45,6 +45,19 @@ export function acceptReceiveSetup(
   return next === 'partial' && previous !== 'complete';
 }
 
+const SETUP_RANK: Record<ReceiveSetupState, number> = { unknown: 0, unregistered: 1, partial: 2, complete: 3, incompatible: -1 };
+
+/**
+ * Whether a registry answer read after a grid sync moves a chain FORWARD.
+ * Setup only moves forward (neither key can be unset), so a later answer that
+ * ranks below the stored one is a registry that has not caught up yet, and
+ * 'incompatible' is a different unlock, never progress.
+ */
+export function receiveSetupAdvances(previous: ReceiveSetupState, next: ReceiveSetupState): boolean {
+  if (previous === 'incompatible' || next === 'incompatible') return false;
+  return SETUP_RANK[next] > SETUP_RANK[previous];
+}
+
 // A store rather than a context: the claim hook is mounted above the
 // registration modal provider.
 type Listener = () => void;

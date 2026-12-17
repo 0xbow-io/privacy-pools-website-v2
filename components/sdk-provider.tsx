@@ -1,7 +1,7 @@
 import { getVerifiedPoolAssociationSetLeaves } from '@/services/public-association-set';
 import { setPendingRelayOwner } from '@/services/pending-relays-store';
 import { identityStatusFromRegistry } from '@/services/keystore-identity-status';
-import { onConfirmedRegistration } from '@/services/keystore-registry-events';
+import { onConfirmedRegistration, onRegistrySynced } from '@/services/keystore-registry-events';
 import {
   awaitKeystoreRegistries,
   readRegistryView,
@@ -78,7 +78,14 @@ import { BaseAppCannotSignError } from '@/services/base-app-passkey-choice';
 import { isCoinbaseWalletIdentity, isWalletConnectConnector, requestWalletSignature, resolveWalletIdentity, walletProvider, type SignatureStage, type WalletConnector } from '@/services/wallet-signature-timeout';
 import { useTxActivity } from '@/components/tx-activity-provider';
 import { getChainConfig, isSupportedEvmChainId, queryableEvmChainIds, supportedChainIds } from '@/config/chains';
-import { clearReceiveSetupForAddress, receiveSetupFromIdentity, setReceiveSetup } from '@/services/receive-setup';
+import {
+  clearReceiveSetupForAddress,
+  getReceiveSetup,
+  partialReceiveChains,
+  receiveSetupAdvances,
+  receiveSetupFromIdentity,
+  setReceiveSetup,
+} from '@/services/receive-setup';
 import { keysBelongTo, pickStatusIdentity, readStatusWithRetry } from '@/services/keystore-status-read';
 import { LEGACY_CONFIG } from '@/config/env';
 import { resolveEntrypointChainConfigFor } from '@/services/entrypoint-resolution';
@@ -4338,6 +4345,36 @@ export function SdkProvider({ children }: { children: React.ReactNode }) {
       return 'unknown';
     }
   }, []);
+
+  // A chain left 'partial' in the receive-setup store stayed partial until a
+  // reload: only an explicit write moves the store, and a flow that ended on a
+  // registry read taken before the feed caught up (a receipt seen after its
+  // modal closed, a claim's follow-up read, a viewing key published in another
+  // tab) never wrote again. The card and the banner kept the yellow "Setup
+  // incomplete" until the page re-read everything. Re-answer those chains from
+  // the local registry each time the fixed grid lands a sync. No request: the
+  // timing is the grid's own, and the read is local. Forward moves only, so a
+  // lagging registry can never undo a confirmed 'complete'.
+  useEffect(() => {
+    if (!keysReady || !effectiveAddress) return;
+    const owner = String(effectiveAddress);
+    let live = true;
+    const reading = new Set<number>();
+    const unsubscribe = onRegistrySynced(() => {
+      for (const id of partialReceiveChains(owner)) {
+        if (reading.has(id)) continue;
+        reading.add(id);
+        void keystoreStatusForChain(id).then((status) => {
+          const next = receiveSetupFromIdentity(status);
+          if (live && receiveSetupAdvances(getReceiveSetup(owner, id), next)) setReceiveSetup(owner, id, next, 'onchain');
+        }).catch(() => { /* the next sync answers */ }).finally(() => { reading.delete(id); });
+      }
+    });
+    return () => {
+      live = false;
+      unsubscribe();
+    };
+  }, [keysReady, effectiveAddress, keystoreStatusForChain]);
 
   // The wallet session the auto-init effect above is about to rebuild with no
   // prompt (services/session-resume.ts): the effect's own conditions and guard.

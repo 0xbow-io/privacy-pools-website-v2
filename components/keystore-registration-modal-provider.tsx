@@ -723,9 +723,11 @@ export function KeystoreRegistrationModalProvider({ children }: { children: Reac
     // so the user must not be told to try again and send a duplicate.
     let sentUnconfirmed = false;
     let sentHash: Hex | null = null;
+    // Which leg `sentHash` is: a confirmed viewing-key leg completes setup.
+    let sentLeg: 'keystore' | 'viewing-key' | null = null;
     // Keeps waiting on a hash THIS wallet broadcast (never a relayed one, see
     // the privacy rules), so the outcome is known even after the modal closes.
-    const watchSentRegistration = (hash: Hex) => {
+    const watchSentRegistration = (hash: Hex, leg: 'keystore' | 'viewing-key' | null) => {
       const owner = sessionAddress ?? address;
       const client = publicClient;
       if (!client) return;
@@ -742,9 +744,20 @@ export function KeystoreRegistrationModalProvider({ children }: { children: Reac
         };
         if (!stillBound()) return;
         if (outcome === 'success') {
+          setErrorMessage(null);
+          // Our own wallet's receipt, built from this session's keys. Record it
+          // like the in-modal success does: the registry read below lags the
+          // chain by a feed window, and a 'partial' from it kept the card
+          // yellow until a reload.
+          if (leg) confirmedRegistration(owner, chainId, leg === 'viewing-key');
+          if (leg === 'viewing-key') {
+            // The viewing key is the last leg: setup is complete.
+            setReceiveSetup(owner, chainId, 'complete', 'onchain');
+            markRegistered(owner, chainId);
+            return;
+          }
           // One leg may still be owed (keystore landed, viewing key not sent):
           // re-read rather than assume complete.
-          setErrorMessage(null);
           try {
             const identity = await keystoreStatusForChain(chainId);
             // The read follows the CURRENT identity: only store it under the
@@ -992,6 +1005,7 @@ export function KeystoreRegistrationModalProvider({ children }: { children: Reac
         if (keystoreHash) {
           sentUnconfirmed = true;
           sentHash = keystoreHash;
+          sentLeg = 'keystore';
           const keystoreReceipt = await publicClient.waitForTransactionReceipt({ hash: keystoreHash, timeout: 180_000 });
           sentUnconfirmed = false;
           if (keystoreReceipt.status !== 'success') {
@@ -1003,6 +1017,7 @@ export function KeystoreRegistrationModalProvider({ children }: { children: Reac
         const viewingKeyHash = await sendRegistrationLeg(viewingKeyCalldata);
         sentUnconfirmed = true;
         sentHash = viewingKeyHash;
+        sentLeg = 'viewing-key';
         const vkReceipt = await publicClient.waitForTransactionReceipt({ hash: viewingKeyHash, timeout: 180_000 });
         sentUnconfirmed = false;
         if (vkReceipt.status !== 'success') {
@@ -1081,7 +1096,7 @@ export function KeystoreRegistrationModalProvider({ children }: { children: Reac
         if (kind !== 'plain' && kind !== 'rejected') console.warn('[KeystoreRegistration] registration failed', { chainId, kind, detail });
         // A sent tx that may still land: Register stays off until its receipt
         // is seen (or the cap passes), across close and reopen.
-        if (sentUnconfirmed && sentHash) watchSentRegistration(sentHash);
+        if (sentUnconfirmed && sentHash) watchSentRegistration(sentHash, sentLeg);
         setErrorMessage(kind === 'pending' || kind === 'rejected' || !insufficient
           ? describeRegistrationError(message, sentUnconfirmed, chainName, { detail, nativeSymbol })
           : insufficient);
