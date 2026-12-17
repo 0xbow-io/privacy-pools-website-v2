@@ -32,6 +32,16 @@ export type ClaimFundingView =
   | { source: 'probed'; kind: 'self-funded' | 'relayed' | 'unfunded'; mode?: 'register-and-withdraw' | 'withdraw' }
   | { source: 'estimate'; balanceWei: bigint | undefined; gasPriceWei: bigint | null | undefined; relayCanRegister: boolean };
 
+/** Only a result for the current wallet and chain can replace the local estimate. */
+export function currentClaimFunding<T>(
+  record: { owner: string; chainId: number; funding: T } | null,
+  owner: string | undefined,
+  chainId: number,
+): T | null {
+  return record && record.chainId === chainId && record.owner.toLowerCase() === owner?.toLowerCase()
+    ? record.funding : null;
+}
+
 function walletPaysPlan(setupState: ReceiveSetupState): ClaimSetupPlan {
   if (setupState === 'complete') return { kind: 'none' };
   if (setupState === 'unregistered') return { kind: 'setup', confirmations: 2 };
