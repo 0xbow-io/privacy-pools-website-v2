@@ -41,6 +41,8 @@ export type PendingRelayResolution = {
   spentBy: string | null;
   /** spentBy is the hash this record's relayer returned. */
   ownHash: boolean;
+  /** Only outputs of the matched batch spend, from the existing bulk feed. */
+  outputs?: string[];
 };
 
 /** A different, known transaction spent this record's notes (an earlier attempt, another device). */
@@ -54,8 +56,16 @@ export function settledByOtherSpend(resolution: PendingRelayResolution): boolean
  * taken as this relay's own: its nullifiers are gone either way, and nothing
  * names a different transaction.
  */
-export function landedTxHash(resolution: PendingRelayResolution): string | null {
+export function landedTxHash(resolution: PendingRelayResolution, expectedOutputs?: readonly string[]): string | null {
   if (!resolution.spent || settledByOtherSpend(resolution)) return null;
+  if (resolution.record.method === 'relayBatchTransfer') {
+    if (!resolution.spentBy || !expectedOutputs?.length || !resolution.outputs?.length) return null;
+    // ASP snapshots can carry decimal field elements, the chain index uses hex.
+    const actual = new Set(resolution.outputs.map(value =>
+      typeof value === 'string' && /^\d{1,78}$/.test(value) ? normHex(BigInt(value)) : normHex(value),
+    ).filter(Boolean));
+    if (!expectedOutputs.every(output => actual.has(normHex(output)))) return null;
+  }
   return resolution.spentBy ?? resolution.record.txHash;
 }
 
@@ -189,7 +199,7 @@ export function canOverride(record: PendingRelay, now: number): boolean {
 export function settleBySpends(
   list: readonly PendingRelay[],
   chainId: number,
-  spends: readonly { txHash: string | null; nullifiers: readonly string[] }[],
+  spends: readonly { txHash: string | null; nullifiers: readonly string[]; outputs?: readonly string[] }[],
 ): { kept: PendingRelay[]; settled: PendingRelayResolution[] } {
   const spentBy = new Map<string, string | null>();
   for (const s of spends) {
@@ -211,14 +221,22 @@ export function settleBySpends(
       kept.push(r);
       continue;
     }
-    settled.push({ record: r, spent: true, spentBy: tx, ownHash: tx !== null && tx === r.txHash });
+    const outputs = r.method === 'relayBatchTransfer' ? spends
+      .filter(s => s.txHash?.toLowerCase() === tx && s.nullifiers.some(n => r.nullifiers.includes(normHex(n) ?? '')))
+      .flatMap(s => s.outputs ?? []) : undefined;
+    settled.push({ record: r, spent: true, spentBy: tx, ownHash: tx !== null && tx === r.txHash,
+      ...(outputs ? { outputs } : {}) });
+
   }
   return { kept, settled };
 }
 
 /** The snapshot's transacts, as spends settleBySpends reads. */
-export function spendsFromSnapshot(transacts: readonly Pick<SnapshotTransact, 'txHash' | 'nullifierHashes'>[]): { txHash: string | null; nullifiers: readonly string[] }[] {
-  return transacts.map((t) => ({ txHash: t.txHash ? String(t.txHash) : null, nullifiers: t.nullifierHashes ?? [] }));
+export function spendsFromSnapshot(transacts: readonly (Pick<SnapshotTransact, 'txHash' | 'nullifierHashes'>
+  & Partial<Pick<SnapshotTransact, 'outputCommitments'>>)[]) {
+  return transacts.map((t) => ({
+    txHash: t.txHash ? String(t.txHash) : null, nullifiers: t.nullifierHashes ?? [], outputs: t.outputCommitments,
+  }));
 }
 
 /**

@@ -187,7 +187,7 @@ export function findSentAuditsForRow(
   txHash: string | null | undefined,
   rowNoteCommitments: readonly string[],
 ): SentNoteDisclosure[] {
-  return sentAuditsForRow(txHash, rowNoteCommitments, findSentAudits);
+  return sentAuditsForRow(txHash, rowNoteCommitments, findSentAudits, readAll);
 }
 
 /** Search projection only: keep note secrets inside the disclosure store. */

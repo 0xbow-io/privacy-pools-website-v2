@@ -1414,7 +1414,7 @@ export async function confirmRelayedSpend(params: {
     // These notes are spent now, whichever relay spent them: nothing of theirs is pending any more.
     try {
       const { settlePendingRelaysBySpends } = await import('@/services/pending-relays-store');
-      settlePendingRelaysBySpends(params.chainId, [{ txHash: observed.txHash, nullifiers: observed.nullifierHashes }]);
+      settlePendingRelaysBySpends(params.chainId, [{ txHash: observed.txHash, nullifiers: observed.nullifierHashes, outputs: observed.outputCommitments }]);
     } catch { /* bookkeeping only */ }
   }
   return { confirmed: observed !== null, observed, index };

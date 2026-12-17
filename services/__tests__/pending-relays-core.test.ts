@@ -135,3 +135,15 @@ test('successful status alone cannot acknowledge a batch, but a revert releases 
   expect(settleByReceipt([batch], batch.txHash, true).kept).toEqual([batch]);
   expect(settleByReceipt([batch], batch.txHash, false).settled[0].spent).toBe(false);
 });
+
+test('late batch settlement checks recipient outputs, including across snapshot rows', () => {
+  const batch = relay({ method: 'relayBatchTransfer' });
+  const result = settleBySpends([batch], 1, spendsFromSnapshot([
+    { txHash: batch.txHash, nullifierHashes: [N1], outputCommitments: ['0x1234'] },
+    { txHash: batch.txHash, nullifierHashes: [N2], outputCommitments: ['22136'] },
+    { txHash: hash('bb'), nullifierHashes: [N3], outputCommitments: ['0x9999'] },
+  ])).settled[0];
+  expect(landedTxHash(result, [pad('0x1234'), '0x5678'])).toBe(batch.txHash);
+  expect(landedTxHash(result, ['0x1234', '0x9999'])).toBeNull();
+  expect(landedTxHash(result)).toBeNull();
+});

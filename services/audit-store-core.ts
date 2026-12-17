@@ -132,10 +132,19 @@ export function sentAuditsForRow(
   txHash: string | null | undefined,
   rowNoteCommitments: readonly string[],
   find: (key: string) => SentNoteDisclosure[],
+  readBatchRows?: () => readonly SentNoteDisclosure[],
 ): SentNoteDisclosure[] {
   if (!txHash) return [];
   const byHash = find(txHash);
   if (byHash.length > 0) return byHash;
+  // A submitted batch may be split. Match each note against this transaction
+  // instead of exporting the whole payment under the first proof's hash.
+  if (readBatchRows && rowNoteCommitments.length) {
+    const outputs = new Set(rowNoteCommitments.map(canonical).filter(v => v !== null));
+    const batch = readBatchRows().filter(row => row.txHash?.startsWith('pending:batch:')
+      && outputs.has(canonical(row.commitment) ?? ''));
+    if (batch.length) return batch.map(d => ({ ...d, txHash: txHash.toLowerCase() as SentNoteDisclosure['txHash'] }));
+  }
   for (const c of rowNoteCommitments) {
     const key = transferPendingAuditKey(c, []);
     if (!key) continue;
@@ -147,19 +156,20 @@ export function sentAuditsForRow(
   return [];
 }
 
+function canonical(value: string) {
+  if (!/^(?:0x[0-9a-f]+|[0-9]+)$/i.test(value)) return null;
+  return BigInt(value).toString();
+}
+
 /** Match a provisional disclosure to public outputs locally, accepting ASP decimal and SDK hex. */
 export type PayeeEvidence = Pick<SentNoteDisclosure, 'txHash' | 'commitment' | 'chainId' | 'tokenId' | 'ownerAddress'>;
 export function provisionalPayeeForOutputs(rows: readonly PayeeEvidence[], chainId: number, token: string, outputs: readonly string[]) {
-  const canonical = (value: string) => {
-    if (!/^(?:0x[0-9a-f]+|[0-9]+)$/i.test(value)) return null;
-    return BigInt(value).toString();
-  };
   const commitments = new Set(outputs.map(canonical).filter((value): value is string => value !== null));
   const owners = new Set<string>();
   for (const row of rows) {
     if (row.chainId !== chainId || row.tokenId?.toLowerCase() !== token.toLowerCase() || !row.txHash?.startsWith('pending:')) continue;
-    const anchor = canonical(row.txHash.slice(8));
     const received = canonical(row.commitment);
+    const anchor = row.txHash.startsWith('pending:batch:') ? received : canonical(row.txHash.slice(8));
     if (anchor && received && commitments.has(anchor) && commitments.has(received) && row.ownerAddress) {
       owners.add(row.ownerAddress.toLowerCase());
     }

@@ -97,3 +97,14 @@ describe('the transfer modal stores the receipt before it broadcasts', () => {
     expect(rows).toContain('data.transactOutputsByTx?.get(tx.txHash.toLowerCase())');
   });
 });
+
+test('a separately mined proof can recover only its own one-time notes without the first anchor', () => {
+  const batch = [d('pending:batch:0x01', '0x01'), d('pending:batch:0x01', '0x02')];
+  const find = store(batch);
+  const match = (outputs: string[]) =>
+    sentAuditsForRow('0xabc', outputs, find, () => batch).map(row => row.commitment);
+  expect(match(['2'])).toEqual(['0x02']);
+  expect(match(['0x01'])).toEqual(['0x01']);
+  expect(match(['1', '0x0002'])).toEqual(['0x01', '0x02']);
+  expect(match(['0x03'])).toEqual([]);
+});

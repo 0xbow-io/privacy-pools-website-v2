@@ -2563,6 +2563,7 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
           result.changeCommitment,
           result.recipientDisclosures.map((d) => String(d.commitment)),
         );
+        if (batch && provisionalAuditKey) provisionalAuditKey = provisionalAuditKey.replace('pending:', 'pending:batch:');
         if (provisionalAuditKey) {
           const pendingKey = provisionalAuditKey;
           const stored = recordSentAuditsVerified(result.recipientDisclosures.map((d) => ({
@@ -2576,11 +2577,16 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
             label: d.label,
           })));
           if (!stored) {
+            if (batch) throw new Error('Could not save all claim notes on this device. Nothing was sent.');
             log('warn', 'Transfer', 'One-time receipt could not be stored locally before broadcast; the success screen is the only copy');
           } else {
             receiptStoredRef.current = true;
           }
         }
+      }
+      if (batch && !result.discoverable && (!receiptStoredRef.current
+        || result.recipientDisclosures.length !== result.recipientNotes.length)) {
+        throw new Error('Could not save all claim notes on this device. Nothing was sent.');
       }
       transferPhaseRef.current = 'submit';
       setLoadingMessage('Submitting transaction...');
@@ -2789,7 +2795,8 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
           relayRun.stopHearing?.();
           relayRun.settled = new Promise<PendingRelayResolution>((resolve) => {
             const stop = onPendingRelaySettled((resolution) => {
-              if (resolution.record.txHash !== want) return;
+              if (resolution.record.txHash !== want || resolution.record.chainId !== chainId) return;
+              if (batch && resolution.record.method !== relayMethod) return;
               stop();
               resolve(resolution);
             });
@@ -3402,7 +3409,16 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
       if (!broadcastAttempted || knownRejection || confirmedRevert || relayerRefused || relayerOutOfGas || pendingBlocked || relayerInFlight) {
         setReceiptLifecycle('none');
         // A known non-send: nothing on chain for the pre-broadcast record to claim.
-        if (provisionalAuditKey) dropSentAudits(provisionalAuditKey);
+        // A reverted batch does not invalidate proofs already handed out.
+        // Keep the locally verified secrets for independently mined slices.
+        if (provisionalAuditKey && !(batch && broadcastAttempted)) dropSentAudits(provisionalAuditKey);
+        if (batch && broadcastAttempted) {
+          if (live()) {
+            setStep('review');
+            reportTransferError('The batch did not confirm. Check your activity for individual transfers before retrying.');
+          }
+          return;
+        }
       } else if (hadOneTimeReceipt) {
         console.log('[Transfer] OUTCOME UNKNOWN after broadcast — success screen shows the BASE (txHash 0x0) receipt. Error was:', message);
         // The latch is global on purpose: an unknown-outcome broadcast must
@@ -3421,8 +3437,8 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
         if (relayRun.hash && run) {
           relayRun.keepHearing = true;
           const settledOurs = (resolution: PendingRelayResolution) => {
-            const landed = landedTxHash(resolution);
-            if (landed && batch) return;
+            const landed = landedTxHash(resolution, run.outputs);
+            if (batch && resolution.ownHash && !landed) return;
             if (landed) {
               void stampLanded(landed, run, pendingAuditKey).catch(() => { /* stays unknown */ });
               return;
@@ -3432,12 +3448,14 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
               // nothing to protect and the retry latch must release — without
               // this a revert left the screen reading "outcome unknown"
               // forever, blocking every further send of these notes.
-              if (provisionalAuditKey) dropSentAudits(provisionalAuditKey);
+              if (provisionalAuditKey && !batch) dropSentAudits(provisionalAuditKey);
               if (live()) {
                 setIndeterminateAttempt(false);
                 setOutcomeUnknown(false);
                 setStep('review');
-                reportTransferError('The relayed transfer reverted on-chain. Nothing was sent and your balance is unchanged. Review again to build a fresh proof.');
+                reportTransferError(batch
+                  ? 'The batch reverted. Check your activity for individual transfers before retrying.'
+                  : 'The relayed transfer reverted on-chain. Nothing was sent and your balance is unchanged. Review again to build a fresh proof.');
               }
               return;
             }
@@ -3487,11 +3505,13 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
             if (live()) {
               setRelayPending(null);
               setStep('review');
-              reportTransferError('The relayed transfer reverted on-chain. Nothing was sent and your balance is unchanged. Review again to build a fresh proof.');
+              reportTransferError(batch
+                  ? 'The batch reverted. Check your activity for individual transfers before retrying.'
+                  : 'The relayed transfer reverted on-chain. Nothing was sent and your balance is unchanged. Review again to build a fresh proof.');
             }
             return;
           }
-          const landed = landedTxHash(resolution);
+          const landed = landedTxHash(resolution, run.outputs);
           if (!landed) {
             if (live()) {
               setTxHash(resolution.spentBy as Hash);
@@ -4494,7 +4514,7 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
                 {batch && (
                   <ActionNotice tone="warning">
                     <ActionNoticeText>
-                      This payment will be sent as {batch.groups.length} transfers in one transaction. Anyone can see that the transfers are linked.
+                      This payment uses {batch.groups.length} transfers. The relayer submits them in one transaction, which publicly links them. Anyone with the proofs can submit them separately, so a partial payment is possible.
                       {recipientIsRegistered === false && batch.groups.reduce((sum, group) => sum + group.counts.outputs / 2, 0) > 5
                         ? ' The recipient may need to claim the notes separately with wallet gas.' : ''}
                     </ActionNoticeText>
