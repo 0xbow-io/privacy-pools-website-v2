@@ -361,7 +361,7 @@ export function ActionHub({
   const { colorScheme } = useTheme();
   const colors = Colors[colorScheme];
   const { data, isLoading: poolsLoading } = usePools();
-  const { openDepositModal, startInlineDeposit, resetInlineDeposit, flow: depositFlow } = useDepositModal();
+  const { openDepositModal, startInlineDeposit, resetInlineDeposit, payerPreparing, cancelPayerLaunch, flow: depositFlow } = useDepositModal();
   const isFocused = useIsFocused();
   const winWidth = useWindowLayout(size => size.width, isFocused);
   // Phone web (the bottom tab bar is up): a tighter widget so the primary
@@ -1031,7 +1031,24 @@ export function ActionHub({
     ? null
     : isStellar
       ? { text: 'No private account yet? You get a claim link to send them.', learnMore: false, tone: 'muted' as const }
-      : recipientRegistrationHint(shieldRecipientRegistration, getChainConfig(chainId)?.displayName);
+      // Not signed in (EVM wallet identity, keys not derived): a registered
+      // recipient needs no sign-in, an unregistered one does.
+      : recipientRegistrationHint(
+        shieldRecipientRegistration,
+        getChainConfig(chainId)?.displayName,
+        isSui || identityMode !== 'wallet' || keysReady,
+      );
+  // A not-signed-in shield for someone else builds its keyless session before
+  // it runs (services/payer-deposit.ts). Editing what was pressed for (tab,
+  // network, recipient, amount) while that builds drops the launch, so the
+  // wallet is never asked to sign a deposit the card no longer shows.
+  const payerIntent = `${action}|${chainId}|${shieldRecipientOpen ? shieldRecipient.trim().toLowerCase() : ''}|${amount}`;
+  const payerIntentAtPressRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!payerPreparing) { payerIntentAtPressRef.current = null; return; }
+    if (payerIntentAtPressRef.current === null) { payerIntentAtPressRef.current = payerIntent; return; }
+    if (payerIntentAtPressRef.current !== payerIntent) cancelPayerLaunch();
+  }, [payerPreparing, payerIntent, cancelPayerLaunch]);
   // Keep the root-level token sheet in sync with local state. Rendering it here
   // would trap its fixed-position scrim inside the hero's transform (see the
   // note at the end of this component), so the host paints it instead.
@@ -3400,7 +3417,7 @@ export function ActionHub({
     const shieldPricing = !zeroInput && crossPayShield && crossPayAllowed && shieldQuote.status === 'loading';
     const ctaDisabled = ((a === 'withdraw' || a === 'send') && !!amountField.error)
       || (a === 'swap' && (!swapOutToken || swapRecipientBlocks))
-      || (a === 'shield' && (shieldRecipientInvalid || shieldPricing || shieldDepositsPaused || directVaultDisabled
+      || (a === 'shield' && (payerPreparing || shieldRecipientInvalid || shieldPricing || shieldDepositsPaused || directVaultDisabled
         || (walletConnected && ((!crossPayShield && walletBalanceLoading) || !Number.isFinite(Number(pageAmount)) || Number(pageAmount) <= 0))));
     const active = ACTIONS.find((x) => x.key === a)!;
     // A settling deposit keeps the FORM on screen (input visible, disabled)
@@ -4377,6 +4394,7 @@ export function ActionHub({
             ? `Connect a wallet to shield ${displayTokenSymbol(pageTargetSymbol)}`
             : !walletConnected && active.key === 'shield'
               ? `Get Started Shielding ${displayTokenSymbol(pageTargetSymbol)}`
+              : active.key === 'shield' && payerPreparing ? 'Preparing your deposit...'
               : active.key === 'shield' ? (!(Number(pageAmount) > 0) ? 'Enter an amount' : `${active.cta} ${displayTokenSymbol(pageTargetSymbol)}`) : needsConnection ? 'Connect wallet' : active.cta}
 
       </ActionButton>
