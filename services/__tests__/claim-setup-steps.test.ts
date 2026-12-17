@@ -221,3 +221,23 @@ describe('native balance before Claim comes only from the app holdings read (PR 
     }
   });
 });
+
+describe('claim funding belongs to one wallet, network and import', () => {
+  test('a previous self-funded claim cannot hide the next registration disclosure', async () => {
+    const { currentClaimFunding } = await import('../claim-setup-steps');
+    const saved = { owner: '0xABC', chainId: 1, funding: { kind: 'self-funded' as const } };
+    expect(currentClaimFunding(saved, '0xabc', 1)).toBe(saved.funding);
+    expect(currentClaimFunding(saved, '0xdef', 1)).toBeNull();
+    expect(currentClaimFunding(saved, '0xabc', 56)).toBeNull();
+    expect(currentClaimFunding(saved, undefined, 1)).toBeNull();
+    expect(currentClaimFunding(null, '0xabc', 1)).toBeNull();
+  });
+
+  test('reset retires both the answer and probe, and a late claim cannot restore them', () => {
+    const src = read('hooks/use-note-import.ts');
+    const reset = src.slice(src.indexOf('const reset = useCallback'), src.indexOf('const resolveCreatedAtBlocks'));
+    expect(reset).toContain('setFundingRecord(null)');
+    expect(reset).toContain('probedFundingRef.current = null');
+    expect(src).toContain('if (live()) setFundingRecord({ owner, chainId, funding })');
+  });
+});
