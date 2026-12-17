@@ -1,6 +1,7 @@
 import type { BatchWithdrawalRelayerQuote, RelayerInfo, RelayTransferParams, TransferResult } from '@privacy-pools-v2/sdk';
 import type { Address, Note } from '@/services/sdk-types';
 import type { QuoteNoteCounts } from '@/services/quote-note-counts';
+import { relayerFeeJitterAllowance } from '@/services/relayer-fee-jitter';
 import { bestBoundedTopN, TRANSFER_MAX_INPUTS, TRANSFER_MAX_LABELS } from '@/services/transfer-note-selection';
 
 const MAX_BATCH = 10;
@@ -25,17 +26,24 @@ export function batchGroups(notes: readonly Note[]): Group[] {
 export const batchCapacity = (groups: readonly Group[]) => groups.reduce((sum, g) => sum + g.value, 0n);
 
 /** Local preview only. Include fees in the target only for recipient-exact sends. */
-export function selectBatch(groups: Group[], amount: bigint, exact: boolean, feeFor: (counts: QuoteNoteCounts) => bigint | null) {
+export function selectBatch(groups: Group[], amount: bigint, exact: boolean, feeFor: (counts: QuoteNoteCounts) => bigint | null,
+  reviewedFees: readonly bigint[] = [],
+) {
   if (!groups.length || amount <= groups[0].value) return null;
   let accumulated = 0n;
   let fee: bigint | null = 0n;
   const selected: Group[] = [];
   for (const group of groups) {
+    // When Confirm returns a higher price, reuse that prefix and price any
+    // extra proof locally. A larger selection always goes back through Review.
+    const estimate = reviewedFees[selected.length] ?? feeFor(group.counts);
+    // Headroom alone must not add dust that cannot fund a positive output.
+    if (exact && fee !== null && accumulated >= amount + fee && estimate !== null && group.value <= estimate) break;
     selected.push(group);
     accumulated += group.value;
-    const estimate = feeFor(group.counts);
     fee = estimate === null || fee === null ? null : fee + estimate;
-    if (accumulated >= amount + (exact ? fee ?? 0n : 0n)) break;
+    const reserve = exact && fee !== null ? fee + relayerFeeJitterAllowance(fee) : 0n;
+    if (accumulated >= amount + reserve) break;
   }
   return { groups: selected, fee, accumulated, selectedNotes: selected.flatMap(g => g.notes), covered: accumulated >= amount };
 }

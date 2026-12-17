@@ -64,3 +64,26 @@ describe('batched private transfers', () => {
     expect(() => post([item(1), item(2)])).toThrow();
   });
 });
+
+test('recipient-exact selection covers allowed fee drift and reselects after a larger quote', () => {
+  const groups = batchGroups(notes(8));
+  const quote = () => 10n;
+  // 400 covers 380 + 20, but even a one-unit rise would strand the payment.
+  const padded = selectBatch(groups, 380n, true, quote)!;
+  expect(padded.groups).toHaveLength(3);
+  expect(allocateBatch(padded.groups, 380n, [10n, 11n, 10n])).toEqual([190n, 189n, 1n]);
+  expect(selectBatch(groups, 350n, true, quote)!.groups).toHaveLength(2);
+  const updated = selectBatch(groups, 350n, true, quote, [30n, 30n])!;
+  expect(updated.groups).toHaveLength(3);
+  expect(updated.fee).toBe(70n);
+  expect(allocateBatch(updated.groups, 350n, [30n, 30n, 10n])).toEqual([170n, 170n, 10n]);
+  expect(selectBatch(groups, 380n, false, quote)!.groups).toHaveLength(2);
+});
+
+test('fee headroom does not append a proof that cannot cover its own fee', () => {
+  const groups = batchGroups(notes(5));
+  groups[2].value = 1n;
+  const chosen = selectBatch(groups, 380n, true, () => 10n)!;
+  expect(chosen.groups).toHaveLength(2);
+  expect(allocateBatch(chosen.groups, 380n, [10n, 10n])).toEqual([190n, 190n]);
+});

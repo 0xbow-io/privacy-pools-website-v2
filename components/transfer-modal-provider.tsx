@@ -525,7 +525,7 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
   // 0.000412 on the form and 0.00035 sent. The success screen must state the
   // figure that left, not the older estimate.
   const [sentBatchCount, setSentBatchCount] = useState(0);
-  const [batchFeeUpdate, setBatchFeeUpdate] = useState<{ key: string; fee: bigint } | null>(null);
+  const [batchFeeUpdate, setBatchFeeUpdate] = useState<{ key: string; fees: bigint[] } | null>(null);
   const [sentAmountWei, setSentAmountWei] = useState<bigint | null>(null);
   // The asset the sent amount is denominated in, LATCHED at submit: the live
   // selectedSymbol/selectedDecimals follow the pill (and the chain-snap effect),
@@ -1431,11 +1431,15 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
   // quote is requested at Confirm, right before the relay.
   const stellarFeeEstimate = stellarFeeFor(suiChosen.count || 1, 0n);
   const transferFeeFor = useTransferFeeEstimate(chainId);
+  // Key the entire eligible partition, so a revised quote can add another
+  // group without losing the price that forced the change in selection.
+  const batchKey = groups.length ? [chainId, connectedAddress, selectedTokenId, enteredAmountWei, receiveExact,
+    ...groups.map(g => g.notes.map(n => n.commitment).join(','))].join('/') : '';
+  const reviewedFees = batchFeeUpdate?.key === batchKey ? batchFeeUpdate.fees : undefined;
   const batch = useMemo(() => selectBatch(groups, enteredAmountWei, receiveExact,
-    counts => transferFeeFor(selectedTokenId, counts)), [groups, enteredAmountWei, receiveExact, transferFeeFor, selectedTokenId]);
-  const batchKey = batch ? [chainId, connectedAddress, selectedTokenId, enteredAmountWei, receiveExact,
-    ...batch.selectedNotes.map(n => n.commitment)].join('/') : '';
-  const batchEstimate = batchFeeUpdate?.key === batchKey ? batchFeeUpdate.fee : batch?.fee ?? null;
+    counts => transferFeeFor(selectedTokenId, counts), reviewedFees),
+  [groups, enteredAmountWei, receiveExact, transferFeeFor, selectedTokenId, reviewedFees]);
+  const batchEstimate = batch?.fee ?? null;
   const relayFeeEstimate = batch ? batchEstimate : !isSui && hideAddress ? transferFeeFor(selectedTokenId) : null;
   const feePricing = useFeePricing(chainId);
   const relayedFeeBreakdown = (amountWei: bigint, feeWei: bigint | null) => isSui ? null : relayedSpendBreakdown({
@@ -2242,8 +2246,12 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
         setLoadingMessage('Getting a batch fee quote…');
         committedBatch = await quoteTransferBatch(session, chainId, batch.selectedNotes[0].tokenId, batch.groups);
         if (!live()) return;
-        if (batchEstimate === null || !feeWithinReviewed(committedBatch.total, batchEstimate)) {
-          setBatchFeeUpdate({ key: batchKey, fee: committedBatch.total });
+        if (batchEstimate === null || !feeWithinReviewed(committedBatch.total, batchEstimate)
+          || (!sendExactActive && enteredAmountWei + committedBatch.total > batch.accumulated)) {
+          setBatchFeeUpdate({ key: batchKey, fees: committedBatch.fees });
+          if (!sendExactActive && enteredAmountWei + committedBatch.total > maxSpendableWei) {
+            throw new Error('The amount and updated batch fee exceed your available balance. Review the amount before sending. Nothing was sent.');
+          }
           throw new Error('The batch fee changed. Review the updated fee before sending. Nothing was sent.');
         }
         feeBudget = committedBatch.total;
@@ -2302,7 +2310,7 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
         // Preserve the reviewed recipient amount for a batch. Fee drift was
         // bounded above before proving, and any unused allowance stays as change.
         const net = batch ? recipientAmountWei : netAfterReserve(enteredAmountWei, feeBudget, feeDisplayGrain);
-        if (net + feeBudget > enteredAmountWei) throw new Error('Review the updated fee. Nothing was sent.');
+        if (batch && net + feeBudget > enteredAmountWei) throw new Error('Review the updated fee. Nothing was sent.');
         if (net <= 0n) {
           throw new Error(`The estimated relayer fee (${formatUnits(feeBudget, selectedDecimals)} ${displayTokenSymbol(selectedSymbol)}) is at least the amount you entered, so nothing would reach the recipient. Send a little more.`);
         }
@@ -4600,6 +4608,7 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
                   <ActionButton
                     className="flex-1"
                     onPress={handleConfirm}
+                    disabled={!!batch && !!amountError}
                     accessibilityRole="button"
                   >
 
