@@ -15,6 +15,7 @@ export function AmountUnitSwitch({ onPress, label, children, testID }: {
   return <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress}
     testID={testID} hitSlop={6} className="min-h-[20px] flex-row items-center gap-[4px] interaction-focus interaction-feedback">
     {children}
+    {/* nw-keep(data-color): glyph color is a runtime theme token (vector-icon sink) */}
     <AppIcon name="arrows-up-down" size={12} color={Colors[colorScheme].textSecondary} />
   </Pressable>;
 }
