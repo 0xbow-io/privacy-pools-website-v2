@@ -45,6 +45,7 @@ import { decideRegistrationPath } from '@/services/cold-start-claim';
 import { relayedSpendBreakdown } from '@/services/fee-warning';
 import { SHIELDED_TRANSFER_GAS } from '@/services/transfer-fee-estimate';
 import { RegisterWalletOffer, registerOfferGasText } from '@/components/register-wallet-offer';
+import { ClaimRegistrationNotice } from '@/components/claim-registration-notice';
 import { CLAIM_FINISH_SETUP_BODY, CLAIM_ONE_STEP_LEFT, FINISH_SETUP_PRIMARY, markFinishSetupFromClaim } from '@/services/receive-setup';
 
 /** Stellar claim links (`xlmn.…`) have their own page; everything else is the EVM one. */
@@ -67,6 +68,7 @@ function EvmImportNoteScreen({ encoded }: { encoded?: string }) {
     claimPhase,
     claimFunding,
     relayCanRegister,
+    relayTopsUpGas,
     errMessage,
     busy,
     done,
@@ -456,6 +458,10 @@ function EvmImportNoteScreen({ encoded }: { encoded?: string }) {
 
             {recipientMatches && (
               <>
+                {canAnchorOnChain && keysReady && !done && !approvalBlocked && !chainMismatch && status !== 'anchoring' && (
+                  <ClaimRegistrationNotice chainId={receiptChainId} ownerLabel={shortRecipient}
+                    claimFunding={claimFunding} relayCanRegister={relayCanRegister} relayTopsUpGas={relayTopsUpGas} />
+                )}
                 {canAnchorOnChain && !done && !approvalBlocked && !chainMismatch && setupSteps && (status !== 'anchoring' || inSetup) && (
                   <View testID="claim-setup-steps" className="gap-[2px]">
                     <DialogText className={inSetup ? 'text-primary' : undefined}>{setupSteps.setup}</DialogText>

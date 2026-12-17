@@ -226,6 +226,9 @@ export function useNoteImport() {
   // reads it to say, before Claim, whether the wallet sends setup transactions).
   // Static member read: Metro only inlines static process.env.EXPO_PUBLIC_* access.
   const relayCanRegister = supportsColdStartClaim(chainId, withdrawalProcessorAddress, process.env.EXPO_PUBLIC_COLD_START_CLAIM_RELAYS);
+  // Whether a relayed registration asks for a native gas top-up here (the
+  // page says before Claim that the wallet may end up holding some).
+  const relayTopsUpGas = registrationTopUpEnabled(chainId, process.env.EXPO_PUBLIC_REGISTRATION_TOP_UP_CHAINS);
   const {
     exportAccount,
     importAccount,
@@ -1615,6 +1618,7 @@ export function useNoteImport() {
     claimFunding,
     claimGasTopUpWei,
     relayCanRegister,
+    relayTopsUpGas,
     claimSplit,
     quotedClaimSplit,
     probeClaimFunding,
