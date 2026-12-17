@@ -804,6 +804,13 @@ interface SdkContextValue {
     sourceChainId: number;
     walletInteractor: unknown;
   }) => Promise<PoolSession | null>;
+  /**
+   * A session for the CONNECTED WALLET with no keys at all, for a wallet that
+   * has not signed in and is shielding for another registered address
+   * (services/payer-deposit.ts). Only `prepareDepositFor` can succeed on it;
+   * every key read throws. Never committed, cached or exported.
+   */
+  createPayerDepositSession: (chainId: number) => Promise<PoolSession | null>;
   keysReady: boolean;
   notesRevision: number;
   /**
@@ -3962,6 +3969,55 @@ export function SdkProvider({ children }: { children: React.ReactNode }) {
     });
   }, [buildSessionForChain]);
 
+  /** See the context type: a keyless session to shield for someone else. */
+  const createPayerDepositSession = useCallback(async (targetChainId: number): Promise<PoolSession | null> => {
+    if (!address || !isSupportedEvmChainId(targetChainId)) return null;
+    const payer = address;
+    const targetConfig = getChainConfig(targetChainId);
+    const fromBlock = targetConfig?.contracts?.fromBlock;
+    let entrypointAddress: Address;
+    let poolAddress: Address;
+    let keystoreAddress: Address;
+    if (LEGACY_CONFIG) {
+      entrypointAddress = LEGACY_CONFIG.entrypoint as Address;
+      poolAddress = LEGACY_CONFIG.pool as Address;
+      keystoreAddress = LEGACY_CONFIG.keystore as Address;
+    } else {
+      const localPool = targetConfig?.contracts?.poolAddress;
+      const localKeystore = targetConfig?.contracts?.keystoreAddress;
+      if (fromBlock === undefined || !localPool || !isAddress(localPool) || !localKeystore || !isAddress(localKeystore)) {
+        throw new Error(`Missing pool/keystore config for chain ${targetChainId}`);
+      }
+      const entrypointCfg = await resolveEntrypointChainConfigFor(targetChainId, localPool, () => apiClient.getEntrypoints());
+      const rawEntrypoint = entrypointCfg?.entrypoint;
+      if (typeof rawEntrypoint !== 'string' || !isAddress(rawEntrypoint)) {
+        throw new Error(`No entrypoint for chain ${targetChainId}`);
+      }
+      entrypointAddress = rawEntrypoint as Address;
+      poolAddress = localPool as Address;
+      keystoreAddress = localKeystore as Address;
+    }
+    const { createNoteManager, createCircuitArtifacts } = await getSdkSetup();
+    const { createPoolSession } = await getPoolSessionService();
+    // A fresh, empty note manager that nothing exports: a deposit for someone
+    // else never writes a note to it (the SDK only adds OWNED notes), and this
+    // session is never committed, cached or persisted, so the signed-in
+    // account's stored notes for this wallet are never read or overwritten.
+    const session = (await createPoolSession({
+      ownerAddress: payer as Address,
+      chainId: targetChainId,
+      entrypointAddress,
+      poolAddress,
+      keystoreAddress,
+      noteManager: createNoteManager() as never,
+      circuitArtifacts: createCircuitArtifacts(CIRCUIT_ARTIFACTS_BASE_URL),
+      ...(fromBlock !== undefined ? { deploymentBlock: Number(fromBlock) } : {}),
+      payerOnly: true,
+    })) as unknown as PoolSession;
+    log('info', 'SDK', 'Payer-only session created for a deposit to another address', { chainId: targetChainId });
+    return session;
+  }, [address, log]);
+
   /**
    * Flow 4's two sessions. Refused unless config/intent-swaps says this exact
    * pair can route, so an unsupported destination cannot reach the SDK at all.
@@ -4371,6 +4427,7 @@ export function SdkProvider({ children }: { children: React.ReactNode }) {
     getBatchWithdrawSession,
     getSelfSubmitTransferSession,
     createCrossChainShieldSession,
+    createPayerDepositSession,
     createReshieldCrosschainSessions,
     sessionForChain,
     keysReady,

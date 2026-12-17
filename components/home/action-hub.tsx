@@ -1031,7 +1031,13 @@ export function ActionHub({
     ? null
     : isStellar
       ? { text: 'No private account yet? You get a claim link to send them.', learnMore: false, tone: 'muted' as const }
-      : recipientRegistrationHint(shieldRecipientRegistration, getChainConfig(chainId)?.displayName);
+      // Not signed in (EVM wallet identity, keys not derived): a registered
+      // recipient needs no sign-in, an unregistered one does.
+      : recipientRegistrationHint(
+        shieldRecipientRegistration,
+        getChainConfig(chainId)?.displayName,
+        isSui || identityMode !== 'wallet' || keysReady,
+      );
   // Keep the root-level token sheet in sync with local state. Rendering it here
   // would trap its fixed-position scrim inside the hero's transform (see the
   // note at the end of this component), so the host paints it instead.
