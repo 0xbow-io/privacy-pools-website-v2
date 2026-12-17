@@ -2,13 +2,20 @@ import { useState, type ReactNode } from 'react';
 import { Pressable, View } from 'react-native';
 import { AmountMetadata, AmountValue } from '@/components/ui/action-controls';
 import { InlineFigureSkeleton } from '@/components/ui/share-figure';
+import { AppIcon } from '@/components/ui/app-icon';
+import { Colors } from '@/constants/theme';
+import { useTheme } from '@/components/theme-provider';
 
 export function AmountUnitSwitch({ onPress, label, children, testID }: {
   onPress: () => void; label: string; children: ReactNode; testID: string;
 }) {
+  const { colorScheme } = useTheme();
+  // The swap mark says the figure is a switch (QA 2026-12-16: the token/$
+  // toggle was found only by being told about it).
   return <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress}
-    testID={testID} hitSlop={6} className="min-h-[20px] justify-center interaction-focus interaction-feedback">
+    testID={testID} hitSlop={6} className="min-h-[20px] flex-row items-center gap-[4px] interaction-focus interaction-feedback">
     {children}
+    <AppIcon name="arrows-up-down" size={12} color={Colors[colorScheme].textSecondary} />
   </Pressable>;
 }
 

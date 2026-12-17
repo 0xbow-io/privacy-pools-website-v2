@@ -89,6 +89,18 @@ export function overCapReason(eligibleTotalWei: bigint, capWei: bigint): 'note-c
 }
 
 /**
+ * Whether the Send form must say that the note caps limit this amount.
+ *
+ * At the cap, not only above it: the hub clamps a typed share figure to the cap,
+ * so the amount never goes over and the field silently read 0.08216 ETH for any
+ * larger entry against a 0.27 ETH balance (QA, 2026-12-16).
+ */
+export function noteCapsBind(enteredWei: bigint, capWei: bigint, eligibleTotalWei: bigint): boolean {
+  return enteredWei > 0n && capWei > 0n && enteredWei >= capWei
+    && overCapReason(eligibleTotalWei, capWei) === 'note-caps';
+}
+
+/**
  * The "Send at most" figure after the binding relayer fee is known (DEV-490).
  *
  * It is taken from the one-transfer cap, never from the notes picked for the
