@@ -21,6 +21,7 @@ const METHOD_LABEL: Record<string, string> = {
   relayRegisterAndWithdrawal: 'Withdrawal',
   relayWithAnnounce: 'Withdrawal',
   relayBatchWithdrawal: 'Withdrawal',
+  relayBatchTransfer: 'Transfer',
   relaySwap: 'Swap',
 };
 

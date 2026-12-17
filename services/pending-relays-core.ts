@@ -206,6 +206,11 @@ export function settleBySpends(
     const hit = r.nullifiers.find((n) => spentBy.has(n));
     if (hit === undefined) { kept.push(r); continue; }
     const tx = spentBy.get(hit) ?? null;
+    // A partial snapshot must never acknowledge a whole private batch.
+    if (r.method === 'relayBatchTransfer' && (!tx || !r.nullifiers.every(n => spentBy.get(n) === tx))) {
+      kept.push(r);
+      continue;
+    }
     settled.push({ record: r, spent: true, spentBy: tx, ownHash: tx !== null && tx === r.txHash });
   }
   return { kept, settled };
@@ -219,7 +224,8 @@ export function spendsFromSnapshot(transacts: readonly Pick<SnapshotTransact, 't
 /**
  * Settle the record whose relayed hash mined: `status` true means it spent its
  * nullifiers, false means it reverted and spent nothing. Either way it is no
- * longer pending.
+ * longer pending. A private batch needs all its nullifiers in one transaction
+ * before a success can settle it (see settleBySpends).
  */
 export function settleByReceipt(
   list: readonly PendingRelay[],
@@ -230,7 +236,7 @@ export function settleByReceipt(
   const kept: PendingRelay[] = [];
   const settled: PendingRelayResolution[] = [];
   for (const r of list) {
-    if (r.txHash !== want) { kept.push(r); continue; }
+    if (r.txHash !== want || (status && r.method === 'relayBatchTransfer')) { kept.push(r); continue; }
     settled.push({ record: r, spent: status, spentBy: status ? want : null, ownHash: status });
   }
   return { kept, settled };

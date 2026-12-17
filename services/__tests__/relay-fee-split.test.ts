@@ -128,3 +128,9 @@ describe('formatFeeUnits', () => {
     expect(formatFeeUnits(2500000n, 6)).toBe('2.5');
   });
 });
+
+test('a batch with one binding quote reserves the reviewed allowance once', () => {
+  const split = splitRelayFee({ entered: 10000n, feeWei: 1000n, grain: 1n, sendExact: true, reserveWei: 1016n });
+  expect(split.recipientWei).toBe(8984n);
+  expect(split.totalDebitWei).toBe(10000n);
+});

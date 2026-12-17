@@ -489,6 +489,8 @@ describe('real request construction reaches the egress allowlist', () => {
     };
     // App-owned senders on the same route, named with their caller.
     const appOwned: Record<string, string[]> = {
+      // Batch transfer quote extension until the SDK is re-vendored.
+      '/v1/quote/evm/11155111/batch': ['transfers'],
       // services/transfer-fee-quote.ts prices the send with the amount.
       '/v1/quote/evm/11155111/transfer': ['amount'],
     };
@@ -624,4 +626,17 @@ describe('app-owned network boundary coverage', () => {
       'services/tor-fetch.ts': 2, // the specifier read before Tor exists, and routedFetch's direct send when Tor is off
     });
   });
+});
+
+test('batch transfer quote carries only bounded proof dimensions and the asset', () => {
+  const shape = { inputs: 5, outputs: 4 };
+  const allowed = (fields: object) => policy.checkRelayerRequest({
+    method: 'POST', url: '/v1/quote/evm/1/batch',
+    body: JSON.stringify({ asset: ADDRESS, commit: true, transfers: [shape, shape], ...fields }),
+  }).allowed;
+  expect(allowed({})).toBe(true);
+  for (const fields of [{ asset: [ADDRESS] }, { recipient: ADDRESS }, { amounts: ['1'] }, { transfers: [shape] },
+    { transfers: [shape, { ...shape, commitment: HASH }] }, { transfers: [shape, { inputs: HASH, outputs: 1 }] }]) {
+    expect(allowed(fields)).toBe(false);
+  }
 });

@@ -379,6 +379,24 @@ export class OnChainNoteIndex {
       if (!wantN.every((x) => n.has(x))) continue;
       if (best === null || score(t) > score(best)) best = t;
     }
+    // relayBatch emits a separate Transacted for each proof. Combine only
+    // relevant rows of one known transaction, never hashless snapshot rows
+    // or unrelated spends in the same block.
+    if (!best && wantN.length > 1) {
+      const byTx = new Map<string, ObservedTransact>();
+      const wanted = new Set(wantN);
+      for (const t of this.built().transacts) {
+        if (!t.txHash || !t.nullifierHashes.some(n => wanted.has(n))) continue;
+        const hash = t.txHash.toLowerCase();
+        const previous = byTx.get(hash);
+        byTx.set(hash, previous ? {
+          ...(score(t) > score(previous) ? t : previous),
+          nullifierHashes: [...new Set([...previous.nullifierHashes, ...t.nullifierHashes])],
+          outputCommitments: [...new Set([...previous.outputCommitments, ...t.outputCommitments])],
+        } : t);
+      }
+      best = [...byTx.values()].find(t => wantN.every(n => t.nullifierHashes.includes(n))) ?? null;
+    }
     if (best === null) return null;
     if (wantC.length === 0) return { ...best, outputsMatch: undefined };
     const c = new Set(best.outputCommitments);

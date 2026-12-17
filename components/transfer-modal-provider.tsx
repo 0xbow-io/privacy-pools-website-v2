@@ -36,7 +36,7 @@ import { noteFigureText } from '@/services/note-figure';
 import { reportErrorReport } from '@/services/error-reports';
 import { classifyFailure } from '@/services/error-reports-cause';
 import { stellarErrorReportStage, type ErrorReportStage } from '@/services/error-reports-failure';
-import { TEST_MODE_CONFIGURED } from '@/config/env';
+import { BATCH_TRANSFERS_ENABLED, TEST_MODE_CONFIGURED } from '@/config/env';
 
 
 import { View, Text, Pressable, Platform, Linking } from 'react-native';
@@ -50,8 +50,10 @@ import { ceilFeeToDisplayGrain, netAfterReserve, splitRelayFee } from '@/service
 import type { Note, Hash, Address as SdkAddress , Note as StellarUiNote } from '@/services/sdk-types';
 import { transferQuoteCounts } from '@/services/quote-note-counts';
 import { plainTransferRelayError, relayerTransferQuotes, relayTransferParams, relayWithReprove, requestTransferQuote, transferRelayExpectation, transferRelayFee, TRANSFER_QUOTE_EXPIRED_MESSAGE } from '@/services/relayed-transfer';
-import { expectTransferRelay } from '@/services/transfer-relay-outputs';
-import { feeWithinReviewed, transferFeeBudget } from '@/services/relayer-fee-jitter';
+import { relaySupportsBatchWithdrawals } from '@/config/relayer-eras';
+import { allocateBatch, batchCapacity, batchGroups, quoteTransferBatch, selectBatch } from '@/services/batch-transfers';
+import { expectBatchTransferRelay, expectTransferRelay } from '@/services/transfer-relay-outputs';
+import { feeWithinReviewed, relayerFeeJitterAllowance, transferFeeBudget } from '@/services/relayer-fee-jitter';
 import { recordSentTransfer as recordSentTransferOnly, type SentTransfer } from '@/services/sent-transfers-store';
 import { recordRecipientUseForActiveOwner, setActiveRecipientOwner } from '@/services/address-book-store';
 import { STELLAR_TESTNET_CONTRACTS } from '@/config/stellar-deployment';
@@ -522,6 +524,8 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
   // the one the form displayed (gas moves between them): a real run showed
   // 0.000412 on the form and 0.00035 sent. The success screen must state the
   // figure that left, not the older estimate.
+  const [sentBatchCount, setSentBatchCount] = useState(0);
+  const [batchFeeUpdate, setBatchFeeUpdate] = useState<{ key: string; fee: bigint } | null>(null);
   const [sentAmountWei, setSentAmountWei] = useState<bigint | null>(null);
   // The asset the sent amount is denominated in, LATCHED at submit: the live
   // selectedSymbol/selectedDecimals follow the pill (and the chain-snap effect),
@@ -1382,6 +1386,8 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
   // the hub's until the flow is open, and the hub fell back to the whole
   // shielded balance: above the cap when notes are fragmented (codex #3).
   const stellarConnected = isStellar && stellarSession.wallet.isConnected && !!stellarSession.wallet.address;
+  const canBatch = BATCH_TRANSFERS_ENABLED && !isSui && !isStellar && hideAddress && !isSwapSend && !isConsolidating
+    && !!chainConfig?.contracts?.poolAddress && relaySupportsBatchWithdrawals(chainId, chainConfig.contracts.poolAddress);
   const getTransferMaxWei = useCallback((tokenSymbol: string): bigint | null => {
     // Stellar: the same five-input / two-lineage cap the amount check uses,
     // so the hub's Max never fills more than one transfer can move.
@@ -1396,12 +1402,15 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
       if (String(n.tokenId || '').toLowerCase() !== tokenId) return false;
       try { return BigInt(n.value) > 0n; } catch { return false; }
     });
-    return maxCoverableTransfer(eligible, TRANSFER_MAX_INPUTS, TRANSFER_MAX_LABELS);
-  }, [isSui, isStellar, stellarConnected, altSymbol, suiMaxLineageTotal, connectedAddress, notes, isLoadingNotes, activeEvmChainId]);
-  const maxSpendableWei = useMemo(
+    return canBatch ? batchCapacity(batchGroups(eligible))
+      : maxCoverableTransfer(eligible, TRANSFER_MAX_INPUTS, TRANSFER_MAX_LABELS);
+  }, [isSui, isStellar, stellarConnected, altSymbol, suiMaxLineageTotal, connectedAddress, notes, isLoadingNotes, activeEvmChainId, canBatch]);
+  const groups = useMemo(() => canBatch ? batchGroups(activeNotes) : [], [canBatch, activeNotes]);
+  const singleCap = useMemo(
     () => maxCoverableTransfer(activeNotes, TRANSFER_MAX_INPUTS, TRANSFER_MAX_LABELS),
     [activeNotes],
   );
+  const maxSpendableWei = canBatch ? batchCapacity(groups) : singleCap;
   const maxSpendableFormatted = formatUnits(maxSpendableWei, selectedDecimals);
   // RULE (Pat 2026-10-21, applied to Send 2026-11-07): for a share note the Send
   // field shows and accepts the UNDERLYING at the note's live rate, while
@@ -1422,7 +1431,12 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
   // quote is requested at Confirm, right before the relay.
   const stellarFeeEstimate = stellarFeeFor(suiChosen.count || 1, 0n);
   const transferFeeFor = useTransferFeeEstimate(chainId);
-  const relayFeeEstimate = !isSui && hideAddress ? transferFeeFor(selectedTokenId) : null;
+  const batch = useMemo(() => selectBatch(groups, enteredAmountWei, receiveExact,
+    counts => transferFeeFor(selectedTokenId, counts)), [groups, enteredAmountWei, receiveExact, transferFeeFor, selectedTokenId]);
+  const batchKey = batch ? [chainId, connectedAddress, selectedTokenId, enteredAmountWei, receiveExact,
+    ...batch.selectedNotes.map(n => n.commitment)].join('/') : '';
+  const batchEstimate = batchFeeUpdate?.key === batchKey ? batchFeeUpdate.fee : batch?.fee ?? null;
+  const relayFeeEstimate = batch ? batchEstimate : !isSui && hideAddress ? transferFeeFor(selectedTokenId) : null;
   const feePricing = useFeePricing(chainId);
   const relayedFeeBreakdown = (amountWei: bigint, feeWei: bigint | null) => isSui ? null : relayedSpendBreakdown({
     chainId,
@@ -1473,9 +1487,10 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
   // owed, so with the box ticked the fee stays on top and a short balance gets
   // the insufficient-balance error rather than a payment short by the fee.
   const callerAmountUntouched = callerAmount !== null && amount === callerAmount;
+  const currentCapWei = batch ? maxSpendableWei : singleCap;
   const feeMode = sendFeeMode({
     enteredWei: enteredAmountWei,
-    capWei: maxSpendableWei,
+    capWei: currentCapWei,
     feeWei: relayFeeCeiled,
     requestedReceiveExact: receiveExact,
     callerAmountUntouched,
@@ -1508,6 +1523,8 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
     feeWei: relayFeeCeiled,
     grain: feeDisplayGrain,
     sendExact: sendExactActive,
+    // The batch uses one binding quote and refuses fees above this allowance.
+    reserveWei: batch && relayFeeCeiled != null ? relayFeeCeiled + relayerFeeJitterAllowance(relayFeeCeiled) : undefined,
   });
   const relayFeeReserveWei = feeSplit.reserveWei;
   /** What the recipient actually receives (send-exact nets the fee out of it). */
@@ -1535,9 +1552,9 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
   // payout), and both treat the entered amount as gross and take their own
   // relayer fee out of it. Applying the plain-transfer fee guard here refused a
   // full balance with advice ("uncheck ...") the screen cannot follow.
-  const relayFeeExceeds = !isSwapSend && !sendExactActive && relayTotalWithFee != null && relayTotalWithFee > maxSpendableWei;
-  const relayFeeMaxSend = relayFeeCeiled != null && maxSpendableWei > relayFeeCeiled
-    ? ((maxSpendableWei - relayFeeCeiled) / feeDisplayGrain) * feeDisplayGrain
+  const relayFeeExceeds = !isSwapSend && !sendExactActive && relayTotalWithFee != null && relayTotalWithFee > currentCapWei;
+  const relayFeeMaxSend = relayFeeCeiled != null && currentCapWei > relayFeeCeiled
+    ? ((currentCapWei - relayFeeCeiled) / feeDisplayGrain) * feeDisplayGrain
     : 0n;
   // Hub tap-to-max: the one-transfer cap itself. A cap-equal entry is gross
   // (the fee comes out of it, see maxGrossIntent), so no fee headroom is
@@ -1559,14 +1576,14 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
     }
     // An invalid consolidation selection stays empty; never substitute other notes.
     const forced = forcedInputs ? resolveForcedInputs(forcedInputs, activeNotes) : null;
-    const selection = forcedInputs
+    const selection = batch ?? (forcedInputs
       ? { selectedNotes: forced ?? [], accumulated: 0n, covered: !!forced }
       : selectGreedyTransferInputs(
         activeNotes,
         enteredAmountWei,
         TRANSFER_MAX_INPUTS,
         TRANSFER_MAX_LABELS,
-      );
+      ));
     const picks: Hash[] = selection.selectedNotes.map((n) => n.commitment as Hash);
     // Replace selection only when it actually changes to avoid render churn.
     setSelectedNoteCommitments((prev) => {
@@ -1578,7 +1595,7 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
       }
       return picks;
     });
-  }, [enteredAmountWei, activeNotes, forcedInputs]);
+  }, [enteredAmountWei, activeNotes, forcedInputs, batch]);
 
   // Seed only local display state. Selection and fee changes cannot fetch.
   useEffect(() => {
@@ -1674,7 +1691,7 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
       // real one (the note caps only when they are what binds).
       const cap = noteFigure(maxSpendableWei, { enteredWei: enteredAmountWei });
       return overCapReason(eligibleTotalWei, maxSpendableWei) === 'note-caps'
-        ? `Maximum sendable in one transfer is ${cap}`
+        ? `Maximum sendable in one ${canBatch ? "batch" : "transfer"} is ${cap}`
         : `Exceeds your shielded balance of ${cap}`;
     }
     // Derive coverage from a LIVE greedy pass over the current notes — not
@@ -1682,19 +1699,20 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
     // Reading the state here flashed (and could stick) 'Insufficient
     // selected balance (0 selected)' whenever the amount landed before the
     // effect ran (deep-link prefill, notes finishing sync; QA 2026-08-17).
-    const liveSelection = selectGreedyTransferInputs(
+    const liveSelection = batch ?? selectGreedyTransferInputs(
       activeNotes,
       enteredAmountWei,
       TRANSFER_MAX_INPUTS,
       TRANSFER_MAX_LABELS,
     );
+    if (batch && batchEstimate === null) return 'Waiting for the batch fee estimate.';
     if (!liveSelection.covered) {
       return `Insufficient selected balance (${noteFigure(liveSelection.accumulated)} selected)`;
     }
     // Send-exact with an amount at or under the fee: there is nothing left to
     // deliver, so block here rather than letting the relay path discover it.
     if (relayFeeExceeds) {
-      return `Amount plus the relayer fee (${feeFigure(relayFeeCeiled ?? 0n)}) exceeds what one transfer can send. Send at most ${noteFigure(relayFeeMaxSend)}, or uncheck "Recipient receives the exact amount".`;
+      return `Amount plus the relayer fee (${feeFigure(relayFeeCeiled ?? 0n)}) exceeds what one ${batch ? "batch" : "transfer"} can send. Send at most ${noteFigure(relayFeeMaxSend)}, or uncheck "Recipient receives the exact amount".`;
     }
     if (sendExactBelowFee) {
       return `Send at least a little more than the relayer fee (${feeFigure(relayFeeReserveWei ?? 0n)}), or the recipient gets nothing`;
@@ -2111,6 +2129,7 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
     }
 
     // A previous attempt's latched figure must not survive into this one (codex #5).
+    setSentBatchCount(0);
     setSentAmountWei(null);
     setSentUnits(null);
     setStep('loading');
@@ -2212,7 +2231,23 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
       // The unpadded quote, for the fallback selection below.
       let feeQuoteWei = 0n;
       let feeQuote: bigint | null = null;
-      if (hideAddress) {
+      let committedBatch: Awaited<ReturnType<typeof quoteTransferBatch>> | null = null;
+      if (batch) {
+        const spendable = new Set(spendabilityReport.spendableNotes.map(n => n.commitment.toLowerCase()));
+        if (!batch.covered || batch.groups.length < 2 || batch.selectedNotes.some(n => !spendable.has(n.commitment.toLowerCase()))) {
+          throw new Error('Some batch inputs are no longer available. Review your balance again.');
+        }
+        if (!live()) return;
+        transferPhaseRef.current = 'quote';
+        setLoadingMessage('Getting a batch fee quote…');
+        committedBatch = await quoteTransferBatch(session, chainId, batch.selectedNotes[0].tokenId, batch.groups);
+        if (!live()) return;
+        if (batchEstimate === null || !feeWithinReviewed(committedBatch.total, batchEstimate)) {
+          setBatchFeeUpdate({ key: batchKey, fee: committedBatch.total });
+          throw new Error('The batch fee changed. Review the updated fee before sending. Nothing was sent.');
+        }
+        feeBudget = committedBatch.total;
+      } else if (hideAddress) {
         // The relayer prices per input and output note (v2-monorepo#539), so
         // this pre-check is quoted on the notes the selection below will pick:
         // the forced ones for a consolidation (which sends nothing), otherwise
@@ -2264,7 +2299,10 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
       if (sendExactActive) {
         // feeBudget is ALREADY the padded reserve, so subtract it directly
         // rather than padding twice.
-        const net = netAfterReserve(enteredAmountWei, feeBudget, feeDisplayGrain);
+        // Preserve the reviewed recipient amount for a batch. Fee drift was
+        // bounded above before proving, and any unused allowance stays as change.
+        const net = batch ? recipientAmountWei : netAfterReserve(enteredAmountWei, feeBudget, feeDisplayGrain);
+        if (net + feeBudget > enteredAmountWei) throw new Error('Review the updated fee. Nothing was sent.');
         if (net <= 0n) {
           throw new Error(`The estimated relayer fee (${formatUnits(feeBudget, selectedDecimals)} ${displayTokenSymbol(selectedSymbol)}) is at least the amount you entered, so nothing would reach the recipient. Send a little more.`);
         }
@@ -2295,7 +2333,7 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
       }
       // These inputs are spent now, so each selection also merges the spare
       // notes of the deposits it already uses. Forced inputs stay as pinned.
-      let selection = forcedNow
+      let selection = batch ?? (forcedNow
         ? (() => {
             const accumulated = forcedNow.reduce((sum, n) => sum + BigInt(n.value), 0n);
             return { selectedNotes: forcedNow, accumulated, covered: accumulated >= sendAmountWei + feeBudget };
@@ -2309,8 +2347,8 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
           TRANSFER_MAX_INPUTS,
           TRANSFER_MAX_LABELS,
           { sweepSelectedLabels: true },
-        );
-      if (!selection.covered && feeBudget > 0n && !forcedNow && feeQuoteWei > 0n) {
+        ));
+      if (!batch && !selection.covered && feeBudget > 0n && !forcedNow && feeQuoteWei > 0n) {
         // The padding is headroom, not a requirement: amount + the quote
         // itself may still fit (DEV-490). Going straight to the bare amount
         // picked the fewest notes that cover it, which left no room for the
@@ -2323,7 +2361,7 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
           { sweepSelectedLabels: true },
         );
       }
-      if (!selection.covered && feeBudget > 0n && !forcedNow) {
+      if (!batch && !selection.covered && feeBudget > 0n && !forcedNow) {
         // Balance covers the amount but not the padded budget — fall back to
         // the bare-amount selection so the relay-time guard states the exact
         // constraint instead of the padded one failing opaquely here.
@@ -2395,19 +2433,24 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
       // prove once, inside relayTransfer below, against a quote requested
       // right before it. Disclosed: prepare self-submit calldata on the
       // relayer-less session; it never relays, so it needs no quote.
-      const relayedPlan = hideAddress
-        ? await prepareRelayed({
-          inputNotes: selection.selectedNotes,
+      const prepareSlice = (inputNotes: Note[], amount: bigint) => prepareRelayed({
+          inputNotes,
           recipientAddress: recipientAddress as SdkAddress,
           ownerAddress: connectedAddress as SdkAddress,
           chainId,
-          amount: forcedNow ? 0n : sendAmountWei,
+          amount,
           consolidation: !!forcedNow,
           tokenId: inputTokenId,
           allowOutOfBandFallback: !isConsolidating && outOfBandFallbackConfirmed,
-        })
-        : null;
-      const disclosed = relayedPlan ? null : await transfer({
+        });
+      const slices = batch && committedBatch
+        ? allocateBatch(batch.groups, sendAmountWei, committedBatch.fees) : [];
+      const plans = batch ? await Promise.all(batch.groups.map((group, i) => prepareSlice(group.notes, slices[i]))) : [];
+      if (plans.some(plan => plan.discoverable !== plans[0].discoverable)) {
+        throw new Error('Recipient registration changed during preparation. Nothing was sent.');
+      }
+      const relayedPlan = hideAddress && !batch ? await prepareSlice(selection.selectedNotes, forcedNow ? 0n : sendAmountWei) : null;
+      const disclosed = hideAddress ? null : await transfer({
         inputCommitments: verifiedInputCommitments,
         recipientAddress: recipientAddress as SdkAddress,
         ownerAddress: connectedAddress as SdkAddress,
@@ -2420,7 +2463,12 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
         // The guard above already ensured walletAddress === connectedAddress.
         selfSubmitProcessor: walletAddress as SdkAddress,
       });
-      const result = (relayedPlan ?? disclosed)!;
+      const result = batch ? {
+        recipientNotes: plans.flatMap(plan => plan.recipientNotes),
+        recipientDisclosures: plans.flatMap(plan => plan.recipientDisclosures),
+        discoverable: plans[0].discoverable,
+        changeCommitment: null,
+      } : (relayedPlan ?? disclosed)!;
 
       if (isConsolidating && !result.discoverable) {
         throw new Error('Complete keystore registration and publish your viewing key on this network before consolidating notes.');
@@ -2552,12 +2600,13 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
       // polls the relayer's hash inside the vendored tarball). Used only as a
       // confirmation fallback below; it adds no request of ours.
       let sdkReceiptStatus: unknown;
+      let verifiedBatchReceipt = false;
       // DEV-494: when each relayed step ended, for the local debug log.
       let relayT0 = 0;
       const relayTimes: Record<string, number> = {};
       // The relayed proof's first change commitment, read by the relay check;
       // the heal below needs it because the plan cannot know it.
-      let relayedChangeCommitment: Hash | null = null;
+      let relayedChangeCommitments: Hash[] = [];
       if (disclosed) {
         transferPhaseRef.current = 'submit';
         setLoadingMessage('Confirm the transfer in your wallet…');
@@ -2580,14 +2629,16 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
         })) as Hash;
         log('info', 'Transfer', 'Direct transfer tx submitted', { txHash: hash });
       } else {
-        if (!relayedPlan) throw new Error('No relayer quote available for this transfer.');
+        if (!live()) return;
+        if (!relayedPlan && !committedBatch) throw new Error('No relayer quote available for this transfer.');
         // The one committed quote, requested right before the one proof, so
         // that proof gets the commitment's whole lifetime. Run again for every
         // re-prove (relayWithReprove below), so a retry's fee passes the same
         // checks as the first one.
         const transferQuotes = relayerTransferQuotes(chainId);
-        let outputPlan: ReturnType<typeof relayedPlan.plan>;
+        let outputPlan: ReturnType<NonNullable<typeof relayedPlan>["plan"]>;
         const freshRelayerOption = async () => {
+        if (!relayedPlan) throw new Error('Missing single transfer plan.');
         transferPhaseRef.current = 'quote';
         setLoadingMessage('Getting a fresh relayer quote…');
         // Priced on the notes about to be proven: the relayer charges gas per
@@ -2673,14 +2724,20 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
           selectedQuote,
         });
         };
-        let relayerOption = await freshRelayerOption();
+        const relayerOption = committedBatch ? null : await freshRelayerOption();
+        const relayMethod = committedBatch ? 'relayBatchTransfer' : 'relayTransfer';
+        if (committedBatch) {
+          relayerFeeWei = committedBatch.total;
+          if (bgRun) bgRun.feeWei = committedBatch.total;
+          setSentBatchCount(plans.length);
+        }
         transferPhaseRef.current = 'submit';
-        setLoadingMessage('Proving and submitting via relayer…');
-        log('info', 'Transfer', 'Submitting transfer via SDK relayer', {
+        setLoadingMessage(committedBatch ? `Proving ${plans.length} transfers…` : 'Proving and submitting via relayer…');
+        if (relayerOption) log('info', 'Transfer', 'Submitting transfer via SDK relayer', {
           relayer: relayerOption.selectedQuote.relayerInfo.name,
           processor: relayerOption.selectedQuote.relayerInfo.processorAddress,
         });
-        broadcastAttempted = true;
+        broadcastAttempted = !committedBatch;
         let transferResult: Awaited<ReturnType<typeof session.relayTransfer>> | null = null;
         relayT0 = Date.now();
         // DEV-412: relayTransfer resolves only after the SDK's receipt wait, so
@@ -2693,13 +2750,30 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
         // posts, so "Submitting via relayer" covers that; once the request
         // leaves it is the relayer's wait, and once its hash is back it is the
         // block's. Step times go to the local debug log only.
+        const batchSubmission = batch && committedBatch ? {
+          quote: committedBatch,
+          items: plans.map((plan, i) => ({
+            inputCommitments: batch.groups[i].notes.map(n => n.commitment),
+            amount: `0x${slices[i].toString(16)}` as Hex,
+            recipient: plan.recipient.recipient,
+            recipientEvmAddress: plan.recipient.recipientEvmAddress,
+          })),
+          expectations: plans.map((plan, i) => {
+            const outputs = plan.plan(committedBatch.fees[i]);
+            return {
+              inputCount: batch.groups[i].notes.length, changeCount: outputs.change.length,
+              recipientCommitments: outputs.recipient.map(n => n.commitment),
+            };
+          }),
+        } : null;
         const stopHearingPost = onRelayCalled((method) => {
-          if (method !== 'relayTransfer') return;
+          if (method !== relayMethod) return;
+          broadcastAttempted = true;
           relayTimes.postedMs = Date.now() - relayT0;
           if (live()) setLoadingMessage(RELAY_WAITING_RELAYER);
         });
         const stopHearingRelay = onRelayedTxHash((relayedHash, method) => {
-          if (method !== 'relayTransfer' || !live()) return;
+          if (method !== relayMethod || !live()) return;
           relayTimes.relayerAnsweredMs = Date.now() - relayT0;
           relayRun.hash = relayedHash;
           transferPhaseRef.current = 'confirm';
@@ -2718,35 +2792,43 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
           transferPhaseRef.current = 'confirm';
           setLoadingMessage(RELAY_WAITING_BLOCK);
         });
-        let relayCheck = expectTransferRelay(transferRelayExpectation(relayerOption.selectedQuote, verifiedInputCommitments.length, outputPlan!));
+        let relayCheck = batchSubmission
+          ? expectBatchTransferRelay(batchSubmission.quote.quote.feeCommitment.signedRelayerCommitment, batchSubmission.expectations, live)
+          : expectTransferRelay(transferRelayExpectation(relayerOption!.selectedQuote, verifiedInputCommitments.length, outputPlan!));
         try {
           // A refusal that sent nothing and that a fresh proof fixes (the ASP
           // root moved, or the quote ran out while proving) is re-proved here,
           // as withdraw and payment do, instead of failing the send.
-          const relayed = await relayWithReprove({
-            option: relayerOption,
-            relay: (option) => session.relayTransfer(option),
-            // A re-prove relays a new quote and change notes, so its plan is
-            // armed in place of the refused one.
-            refresh: async () => {
-              const next = await freshRelayerOption();
-              transferPhaseRef.current = 'submit';
-              relayCheck.release();
-              relayCheck = expectTransferRelay(transferRelayExpectation(next.selectedQuote, verifiedInputCommitments.length, outputPlan!));
-              return next;
-            },
-            shouldContinue: live,
-            sent: () => !!relayRun.hash,
-            onReprove: (error, attempt) => {
-              log('warn', 'Transfer', 'Relay refused before sending; re-proving', { attempt, relayMessage: error.message });
-              setLoadingMessage('Nothing was sent. Re-proving your transfer…');
-            },
-          }).catch((relayErr: unknown) => {
-            throw plainTransferRelayError(relayErr);
-          });
-          relayerOption = relayed.option;
-          transferResult = relayed.result;
+          if (batchSubmission) {
+            transferResult = await batchSubmission.quote.submit(batchSubmission.items).catch((err: unknown) => {
+              throw plainTransferRelayError(err);
+            });
+          } else {
+            const relayed = await relayWithReprove({
+              option: relayerOption!,
+              relay: (option) => session.relayTransfer(option),
+              // A re-prove relays a new quote and change notes, so its plan is
+              // armed in place of the refused one.
+              refresh: async () => {
+                const next = await freshRelayerOption();
+                transferPhaseRef.current = 'submit';
+                relayCheck.release();
+                relayCheck = expectTransferRelay(transferRelayExpectation(next.selectedQuote, verifiedInputCommitments.length, outputPlan!));
+                return next;
+              },
+              shouldContinue: live,
+              sent: () => !!relayRun.hash,
+              onReprove: (error, attempt) => {
+                log('warn', 'Transfer', 'Relay refused before sending; re-proving', { attempt, relayMessage: error.message });
+                setLoadingMessage('Nothing was sent. Re-proving your transfer…');
+              },
+            }).catch((relayErr: unknown) => {
+              throw plainTransferRelayError(relayErr);
+            });
+            transferResult = relayed.result;
+          }
         } catch (relayErr) {
+          if (!broadcastAttempted) throw relayErr;
           // The relay call can fail AFTER the relayer broadcast: its HTTP
           // answer times out while the transaction mines. That used to land on
           // "outcome unknown" with the placeholder receipt, for a transfer that
@@ -2784,18 +2866,24 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
           // different hash is an earlier attempt that spent the same inputs.
           const landedIsOurs = !!landed?.txHash && !!relayRun.hash && landed.txHash.toLowerCase() === relayRun.hash.toLowerCase();
           if (landed?.txHash && landed.outputsMatch === false && !landedIsOurs) relayRun.otherSpendHash = landed.txHash;
-          if (!landed?.txHash || (landed.outputsMatch === false && !landedIsOurs)) throw relayErr;
+          if (!landed?.txHash || (landed.outputsMatch === false && (batch || !landedIsOurs))) throw relayErr;
           log('warn', 'Transfer', 'Relay call failed but the transfer landed', { txHash: landed.txHash, error: relayMessage });
           transferResult = { txReceipt: { txHash: landed.txHash as Hash, status: true } } as unknown as Awaited<ReturnType<typeof session.relayTransfer>>;
         } finally {
           stopHearingPost();
           stopHearingRelay();
-          relayedChangeCommitment = relayCheck.outputs()?.[0] ?? null;
+          const outputs = relayCheck.outputs() ?? [];
+          const recipients = new Set(expectedOutputs.map(c => BigInt(c)));
+          relayedChangeCommitments = outputs.filter(c => !recipients.has(BigInt(c)));
           relayCheck.release();
         }
         relayTimes.minedSeenMs = Date.now() - relayT0;
         hash = transferResult.txReceipt.txHash as Hash;
         sdkReceiptStatus = (transferResult.txReceipt as { status?: unknown }).status;
+        // A successful hash alone proves nothing about this batch. The new SDK
+        // checks every input against the vault logs in this same bulk receipt.
+        verifiedBatchReceipt = sdkReceiptStatus === true && 'spentNullifiersConfirmed' in transferResult
+          && transferResult.spentNullifiersConfirmed === true;
         log('info', 'Transfer', 'Relay tx submitted', { txHash: hash });
         console.log('[Transfer] RELAY SUBMITTED — on-chain tx:', hash);
       }
@@ -2891,6 +2979,9 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
             observedTxHash: observed.txHash,
           });
           throw new Error(`Your notes were spent by a different transaction (${observed.txHash}), not by this transfer. Nothing was recorded here; check your activity.`);
+        }
+        if (batch && (observed ? observed.outputsMatch !== true || !observedTx : !verifiedBatchReceipt)) {
+          throw new Error('The complete batch has not been confirmed. Check your activity before retrying.');
         }
         if (observed && observed.outputsMatch === false) {
           log('warn', 'Transfer', 'Observed outputs differ from the commitments this flow expected (same tx)', {
@@ -3111,10 +3202,11 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
       // user's "Transfer Out". Patching deterministically here closes
       // the gap immediately, and a later discovery pass re-confirms
       // the same values.
-      const changeCommitment = (result.changeCommitment as Hash | null) ?? relayedChangeCommitment;
+      const changes = result.changeCommitment ? [result.changeCommitment as Hash] : relayedChangeCommitments;
+      const changeCommitment = changes[0];
       // Without the checked proof's outputs there is no change note to heal;
       // say so rather than skip it silently.
-      if (!disclosed && !relayedChangeCommitment) log('warn', 'Transfer', 'Relay check read no outputs; skipping the change-note heal');
+      if (!disclosed && !changeCommitment) log('warn', 'Transfer', 'Relay check read no outputs; skipping the change-note heal');
       if (noteManager && changeCommitment) {
         try {
           const blockTsHex = outputTimestampFor(changeCommitment);
@@ -3124,22 +3216,24 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
             deleteNote: (c: Hash) => void;
             addNote: (n: Note) => void;
           };
-          // Heal the change note (txHash + createdAtBlock placeholders).
-          try {
-            const existing = nm.getNote(changeCommitment);
-            if (existing.txHash === '0x0' || existing.createdAtBlock === '0x0') {
-              nm.deleteNote(changeCommitment);
-              nm.addNote({
-                ...existing,
-                txHash: hash as Hash,
-                createdAtBlock: blockTsHex,
+          // All changes were created in the same transaction and block.
+          for (const change of changes) {
+            try {
+              const existing = nm.getNote(change);
+              if (existing.txHash === '0x0' || existing.createdAtBlock === '0x0') {
+                nm.deleteNote(change);
+                nm.addNote({
+                  ...existing,
+                  txHash: hash as Hash,
+                  createdAtBlock: blockTsHex,
+                });
+                log('debug', 'Transfer', 'Healed change note from receipt');
+              }
+            } catch (changeErr) {
+              log('debug', 'Transfer', 'Change note not in NoteManager. Skipping heal', {
+                err: changeErr instanceof Error ? changeErr.message : String(changeErr),
               });
-              log('debug', 'Transfer', 'Healed change note from receipt');
             }
-          } catch (changeErr) {
-            log('debug', 'Transfer', 'Change note not in NoteManager. Skipping heal', {
-              err: changeErr instanceof Error ? changeErr.message : String(changeErr),
-            });
           }
           // Heal each spent input's spentAtBlock.
           for (const commitment of verifiedInputCommitments) {
@@ -3314,11 +3408,13 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
         const bgPool = chainConfig?.contracts?.poolAddress;
         const run = bgRun;
         const pendingAuditKey = provisionalAuditKey;
-        // The relayer's own hash seen spent settles it too, outputs aside.
+        // An unknown batch must match all its outputs in bulk data. A receipt
+        // hash alone cannot establish that the whole set was included.
         if (relayRun.hash && run) {
           relayRun.keepHearing = true;
           const settledOurs = (resolution: PendingRelayResolution) => {
             const landed = landedTxHash(resolution);
+            if (landed && batch) return;
             if (landed) {
               void stampLanded(landed, run, pendingAuditKey).catch(() => { /* stays unknown */ });
               return;
@@ -3536,7 +3632,7 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
     isSui, isStellar, suiSession, stellarSession, stellarActiveNotes, altDecimals,
     plainSelfSendError,
     ensureInitialized, connectedAddress, amount, selectedSymbol, rateFor, selectedRate, noteFigure, recipientAddress,
-    hideAddress, relayFeeEstimate, transferFeeFor, maxSpendableWei, sendTransactionAsync, walletAddress, sendExactActive,
+    batch, batchKey, batchEstimate, recipientAmountWei, hideAddress, relayFeeEstimate, transferFeeFor, maxSpendableWei, sendTransactionAsync, walletAddress, sendExactActive,
     selectedNoteCommitments, enteredAmountWei, selectedTokenId, chainId, forcedInputs, feeDisplayGrain, selectedDecimals,
     transfer, prepareRelayed, log, noteManager, keystoreManager,
     activeNotes, recipientIsRegistered, recipientRegistrationCheck, stellarOneTime,
@@ -3610,6 +3706,8 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
     opEpochRef.current += 1;
     setStep('select-notes');
     setReceiveExact(true); // DEV-229 parity: fee-on-top is the default per open
+    setSentBatchCount(0);
+    setBatchFeeUpdate(null);
     setSentAmountWei(null); // a fresh open has not sent anything yet
     setSentUnits(null);
     setSelectedNoteCommitments([]);
@@ -4051,7 +4149,7 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
                   )}
                   {!!connectedAddress && enteredAmount > 0 && enteredAmountWei > maxSpendableWei && (
                     // Only when the note caps are what binds (DEV-437).
-                    overCapReason(eligibleTotalWei, maxSpendableWei) === 'note-caps' &&
+                    !canBatch && overCapReason(eligibleTotalWei, maxSpendableWei) === 'note-caps' &&
                     <Text className="text-[12px] mt-[4px] text-text-secondary font-pp-regular">
                       One transfer combines up to {TRANSFER_MAX_INPUTS} notes from{' '}
                       {TRANSFER_MAX_LABELS} deposits; the most you can send at once is{' '}
@@ -4385,6 +4483,15 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
                 {!inlineHubActive && <ModalTitle>Review Transfer</ModalTitle>}
                 {step === 'review' && !isSui && <PendingRelayNotice chainId={chainId} owner={connectedAddress} />}
                 <OperationSummary label="Recipient gets" amount={transferAmountFormatted} />
+                {batch && (
+                  <ActionNotice tone="warning">
+                    <ActionNoticeText>
+                      This payment will be sent as {batch.groups.length} transfers in one transaction. Anyone can see that the transfers are linked.
+                      {recipientIsRegistered === false && batch.groups.reduce((sum, group) => sum + group.counts.outputs / 2, 0) > 5
+                        ? ' The recipient may need to claim the notes separately with wallet gas.' : ''}
+                    </ActionNoticeText>
+                  </ActionNotice>
+                )}
                 <SummaryDetails>
                   <SummaryRow label="To">
                       <View className="flex-row items-center gap-[6px]">
@@ -4581,7 +4688,7 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
                 ) : (
                   <>
                     <ModalTitle testID={isConsolidating ? undefined : 'transfer-settled'}>
-                      {isConsolidating ? 'Consolidation complete' : 'Transfer submitted'}
+                      {isConsolidating ? 'Consolidation complete' : sentBatchCount > 1 ? `Sent as ${sentBatchCount} transfers` : 'Transfer submitted'}
                     </ModalTitle>
 
                   </>

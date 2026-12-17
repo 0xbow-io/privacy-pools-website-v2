@@ -121,3 +121,17 @@ test('parse drops malformed records', () => {
   expect(parsePendingRelays([relay(), { ...relay(), txHash: '0x12' }, null, 'x'])).toHaveLength(1);
   expect(parsePendingRelays('nope')).toEqual([]);
 });
+
+test('partial or unrelated bulk spend rows cannot settle an atomic transfer batch', () => {
+  const batch = relay({ method: 'relayBatchTransfer' });
+  const first = { txHash: batch.txHash, nullifiers: [N1] };
+  expect(settleBySpends([batch], 1, [first]).kept).toEqual([batch]);
+  expect(settleBySpends([batch], 1, [first, { txHash: hash('bb'), nullifiers: [N2] }]).kept).toEqual([batch]);
+  expect(settleBySpends([batch], 1, [first, { txHash: batch.txHash, nullifiers: [N2] }]).settled[0].ownHash).toBe(true);
+});
+
+test('successful status alone cannot acknowledge a batch, but a revert releases its inputs', () => {
+  const batch = relay({ method: 'relayBatchTransfer' });
+  expect(settleByReceipt([batch], batch.txHash, true).kept).toEqual([batch]);
+  expect(settleByReceipt([batch], batch.txHash, false).settled[0].spent).toBe(false);
+});

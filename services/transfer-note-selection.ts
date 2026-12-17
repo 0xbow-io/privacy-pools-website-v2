@@ -151,7 +151,7 @@ function dpNotes(
  * subset enumeration for small lineage counts, the bounded DP beyond the combos
  * guard. Never a label-blind upper bound.
  */
-function bestBoundedTopN(
+export function bestBoundedTopN(
   notes: readonly Note[],
   maxInputs: number,
   maxLabels: number,
