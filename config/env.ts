@@ -158,6 +158,10 @@ export const SMART_WALLET_ENABLED = getBooleanEnv(
 export const BATCH_WITHDRAWALS_ENABLED = getBooleanEnv(
   process.env.EXPO_PUBLIC_BATCH_WITHDRAWALS,
 );
+
+// Requires the private batch quote extension and a re-vendored EVM SDK.
+export const BATCH_TRANSFERS_ENABLED = getBooleanEnv(process.env.EXPO_PUBLIC_BATCH_TRANSFERS);
+
 // Legacy, network-agnostic override. It has only ever pointed at a TESTNET node
 // (that is what .env.example shipped), so it is scoped to testnet below rather
 // than feeding both networks: otherwise a deployment that kept this variable and

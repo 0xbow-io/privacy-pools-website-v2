@@ -121,3 +121,29 @@ test('parse drops malformed records', () => {
   expect(parsePendingRelays([relay(), { ...relay(), txHash: '0x12' }, null, 'x'])).toHaveLength(1);
   expect(parsePendingRelays('nope')).toEqual([]);
 });
+
+test('partial or unrelated bulk spend rows cannot settle an atomic transfer batch', () => {
+  const batch = relay({ method: 'relayBatchTransfer' });
+  const first = { txHash: batch.txHash, nullifiers: [N1] };
+  expect(settleBySpends([batch], 1, [first]).kept).toEqual([batch]);
+  expect(settleBySpends([batch], 1, [first, { txHash: hash('bb'), nullifiers: [N2] }]).kept).toEqual([batch]);
+  expect(settleBySpends([batch], 1, [first, { txHash: batch.txHash, nullifiers: [N2] }]).settled[0].ownHash).toBe(true);
+});
+
+test('successful status alone cannot acknowledge a batch, but a revert releases its inputs', () => {
+  const batch = relay({ method: 'relayBatchTransfer' });
+  expect(settleByReceipt([batch], batch.txHash, true).kept).toEqual([batch]);
+  expect(settleByReceipt([batch], batch.txHash, false).settled[0].spent).toBe(false);
+});
+
+test('late batch settlement checks recipient outputs, including across snapshot rows', () => {
+  const batch = relay({ method: 'relayBatchTransfer' });
+  const result = settleBySpends([batch], 1, spendsFromSnapshot([
+    { txHash: batch.txHash, nullifierHashes: [N1], outputCommitments: ['0x1234'] },
+    { txHash: batch.txHash, nullifierHashes: [N2], outputCommitments: ['22136'] },
+    { txHash: hash('bb'), nullifierHashes: [N3], outputCommitments: ['0x9999'] },
+  ])).settled[0];
+  expect(landedTxHash(result, [pad('0x1234'), '0x5678'])).toBe(batch.txHash);
+  expect(landedTxHash(result, ['0x1234', '0x9999'])).toBeNull();
+  expect(landedTxHash(result)).toBeNull();
+});

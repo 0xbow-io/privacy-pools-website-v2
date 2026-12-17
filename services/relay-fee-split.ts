@@ -81,12 +81,14 @@ export function splitRelayFee(params: {
   feeWei: bigint | null;
   grain: bigint;
   sendExact: boolean;
+  /** An explicit review bound when Confirm checks a single committed quote. */
+  reserveWei?: bigint;
 }): RelayFeeSplit {
   const { entered, feeWei, grain, sendExact } = params;
   if (feeWei == null) {
     return { recipientWei: entered, totalDebitWei: entered, reserveWei: null, belowFee: false };
   }
-  const reserveWei = relayFeeReserve(feeWei);
+  const reserveWei = params.reserveWei != null && params.reserveWei >= feeWei ? params.reserveWei : relayFeeReserve(feeWei);
   if (!sendExact) {
     // Fee on top: the recipient's figure is the typed one, the sender pays it
     // plus the fee. The BARE fee is debited, not the padded reserve — the
