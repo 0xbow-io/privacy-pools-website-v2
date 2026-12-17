@@ -7,8 +7,39 @@ import {
   LEARN_MORE_UNREGISTERED_LABEL,
   recipientDepositConflict,
   recipientRegistrationHint,
+  sendReviewStep,
+  sendUnregisteredNotice,
   UNREGISTERED_DEPOSIT_DOCS_URL,
 } from '../recipient-registration-hint';
+
+describe('Send: a recipient without an account is flagged inline', () => {
+  test('the notice names the network and the claim link, in plain copy', () => {
+    const notice = sendUnregisteredNotice('Ethereum');
+    expect(notice.title).toBe('Recipient needs a claim link');
+    expect(notice.text).toBe('This address doesn’t have a Privacy Pools account on Ethereum. After you send, you get a one-time claim link to give them.');
+    expect(sendUnregisteredNotice().text).not.toContain(' on ');
+    for (const s of [notice.title, notice.text]) {
+      expect(s).not.toMatch(/[—;]/);
+      expect(s.toLowerCase()).not.toContain('ppasset');
+    }
+  });
+
+  test('Review skips the separate warning only after the inline notice was shown', () => {
+    expect(sendReviewStep(true, false)).toBe('review');
+    expect(sendReviewStep(true, true)).toBe('review');
+    expect(sendReviewStep(false, true)).toBe('review');
+    expect(sendReviewStep(false, false)).toBe('unregistered-confirm');
+  });
+
+  test('the Send form checks the local registry while typing and never a request', () => {
+    const src = readFileSync(fileURLToPath(new URL('../../components/transfer-modal-provider.tsx', import.meta.url)), 'utf8');
+    const live = src.slice(src.indexOf('const liveRecipientKey ='), src.indexOf('const unregisteredNotice ='));
+    expect(live).toContain('lookupViewingKey(');
+    expect(live).not.toMatch(/fetch\(|syncViewingKeys|refreshViewingKeyRegistry|readContract|useQuery/);
+    expect(src).toContain('setStep(sendReviewStep(registered, warnedInline));');
+    expect(src).toContain('testID="send-recipient-unregistered"');
+  });
+});
 
 describe('recipientRegistrationHint', () => {
   test('a registered recipient explains access, while an empty field stays quiet', () => {
