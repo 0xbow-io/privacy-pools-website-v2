@@ -5,8 +5,11 @@
  */
 import { ACTIVE_APP_ENVIRONMENT, type AppEnvironment } from '@/config/app-environment';
 
-/** Environments points may run in, while the program is only live on the staging ASP. */
-const POINTS_ENVIRONMENTS: readonly AppEnvironment[] = ['staging'];
+/**
+ * Environments points may run in. The prod ASP publishes epochs on every prod
+ * chain, so points show there too. Claiming is a separate switch.
+ */
+const POINTS_ENVIRONMENTS: readonly AppEnvironment[] = ['staging', 'prod'];
 
 // Read through a static `process.env.EXPO_PUBLIC_*` member: Expo only inlines
 // static member access at build time.
