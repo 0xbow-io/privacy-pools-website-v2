@@ -1,4 +1,4 @@
-import { expand, extract } from '@noble/hashes/hkdf.js';
+import { expand, extract, hkdf } from '@noble/hashes/hkdf.js';
 import { sha256 } from '@noble/hashes/sha2.js';
 import { x25519 } from '@noble/curves/ed25519.js';
 import { bytesToHex, hexToBytes, toBytes } from 'viem';
@@ -133,5 +133,42 @@ export function derivePasskeyKeysFromHex(secretHex: Hex, revocableKeyIndex: bigi
     return derivePasskeyKeys(secret, revocableKeyIndex);
   } finally {
     secret.fill(0); // don't leave the spend-grade root lingering in memory
+  }
+}
+
+// The signature path's second pre-stage, for a wallet that holds a ROOT secret
+// rather than a signature: smart accounts (a Safe cannot produce the ECDSA `r`
+// the first pre-stage reads) and wallets that generate the root themselves.
+// Mirrors the SDK's `CryptoService.deriveAppSecret(rootSecret,
+// utf8(APP_IDENTIFIER))` (constant/KeyDerivation.ts), so a root secret opens
+// exactly the account the SDK derives from it. Checked against the SDK by
+// services/__tests__/root-secret-derivation.test.ts.
+//
+// APP_IDENTIFIER is the SDK's value today. If it changes, every account
+// derived from a root moves with it, so this must follow the SDK's choice
+// for roots made before and after any such change.
+const APP_IDENTIFIER = 'TODO-privacy-pools-v2';
+const APP_DERIVATION_INFO = 'Standardized-Secret-Derivation-v1-App';
+
+/** The SDK's key tree entered at its root secret (32 bytes). */
+export function deriveKeysFromRootSecret(rootSecret: Uint8Array, revocableKeyIndex: bigint = 0n): DerivedKeyMaterial {
+  if (rootSecret.length !== 32) {
+    throw new Error(`deriveKeysFromRootSecret expects a 32-byte secret, got ${rootSecret.length}`);
+  }
+  const appSecret = hkdf(sha256, rootSecret, utf8(APP_IDENTIFIER), utf8(APP_DERIVATION_INFO), 32);
+  try {
+    return derivePasskeyKeys(appSecret, revocableKeyIndex);
+  } finally {
+    appSecret.fill(0);
+  }
+}
+
+/** Convenience: derive from a 0x-hex root secret. */
+export function deriveKeysFromRootSecretHex(rootSecretHex: Hex, revocableKeyIndex: bigint = 0n): DerivedKeyMaterial {
+  const secret = toBytes(rootSecretHex);
+  try {
+    return deriveKeysFromRootSecret(secret, revocableKeyIndex);
+  } finally {
+    secret.fill(0);
   }
 }
