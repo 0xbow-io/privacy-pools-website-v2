@@ -51,6 +51,14 @@ try {
         assert.ok(heading && widget && heading.x < widget.x, 'Landing hero stays beside the widget');
       }
     };
+    const expectDisconnected = async () => {
+      await cards.getByTestId('balance-connect').waitFor();
+      await cards.getByText('Connect your wallet to see your transactions.', { exact: true }).waitFor();
+      assert.equal(await story.count(), 0);
+      assert.equal(await hero.isVisible(), false);
+      assert.equal(await page.getByTestId('front-scroll-hint').count(), 0);
+      assert.equal(await page.getByTestId('notification-bell').count(), 0);
+    };
     const openPicker = async () => {
       await cta.click();
       await picker.waitFor({ state: 'visible' });
@@ -105,17 +113,30 @@ try {
     assert.equal(await page.getByTestId('home-door-mine').count(), 0);
     assert.equal(await page.getByTestId('home-door-activity').count(), 0);
     assert.equal(await page.getByTestId('split-panel-close').count(), 0);
-    await page.evaluate(() => window.disconnectLandingWallet());
-    await expectLanding();
+    await page.getByTestId('header-account').click();
+    await page.getByText('Sign Out', { exact: true }).click();
+    await expectDisconnected();
     await expectSettledMotion();
     if (reducedMotion === 'no-preference') await page.screenshot({ path: `/tmp/wallet-disconnected-${width}.png` });
-    await openPicker();
+    await cta.click();
+    await picker.waitFor();
     await page.getByRole('button', { name: 'Close wallet picker', exact: true }).click();
     await cta.waitFor({ state: 'visible' });
+    await expectDisconnected();
+    // Navigation keeps the visit, even if the router remounts Home.
+    const nav = (desktop, mobile) => width < 930
+      ? page.getByTestId(`explore-tab-${mobile}`)
+      : page.getByTestId('site-header').getByText(desktop, { exact: true });
+    await nav('Portfolio', 'portfolio').filter({ visible: true }).click();
+    await page.waitForURL(url => url.pathname === '/portfolio');
+    await nav('My Pools', 'shield').filter({ visible: true }).click();
+    await page.waitForURL(url => url.pathname === '/');
+    await expectDisconnected();
+    // A reload after disconnect forgets this visit, even with wallet history.
+    await page.reload();
     await expectLanding();
     // Connect from deep in the story: the new app must start at the top.
     await page.getByTestId('front-scroll-hint').click();
-    // The header entry point must agree with the widget after a disconnect.
     await page.getByTestId('header-account').click();
     await page.getByRole('button', { name: 'Landing Test Wallet Browser' }).click();
     await story.waitFor({ state: 'detached' });
@@ -127,7 +148,7 @@ try {
       return top >= header.getBoundingClientRect().bottom && top < 140;
     });
     await page.evaluate(() => window.disconnectLandingWallet());
-    await expectLanding();
+    await expectDisconnected();
     await expectSettledMotion();
     // A cancelled wallet approval may still succeed after the modal reopens.
     await page.evaluate(() => { window.holdLandingConnect = true; });
@@ -140,7 +161,7 @@ try {
     await page.getByRole('dialog', { name: 'Connect Wallet', exact: true }).waitFor({ state: 'hidden' });
     await story.waitFor({ state: 'detached' });
     await page.evaluate(() => window.disconnectLandingWallet());
-    await expectLanding();
+    await expectDisconnected();
     // A wallet-less imported session gets the same signed-in navigation.
     // Synthetic identity only: no funded account, wallet signing or transaction.
     await page.evaluate(() => sessionStorage.setItem('ppv2_account_key_v1', btoa(JSON.stringify({

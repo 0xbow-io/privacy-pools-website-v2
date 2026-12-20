@@ -13,9 +13,7 @@ import { useIsFocused, useRouter } from 'expo-router';
 import { rememberHomeLocation } from '@/services/home-navigation';
 import { useAutoConnectWallet } from '@mysten/dapp-kit';
 import { useStellarWallet } from '@/components/stellar-wallet-provider';
-import { useMultiChainWallet } from '@/hooks/use-multi-chain-wallet';
-
-import { usePoolSession } from '@/hooks/use-pool-session';
+import { useHomeView } from './home-visit';
 import { Colors } from '@/constants/theme';
 import { useTheme } from '@/components/theme-provider';
 import { Header } from '@/components/ui/header';
@@ -131,27 +129,22 @@ export function HomeScreen() {
     return subscribeUiUrl(rememberLocation);
   }, [focused]);
 
-  // Use the same active wallet state as the app, including Sui. Account-key
-  // sessions also enter the working surface without connecting a wallet.
-  const { isConnected, isReconnecting } = useMultiChainWallet();
-  const { sessionAddress, identityMode, keysReady } = usePoolSession();
-  const hasAccount = isConnected || !!sessionAddress;
-  // A cached address reserves the form's layout during reconnect. Wait for
-  // confirmation before mounting personal content unless the session is live.
-  const showAccountCards = Platform.OS !== 'web' || (hasAccount && (!isReconnecting || identityMode === 'key' || keysReady));
+  const homeView = useHomeView();
+  const showWorkspace = homeView !== 'landing';
+  const showAccountCards = Platform.OS !== 'web' || homeView === 'connected' || homeView === 'disconnected';
   const deferredAccount = useDeferredValue(showAccountCards);
   // Remember the initial visit only for entrance motion; it
   // must never override the current account when deciding what is visible.
-  const [landingVisit, setLandingVisit] = useState(() => Platform.OS === 'web' && !hasAccount
+  const [landingVisit, setLandingVisit] = useState(() => Platform.OS === 'web' && !showWorkspace
     && typeof document !== 'undefined' && !document.documentElement.hasAttribute('data-landing-hero'));
   // The stack keeps Home mounted but hides it with display:none. Browsers
   // restart CSS animations when that ancestor becomes visible again.
   // Retire the entrance before committing a departure, even mid-animation.
   if (landingVisit && !focused) setLandingVisit(false);
-  const scrollAccount = useRef(hasAccount);
+  const scrollWorkspace = useRef(showWorkspace);
   useLayoutEffect(() => {
-    if (scrollAccount.current === hasAccount) return;
-    scrollAccount.current = hasAccount;
+    if (scrollWorkspace.current === showWorkspace) return;
+    scrollWorkspace.current = showWorkspace;
     if (Platform.OS !== 'web') return;
     // The story is added/removed in this commit. Smooth scrolling here fights
     // the new page height and leaves the form moving beneath the header.
@@ -163,7 +156,7 @@ export function HomeScreen() {
     // finish after the session commit. Settle once after that cleanup.
     const frame = requestAnimationFrame(reset);
     return () => cancelAnimationFrame(frame);
-  }, [hasAccount]);
+  }, [showWorkspace]);
   // Clear legacy onboarding links on engagement. The intro parameter never
   // overrides a connected account's working surface.
   const [introForced, setIntroForced] = useState(
@@ -189,11 +182,11 @@ export function HomeScreen() {
     }
   }, [router]);
   const [heroHeight, setHeroHeight] = useState(0);
-  const [heroAnim] = useState(() => new Animated.Value(hasAccount ? 0 : 1));
+  const [heroAnim] = useState(() => new Animated.Value(showWorkspace ? 0 : 1));
 
   const { width: viewportWidth, height: viewportHeight } = useWindowLayout(size => size, focused);
   const canSplit = Platform.OS === 'web' && viewportWidth >= SPLIT_MIN_WIDTH;
-  const splitMounted = canSplit && hasAccount;
+  const splitMounted = canSplit && showWorkspace;
 
   // Measured width of the data column. The tables inside pick their column
   // count from THIS rather than the window — see explore-panel-context.
@@ -284,7 +277,7 @@ export function HomeScreen() {
     if (focused) return;
     if (blurTimerRef.current) clearTimeout(blurTimerRef.current);
   }, [focused]);
-  if ((!focused || hasAccount) && (inputFocused || focusFloorPx !== 0)) {
+  if ((!focused || showWorkspace) && (inputFocused || focusFloorPx !== 0)) {
     setInputFocused(false);
     setFocusFloorPx(0);
   }
@@ -299,7 +292,7 @@ export function HomeScreen() {
   const restoring = Platform.OS === 'web' && (stellarWallet.restoring || suiRestore === 'idle');
   const [openedWithAction] = useState(() => !!getUiParam('action'));
   const directAction = openedWithAction && !!getUiParam('action');
-  const hideHero = hasAccount || restoring || directAction || splitMounted || inputFocused;
+  const hideHero = showWorkspace || restoring || directAction || splitMounted || inputFocused;
   const marketingSlot = Platform.OS === 'web' && !hideHero;
   const landingHero = marketingSlot;
   // The notice above the scroll port can wrap. Size the landing and sticky
@@ -319,12 +312,12 @@ export function HomeScreen() {
   // The wide slot caps at 600px plus 247px for header, footer and gutters.
   const landingTopInset = landingWide ? `max(0px, (${portHeight} - 847px) / 2)` as ViewStyle['paddingTop'] : undefined;
   // Native fills the space below the signed-out form with pool summaries.
-  const showPoolSummaries = Platform.OS !== 'web' && !splitMounted && !hasAccount;
+  const showPoolSummaries = Platform.OS !== 'web' && !splitMounted && !showWorkspace;
   // The one state this rule is about: the web landing, signed out, no panel,
   // field focused. `inputFocused` on its own is NOT that — it is also true for
   // a signed-in page, an open split panel and every native screen, none of
   // which hide anything on focus and so must keep their own height.
-  const focusedLanding = Platform.OS === 'web' && !hasAccount && !splitMounted && inputFocused;
+  const focusedLanding = Platform.OS === 'web' && !showWorkspace && !splitMounted && inputFocused;
 
   useEffect(() => {
     if (reducedMotion || Platform.OS === 'web') {
@@ -364,11 +357,11 @@ export function HomeScreen() {
     // edge is still the natural one even while the widget is shrunk. Measuring
     // the scaled node instead would feed the output back into the input.
     setHubTop(Math.max(0, Math.round(node.getBoundingClientRect().top)));
-  }, [hubFitEnabled, viewportHeight, viewportWidth, hubHeight, hasAccount, splitMounted, hideHero]);
+  }, [hubFitEnabled, viewportHeight, viewportWidth, hubHeight, showWorkspace, splitMounted, hideHero]);
   // Keep one scale for a desktop layout as tabs change. The tallest observed
   // active card determines that scale; the current card determines reserved space.
   // A viewport, account or split-view change starts a new layout.
-  const hubFitKey = `${hasAccount}:${splitMounted}:${viewportWidth}:${viewportHeight}`;
+  const hubFitKey = `${showWorkspace}:${splitMounted}:${viewportWidth}:${viewportHeight}`;
   const [hubPeak, setHubPeak] = useState<{ key: string; height: number }>({ key: '', height: 0 });
   const onHubTargetHeight = useCallback((height: number) => {
     setHubHeight(height);
@@ -396,7 +389,7 @@ export function HomeScreen() {
     <ExplorePanelProvider
       surface={panelSurface}
       // Measure the cards in both split and stacked layouts.
-      width={hasAccount ? panelWidth : 0}
+      width={showWorkspace ? panelWidth : 0}
       selection={selection}
       selectAsset={selectAsset}
     >
@@ -479,7 +472,7 @@ export function HomeScreen() {
             </View>
           </Animated.View>
 
-          <LayoutTransition testID="home-action-column" layoutKey={`${hasAccount}:${splitMounted}:${inputFocused}`} positionGroup={hasAccount ? "account" : "visitor"} viewportWidth={viewportWidth} className={landingWide ? 'w-[480px]' : 'w-full'}>
+          <LayoutTransition testID="home-action-column" layoutKey={`${showWorkspace}:${splitMounted}:${inputFocused}`} positionGroup={showWorkspace ? "account" : "visitor"} viewportWidth={viewportWidth} className={landingWide ? 'w-[480px]' : 'w-full'}>
             <View className="landing-entrance-widget gap-[8px]">
               {/* The frame reserves the SCALED height, because a transform
                   leaves layout alone: without it the shortcut row would keep
@@ -500,19 +493,19 @@ export function HomeScreen() {
                 >
                   <HubErrorBoundary>
                     <ActionHub
-                      compactLanding={Platform.OS === 'web' && !hasAccount && !directAction && viewportHeight <= 850}
+                      compactLanding={Platform.OS === 'web' && !showWorkspace && !directAction && viewportHeight <= 850}
                       onEngage={() => {
                         if (introForced) dismissIntro();
                       }}
-                      onInputFocus={hasAccount ? undefined : onHubInputFocus}
-                      onInputBlur={hasAccount ? undefined : onHubInputBlur}
+                      onInputFocus={showWorkspace ? undefined : onHubInputFocus}
+                      onInputBlur={showWorkspace ? undefined : onHubInputBlur}
                       onTargetHeight={hubFitEnabled ? onHubTargetHeight : undefined}
                     />
                   </HubErrorBoundary>
                 </View>
               </View>
               {/* Registration stays outside the widget's fit measurement. */}
-              {hasAccount && showAccountCards && <>
+              {homeView === 'connected' && <>
                 <RegistrationStatusCard />
                 <PaymentRequestsCard surface="home" hideWhenEmpty />
               </>}
@@ -535,7 +528,7 @@ export function HomeScreen() {
           )}
         </Animated.View>
 
-        {/* Drop the entire column immediately on sign-out, even while the story loads. */}
+        {/* Only defer mounting. Sign-out must replace personal content immediately. */}
         {showAccountCards && (
           <View
             testID="home-personal-cards"
@@ -544,7 +537,7 @@ export function HomeScreen() {
             // nw-keep(measured-or-inset): fixed gutter between the cards and action column
             style={splitMounted ? { marginRight: SPLIT_GAP } : undefined}
           >
-            {deferredAccount && <MyPoolsSections />}
+            {deferredAccount && <MyPoolsSections disconnected={homeView === 'disconnected'} />}
           </View>
         )}
         {landingHero && (

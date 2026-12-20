@@ -62,6 +62,7 @@ import { PasskeyAccountProvider } from '@/components/passkey-account-provider';
 import { SmartWalletOnboardingOverlay } from '@/components/smart-wallet/onboarding-overlay';
 import { MobileNav } from '@/components/mobile-nav';
 import { GlobalSheets } from '@/components/global-sheets';
+import { HomeVisitProvider } from '@/components/home/home-visit';
 import { ConnectBalanceLanding } from '@/components/connect-balance-landing';
 import { ModalUrlBridge } from '@/components/modal-url-bridge';
 import { YieldPauseBannerFrame } from '@/components/yield-pause-banner';
@@ -332,7 +333,9 @@ export default function RootLayout() {
                                                 <StaleAssetsNotifier />
                                                 {Platform.OS === 'web' && <ModalUrlBridge />}
                                                 <SmartWalletOnboardingOverlay>
-                                                  <RootLayoutNav />
+                                                  <HomeVisitProvider>
+                                                    <RootLayoutNav />
+                                                  </HomeVisitProvider>
                                                   {/* Phone navigation, app-wide: it replaces the
                                                       header's hamburger, so it cannot live inside a
                                                       single screen. */}

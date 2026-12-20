@@ -129,7 +129,7 @@ Use `LedgerHeadingRow` for the title band and `LedgerHeader` for the recessed co
 
 ### Account states
 
-On web home, show personal cards only with a connected wallet or an active account-key session. The signed-out landing page omits the entire card column, including during sign-out. The disconnected state below applies where personal cards remain visible.
+On web, a confirmed wallet or account-key session opens My Pools. After sign-out, keep the same layout with the disconnected prompts below, including across navigation. Remember this only in memory until reload. A fresh visit or failed restore shows the landing page without personal cards.
 
 | State | Personal cards |
 | --- | --- |
