@@ -14,7 +14,12 @@ try {
     const page = await context.newPage();
     await installLandingWallet(page);
     // intro links and a fresh visit must both yield to connection state.
-    await page.goto(`${process.env.PROBE_URL ?? 'http://localhost:8081'}/?intro=true`);
+    const home = new URL(process.env.PROBE_URL ?? 'http://localhost:8081');
+    home.searchParams.set('intro', 'true');
+    await page.goto(home.href);
+    const cards = page.getByTestId('home-personal-cards');
+    await page.getByTestId('home-action-column').waitFor();
+    assert.equal(await cards.count(), 0, 'Signed-out home starts without account cards');
     const expectSettledMotion = async () => {
       const frames = await page.getByTestId('home-action-column').evaluate(async column => {
         const frames = [];
@@ -38,6 +43,7 @@ try {
     const expectLanding = async () => {
       await story.waitFor({ state: 'visible' });
       await hero.waitFor({ state: 'visible' });
+      assert.equal(await cards.count(), 0, 'Account cards stay off the landing page');
       assert.equal(await page.getByTestId('site-header').getByText('Payroll', { exact: true }).count(), 0, 'Payroll stays out of the navbar after disconnect');
       if (width >= 1024) {
         const heading = await hero.boundingBox();
@@ -95,7 +101,7 @@ try {
     await story.waitFor({ state: 'detached' });
     await hero.waitFor({ state: 'hidden' });
     // Account cards stay in the page at every width, without toggle controls.
-    await page.getByTestId('home-personal-cards').waitFor({ state: 'visible' });
+    await cards.waitFor({ state: 'visible' });
     assert.equal(await page.getByTestId('home-door-mine').count(), 0);
     assert.equal(await page.getByTestId('home-door-activity').count(), 0);
     assert.equal(await page.getByTestId('split-panel-close').count(), 0);
@@ -103,7 +109,6 @@ try {
     await expectLanding();
     await expectSettledMotion();
     if (reducedMotion === 'no-preference') await page.screenshot({ path: `/tmp/wallet-disconnected-${width}.png` });
-    assert.equal(await page.getByTestId('home-personal-cards').count(), 0);
     await openPicker();
     await page.getByRole('button', { name: 'Close wallet picker', exact: true }).click();
     await cta.waitFor({ state: 'visible' });
