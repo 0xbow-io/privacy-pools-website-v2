@@ -116,6 +116,7 @@ export function HeroHeading({ wide, active }: { wide: boolean; active: boolean }
       </h1>
       <style>{`
       .hero-heading { margin:0; ${COMPACT_HERO_TYPE} text-align:left; }
+      @media (max-width:540px) and (max-height:800px) { .hero-heading { font-size:36px; } }
       .hero-heading-wide { font-size:72px; line-height:78px; letter-spacing:-2px; font-weight:500; }
       .hero-line { display:block; overflow:hidden; }
       .hero-line-content { display:block; }
