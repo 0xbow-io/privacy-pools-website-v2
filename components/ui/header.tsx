@@ -492,7 +492,7 @@ export function Header({ overlay = false }: { overlay?: boolean }) {
           // nw-keep(measured-or-inset): the logo side mirrors the MEASURED actions-cluster width so the nav is on the page axis (see navCenteringLeftWidth)
           style={Platform.OS !== 'web' && navLeftWidth !== undefined ? { width: navLeftWidth } : undefined}
         >
-          <Pressable className="interaction-feedback h-[41px] w-[41px] shrink-0 flex-row items-center justify-center rounded-control" onPress={() => navigateTo('/')}>
+          <Pressable className="interaction-feedback h-[41px] w-[41px] shrink-0 flex-row items-center justify-center rounded-control" testID="header-logo" onPress={() => navigateTo('/', 'logo')}>
             <Logo width={35} height={35} variant={colorScheme === 'dark' ? 'white' : 'black'} />
             {ACTIVE_APP_ENVIRONMENT === 'staging' && (
               <View pointerEvents="none" className="absolute bottom-[-7px] left-[-5px] right-[-5px] items-center">
@@ -507,7 +507,7 @@ export function Header({ overlay = false }: { overlay?: boolean }) {
             cluster extra space when needed. Native retains measured flex centering. */}
         <View className="min-w-0 flex-1 flex-row items-center justify-center">
         <NavbarTabs items={visibleNavItems} pathname={pathname} viewportWidth={width}
-          onNavigate={navigateTo}
+          onNavigate={href => navigateTo(href, href === '/' ? 'pools' : undefined)}
           onLayout={Platform.OS !== 'web' ? (e) => setNavContentWidth(Math.round(e.nativeEvent.layout.width)) : undefined} />
         </View>
 

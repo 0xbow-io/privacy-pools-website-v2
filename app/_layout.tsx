@@ -335,14 +335,14 @@ export default function RootLayout() {
                                                 <SmartWalletOnboardingOverlay>
                                                   <HomeVisitProvider>
                                                     <RootLayoutNav />
+                                                    {/* Phone navigation, app-wide: it replaces the
+                                                        header's hamburger, so it cannot live inside a
+                                                        single screen. */}
+                                                    {/* Sends an account that already holds funds
+                                                        to its balances panel on connect (one-shot). */}
+                                                    <ConnectBalanceLanding />
+                                                    <MobileNav />
                                                   </HomeVisitProvider>
-                                                  {/* Phone navigation, app-wide: it replaces the
-                                                      header's hamburger, so it cannot live inside a
-                                                      single screen. */}
-                                                  {/* Sends an account that already holds funds
-                                                      to its balances panel on connect (one-shot). */}
-                                                  <ConnectBalanceLanding />
-                                                  <MobileNav />
                                                   {/* Sheets that must escape every screen's
                                                       stacking context, and be reachable from any
                                                       route. */}
