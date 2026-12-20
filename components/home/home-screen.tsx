@@ -133,12 +133,13 @@ export function HomeScreen() {
 
   // Use the same active wallet state as the app, including Sui. Account-key
   // sessions also enter the working surface without connecting a wallet.
-  const { isConnected } = useMultiChainWallet();
-  const { sessionAddress } = usePoolSession();
+  const { isConnected, isReconnecting } = useMultiChainWallet();
+  const { sessionAddress, identityMode, keysReady } = usePoolSession();
   const hasAccount = isConnected || !!sessionAddress;
-  // Prioritize the active form when a web navigation mounts the dashboard.
-  const deferredAccount = useDeferredValue(hasAccount);
-  const showAccountCards = !hasAccount || (Platform.OS !== 'web' || deferredAccount);
+  // A cached address reserves the form's layout during reconnect. Wait for
+  // confirmation before mounting personal content unless the session is live.
+  const showAccountCards = Platform.OS !== 'web' || (hasAccount && (!isReconnecting || identityMode === 'key' || keysReady));
+  const deferredAccount = useDeferredValue(showAccountCards);
   // Remember the initial visit only for entrance motion; it
   // must never override the current account when deciding what is visible.
   const [landingVisit, setLandingVisit] = useState(() => Platform.OS === 'web' && !hasAccount
@@ -190,7 +191,6 @@ export function HomeScreen() {
   const [heroHeight, setHeroHeight] = useState(0);
   const [heroAnim] = useState(() => new Animated.Value(hasAccount ? 0 : 1));
 
-  // Account cards are permanent; only their placement follows the viewport.
   const { width: viewportWidth, height: viewportHeight } = useWindowLayout(size => size, focused);
   const canSplit = Platform.OS === 'web' && viewportWidth >= SPLIT_MIN_WIDTH;
   const splitMounted = canSplit && hasAccount;
@@ -494,7 +494,7 @@ export function HomeScreen() {
                 </View>
               </View>
               {/* Registration stays outside the widget's fit measurement. */}
-              {hasAccount && <>
+              {hasAccount && showAccountCards && <>
                 <RegistrationStatusCard />
                 <PaymentRequestsCard surface="home" hideWhenEmpty />
               </>}
@@ -517,7 +517,8 @@ export function HomeScreen() {
           )}
         </Animated.View>
 
-        {/* Permanent account cards: left on desktop, stacked below on small screens. */}
+        {/* Drop the entire column immediately on sign-out, even while the story loads. */}
+        {showAccountCards && (
           <View
             testID="home-personal-cards"
             className={splitMounted ? 'flex-1 min-w-0' : 'w-full mt-[24px]'}
@@ -525,8 +526,9 @@ export function HomeScreen() {
             // nw-keep(measured-or-inset): fixed gutter between the cards and action column
             style={splitMounted ? { marginRight: SPLIT_GAP } : undefined}
           >
-            {showAccountCards && <MyPoolsSections />}
+            {deferredAccount && <MyPoolsSections />}
           </View>
+        )}
         {landingHero && (
           <View className={showTabBar ? 'w-full items-center pt-[12px]' : 'absolute left-0 right-0 bottom-[24px] items-center'}>
             <Pressable onPress={scrollToStory} accessibilityRole="button" className="min-h-[44px] items-center justify-center gap-[6px]" testID="front-scroll-hint">

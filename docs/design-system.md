@@ -129,6 +129,8 @@ Use `LedgerHeadingRow` for the title band and `LedgerHeader` for the recessed co
 
 ### Account states
 
+On web home, show personal cards only with a connected wallet or an active account-key session. The signed-out landing page omits the entire card column, including during sign-out. The disconnected state below applies where personal cards remain visible.
+
 | State | Personal cards |
 | --- | --- |
 | Wallet disconnected | Use “No wallet connected”, a short description specific to the card and one neutral Connect wallet CTA for the page’s personal content. Supporting ledgers retain their headings. |
