@@ -35,6 +35,7 @@ config.resolver.unstable_conditionNames = ['require', 'node', 'default'];
 // (e.g. @noble/ciphers/chacha.js), so redirect them to ppv2's own
 // node_modules when Metro misses package exports.
 const originalResolveRequest = config.resolver.resolveRequest;
+const suiDappKitEntry = require.resolve('@mysten/dapp-kit');
 const emptyShim = path.resolve(__dirname, 'metro-shims', 'empty.js');
 
 // Node builtins the SDK imports for its Node-only paths (circuit artifact
@@ -101,6 +102,13 @@ config.resolver.resolveRequest = (context, moduleName, platform) => {
       require.resolve(cjsPath);
       return { type: 'sourceFile', filePath: cjsPath };
     } catch {}
+  }
+  // dapp-kit 1.0.4 imports this keypair solely for its opt-in development
+  // burner. Avoid bundling that unused path (including zkLogin and poseidon-lite)
+  // on web. Other callers, including Sui SDK modules, keep the real import.
+  if (platform === 'web' && context.originModulePath === suiDappKitEntry
+    && moduleName === '@mysten/sui/keypairs/ed25519') {
+    return { type: 'sourceFile', filePath: path.resolve(__dirname, 'metro-shims', 'sui-burner.web.js') };
   }
   // The Stellar SDK tarball inlines core-sdk, whose file-backed services
   // (FileStorageService, LocalCircuitArtifacts) import Node built-ins at the

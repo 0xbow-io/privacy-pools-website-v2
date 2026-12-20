@@ -62,6 +62,7 @@ import { PasskeyAccountProvider } from '@/components/passkey-account-provider';
 import { SmartWalletOnboardingOverlay } from '@/components/smart-wallet/onboarding-overlay';
 import { MobileNav } from '@/components/mobile-nav';
 import { GlobalSheets } from '@/components/global-sheets';
+import { HomeVisitProvider } from '@/components/home/home-visit';
 import { ConnectBalanceLanding } from '@/components/connect-balance-landing';
 import { ModalUrlBridge } from '@/components/modal-url-bridge';
 import { YieldPauseBannerFrame } from '@/components/yield-pause-banner';
@@ -332,14 +333,16 @@ export default function RootLayout() {
                                                 <StaleAssetsNotifier />
                                                 {Platform.OS === 'web' && <ModalUrlBridge />}
                                                 <SmartWalletOnboardingOverlay>
-                                                  <RootLayoutNav />
-                                                  {/* Phone navigation, app-wide: it replaces the
-                                                      header's hamburger, so it cannot live inside a
-                                                      single screen. */}
-                                                  {/* Sends an account that already holds funds
-                                                      to its balances panel on connect (one-shot). */}
-                                                  <ConnectBalanceLanding />
-                                                  <MobileNav />
+                                                  <HomeVisitProvider>
+                                                    <RootLayoutNav />
+                                                    {/* Phone navigation, app-wide: it replaces the
+                                                        header's hamburger, so it cannot live inside a
+                                                        single screen. */}
+                                                    {/* Sends an account that already holds funds
+                                                        to its balances panel on connect (one-shot). */}
+                                                    <ConnectBalanceLanding />
+                                                    <MobileNav />
+                                                  </HomeVisitProvider>
                                                   {/* Sheets that must escape every screen's
                                                       stacking context, and be reachable from any
                                                       route. */}
