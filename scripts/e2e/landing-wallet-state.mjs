@@ -59,6 +59,12 @@ try {
       assert.equal(await page.getByTestId('front-scroll-hint').count(), 0);
       assert.equal(await page.getByTestId('notification-bell').count(), 0);
     };
+    const nav = (desktop, mobile) => width < 930
+      ? page.getByTestId(`explore-tab-${mobile}`)
+      : page.getByTestId('site-header').getByText(desktop, { exact: true });
+    const logo = page.getByTestId('header-logo').filter({ visible: true });
+    const openPools = () => nav('My Pools', 'shield').filter({ visible: true }).click();
+    const openPortfolio = () => nav('Portfolio', 'portfolio').filter({ visible: true }).click();
     const openPicker = async () => {
       await cta.click();
       await picker.waitFor({ state: 'visible' });
@@ -74,6 +80,16 @@ try {
     await amount.blur();
     await expectLanding();
     assert.ok(await originalStory.evaluate(node => node.isConnected), 'Editing keeps the demos mounted');
+    // Explicit navigation on / must work without adding a history entry or
+    // turning the public page into a second, independent action form.
+    const initialUrl = page.url();
+    const initialHistory = await page.evaluate(() => history.length);
+    await openPools();
+    await expectDisconnected();
+    await logo.click();
+    await expectLanding();
+    assert.equal(page.url(), initialUrl);
+    assert.equal(await page.evaluate(() => history.length), initialHistory);
     // Cancelling the CTA must restore the whole landing page.
     await openPicker();
     await page.getByRole('button', { name: 'Close wallet picker', exact: true }).click();
@@ -113,7 +129,13 @@ try {
     assert.equal(await page.getByTestId('home-door-mine').count(), 0);
     assert.equal(await page.getByTestId('home-door-activity').count(), 0);
     assert.equal(await page.getByTestId('split-panel-close').count(), 0);
-    await page.getByTestId('header-account').click();
+    await openPortfolio();
+    await page.waitForURL(url => url.pathname === '/portfolio');
+    await logo.click();
+    await page.waitForURL(url => url.pathname === '/');
+    await cards.waitFor();
+    assert.equal(await story.count(), 0);
+    await page.getByTestId('header-account').filter({ visible: true }).click();
     await page.getByText('Sign Out', { exact: true }).click();
     await expectDisconnected();
     await expectSettledMotion();
@@ -124,13 +146,17 @@ try {
     await cta.waitFor({ state: 'visible' });
     await expectDisconnected();
     // Navigation keeps the visit, even if the router remounts Home.
-    const nav = (desktop, mobile) => width < 930
-      ? page.getByTestId(`explore-tab-${mobile}`)
-      : page.getByTestId('site-header').getByText(desktop, { exact: true });
-    await nav('Portfolio', 'portfolio').filter({ visible: true }).click();
+    await openPortfolio();
     await page.waitForURL(url => url.pathname === '/portfolio');
-    await nav('My Pools', 'shield').filter({ visible: true }).click();
+    await openPools();
     await page.waitForURL(url => url.pathname === '/');
+    await expectDisconnected();
+    await openPortfolio();
+    await page.waitForURL(url => url.pathname === '/portfolio');
+    await logo.click();
+    await page.waitForURL(url => url.pathname === '/');
+    await expectLanding();
+    await openPools();
     await expectDisconnected();
     // A reload after disconnect forgets this visit, even with wallet history.
     await page.reload();
@@ -172,6 +198,9 @@ try {
     await page.reload();
     await page.getByTestId('notification-bell').waitFor({ state: 'visible' });
     await story.waitFor({ state: 'detached' });
+    await logo.click();
+    await cards.waitFor();
+    assert.equal(await story.count(), 0);
     if (width < 930) {
       // Same bar signed in or out: Shield / Portfolio / Explore / More.
       await page.getByTestId('explore-tab-portfolio').waitFor({ state: 'visible' });

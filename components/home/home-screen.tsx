@@ -129,7 +129,7 @@ export function HomeScreen() {
     return subscribeUiUrl(rememberLocation);
   }, [focused]);
 
-  const homeView = useHomeView();
+  const { view: homeView, request } = useHomeView();
   const showWorkspace = homeView !== 'landing';
   const showAccountCards = Platform.OS !== 'web' || homeView === 'connected' || homeView === 'disconnected';
   const deferredAccount = useDeferredValue(showAccountCards);
@@ -141,13 +141,17 @@ export function HomeScreen() {
   // restart CSS animations when that ancestor becomes visible again.
   // Retire the entrance before committing a departure, even mid-animation.
   if (landingVisit && !focused) setLandingVisit(false);
-  const scrollWorkspace = useRef(showWorkspace);
+  const previousHome = useRef({ homeView, request });
   useLayoutEffect(() => {
-    if (scrollWorkspace.current === showWorkspace) return;
-    scrollWorkspace.current = showWorkspace;
+    const previous = previousHome.current;
+    previousHome.current = { homeView, request };
     if (Platform.OS !== 'web') return;
-    // The story is added/removed in this commit. Smooth scrolling here fights
-    // the new page height and leaves the form moving beneath the header.
+    // Wallet confirmation can arrive while the user is already working in
+    // the form. Only reset on navigation or when the landing layout changes.
+    const switchedLayout = (previous.homeView === 'landing') !== (homeView === 'landing');
+    const restored = previous.homeView === 'restoring' && homeView === 'connected';
+    if (!switchedLayout && (previous.request === request || restored)) return;
+    // Smooth scrolling fights the new page height and moves the form under the header.
     const scroller = scrollViewRef.current?.getScrollableNode?.() as HTMLElement | undefined;
     if (!scroller) return;
     const reset = () => scroller.scroll({ top: 0, behavior: 'instant' });
@@ -156,7 +160,7 @@ export function HomeScreen() {
     // finish after the session commit. Settle once after that cleanup.
     const frame = requestAnimationFrame(reset);
     return () => cancelAnimationFrame(frame);
-  }, [showWorkspace]);
+  }, [homeView, request]);
   // Clear legacy onboarding links on engagement. The intro parameter never
   // overrides a connected account's working surface.
   const [introForced, setIntroForced] = useState(
@@ -291,7 +295,7 @@ export function HomeScreen() {
   const stellarWallet = useStellarWallet();
   const restoring = Platform.OS === 'web' && (stellarWallet.restoring || suiRestore === 'idle');
   const [openedWithAction] = useState(() => !!getUiParam('action'));
-  const directAction = openedWithAction && !!getUiParam('action');
+  const directAction = request?.target !== 'logo' && openedWithAction && !!getUiParam('action');
   const hideHero = showWorkspace || restoring || directAction || splitMounted || inputFocused;
   const marketingSlot = Platform.OS === 'web' && !hideHero;
   const landingHero = marketingSlot;
