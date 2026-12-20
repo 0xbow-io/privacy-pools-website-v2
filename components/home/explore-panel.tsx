@@ -5,6 +5,7 @@ import { memo, useMemo } from 'react';
 import { Text, View } from 'react-native';
 import { CardHeading, Card, CARD_CONTENT_INSET, LedgerHeadingRow } from '@/components/ui/card';
 import { Transactions } from '@/components/pools/transactions';
+import { EmptyBalance } from '@/components/pools/empty-balance';
 import { MyPrivacyPools } from '@/components/pools/my-privacy-pools';
 import { EmptyTransactionHeader, myPoolsCardInset, myPoolsCardPadding } from '@/components/pools/my-pools-card-layout';
 import { useLayoutWidth } from '@/components/home/explore-panel-context';
@@ -66,14 +67,14 @@ export function PanelSections({ section, onClose }: { section: DrawerSection; on
 }
 
 /** The account's permanent card stack, also reused by legacy balance routes. */
-export const MyPoolsSections = memo(function MyPoolsSections() {
+export const MyPoolsSections = memo(function MyPoolsSections({ disconnected = false }: { disconnected?: boolean }) {
   const { isConnected } = useMultiChainWallet();
   const { sessionAddress, identityMode, isInitializing, sessionResuming } = usePoolSession();
   const visitor = !isConnected && !sessionAddress && identityMode !== 'key' && !isInitializing && !sessionResuming;
   return (
     <View className="gap-[24px]">
-      <MyPrivacyPools />
-      <MyTransactionsSection visitor={visitor} />
+      {disconnected ? <EmptyBalance state="visitor" /> : <MyPrivacyPools />}
+      <MyTransactionsSection visitor={disconnected || visitor} />
     </View>
   );
 });

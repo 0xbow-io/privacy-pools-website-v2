@@ -46,8 +46,9 @@ try {
     await page.evaluate(() => window.switchLandingWallet('0x0000000000000000000000000000000000000456'));
     await page.getByTestId('header-account').filter({ visible: true, hasText: '0456' }).waitFor();
     await page.evaluate(() => window.disconnectLandingWallet());
-    await page.getByTestId('front-page').waitFor();
-    await page.getByTestId('header-account').filter({ visible: true }).click();
+    await cards.getByTestId('balance-connect').waitFor();
+    assert.equal(await page.evaluate(() => window.marketingFrames), 0, 'Disconnect stays in My Pools');
+    await cards.getByTestId('balance-connect').click();
     await page.getByRole('button', { name: 'Landing Test Wallet Browser' }).click();
     await page.getByTestId('notification-bell').waitFor();
     await page.evaluate(() => sessionStorage.removeItem('landing-test-connected'));
