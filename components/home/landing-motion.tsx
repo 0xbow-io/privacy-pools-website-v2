@@ -239,7 +239,7 @@ export function LandingMotionStyles() {
       .landing-reveal { transition:opacity ${TIMING.reveal}ms ${REVEAL.easing}, transform ${TIMING.reveal}ms ${REVEAL.easing}; }
       .landing-reveal[data-motion-ready="true"][data-stage="0"] { opacity:0; transform:translateY(${REVEAL.offset}px); }
       .landing-reveal[data-stage="1"], .landing-reveal:focus-within { opacity:1; transform:none; }
-      [data-testid="front-scroll-hint"] { animation:scroll-nudge ${TIMING.hint}ms ease-in-out infinite; border-radius:var(--pp-radius-card); padding:8px 18px; }
+      [data-testid="front-scroll-hint"] { animation:scroll-nudge ${TIMING.hint}ms ease-in-out infinite; }
     }
     @keyframes custody-refuse { 0%,100% { transform:translateX(0); } 20%,60% { transform:translateX(-4px); } 40%,80% { transform:translateX(4px); } }
     @keyframes custody-key-float { 0%,100% { transform:translateY(0) rotate(8deg); } 50% { transform:translateY(-12px) rotate(3deg); } }

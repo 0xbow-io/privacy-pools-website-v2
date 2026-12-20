@@ -333,6 +333,7 @@ function ActionCardFrame({ surface, isFocused, onTargetHeight, children }: {
 }
 
 export function ActionHub({
+  compactLanding = false,
   onEngage,
   onInputFocus,
   onInputBlur,
@@ -344,6 +345,7 @@ export function ActionHub({
    * instead of the chain's first token (a USDC pool page used to open on ETH).
    */
   pool?: { symbol: string; chainId: number };
+  compactLanding?: boolean;
   onEngage?: () => void;
   /**
    * The amount field's own focus/blur pair. Kept separate from onEngage, which
@@ -368,7 +370,7 @@ export function ActionHub({
   // button lands above the fold at 360x740 and up (Ameen, 2026-10-15).
   // Desktop and native keep their spacing.
   const tight = compactPhoneLayout(winWidth);
-  const shortPhone = useWindowLayout(size => compactPhoneLayout(size.width) && size.height <= 600, isFocused);
+  const shortPhone = useWindowLayout(size => compactPhoneLayout(size.width) && (compactLanding || size.height <= 600), isFocused);
   const { openWithdrawModal, closeWithdrawModal, inlineActive: withdrawInline, isOpen: withdrawIsOpen, inlineStep: withdrawStep, syncInlineAmount: syncWithdrawAmount, inlineAmount: withdrawAmount, inlineToken: withdrawToken, syncInlineToken: syncWithdrawToken, spendabilityLoading: withdrawSpendabilityLoading, spendabilityError: withdrawSpendabilityError, retrySpendability, getSpendableBalanceWei: getWithdrawSpendableBalanceWei, getWithdrawMaxWei } = useWithdrawModal();
   const { openTransferModal, closeTransferModal, inlineActive: transferInline, isOpen: transferIsOpen, syncInlineAmount: syncTransferAmount, getTransferMaxWei, inlineStep: transferStep, inlineAmount: transferAmount, inlineToken: transferToken, syncInlineToken: syncTransferToken } = useTransferModal();
   const { openSwapModal, closeSwapModal, isOpen: swapIsOpen, inlineActive: swapInline, inlineStep: swapStep, inlineIsQuoting: swapIsQuoting, inlineSend: swapInlineSend, inlineRecipientRegistration: swapRecipientRegistration, syncInlineForm: syncSwapForm, inlineQuotedNet: swapQuotedNetRaw, inlineSlippage: swapSlippage } = useSwapModal();

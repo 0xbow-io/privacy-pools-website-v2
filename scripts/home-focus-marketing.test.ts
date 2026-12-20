@@ -126,8 +126,12 @@ describe('the marketing page steps aside while the visitor types', () => {
   // CSS value React Native cannot represent, so it must not ride a flag that is
   // true on native.
   test('the row floor stays landing-only', () => {
-    const floor = (landingHero: boolean, showTabBar: boolean) =>
-      evaluate(home, 'landingMinHeight', { landingHero, showTabBar, tabClearance: 98 });
+    const floor = (landingHero: boolean, showTabBar: boolean, supportsContainer = false) => {
+      const portHeight = evaluate(home, 'portHeight', { Platform: { OS: 'web' }, CSS: { supports: () => supportsContainer } });
+      return evaluate(home, 'landingMinHeight', { landingHero, showTabBar, tabClearance: 98, portHeight });
+    };
+    expect(floor(page().landingHero, false, true)).toBe('calc(100cqh - 95px)');
+    expect(floor(page().landingHero, true, true)).toBe('calc(100cqh - 177px)');
     expect(floor(page().landingHero, false)).toBe('calc(100dvh - 95px)');
     expect(floor(page().landingHero, true)).toBe('calc(100dvh - 177px)');
     expect(floor(page({ os: 'ios' }).landingHero, true)).toBeUndefined();
@@ -272,7 +276,7 @@ describe('the components those booleans actually own', () => {
 
   test('the story and the scroll hint are gated on the marketing slot', () => {
     expect(src).toMatch(/\(marketingSlot \|\| focusedLanding\) && \(\s*<div hidden=\{!marketingSlot\}>[\s\S]{0,200}<FrontPage/);
-    expect(src).toMatch(/landingHero && \([\s\S]{0,300}front-scroll-hint/);
+    expect(src).toMatch(/landingHero && \(\s*<View[^>]*>\s*<Pressable[^>]*front-scroll-hint/);
   });
 
   test('the hero heading and copy ride the same visibility decision', () => {

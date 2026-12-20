@@ -5,7 +5,7 @@ import { AppIcon } from '@/components/ui/app-icon';
 import { useTabBarClearance } from '@/hooks/use-tab-bar-clearance';
 import { LANDING_HERO } from '@/config/landing-hero';
 import { LayoutTransition } from './layout-transition';
-import { showBottomNav } from '@/services/header-nav';
+import { showBottomNav, TAB_BAR_CONTENT_GAP } from '@/services/header-nav';
 import { actionHubFitScale, actionHubScaledHeight } from '@/services/action-hub-fit';
 import { Suspense, lazy, memo, useCallback, useDeferredValue, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Animated, Easing, Platform, Pressable, type ScrollView, Text, View, type ViewStyle } from 'react-native';
@@ -234,8 +234,11 @@ export function HomeScreen() {
     pendingStoryScroll.current = !act;
     if (!act) return;
     const y = act.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop;
-    scrollViewRef.current?.scrollTo({ y: Math.max(0, y - 24), animated: !reducedMotion });
-  }, [reducedMotion]);
+    // The phone section has only 32px of top padding. Leave its heading
+    // 12px below the 67px overlay header, just like the top of the page.
+    const inset = viewportWidth <= 540 ? 79 - 32 : 24;
+    scrollViewRef.current?.scrollTo({ y: Math.max(0, y - inset), animated: !reducedMotion });
+  }, [reducedMotion, viewportWidth]);
 
   const onStoryReady = useCallback(() => {
     if (pendingStoryScroll.current) scrollToStory();
@@ -299,15 +302,22 @@ export function HomeScreen() {
   const hideHero = hasAccount || restoring || directAction || splitMounted || inputFocused;
   const marketingSlot = Platform.OS === 'web' && !hideHero;
   const landingHero = marketingSlot;
-  const landingMinHeight = landingHero ? `calc(100dvh - ${showTabBar ? 79 + tabClearance : 95}px)` : undefined;
+  // The notice above the scroll port can wrap. Size the landing and sticky
+  // column against the actual port, including on a phone in landscape.
+  const portHeight = Platform.OS === 'web' && typeof CSS !== 'undefined' && CSS.supports('height', '100cqh') ? '100cqh' : '100dvh';
+  const landingMinHeight = landingHero ? `calc(${portHeight} - ${showTabBar ? 79 + tabClearance : 95}px)` : undefined;
   useLayoutEffect(() => {
     if (!focused || !marketingSlot) pendingStoryScroll.current = false;
   }, [focused, marketingSlot]);
   const landingWide = landingHero && viewportWidth >= 1024;
   // Center against a reference slot, independent of wallet count or form
   // height. A tall form can grow downward and the scroll view still contains it.
-  const landingSlotHeight = Math.max(0, Math.min(viewportWidth <= 540 ? 536 : 600, viewportHeight - (landingWide ? 247 : 400)));
-  const landingTopInset = landingWide ? Math.max(0, (viewportHeight - 95 - 88 - 64 - landingSlotHeight) / 2) : undefined;
+  // Above the mobile dock, let the hint consume the remaining space instead
+  // of reserving a desktop-sized slot that can push it behind navigation.
+  const landingSlotHeight = showTabBar ? undefined
+    : `clamp(0px, ${portHeight} - ${landingWide ? 247 : 400}px, 600px)` as ViewStyle['minHeight'];
+  // The wide slot caps at 600px plus 247px for header, footer and gutters.
+  const landingTopInset = landingWide ? `max(0px, (${portHeight} - 847px) / 2)` as ViewStyle['paddingTop'] : undefined;
   // Native fills the space below the signed-out form with pool summaries.
   const showPoolSummaries = Platform.OS !== 'web' && !splitMounted && !hasAccount;
   // The one state this rule is about: the web landing, signed out, no panel,
@@ -397,7 +407,7 @@ export function HomeScreen() {
         ref={scrollViewRef}
         keyboardShouldPersistTaps="handled"
         // nw-keep(platform-css): keep the scroll position stable when the wallet picker changes height.
-        style={Platform.OS === 'web' ? ({ overflowAnchor: 'none' } as unknown as ViewStyle) : undefined}
+        style={Platform.OS === 'web' ? ({ overflowAnchor: 'none', containerType: 'size' } as unknown as ViewStyle) : undefined}
         className="flex-1"
         contentContainerClassName={`grow ${Platform.OS === 'web' ? (showBottomNav(viewportWidth) ? 'pt-[79px]' : 'pt-[95px]') : 'pt-[28px]'} pb-[24px] px-[20px]`}
         // nw-keep(measured-or-inset): extra foot room so content clears the floating mobile tab bar,
@@ -414,19 +424,26 @@ export function HomeScreen() {
           // row-reverse only while split: the widget stays first in DOM order (it
           // is the primary control and must keep that focus/reading order), but
           // paints on the RIGHT with the data panel to its left.
-          className={`mx-auto w-full ${!focusedLanding && !marketingSlot ? 'min-h-screen' : ''} ${landingWide ? 'items-center' : landingHero ? 'items-center justify-center' : 'items-start'} ${splitMounted ? 'flex-row-reverse' : 'flex-col'}`}
+          className={`mx-auto w-full ${!focusedLanding && !marketingSlot ? 'min-h-screen' : ''} ${landingHero ? 'items-center' : 'items-start'} ${splitMounted ? 'flex-row-reverse' : 'flex-col'}`}
           // nw-keep(measured-or-inset): page geometry follows the viewport and panel state directly.
           // The typing floor is NOT here: it belongs on the scroll container,
           // in px, so the footer's own grow can take the slack instead of this
           // row ending in blank space (see focusFloorPx above).
-          style={{ maxWidth: landingWide ? 1120 : containerMaxWidth, minHeight: landingMinHeight as ViewStyle['minHeight'], paddingTop: landingTopInset, paddingBottom: landingHero ? (showTabBar ? 16 : 88) : undefined }}
+          style={{
+            maxWidth: landingWide ? 1120 : containerMaxWidth,
+            minHeight: landingMinHeight as ViewStyle['minHeight'],
+            paddingTop: landingTopInset,
+            paddingBottom: landingHero ? (showTabBar ? 16 : 88) : undefined,
+            // Keep the first story heading from peeking out behind the dock.
+            marginBottom: landingHero && showTabBar ? tabClearance - TAB_BAR_CONTENT_GAP : undefined,
+          }}
         >
         <Animated.View
           className={landingWide ? 'w-full flex-row items-start gap-[64px] py-[32px]' : 'gap-[18px] items-stretch w-full'}
           // nw-keep(measured-or-inset): the panel reserves a fixed-width action column,
           // and the sticky offset is the overlay header's height in px.
           style={splitMounted
-            ? { width: SPLIT_LEFT_WIDTH, ...(stickyHub ? STICKY_HUB_STYLE : null), ...(stickyHub ? { maxHeight: viewportHeight - STICKY_HUB_TOP - STICKY_HUB_BOTTOM_GAP } : null) }
+            ? { width: SPLIT_LEFT_WIDTH, ...(stickyHub ? STICKY_HUB_STYLE : null), ...(stickyHub ? { maxHeight: `calc(${portHeight} - ${STICKY_HUB_TOP + STICKY_HUB_BOTTOM_GAP}px)` as ViewStyle['maxHeight'] } : null) }
             : undefined}
         >
           <Animated.View
@@ -483,6 +500,7 @@ export function HomeScreen() {
                 >
                   <HubErrorBoundary>
                     <ActionHub
+                      compactLanding={Platform.OS === 'web' && !hasAccount && !directAction && viewportHeight <= 850}
                       onEngage={() => {
                         if (introForced) dismissIntro();
                       }}
@@ -530,8 +548,8 @@ export function HomeScreen() {
           </View>
         )}
         {landingHero && (
-          <View className={showTabBar ? 'w-full items-center pt-[12px]' : 'absolute left-0 right-0 bottom-[24px] items-center'}>
-            <Pressable onPress={scrollToStory} accessibilityRole="button" className="min-h-[44px] items-center justify-center gap-[6px]" testID="front-scroll-hint">
+          <View className={showTabBar ? 'w-full items-center mt-auto pt-[12px]' : 'absolute left-0 right-0 bottom-[24px] items-center'}>
+            <Pressable onPress={scrollToStory} accessibilityRole="button" className="min-h-[44px] items-center justify-center gap-[6px] rounded-card py-[8px] px-[18px]" testID="front-scroll-hint">
               <Text className="text-[14px] text-text-secondary font-pp-sans-medium">Scroll to learn more</Text>
               <AppIcon name="arrow-down" size={18} color={colors.textSecondary} />
             </Pressable>
