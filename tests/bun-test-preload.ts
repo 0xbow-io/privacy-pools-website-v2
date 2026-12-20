@@ -1,3 +1,5 @@
+import { mock } from 'bun:test';
+
 // bun test preload (bunfig.toml [test].preload).
 //
 // The unit suite describes the STAGING world: Sepolia, the whitelisted
@@ -12,3 +14,12 @@ process.env.EXPO_PUBLIC_APP_ENV ??= 'staging';
 // plain staging hides (config/staging-mainnet.ts). Run them as staging-mainnet;
 // services/__tests__/staging-mainnet.test.ts checks plain staging in a child.
 process.env.EXPO_PUBLIC_STAGING_MAINNET ??= 'true';
+
+// Shared config reads Platform before individual suites can install their mocks.
+// Bun cannot parse React Native's Flow syntax. Default to web in any test order.
+mock.module('react-native', () => ({
+  Platform: {
+    OS: 'web',
+    select: (options: Record<string, unknown>) => options.web ?? options.default,
+  },
+}));
