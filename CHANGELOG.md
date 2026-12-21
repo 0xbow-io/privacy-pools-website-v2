@@ -2,6 +2,11 @@
 
 All notable changes to the Privacy Pools v2 web app are documented in this file.
 
+## [1.9.2] - 2026-12-21
+
+### Fixed
+- The newsletter sign-up shows its captcha again, so people can subscribe: the build carries the Turnstile site key and the pinned script hash matches what Cloudflare serves (#190).
+
 ## [1.9.1] - 2026-12-15
 
 ### Fixed
