@@ -120,6 +120,11 @@ export function NewsletterModal({ visible, onClose }: { visible: boolean; onClos
         // must be retryable even if every modal listener has been removed.
         const pendingScript = script;
         script.addEventListener('error', () => pendingScript.remove(), { once: true });
+        // Same for a script that loaded without installing its API: its 'load'
+        // event will not fire again, so reopening needs a fresh tag.
+        script.addEventListener('load', () => {
+          if (!getApi()) pendingScript.remove();
+        }, { once: true });
         document.head.appendChild(script);
       }
     }
