@@ -36,6 +36,7 @@ import { TEST_MODE_CONFIGURED } from '@/config/env';
 import { ENTRYPOINT_ASSETS_ABI, getMinimumDepositAmount, getVettingFeeBPS, type EntrypointAssetConfig } from '@/services/entrypoint-assets';
 import { sameSymbol } from '@/services/symbol-match';
 import { formatDepositMinimum, friendlyDepositError, PREVIEW_MINT_ABI, requiredUnderlyingForMinShares, scaleUnits } from '@/services/deposit-limits';
+import { isWalletRequestPending, WALLET_REQUEST_PENDING_MESSAGE } from '@/services/wallet-request-pending';
 import { sdkErrorText } from '@/services/sdk-error-amounts';
 import { decodeRevertPayload } from '@/services/revert-decode';
 import { truncateAddress } from '@/services/hex-format';
@@ -3539,6 +3540,12 @@ export function DepositModalProvider({ children }: { children: React.ReactNode }
       ) {
         setStep('deposit');
         reportDepositError(`Transaction was rejected.${approvalSent ? ' The approval before it already mined and cost gas.' : ''}`, err);
+        return;
+      }
+      // -32002: a popup is already open in the wallet (chain switch, connect).
+      if (isWalletRequestPending(err)) {
+        setStep('deposit');
+        reportDepositError(WALLET_REQUEST_PENDING_MESSAGE, err);
         return;
       }
 

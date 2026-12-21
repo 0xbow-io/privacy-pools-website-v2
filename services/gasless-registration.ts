@@ -59,6 +59,7 @@
 
 import { NoteStatus } from '@/services/sdk-types';
 import type { Hex, Note } from '@/services/sdk-types';
+import { PENDING_TEXT as WALLET_REQUEST_PENDING_TEXT, WALLET_REQUEST_PENDING_MESSAGE } from '@/services/wallet-request-pending';
 
 /**
  * The transact circuit's input ceiling, mirrored from the SDK's `MAX_INPUTS`.
@@ -472,6 +473,7 @@ export function collectErrorText(err: unknown): string {
 export type RegistrationErrorKind =
   | 'rejected'
   | 'pending'
+  | 'wallet-busy'
   | 'chain-mismatch'
   | 'reverted'
   | 'insufficient-gas'
@@ -502,6 +504,8 @@ export function classifyRegistrationError(message: string, sentUnconfirmed: bool
   const text = detail ? `${message}\n${detail}` : message;
   if (/user rejected|user denied|user cancel|rejected by (the )?user|cancell?ed by (the )?user/i.test(text)) return 'rejected';
   if (sentUnconfirmed || /WaitForTransactionReceiptTimeout|Timed out while waiting for transaction/i.test(text)) return 'pending';
+  // -32002: a popup is already open in the wallet. Nothing was sent.
+  if (WALLET_REQUEST_PENDING_TEXT.test(text)) return 'wallet-busy';
   if (/ChainMismatch|current chain of the wallet|does not match the target chain|chain mismatch/i.test(text)) return 'chain-mismatch';
   // Only a receipt-confirmed revert (our own message). A wallet preflight
   // "execution reverted" is a pre-send failure and gets the generic line.
@@ -524,6 +528,7 @@ export function describeRegistrationError(
   switch (classifyRegistrationError(message, sentUnconfirmed, options?.detail)) {
     case 'rejected': return 'Transaction cancelled in your wallet.';
     case 'pending': return REGISTRATION_TX_PENDING_MESSAGE;
+    case 'wallet-busy': return WALLET_REQUEST_PENDING_MESSAGE;
     case 'chain-mismatch': return `Switch your wallet to ${chainName} and try again.`;
     // Neutral on purpose: one leg may already have landed. A retry re-reads
     // what is registered and sends only what is missing.
