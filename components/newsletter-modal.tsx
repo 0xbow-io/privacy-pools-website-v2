@@ -8,9 +8,15 @@ import { TextField } from '@/components/ui/form-controls';
 import { View, Text, Platform } from 'react-native';
 import { useTheme } from '@/components/theme-provider';
 import { useBackHandler } from '@/hooks/use-back-handler';
-import { TURNSTILE_INTEGRITY, TURNSTILE_SCRIPT_SRC, TURNSTILE_SCRIPT_URL } from '@/config/turnstile';
+import {
+  TURNSTILE_INTEGRITY,
+  TURNSTILE_SCRIPT_SRC,
+  TURNSTILE_SCRIPT_URL,
+  TURNSTILE_SITE_KEY,
+} from '@/config/turnstile';
 
-const TURNSTILE_SITE_KEY = process.env.EXPO_PUBLIC_TURNSTILE_SITE_KEY || '';
+// Typing must not clear this one: the captcha stays unavailable until the modal reopens.
+const CAPTCHA_LOAD_ERROR = 'Could not load verification. Please close this window and try again.';
 const NEWSLETTER_API_URL =
   process.env.EXPO_PUBLIC_NEWSLETTER_API_URL || '/api/newsletter-subscription';
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -56,7 +62,7 @@ export function NewsletterModal({ visible, onClose }: { visible: boolean; onClos
     const fail = () => {
       if (disposed) return;
       setTurnstileToken(null);
-      setError('Could not load verification. Please close this window and try again.');
+      setError(CAPTCHA_LOAD_ERROR);
     };
     const mountWidget = () => {
       const api = getApi();
@@ -155,7 +161,7 @@ export function NewsletterModal({ visible, onClose }: { visible: boolean; onClos
       return;
     }
     if (!turnstileToken) {
-      setError('Please complete the captcha verification.');
+      setError((e) => (e === CAPTCHA_LOAD_ERROR ? e : 'Please complete the captcha verification.'));
       return;
     }
     if (submission.current && !submission.current.signal.aborted) return;
@@ -219,7 +225,7 @@ export function NewsletterModal({ visible, onClose }: { visible: boolean; onClos
                 value={email}
                 onChangeText={(t) => {
                   setEmail(t);
-                  setError(null);
+                  setError((e) => (e === CAPTCHA_LOAD_ERROR ? e : null));
                 }}
                 placeholder="Enter your email address"
                 accessibilityLabel="Email address"
