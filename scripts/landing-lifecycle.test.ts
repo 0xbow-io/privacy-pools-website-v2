@@ -61,17 +61,25 @@ describe('newsletter endpoint origin', () => {
   });
 });
 
-function submissionFixture(fetch: typeof globalThis.fetch) {
-  const state = { step: 'form', email: 'person@example.com', error: null as unknown };
+function submissionFixture(
+  fetch: typeof globalThis.fetch,
+  overrides: { email?: string; turnstileToken?: string | null; error?: unknown } = {},
+) {
+  const state = {
+    step: 'form',
+    email: overrides.email ?? 'person@example.com',
+    error: (overrides.error ?? null) as unknown,
+  };
   const submission = { current: null as AbortController | null };
   const context = {
     submission,
     fetch,
     AbortController,
     email: state.email,
-    turnstileToken: 'test-token',
+    turnstileToken: 'turnstileToken' in overrides ? overrides.turnstileToken : 'test-token',
     EMAIL_REGEX: /.+@.+\..+/,
     NEWSLETTER_API_URL: '/test-newsletter',
+    CAPTCHA_LOAD_ERROR: LOAD_ERROR,
     sameOrigin: () => true,
     setStep: (step: string) => {
       state.step = step;
@@ -80,7 +88,7 @@ function submissionFixture(fetch: typeof globalThis.fetch) {
       state.email = email;
     },
     setError: (error: unknown) => {
-      state.error = error;
+      state.error = typeof error === 'function' ? error(state.error) : error;
     },
     setTurnstileToken: () => {},
     onClose: () => {},
@@ -97,6 +105,59 @@ function submissionFixture(fetch: typeof globalThis.fetch) {
     close: evaluate(variable(newsletter, 'handleClose'), newsletter, context) as () => void,
   };
 }
+
+const LOAD_ERROR = 'load-error';
+
+describe('captcha load error stays until the widget renders', () => {
+  test('an invalid email or a missing token does not replace it', async () => {
+    const never = (() => new Promise<Response>(() => {})) as typeof fetch;
+    const bad = submissionFixture(never, { email: 'nope', error: LOAD_ERROR });
+    await bad.submit();
+    expect(bad.state.error).toBe(LOAD_ERROR);
+    const noToken = submissionFixture(never, { turnstileToken: null, error: LOAD_ERROR });
+    await noToken.submit();
+    expect(noToken.state.error).toBe(LOAD_ERROR);
+    const fresh = submissionFixture(never, { email: 'nope' });
+    await fresh.submit();
+    expect(fresh.state.error).toBe('Please enter a valid email address.');
+  });
+
+  test('a widget that renders on a later load clears it', () => {
+    const effect = find(
+      newsletter,
+      (node) =>
+        ts.isCallExpression(node) &&
+        node.expression.getText(newsletter) === 'useEffect' &&
+        node.getText(newsletter).includes('mountWidget'),
+    ) as ts.CallExpression;
+    class Element extends EventTarget {}
+    let error: unknown = LOAD_ERROR;
+    const context = {
+      Platform: { OS: 'web' },
+      visible: true,
+      TURNSTILE_SITE_KEY: 'test-key',
+      TURNSTILE_SCRIPT_URL: 'https://challenges.cloudflare.com/turnstile/v0/g/test/api.js',
+      TURNSTILE_SCRIPT_SRC: 'https://challenges.cloudflare.com/turnstile/v0/g/test/api.js?render=explicit',
+      TURNSTILE_INTEGRITY: 'sha256-test',
+      CAPTCHA_LOAD_ERROR: LOAD_ERROR,
+      step: 'form',
+      captchaNode: new Element(),
+      HTMLElement: Element,
+      document: { querySelector: () => null },
+      window: { turnstile: { render: () => 'widget-1', remove: () => {} } },
+      isDark: false,
+      turnstileWidgetId: { current: null },
+      setTurnstileToken: () => {},
+      setError: (next: unknown) => {
+        error = typeof next === 'function' ? next(error) : next;
+      },
+    };
+    const mount = evaluate(effect.arguments[0], newsletter, context) as () => () => void;
+    const cleanup = mount();
+    expect(error).toBeNull();
+    cleanup();
+  });
+});
 
 describe('newsletter submission ownership', () => {
   for (const ok of [true, false]) {

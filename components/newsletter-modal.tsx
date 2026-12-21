@@ -90,6 +90,8 @@ export function NewsletterModal({ visible, onClose }: { visible: boolean; onClos
             if (!disposed) setTurnstileToken(null);
           },
         });
+        // A later load worked (e.g. after a theme change): drop the stale load error.
+        setError((e) => (e === CAPTCHA_LOAD_ERROR ? null : e));
       } catch {
         fail();
       }
@@ -157,7 +159,7 @@ export function NewsletterModal({ visible, onClose }: { visible: boolean; onClos
 
   const handleSubmit = useCallback(async () => {
     if (!email || !EMAIL_REGEX.test(email)) {
-      setError('Please enter a valid email address.');
+      setError((e) => (e === CAPTCHA_LOAD_ERROR ? e : 'Please enter a valid email address.'));
       return;
     }
     if (!turnstileToken) {
