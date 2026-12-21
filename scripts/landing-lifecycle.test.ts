@@ -203,7 +203,11 @@ describe('newsletter submission ownership', () => {
   });
 });
 
-test('Turnstile can retry a script that fails after the modal closes', () => {
+for (const [name, event, closeFirst] of [
+  ['fails after the modal closes', 'error', true],
+  ['loads without its API after the modal closes', 'load', true],
+  ['loads without its API while the modal is open', 'load', false],
+] as const) test(`Turnstile can retry a script that ${name}`, () => {
   class Element extends EventTarget {
     removed = false;
     remove() {
@@ -234,6 +238,7 @@ test('Turnstile can retry a script that fails after the modal closes', () => {
     TURNSTILE_SCRIPT_URL: 'https://challenges.cloudflare.com/turnstile/v0/g/test/api.js',
     TURNSTILE_SCRIPT_SRC: 'https://challenges.cloudflare.com/turnstile/v0/g/test/api.js?render=explicit',
     TURNSTILE_INTEGRITY: 'sha256-test',
+    CAPTCHA_LOAD_ERROR: 'load error',
     step: 'form',
     captchaNode: new Element(),
     HTMLElement: Element,
@@ -247,8 +252,9 @@ test('Turnstile can retry a script that fails after the modal closes', () => {
   const mount = evaluate(effect.arguments[0], newsletter, context) as () => () => void;
   const cleanup = mount();
   const first = script!;
-  cleanup();
-  first.dispatchEvent(new Event('error'));
+  if (closeFirst) cleanup();
+  first.dispatchEvent(new Event(event));
+  if (!closeFirst) cleanup();
   expect(first.removed).toBe(true);
   const cleanupRetry = mount();
   expect(script).not.toBe(first);
