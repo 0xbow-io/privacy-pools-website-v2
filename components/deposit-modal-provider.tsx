@@ -36,7 +36,7 @@ import { TEST_MODE_CONFIGURED } from '@/config/env';
 import { ENTRYPOINT_ASSETS_ABI, getMinimumDepositAmount, getVettingFeeBPS, type EntrypointAssetConfig } from '@/services/entrypoint-assets';
 import { sameSymbol } from '@/services/symbol-match';
 import { formatDepositMinimum, friendlyDepositError, PREVIEW_MINT_ABI, requiredUnderlyingForMinShares, scaleUnits } from '@/services/deposit-limits';
-import { isWalletRequestPending, WALLET_REQUEST_PENDING_MESSAGE } from '@/services/wallet-request-pending';
+import { walletRequestPendingCopy } from '@/services/wallet-request-pending';
 import { sdkErrorText } from '@/services/sdk-error-amounts';
 import { decodeRevertPayload } from '@/services/revert-decode';
 import { truncateAddress } from '@/services/hex-format';
@@ -1463,6 +1463,9 @@ export function DepositModalProvider({ children }: { children: React.ReactNode }
     // user who reads otherwise and then finds it in their wallet history
     // concludes the app took their money and denied it (QA, 2026-09-21).
     let approvalSent = false;
+    // True once the deposit (or swap-deposit) tx has a hash. After that a
+    // failure is never "your wallet has a request open": the tx may land.
+    let depositBroadcast = false;
     const nothingSent = () => (approvalSent
       ? 'No tokens were deposited, but the approval before it already mined and cost gas.'
       : 'Nothing was sent.');
@@ -2360,6 +2363,7 @@ export function DepositModalProvider({ children }: { children: React.ReactNode }
                   if (live()) setClaimReceiptUrl(buildSentReceiptUrl([settled as never]));
                   log('info', 'Deposit', 'Blind swap-deposit claim disclosure stored', { txHash: hash, chainId: depositChainId, kept });
                 }
+                depositBroadcast = true;
                 if (!live()) return;
                 broadcastSwapHash = hash;
                 addSwapPendingRow(hash, routed.pendingNote, amountWei);
@@ -3328,7 +3332,7 @@ export function DepositModalProvider({ children }: { children: React.ReactNode }
       }, {
         chainId, approvals: depositApprovals,
         deposit: { to: result.to, data: callData, value: result.msgValue },
-        onBroadcast: hash => { if (live()) { setTxHash(hash); setTxChainId(chainId); } },
+        onBroadcast: hash => { depositBroadcast = true; if (live()) { setTxHash(hash); setTxChainId(chainId); } },
         fallback: async () => {
           if (depositApprovals.length > 0) {
             assertDepositWallet();
@@ -3542,10 +3546,16 @@ export function DepositModalProvider({ children }: { children: React.ReactNode }
         reportDepositError(`Transaction was rejected.${approvalSent ? ' The approval before it already mined and cost gas.' : ''}`, err);
         return;
       }
-      // -32002: a popup is already open in the wallet (chain switch, connect).
-      if (isWalletRequestPending(err)) {
+      // -32002 from the wallet: a popup is already open (chain switch, connect).
+      // Pre-broadcast only. Once a hash exists the deposit may still land, and
+      // the existing handling below keeps saying so.
+      const walletBusy = walletRequestPendingCopy(err, {
+        broadcast: depositBroadcast || depositErrorReportRef.current.phase === 'confirm',
+        approvalSent,
+      });
+      if (walletBusy) {
         setStep('deposit');
-        reportDepositError(WALLET_REQUEST_PENDING_MESSAGE, err);
+        reportDepositError(walletBusy, err);
         return;
       }
 
