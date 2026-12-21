@@ -353,6 +353,9 @@ describe('real request construction reaches the egress allowlist', () => {
       '/public-key',
       '/v1/details/evm/11155111',
       '/v1/quote/evm/11155111/batch',
+      // Built twice since v2-monorepo#550: batch withdrawal and batch transfer
+      // quotes share the route. The transfer body is checked separately below.
+      '/v1/quote/evm/11155111/batch',
       '/v1/quote/evm/11155111/receive',
       '/v1/quote/evm/11155111/swap',
       '/v1/quote/evm/11155111/transfer',
@@ -480,23 +483,22 @@ describe('real request construction reaches the egress allowlist', () => {
     // moving dustRescue from the relay-swap body into the swap quote
     // (v2-monorepo#439) passed this suite while every opted-in quote would be
     // refused. Derived from the schema each RelayerInteractor method parses.
-    const routes: Record<string, string> = {
-      '/v1/quote/evm/11155111/transfer': 'transferQuoteParamsSchema',
-      '/v1/quote/evm/11155111/receive': 'withdrawalQuoteParamsSchema',
-      '/v1/quote/evm/11155111/batch': 'batchWithdrawalQuoteParamsSchema',
-      '/v1/quote/evm/11155111/swap': 'swapQuoteParamsSchema',
-      '/v1/relay/evm/11155111/relay-swap': 'swapRelayParamsSchema',
+    const routes: Record<string, string[]> = {
+      '/v1/quote/evm/11155111/transfer': ['transferQuoteParamsSchema'],
+      '/v1/quote/evm/11155111/receive': ['withdrawalQuoteParamsSchema'],
+      // Batch withdrawal and batch transfer quotes share the route (v2-monorepo#550).
+      '/v1/quote/evm/11155111/batch': ['batchWithdrawalQuoteParamsSchema', 'batchTransferQuoteParamsSchema'],
+      '/v1/quote/evm/11155111/swap': ['swapQuoteParamsSchema'],
+      '/v1/relay/evm/11155111/relay-swap': ['swapRelayParamsSchema'],
     };
     // App-owned senders on the same route, named with their caller.
     const appOwned: Record<string, string[]> = {
-      // Batch transfer quote extension until the SDK is re-vendored.
-      '/v1/quote/evm/11155111/batch': ['transfers'],
       // services/transfer-fee-quote.ts prices the send with the amount.
       '/v1/quote/evm/11155111/transfer': ['amount'],
     };
-    for (const [url, schema] of Object.entries(routes)) {
-      const keys = [...new Set([...sdkSchemaKeys(schema), ...(appOwned[url] ?? [])])];
-      expect(sdkSchemaKeys(schema).length).toBeGreaterThan(0);
+    for (const [url, schemas] of Object.entries(routes)) {
+      const keys = [...new Set([...schemas.flatMap(sdkSchemaKeys), ...(appOwned[url] ?? [])])];
+      for (const schema of schemas) expect({ schema, n: sdkSchemaKeys(schema).length > 0 }).toEqual({ schema, n: true });
       const route = policy.RELAYER_ROUTES.find((r) => r.method === 'POST' && r.path.test(url));
       // Equal, not a superset: an undeclared field is an outage, and a
       // declared field nobody sends is surface for free.

@@ -1,4 +1,6 @@
-import type { BatchWithdrawalRelayerQuote, RelayerInfo, RelayTransferParams, TransferResult } from '@privacy-pools-v2/sdk';
+import type {
+  BatchTransferQuoteParams, BatchTransferRelayerQuote, RelayBatchTransferParams, RelayerInfo, TransferResult,
+} from '@privacy-pools-v2/sdk';
 import type { Address, Note } from '@/services/sdk-types';
 import type { QuoteNoteCounts } from '@/services/quote-note-counts';
 import { relayerFeeJitterAllowance } from '@/services/relayer-fee-jitter';
@@ -66,14 +68,12 @@ export function allocateBatch(groups: Group[], net: bigint, fees: bigint[]): big
   return amounts;
 }
 
-// Structural boundary until the SDK containing relayBatchTransfer is re-vendored.
-type BatchQuote = BatchWithdrawalRelayerQuote & { fees: string[] };
-type BatchItem = Pick<RelayTransferParams, 'inputCommitments' | 'amount' | 'recipient' | 'recipientEvmAddress'>;
-type BatchParams = { tokenId: Address; relayerInfo: RelayerInfo; quote: BatchQuote; items: BatchItem[] };
-type BatchSession = { relayBatchTransfer?: (params: BatchParams) => Promise<TransferResult> };
+// SDK types (v2-monorepo#550). The methods stay optional: other chains omit them.
+type BatchItem = RelayBatchTransferParams['items'][number];
+type BatchSession = { relayBatchTransfer?: (params: RelayBatchTransferParams) => Promise<TransferResult> };
 type BatchInteractor = {
   getRelayers(): Promise<RelayerInfo[]>;
-  getBatchTransferQuote?: (relayer: RelayerInfo, params: { asset: Address; commit: true; transfers: QuoteNoteCounts[] }) => Promise<BatchQuote>;
+  getBatchTransferQuote?: (relayer: RelayerInfo, params: BatchTransferQuoteParams) => Promise<BatchTransferRelayerQuote>;
 };
 
 /** Called only at Confirm. Bind the contract, never the single-transfer signer EOA. */
