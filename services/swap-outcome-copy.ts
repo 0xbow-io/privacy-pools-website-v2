@@ -123,10 +123,10 @@ export function ownNoteValue(note: { isOwned?: boolean; value?: string } | null 
  * the screen is the only place a failure is reported as it happens, and a
  * closed tab stops the tracking, but not the swap.
  */
-export const SWAP_KEEP_OPEN = 'Keep this window open until the swap finishes. The bridge step can fail, and this screen will tell you where the funds went.';
-export const SWAP_IF_CLOSED = 'If you close it, the swap keeps going. Your activity shows it as pending until the new note arrives with the next sync.';
+export const SWAP_KEEP_OPEN = 'Keep this open to see where the funds go if the bridge fails.';
+export const SWAP_IF_CLOSED = 'If you close it, the swap keeps going and shows as pending in your activity.';
 /** A swap-send: the note is the recipient's, so this account never syncs it. */
-export const SWAP_SEND_IF_CLOSED = 'If you close it, the swap keeps going. Your activity lists it as sent.';
+export const SWAP_SEND_IF_CLOSED = 'If you close it, the swap keeps going and shows as sent in your activity.';
 export const SWAP_EXECUTING_KEEP_OPEN = 'Keep this window open until the swap is sent.';
 
 /** Delivery can remain pending after the status reader has gone quiet. */
@@ -137,8 +137,8 @@ export function swapTrackingNotice(delivery: SwapDelivery, canTrack: boolean, ti
   return null;
 }
 
-export function swapStayGuidance(delivery: SwapDelivery, forOther = false): string[] {
-  return delivery?.status === 'pending' ? [SWAP_KEEP_OPEN, forOther ? SWAP_SEND_IF_CLOSED : SWAP_IF_CLOSED] : [];
+export function swapStayGuidance(delivery: SwapDelivery, forOther = false): string | null {
+  return delivery?.status === 'pending' ? `${SWAP_KEEP_OPEN} ${forOther ? SWAP_SEND_IF_CLOSED : SWAP_IF_CLOSED}` : null;
 }
 
 /** LI.FI substatus → refunded to the source chain. */

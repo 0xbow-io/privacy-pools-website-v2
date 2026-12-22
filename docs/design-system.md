@@ -93,7 +93,7 @@ Keep recipient editing with the destination panel. `RecipientField` owns its aut
 
 Use the same widget for landing and signed-in journeys. Retain drafts, selection and focus across tab changes. A handoff from Portfolio carries the selected asset and chain in memory and expires after one use. A URL can carry the action and opaque handoff ID. Amounts, addresses from private form fields and private selections stay out of the URL.
 
-During review, `OperationSummary` displays the frozen quote or receipt. Preserve estimates, minimums, fees, recipient, network, expiry and public fallback where applicable. Use `FlowProgress` for the actual wallet, SDK or relay step, and `FlowSteps` for legs that run after the transaction (a bridge), marked from status the flow already holds. A signature prompt appears when signing is required. Reduced motion retains status updates. Use `ReceiptExplorerLink` with its independent privacy hint for explorer and bridge tracking links.
+During review, `OperationSummary` displays the frozen quote or receipt. Preserve estimates, minimums, fees, recipient, network, expiry and public fallback where applicable. Use `FlowProgress` for the actual wallet, SDK or relay step, and `FlowSteps` for legs that run after the transaction (a bridge), marked from status the flow already holds. Keep a submitted swap to one `SwapResultSummary` panel, the steps and short supporting text. A signature prompt appears when signing is required. Reduced motion retains status updates. Use `ReceiptExplorerLink` with its independent privacy hint for explorer and bridge tracking links.
 
 ## Token picker
 

@@ -22,7 +22,7 @@ export type FlowStepState = 'done' | 'active' | 'todo' | 'failed';
 /**
  * The legs of an operation that runs past its own transaction (a bridge), each
  * marked from status the flow already holds. The active leg can carry the live
- * line under it.
+ * line beside it.
  */
 export function FlowSteps({ steps, activeDetail, testID }: {
   steps: { key: string; label: string; state: FlowStepState }[];
@@ -32,7 +32,7 @@ export function FlowSteps({ steps, activeDetail, testID }: {
   const { colorScheme } = useTheme();
   const colors = Colors[colorScheme];
   return (
-    <View className="w-full gap-[10px] rounded-inner bg-output-surface p-[16px]" testID={testID}>
+    <View className="w-full gap-[6px] rounded-inner bg-output-surface px-[14px] py-[10px]" testID={testID}>
       {steps.map((step) => (
         <View key={step.key} className="w-full flex-row items-start gap-[10px]" testID={testID ? `${testID}-${step.key}-${step.state}` : undefined}>
           <View className="h-[20px] w-[20px] items-center justify-center">
@@ -44,12 +44,12 @@ export function FlowSteps({ steps, activeDetail, testID }: {
                 color={step.state === 'done' ? colors.success : step.state === 'failed' ? colors.danger : colors.textMuted}
               />}
           </View>
-          <View className="min-w-0 flex-1 gap-[2px]">
+          <View className="min-w-0 flex-1 flex-row flex-wrap items-baseline gap-x-[8px]">
             <Text className={`font-pp-sans-medium text-[14px] leading-[20px] ${step.state === 'todo' ? 'text-text-muted' : step.state === 'failed' ? 'text-danger' : 'text-text'}`}>
               {step.label}
             </Text>
             {step.state === 'active' && !!activeDetail && (
-              <Text accessibilityLiveRegion="polite" className="font-pp-sans text-[13px] leading-[18px] text-text-secondary">
+              <Text accessibilityLiveRegion="polite" className="shrink font-pp-sans text-[13px] leading-[20px] text-text-secondary">
                 {activeDetail}
               </Text>
             )}
