@@ -637,7 +637,7 @@ export const RELAYER_ROUTES: { method: 'GET' | 'POST'; path: RegExp; bodyKeys?: 
   // written against a different build that happened to be installed at the
   // time and was missing six of the ten relayer routes below.
   { method: 'POST', path: new RegExp(`^\\/v1\\/quote\\/${RELAYER_CHAIN}\\/transfer$`), bodyKeys: [...QUOTE_FIELDS, ...QUOTE_COUNT_FIELDS] },
-  { method: 'POST', path: new RegExp(`^\\/v1\\/quote\\/${RELAYER_CHAIN}\\/receive$`), bodyKeys: [...QUOTE_FIELDS, ...QUOTE_COUNT_FIELDS, 'recipient', 'extraGas'] },
+  { method: 'POST', path: new RegExp(`^\\/v1\\/quote\\/${RELAYER_CHAIN}\\/receive$`), bodyKeys: [...QUOTE_FIELDS, ...QUOTE_COUNT_FIELDS, 'recipient', 'extraGas', 'registering'] },
   { method: 'POST', path: new RegExp(`^\\/v1\\/quote\\/${RELAYER_CHAIN}\\/batch$`), bodyKeys: ['asset', 'commit', 'recipient', 'extraGas', 'amounts'] },
   {
     method: 'POST',

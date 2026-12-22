@@ -1,8 +1,17 @@
 diff --git a/dist/core-sdk.d.cts b/dist/core-sdk.d.cts
-index 3457d1e..111d457 100644
+index 3457d1e..a74ede1 100644
 --- a/dist/core-sdk.d.cts
 +++ b/dist/core-sdk.d.cts
-@@ -8652,7 +8652,16 @@ interface SwapQuoteRequest<TAddress = Address> {
+@@ -5928,6 +5928,8 @@ type WithdrawalQuoteParams<TAddress = Address> = TransferQuoteParams<TAddress> &
+     extraGas: boolean;
+     /** The withdrawal amount. */
+     amount: string;
++    /** Whether the relay registers a keystore key in the same transaction (v2-monorepo#538). */
++    registering?: boolean;
+ };
+ /**
+  * A fee commitment returned by a relayer as part of a quote, generic over the chain's address
+@@ -8652,7 +8654,16 @@ interface SwapQuoteRequest<TAddress = Address> {
   * Result of a swap quote containing the calldata needed for on-chain execution, generic over the
   * chain's address type `TAddress`.
   */
@@ -19,7 +28,7 @@ index 3457d1e..111d457 100644
      /** Input amount in token units (wei). */
      fromAmount: string;
      /** Expected output amount in token units (wei). */
-@@ -8750,6 +8759,7 @@ interface SwapAndDepositQuoteRequest<TAddress = Address> {
+@@ -8750,6 +8761,7 @@ interface SwapAndDepositQuoteRequest<TAddress = Address> {
   * Result of a swap-and-deposit quote, generic over the chain's address type `TAddress`.
   */
  interface SwapAndDepositQuoteResult<TAddress = Address> {
@@ -27,7 +36,7 @@ index 3457d1e..111d457 100644
      /** Input amount in token units (wei). */
      fromAmount: string;
      /** Deposit amount in token units (wei). */
-@@ -9628,6 +9638,7 @@ interface EstimateReshieldParams<TAddress = Address> {
+@@ -9628,6 +9640,7 @@ interface EstimateReshieldParams<TAddress = Address> {
  }
  /** Result of estimateReshieldAmount(). */
  interface ReshieldEstimate<TAddress = Address> {
@@ -36,10 +45,19 @@ index 3457d1e..111d457 100644
      feeAmount: string;
      /** Net amount after fee, used for LiFi swap. */
 diff --git a/dist/core-sdk.d.ts b/dist/core-sdk.d.ts
-index 0907d37..35a2e2b 100644
+index 0907d37..b6fc8ee 100644
 --- a/dist/core-sdk.d.ts
 +++ b/dist/core-sdk.d.ts
-@@ -8652,7 +8652,16 @@ interface SwapQuoteRequest<TAddress = Address> {
+@@ -5928,6 +5928,8 @@ type WithdrawalQuoteParams<TAddress = Address> = TransferQuoteParams<TAddress> &
+     extraGas: boolean;
+     /** The withdrawal amount. */
+     amount: string;
++    /** Whether the relay registers a keystore key in the same transaction (v2-monorepo#538). */
++    registering?: boolean;
+ };
+ /**
+  * A fee commitment returned by a relayer as part of a quote, generic over the chain's address
+@@ -8652,7 +8654,16 @@ interface SwapQuoteRequest<TAddress = Address> {
   * Result of a swap quote containing the calldata needed for on-chain execution, generic over the
   * chain's address type `TAddress`.
   */
@@ -56,7 +74,7 @@ index 0907d37..35a2e2b 100644
      /** Input amount in token units (wei). */
      fromAmount: string;
      /** Expected output amount in token units (wei). */
-@@ -8750,6 +8759,7 @@ interface SwapAndDepositQuoteRequest<TAddress = Address> {
+@@ -8750,6 +8761,7 @@ interface SwapAndDepositQuoteRequest<TAddress = Address> {
   * Result of a swap-and-deposit quote, generic over the chain's address type `TAddress`.
   */
  interface SwapAndDepositQuoteResult<TAddress = Address> {
@@ -64,7 +82,7 @@ index 0907d37..35a2e2b 100644
      /** Input amount in token units (wei). */
      fromAmount: string;
      /** Deposit amount in token units (wei). */
-@@ -9628,6 +9638,7 @@ interface EstimateReshieldParams<TAddress = Address> {
+@@ -9628,6 +9640,7 @@ interface EstimateReshieldParams<TAddress = Address> {
  }
  /** Result of estimateReshieldAmount(). */
  interface ReshieldEstimate<TAddress = Address> {
@@ -73,7 +91,7 @@ index 0907d37..35a2e2b 100644
      feeAmount: string;
      /** Net amount after fee, used for LiFi swap. */
 diff --git a/dist/index.cjs b/dist/index.cjs
-index 5da4331..d35d5bc 100644
+index 5da4331..2ffa18c 100644
 --- a/dist/index.cjs
 +++ b/dist/index.cjs
 @@ -9134,6 +9134,7 @@ var PoolSessionReshield = class {
@@ -148,7 +166,18 @@ index 5da4331..d35d5bc 100644
        gasSwapInput,
        swapTarget: gasSwapQuote.transactionTo,
        approvalAddress: gasSwapQuote.approvalAddress
-@@ -20681,6 +20690,7 @@ var LiFiSwapQuoteProvider = class {
+@@ -18974,7 +18983,9 @@ function makeRelayerAddressSchemas(addressSchema) {
+   const withdrawalQuoteParamsSchema = transferQuoteParamsSchema.extend({
+     recipient: addressSchema,
+     extraGas: z6.z.boolean(),
+-    amount: z6.z.string()
++    amount: z6.z.string(),
++    // ppv2: v2-monorepo#538. The relay registers a keystore key in the same transaction.
++    registering: z6.z.boolean().optional()
+   });
+   const batchWithdrawalQuoteParamsSchema = z6.z.object({
+     asset: addressSchema,
+@@ -20681,6 +20692,7 @@ var LiFiSwapQuoteProvider = class {
        }
      }
      const result = {
@@ -156,7 +185,7 @@ index 5da4331..d35d5bc 100644
        fromAmount: estimate.fromAmount,
        toAmount: estimate.toAmount,
        ...estimate.toAmountMin ? { toAmountMin: estimate.toAmountMin } : {},
-@@ -20762,6 +20772,7 @@ var LiFiSwapQuoteProvider = class {
+@@ -20762,6 +20774,7 @@ var LiFiSwapQuoteProvider = class {
        );
      }
      const result = {
@@ -165,7 +194,7 @@ index 5da4331..d35d5bc 100644
        toAmount: estimate.toAmount,
        toAmountMin: estimate.toAmountMin,
 diff --git a/dist/index.js b/dist/index.js
-index 1e9351f..4ca484f 100644
+index 1e9351f..63fe48a 100644
 --- a/dist/index.js
 +++ b/dist/index.js
 @@ -9127,6 +9127,7 @@ var PoolSessionReshield = class {
@@ -240,7 +269,18 @@ index 1e9351f..4ca484f 100644
        gasSwapInput,
        swapTarget: gasSwapQuote.transactionTo,
        approvalAddress: gasSwapQuote.approvalAddress
-@@ -20674,6 +20683,7 @@ var LiFiSwapQuoteProvider = class {
+@@ -18967,7 +18976,9 @@ function makeRelayerAddressSchemas(addressSchema) {
+   const withdrawalQuoteParamsSchema = transferQuoteParamsSchema.extend({
+     recipient: addressSchema,
+     extraGas: z.boolean(),
+-    amount: z.string()
++    amount: z.string(),
++    // ppv2: v2-monorepo#538. The relay registers a keystore key in the same transaction.
++    registering: z.boolean().optional()
+   });
+   const batchWithdrawalQuoteParamsSchema = z.object({
+     asset: addressSchema,
+@@ -20674,6 +20685,7 @@ var LiFiSwapQuoteProvider = class {
        }
      }
      const result = {
@@ -248,7 +288,7 @@ index 1e9351f..4ca484f 100644
        fromAmount: estimate.fromAmount,
        toAmount: estimate.toAmount,
        ...estimate.toAmountMin ? { toAmountMin: estimate.toAmountMin } : {},
-@@ -20755,6 +20765,7 @@ var LiFiSwapQuoteProvider = class {
+@@ -20755,6 +20767,7 @@ var LiFiSwapQuoteProvider = class {
        );
      }
      const result = {

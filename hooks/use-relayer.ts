@@ -36,9 +36,9 @@ export function useRelayerQuote() {
   const mutation = useMutation<
     WithdrawalQuote,
     Error,
-    { chainId: number; amount: string; asset: Hex; recipient: Hex; extraGas?: boolean; counts?: QuoteNoteCounts }
+    { chainId: number; amount: string; asset: Hex; recipient: Hex; extraGas?: boolean; counts?: QuoteNoteCounts; registering?: boolean }
   >({
-    mutationFn: async ({ chainId, amount, asset, recipient, extraGas, counts }) => {
+    mutationFn: async ({ chainId, amount, asset, recipient, extraGas, counts, registering }) => {
       const { createRelayerInteractor } = await import('@/services/sdk-runtime');
       const relayerInteractor = createRelayerInteractor(chainId);
       // Both calls below go to the relayer. A transport failure here IS the
@@ -62,6 +62,10 @@ export function useRelayerQuote() {
           // The relayer prices gas per input and output note (v2-monorepo#539).
           // Left out it prices one input, and a bigger proof is refused.
           ...(counts ?? {}),
+          // The relay will also register a keystore key (registerAndRelay). On Citrea
+          // the relayer prices those extra bytes only when told, and refuses the
+          // relay otherwise (v2-monorepo#538). Other relayers ignore the field.
+          ...(registering ? { registering: true } : {}),
         });
       } catch (err) {
         throw nameRelayerTransportFailure(err);
@@ -88,8 +92,8 @@ export function useRelayerQuote() {
 
   const { mutateAsync } = mutation;
   const getQuote = useCallback(
-    (chainId: number, amount: string, asset: Hex, recipient: Hex, extraGas?: boolean, counts?: QuoteNoteCounts) =>
-      mutateAsync({ chainId, amount, asset, recipient, extraGas, counts }),
+    (chainId: number, amount: string, asset: Hex, recipient: Hex, extraGas?: boolean, counts?: QuoteNoteCounts, registering?: boolean) =>
+      mutateAsync({ chainId, amount, asset, recipient, extraGas, counts, registering }),
     [mutateAsync],
   );
 
