@@ -86,7 +86,7 @@ import { isRelayerNullifierInFlight, isRelayWaitTimeout, relayInFlightMessage } 
 import { isPendingRelayBlocked } from '@/services/pending-relays-core';
 import { assertNoPendingRelay } from '@/services/pending-relays-store';
 import { PendingRelayNotice } from '@/components/pending-relay-notice';
-import { isRefundSubstatus, recoveredWhere, swapOutcomeTitle, swapResultIndicator } from '@/services/swap-outcome-copy';
+import { bridgePhaseOf, crossChainSwapSteps, isRefundSubstatus, ownNoteValue, recoveredWhere, swapOutcomeTitle, swapResultIndicator, swapResultNextStep, swapResultOutput, swapStayGuidance, SWAP_EXECUTING_KEEP_OPEN, type BridgePhase } from '@/services/swap-outcome-copy';
 import { reshieldConsentFloor } from '@/services/reshield-consent';
 import { checkRecipientRegistration } from '@/components/deposit-modal-provider';
 import { isCheckableRecipient, LEARN_MORE_UNREGISTERED_LABEL, UNREGISTERED_DEPOSIT_DOCS_URL , swapSendUnregisteredNotice } from '@/services/recipient-registration-hint';
@@ -115,9 +115,9 @@ import { noteShortfall, noteShortfallMessage } from '@/services/swap-note-shortf
 import { SWAP_APPROVAL_CHECKING, SWAP_APPROVAL_UNAVAILABLE, swapApprovalBlock, swapApprovalFromGate } from '@/services/swap-note-approval';
 import { OpShell } from '@/components/op-shell';
 import { HubErrorBoundary } from '@/components/home/hub-error-boundary';
-import { SummaryDetails, OperationSummary, SwapReviewOutput } from '@/components/ui/operation-summary';
+import { SummaryDetails, OperationSummary, SwapResultSummary, SwapReviewOutput } from '@/components/ui/operation-summary';
 import { onRelayCalled, onRelayedTxHash } from '@/services/relayed-receipt';
-import { FlowProgress } from '@/components/ui/flow-progress';
+import { FlowProgress, FlowSteps } from '@/components/ui/flow-progress';
 import { useInlineOpsCapable } from '@/hooks/use-inline-ops-capable';
 import {
   BRIDGE_POLL_MAX_MS,
@@ -704,6 +704,11 @@ export function SwapModalProvider({ children }: { children: React.ReactNode }) {
   // purpose: `delivery` is a dependency of the polling effect, so writing this
   // into it would tear down and rebuild the interval on every substatus change.
   const [deliveryProgress, setDeliveryProgress] = useState<string | null>(null);
+  // Which leg the far side is on, from the same status responses. UI only.
+  const [bridgePhase, setBridgePhase] = useState<BridgePhase | null>(null);
+  // The value of the note this swap made, when the flow holds it (own note).
+  // The result screen shows it once the swap settles, the estimate before.
+  const [resultNoteWei, setResultNoteWei] = useState<bigint | null>(null);
   // DEV-511: the claim link of a swap-send to an unregistered recipient. In
   // memory only; the durable copies are the sealed record on this device and
   // the encrypted backup in the deposit itself.
@@ -1131,6 +1136,7 @@ export function SwapModalProvider({ children }: { children: React.ReactNode }) {
         // hasn't indexed the source tx yet, not a failure.
         if (!isTerminalSwapStatus(status)) {
           setDeliveryProgress(describeSwapStatus(status).text);
+          setBridgePhase(bridgePhaseOf(status));
           return;
         }
         // The SUBSTATUS decides, not the status. LI.FI says DONE both when the
@@ -1275,6 +1281,8 @@ export function SwapModalProvider({ children }: { children: React.ReactNode }) {
     setTxChainId(null);
     setDelivery(null);
     setDeliveryProgress(null);
+    setBridgePhase(null);
+    setResultNoteWei(null);
     setClaimUrl(null);
     // Per-attempt, like every other flag here: left set, one failed local note
     // write would tell the user every LATER reshield hadn't been recorded.
@@ -2520,6 +2528,8 @@ export function SwapModalProvider({ children }: { children: React.ReactNode }) {
     // retry's pre-submit proving its submitted-immunity (codex verification).
     submittedRef.current = false;
     setClaimUrl(null);
+    setResultNoteWei(null);
+    setBridgePhase(null);
     setStep('executing');
     setSwapError(null);
     try {
@@ -2632,6 +2642,7 @@ export function SwapModalProvider({ children }: { children: React.ReactNode }) {
         // The SOURCE chain: the explorer link and the delivery poller both
         // start from the leg that was actually submitted here.
         setTxChainId(chainId);
+        setResultNoteWei(ownNoteValue(crossResult.pendingNote));
         // Arm the delivery tracker: the far leg is a separate, later event, and
         // the poller resolves it to done/failed instead of leaving the user with
         // "can take a few minutes".
@@ -2735,6 +2746,7 @@ export function SwapModalProvider({ children }: { children: React.ReactNode }) {
       const hash = typeof receipt?.txHash === 'string' ? receipt.txHash : null;
       setTxHash(hash);
       setTxChainId(chainId);
+      setResultNoteWei(ownNoteValue(pendingNote));
       log('info', 'Swap', 'Reshield relayed', { txHash: hash, net: quote.netAmount });
 
       // Register the NEW output note locally. relayReshield persists the spent
@@ -2861,6 +2873,31 @@ export function SwapModalProvider({ children }: { children: React.ReactNode }) {
     ? getChainConfig(pendingDeliveryChainId)?.displayName ?? `chain ${pendingDeliveryChainId}`
     : '';
   const destinationName = getChainConfig(destinationChainId)?.displayName ?? `Chain ${destinationChainId}`;
+  // The reshield result screen: what went in, what comes out, and where the
+  // far leg is. Every value is one the flow already holds (the reviewed
+  // snapshot, the note it made, the delivery poller's last answer).
+  const reshieldDestName = reshieldSnapshot
+    ? getChainConfig(reshieldSnapshot.destinationChainId)?.displayName ?? `chain ${reshieldSnapshot.destinationChainId}`
+    : '';
+  const reshieldCrossChain = !!reshieldSnapshot && reshieldSnapshot.destinationChainId !== (txChainId ?? chainId);
+  const reshieldForOther = !!reshieldSnapshot?.recipient;
+  const reshieldInputText = reshieldSnapshot
+    ? balanceDisplay(formatUnits(reshieldSnapshot.grossWei, reshieldSnapshot.fromToken.decimals), reshieldSnapshot.fromToken.symbol, txChainId ?? chainId).text
+    : '';
+  const reshieldOutput = reshieldSnapshot
+    ? swapResultOutput({
+      estimateWei: reshieldSnapshot.display.newNoteValueWei,
+      noteWei: step === 'success' ? resultNoteWei : null,
+      delivery: step === 'success' ? delivery : { status: 'pending' },
+    })
+    : null;
+  const reshieldOutputText = reshieldSnapshot && reshieldOutput
+    ? balanceDisplay(formatUnits(reshieldOutput.wei, reshieldSnapshot.outputToken.decimals), reshieldSnapshot.outputToken.symbol, reshieldSnapshot.destinationChainId).text
+    : '';
+  const reshieldOutputLabel = `New shielded note${reshieldForOther ? ' for them' : ''}${reshieldOutput?.estimated ? ' (estimated)' : ''}`;
+  const reshieldOutputWhere = reshieldSnapshot?.recipient
+    ? `${reshieldDestName} · for ${reshieldSnapshot.recipient.slice(0, 6)}…${reshieldSnapshot.recipient.slice(-4)}`
+    : reshieldDestName;
 
   return (
     <SwapModalContext.Provider value={contextValue}>
@@ -3425,17 +3462,46 @@ export function SwapModalProvider({ children }: { children: React.ReactNode }) {
             {step === 'executing' && isReshield && reshieldSnapshot && (
               <View className="w-full items-center gap-[14px] py-[8px]">
                 <ModalTitle>Swap in progress</ModalTitle>
-                <OperationSummary label="You swap" amount={balanceDisplay(formatUnits(reshieldSnapshot.grossWei, reshieldSnapshot.fromToken.decimals), reshieldSnapshot.fromToken.symbol, chainId).text} />
+                <SwapResultSummary
+                  inputLabel="You swap"
+                  inputText={reshieldInputText}
+                  inputWhere={sourceChainName}
+                  outputLabel={reshieldOutputLabel}
+                  outputText={reshieldOutputText}
+                  outputWhere={reshieldOutputWhere}
+                />
                 <FlowProgress message={executingLabel} chainId={chainId} />
+                <Text className="w-full text-[13px] leading-[19px] text-text-secondary font-pp-sans" testID="swap-executing-keep-open">
+                  {SWAP_EXECUTING_KEEP_OPEN}
+                </Text>
               </View>
             )}
 
             {step === 'success' && isReshield && reshieldSnapshot && (
               <View className="w-full gap-[16px]">
                 <ModalTitle>
-                  {swapOutcomeTitle(delivery, sourceChainName, 'Swap submitted')}
+                  {swapOutcomeTitle(delivery, sourceChainName, reshieldCrossChain && delivery?.status !== 'done' ? 'Swap submitted' : 'Swap complete')}
                 </ModalTitle>
-                <OperationSummary receipt amount={balanceDisplay(formatUnits(reshieldSnapshot.grossWei, reshieldSnapshot.fromToken.decimals), reshieldSnapshot.fromToken.symbol, chainId).text} />
+                <SwapResultSummary
+                  inputLabel="You swapped"
+                  inputText={reshieldInputText}
+                  inputWhere={sourceChainName}
+                  {...(reshieldOutput ? { outputLabel: reshieldOutputLabel, outputText: reshieldOutputText, outputWhere: reshieldOutputWhere } : {})}
+                />
+                {reshieldCrossChain && (
+                  <FlowSteps
+                    testID="swap-progress-steps"
+                    steps={crossChainSwapSteps({ delivery, phase: bridgePhase, sourceName: sourceChainName, destinationName: reshieldDestName })}
+                    activeDetail={deliveryProgress ?? 'Tracking the bridge…'}
+                  />
+                )}
+                {reshieldCrossChain && swapStayGuidance(delivery, reshieldForOther).length > 0 && (
+                  <ActionNotice testID="swap-keep-open">
+                    {swapStayGuidance(delivery, reshieldForOther).map((line) => (
+                      <ActionNoticeText key={line}>{line}</ActionNoticeText>
+                    ))}
+                  </ActionNotice>
+                )}
                 {reshieldSnapshot.recipient && !reshieldSnapshot.recipientBlind && !(delivery?.status === 'recovered' || delivery?.status === 'failed') && (
                   <Text className="w-full text-[14px] leading-[20px] text-text-secondary font-pp-sans" testID="swap-send-success-no-claim">
                     {SWAP_SEND_NO_CLAIM}
@@ -3479,23 +3545,14 @@ export function SwapModalProvider({ children }: { children: React.ReactNode }) {
                 {/* The promise of a new note is only true while the far leg can
                     still produce one. Once the bridge says it paid the fallback
                     address instead, repeating it is the false success QA hit. */}
-                {!(delivery?.status === 'recovered' || delivery?.status === 'failed') && (
-                  <Text className="w-full text-[14px] leading-[20px] text-text-secondary font-pp-sans">
-                    <FigureText text={reshieldSnapshot.destinationChainId !== chainId && reshieldSnapshot.recipient && delivery?.status === 'done'
-                      ? `Approximately ${balanceDisplay(formatUnits(reshieldSnapshot.display.newNoteValueWei, reshieldSnapshot.outputToken.decimals), reshieldSnapshot.outputToken.symbol, reshieldSnapshot.destinationChainId).text} was deposited as a new shielded note for ${reshieldSnapshot.recipient.slice(0, 6)}…${reshieldSnapshot.recipient.slice(-4)} on ${getChainConfig(reshieldSnapshot.destinationChainId)?.displayName ?? `chain ${reshieldSnapshot.destinationChainId}`}.`
-                      : reshieldSnapshot.destinationChainId !== chainId && reshieldSnapshot.recipient
-                      ? `Approximately ${balanceDisplay(formatUnits(reshieldSnapshot.display.newNoteValueWei, reshieldSnapshot.outputToken.decimals), reshieldSnapshot.outputToken.symbol, reshieldSnapshot.destinationChainId).text} is being deposited as a new shielded note for ${reshieldSnapshot.recipient.slice(0, 6)}…${reshieldSnapshot.recipient.slice(-4)} on ${getChainConfig(reshieldSnapshot.destinationChainId)?.displayName ?? `chain ${reshieldSnapshot.destinationChainId}`}. The deposit follows this transaction and can take a few minutes.`
-                      : reshieldSnapshot.destinationChainId !== chainId
-                      ? `Approximately ${balanceDisplay(formatUnits(reshieldSnapshot.display.newNoteValueWei, reshieldSnapshot.outputToken.decimals), reshieldSnapshot.outputToken.symbol, reshieldSnapshot.destinationChainId).text} as a new shielded note on ${getChainConfig(reshieldSnapshot.destinationChainId)?.displayName ?? `chain ${reshieldSnapshot.destinationChainId}`}. The transaction above is this chain's leg; the deposit over there follows and can take a few minutes, and it becomes spendable once that pool's association set includes it.`
-                      : reshieldSnapshot.recipient
-                        ? `Approximately ${balanceDisplay(formatUnits(reshieldSnapshot.display.newNoteValueWei, reshieldSnapshot.outputToken.decimals), reshieldSnapshot.outputToken.symbol, reshieldSnapshot.destinationChainId).text} was deposited as a new shielded note for ${reshieldSnapshot.recipient.slice(0, 6)}…${reshieldSnapshot.recipient.slice(-4)}. The funds become spendable after pool approval.`
-                        : `Approximately ${balanceDisplay(formatUnits(reshieldSnapshot.display.newNoteValueWei, reshieldSnapshot.outputToken.decimals), reshieldSnapshot.outputToken.symbol, reshieldSnapshot.destinationChainId).text} was shielded. You can spend it after pool approval.`} />
+                {swapResultNextStep({ crossChain: reshieldCrossChain, forOther: reshieldForOther, delivery }) && (
+                  <Text className="w-full text-[14px] leading-[20px] text-text-secondary font-pp-sans" testID="swap-result-next">
+                    {swapResultNextStep({ crossChain: reshieldCrossChain, forOther: reshieldForOther, delivery })}
                   </Text>
                 )}
-                {/* Live status of the far leg, same tracker flow 1 uses. Without
-                    it a cross-chain reshield ended on "can take a few minutes"
-                    and never said whether the deposit actually landed. */}
-                {reshieldSnapshot.destinationChainId !== chainId && delivery && (
+                {/* The far leg's verdict, same tracker flow 1 uses. While it is
+                    pending the step list above carries the live line. */}
+                {reshieldCrossChain && delivery && delivery.status !== 'pending' && (
                   delivery.status === 'recovered' && !delivery.refunded ? (
                     <ActionNotice tone="warning" title="Public fallback">
                       <ActionNoticeText>
@@ -3510,9 +3567,7 @@ export function SwapModalProvider({ children }: { children: React.ReactNode }) {
                         ? `Deposited on ${getChainConfig(reshieldSnapshot.destinationChainId)?.displayName ?? `chain ${reshieldSnapshot.destinationChainId}`}.${reshieldSnapshot.recipient ? '' : ' Shows there after the next sync.'}`
                         : delivery.status === 'recovered'
                         ? `The deposit on ${getChainConfig(reshieldSnapshot.destinationChainId)?.displayName ?? `chain ${reshieldSnapshot.destinationChainId}`} did not run, so ${recoveredWhere(delivery.refunded, sourceChainName, getChainConfig(reshieldSnapshot.destinationChainId)?.displayName ?? `chain ${reshieldSnapshot.destinationChainId}`)}.`
-                        : delivery.status === 'failed'
-                          ? `The deposit on ${getChainConfig(reshieldSnapshot.destinationChainId)?.displayName ?? `chain ${reshieldSnapshot.destinationChainId}`} did not complete${delivery.detail ? `: ${deliveryShareText(delivery.detail)}` : ''}. LI.FI pays the fallback address on that chain when the far side cannot deposit.`
-                          : `${deliveryProgress ?? 'Tracking the bridge…'} Deposit pending on ${getChainConfig(reshieldSnapshot.destinationChainId)?.displayName ?? `chain ${reshieldSnapshot.destinationChainId}`}.`}
+                        : `The deposit on ${getChainConfig(reshieldSnapshot.destinationChainId)?.displayName ?? `chain ${reshieldSnapshot.destinationChainId}`} did not complete${delivery.detail ? `: ${deliveryShareText(delivery.detail)}` : ''}. LI.FI pays the fallback address on that chain when the far side cannot deposit.`}
                     </Text>
                   )
                 )}

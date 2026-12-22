@@ -1,7 +1,7 @@
 import { getVerifiedPoolAssociationSetLeaves } from '@/services/public-association-set';
 import { setPendingRelayOwner } from '@/services/pending-relays-store';
 import { identityStatusFromRegistry } from '@/services/keystore-identity-status';
-import { onConfirmedRegistration } from '@/services/keystore-registry-events';
+import { onConfirmedRegistration, onRegistrySynced } from '@/services/keystore-registry-events';
 import {
   awaitKeystoreRegistries,
   readRegistryView,
@@ -78,7 +78,14 @@ import { BaseAppCannotSignError } from '@/services/base-app-passkey-choice';
 import { isCoinbaseWalletIdentity, isWalletConnectConnector, requestWalletSignature, resolveWalletIdentity, walletProvider, type SignatureStage, type WalletConnector } from '@/services/wallet-signature-timeout';
 import { useTxActivity } from '@/components/tx-activity-provider';
 import { getChainConfig, isSupportedEvmChainId, queryableEvmChainIds, supportedChainIds } from '@/config/chains';
-import { clearReceiveSetupForAddress, receiveSetupFromIdentity, setReceiveSetup } from '@/services/receive-setup';
+import {
+  clearReceiveSetupForAddress,
+  getReceiveSetup,
+  partialReceiveChains,
+  receiveSetupAdvances,
+  receiveSetupFromIdentity,
+  setReceiveSetup,
+} from '@/services/receive-setup';
 import { keysBelongTo, pickStatusIdentity, readStatusWithRetry } from '@/services/keystore-status-read';
 import { LEGACY_CONFIG } from '@/config/env';
 import { resolveEntrypointChainConfigFor } from '@/services/entrypoint-resolution';
@@ -265,6 +272,7 @@ type PasskeyMarker = { credentialId?: string; ownerAddress: string; rpId?: strin
 
 /** What the unlock dialog hands a key build: its passkey choice, and that a passkey button was tapped. */
 export type PasskeyInitOptions = { passkeyPick?: PasskeyPick; passkeyTap?: boolean };
+export type WalletSignPhase = 'idle' | 'awaiting' | 'received';
 
 function getRpId(): string {
   // Apex RP ID for every *.privacypools.com page (services/passkey-rp-id.ts).
@@ -816,6 +824,10 @@ interface SdkContextValue {
    */
   createPayerDepositSession: (chainId: number, payerAddress: string) => Promise<PoolSession | null>;
   keysReady: boolean;
+  /** UI only: where the wallet prompt of the current sign-in stands. 'received'
+   *  covers the work after a signature returns and before keys are ready, so
+   *  the unlock dialog can say the signature arrived instead of looking stuck. */
+  walletSignPhase: WalletSignPhase;
   notesRevision: number;
   /**
    * Commitments of notes local state calls EXITED but no finalized chain
@@ -1131,6 +1143,7 @@ export function SdkProvider({ children }: { children: React.ReactNode }) {
   const backgroundDiscoveryRef = useRef(0);
   const [error, setError] = useState<string | null>(null);
   const [keysReady, setKeysReady] = useState(false);
+  const [walletSignPhase, setWalletSignPhase] = useState<WalletSignPhase>('idle');
   const [keystoreIdentityStatus, setKeystoreIdentityStatus] = useState<KeystoreIdentityStatus>('unknown');
   const [notesRevision, setNotesRevision] = useState(0);
   // Empty is the correct default and the correct fallback: with no chain view,
@@ -1195,6 +1208,7 @@ export function SdkProvider({ children }: { children: React.ReactNode }) {
   const teardownSourceSwitch = useCallback(() => {
     deriveEpochRef.current += 1;
     keyInitPromiseRef.current = null;
+    setWalletSignPhase('idle');
     ensureInitPromiseRef.current = null;
     setIsSyncing(false);
     setIsSyncingAll(false);
@@ -1221,7 +1235,7 @@ export function SdkProvider({ children }: { children: React.ReactNode }) {
     // it claims nothing, so the exit list behaves exactly as it did before.
     setUnconfirmedExitCommitments(new Set<string>());
     setIsInitialized(false);
-  }, [effectiveAddress, setIsInitializing, setIsSyncing, setIsSyncingAll, setSyncChainsLeft, setKeysReady, setKeystoreManager, setKeystoreIdentityStatus, setPoolSession, setSessionTarget, setNoteManager, setUnconfirmedExitCommitments, setIsInitialized]);
+  }, [effectiveAddress, setIsInitializing, setIsSyncing, setIsSyncingAll, setSyncChainsLeft, setKeysReady, setKeystoreManager, setKeystoreIdentityStatus, setPoolSession, setSessionTarget, setNoteManager, setUnconfirmedExitCommitments, setIsInitialized, setWalletSignPhase]);
 
   useEffect(() => {
     // Passkey is the unlock for a smart-contract wallet and for nothing else
@@ -1595,10 +1609,14 @@ export function SdkProvider({ children }: { children: React.ReactNode }) {
             onPending: (identity, timeoutMs) => {
               if (!stillCurrent()) throw new KeySourceChangedError('Key source or target changed during sign-in; retry.');
               log('info', 'SDK', 'Waiting for wallet signature', { stage, connectorId: who?.id, connectorName: who?.name, peerName: identity.peerName, timeoutMs });
+              setWalletSignPhase('awaiting');
             },
             onTimeout: () => log('error', 'SDK', 'Wallet signature timed out', { stage, connectorId: who?.id, connectorName: who?.name }),
           });
           if (!stillCurrent()) throw new KeySourceChangedError('Key source or target changed during sign-in; retry.');
+          // UI state only: the unlock dialog shows "Signature received" until
+          // the keys commit (or another prompt sets it back to 'awaiting').
+          setWalletSignPhase('received');
           return result;
         };
         // DEV-576: every wallet signature (initial, legacy, proof) waits for a
@@ -2179,10 +2197,13 @@ export function SdkProvider({ children }: { children: React.ReactNode }) {
     // on PR #36). The caught chain is only for the cleanup; callers still get
     // keyPromise's own rejection.
     void keyPromise.catch(() => undefined).finally(() => {
-      if (keyInitPromiseRef.current === keyPromise) keyInitPromiseRef.current = null;
+      if (keyInitPromiseRef.current === keyPromise) {
+        keyInitPromiseRef.current = null;
+        setWalletSignPhase('idle');
+      }
     });
     return keyPromise;
-  }, [effectiveAddress, keyIdentity, chainId, keysReady, keystoreManager, signTypedDataAsync, reconnectAsync, wagmiConfig, log, chainPublicClient, setPasskeyActive, setSmartWalletProbe, setRefusedSigners, setProvenAddress, setError, setPasskeyTapRequests, setKeystoreManager, setKeystoreIdentityStatus, setKeysReady, setBaseAppRefused]);
+  }, [effectiveAddress, keyIdentity, chainId, keysReady, keystoreManager, signTypedDataAsync, reconnectAsync, wagmiConfig, log, chainPublicClient, setPasskeyActive, setSmartWalletProbe, setRefusedSigners, setProvenAddress, setError, setPasskeyTapRequests, setKeystoreManager, setKeystoreIdentityStatus, setKeysReady, setBaseAppRefused, setWalletSignPhase]);
 
   const initializeKeys = useCallback(async () => {
     await deriveKeystoreManager();
@@ -2200,6 +2221,7 @@ export function SdkProvider({ children }: { children: React.ReactNode }) {
       // the wrong wallet's, or wrong scheme) would be reused for the new
       // account. The session is separately re-keyed by `${address}:${chainId}`.
       keyInitPromiseRef.current = null;
+      setWalletSignPhase('idle');
       // A proved signature belongs to ONE address, never to a chain: keep it
       // across a chain switch (that is the whole point) and drop it the moment
       // the wallet changes, so the next account cannot reuse this one's.
@@ -4409,6 +4431,36 @@ export function SdkProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
+  // A chain left 'partial' in the receive-setup store stayed partial until a
+  // reload: only an explicit write moves the store, and a flow that ended on a
+  // registry read taken before the feed caught up (a receipt seen after its
+  // modal closed, a claim's follow-up read, a viewing key published in another
+  // tab) never wrote again. The card and the banner kept the yellow "Setup
+  // incomplete" until the page re-read everything. Re-answer those chains from
+  // the local registry each time the fixed grid lands a sync. No request: the
+  // timing is the grid's own, and the read is local. Forward moves only, so a
+  // lagging registry can never undo a confirmed 'complete'.
+  useEffect(() => {
+    if (!keysReady || !effectiveAddress) return;
+    const owner = String(effectiveAddress);
+    let live = true;
+    const reading = new Set<number>();
+    const unsubscribe = onRegistrySynced(() => {
+      for (const id of partialReceiveChains(owner)) {
+        if (reading.has(id)) continue;
+        reading.add(id);
+        void keystoreStatusForChain(id).then((status) => {
+          const next = receiveSetupFromIdentity(status);
+          if (live && receiveSetupAdvances(getReceiveSetup(owner, id), next)) setReceiveSetup(owner, id, next, 'onchain');
+        }).catch(() => { /* the next sync answers */ }).finally(() => { reading.delete(id); });
+      }
+    });
+    return () => {
+      live = false;
+      unsubscribe();
+    };
+  }, [keysReady, effectiveAddress, keystoreStatusForChain]);
+
   // The wallet session the auto-init effect above is about to rebuild with no
   // prompt (services/session-resume.ts): the effect's own conditions and guard.
   const resuming = sessionResuming({
@@ -4445,6 +4497,7 @@ export function SdkProvider({ children }: { children: React.ReactNode }) {
     createReshieldCrosschainSessions,
     sessionForChain,
     keysReady,
+    walletSignPhase,
     notesRevision,
     unconfirmedExitCommitments,
     clearUnconfirmedExit,

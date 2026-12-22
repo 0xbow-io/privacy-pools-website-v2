@@ -29,7 +29,7 @@ export type ClaimSetupPlan =
  * the page already holds; `undefined`/`null` means not loaded or failed.
  */
 export type ClaimFundingView =
-  | { source: 'probed'; kind: 'self-funded' | 'relayed' | 'unfunded' }
+  | { source: 'probed'; kind: 'self-funded' | 'relayed' | 'unfunded'; mode?: 'register-and-withdraw' | 'withdraw' }
   | { source: 'estimate'; balanceWei: bigint | undefined; gasPriceWei: bigint | null | undefined; relayCanRegister: boolean };
 
 function walletPaysPlan(setupState: ReceiveSetupState): ClaimSetupPlan {
@@ -56,6 +56,84 @@ export function claimSetupPlan(args: { setupState: ReceiveSetupState; funding: C
   if (!relayCanRegister) return walletPaysPlan(setupState);
   const decision = decideRegistrationPath({ supported: true, balanceWei, gasPriceWei: gasPriceWei ?? undefined });
   return decision.path === 'relayed-claim' ? { kind: 'none' } : walletPaysPlan(setupState);
+}
+
+/**
+ * Whether this claim will have the RELAYER register the wallet, paid out of the
+ * payment (`registerAndRelay`, use-note-import's 'register-and-withdraw' mode).
+ *
+ * That is the fresh-wallet case (QA, Ameen 2026-12-17): the wallet has no gas,
+ * so the relayer's fee for the registration comes out of the claimed note, the
+ * registration is a public `Keystore.AuthPolicySet` event naming the wallet,
+ * and on top-up chains the wallet also receives native gas and a small public
+ * payout. People asked where that ETH came from. The page says so first.
+ *
+ * Same inputs and rule as {@link claimSetupPlan}. 'maybe' when the setup
+ * state or the balance is not loaded yet, never 'yes' on a guess.
+ */
+export function claimRelayedRegistration(args: { setupState: ReceiveSetupState; funding: ClaimFundingView }): 'yes' | 'maybe' | 'no' {
+  const { setupState, funding } = args;
+  // Auth policy already set ('partial'), or done: the relay carries no registration leg.
+  if (setupState !== 'unregistered' && setupState !== 'unknown') return 'no';
+  if (funding.source === 'probed') {
+    return funding.kind === 'relayed' && funding.mode === 'register-and-withdraw' ? 'yes' : 'no';
+  }
+  const { balanceWei, gasPriceWei, relayCanRegister } = funding;
+  if (!relayCanRegister) return 'no';
+  if (balanceWei === undefined) return 'maybe';
+  const decision = decideRegistrationPath({ supported: true, balanceWei, gasPriceWei: gasPriceWei ?? undefined });
+  if (decision.path !== 'relayed-claim') return 'no';
+  return setupState === 'unregistered' ? 'yes' : 'maybe';
+}
+
+/**
+ * The wallet's native balance from the app's holdings read, or `undefined`
+ * when that read does not cover the chain or has not answered yet.
+ *
+ * The holdings read (components/wallet-tokens-provider.tsx) runs only for
+ * chains on a custom RPC, and leaves out a zero native balance. So a missing
+ * native entry is 0n only once that read has answered for this chain. Nothing
+ * here adds a request: before Claim the claim pages know only what that
+ * app-lifetime read already fetched (the claim's own balance read runs on
+ * press, and moving it to page load would make opening a link a request).
+ */
+export function knownNativeBalanceWei(
+  tokens: readonly { address: string; balance: bigint }[],
+  nativeAddress: string,
+  readLoaded: boolean,
+): bigint | undefined {
+  const native = tokens.find((t) => t.address.toLowerCase() === nativeAddress.toLowerCase());
+  if (native) return native.balance;
+  return readLoaded ? 0n : undefined;
+}
+
+/**
+ * The notice shown before Claim when {@link claimRelayedRegistration} is not
+ * 'no'. `gasTopUp`: the chain asks the relayer for a native gas top-up
+ * (config/cold-start.ts `registrationTopUpEnabled`), so the wallet ends up
+ * holding some native currency. The claim drops the top-up when the payment
+ * is too small to carry it, hence "may".
+ */
+export function claimRegistrationNotice(args: {
+  registration: 'yes' | 'maybe';
+  ownerLabel: string;
+  nativeSymbol: string;
+  gasTopUp: boolean;
+}): { title: string; lines: string[] } {
+  const { registration, ownerLabel, nativeSymbol, gasTopUp } = args;
+  const lines = [
+    registration === 'yes'
+      ? 'This wallet has no gas, so a small part of this payment pays a relayer to register it on chain.'
+      : 'If this wallet has no gas, a small part of this payment pays a relayer to register it on chain.',
+    `The registration is a public transaction. Anyone can see that ${ownerLabel} registered with Privacy Pools.`,
+  ];
+  if (gasTopUp) {
+    lines.push(`Your wallet may also receive a little ${nativeSymbol} for gas, plus a small part of the payment. The last setup step spends some of that ${nativeSymbol}. The rest stays in your wallet.`);
+  }
+  return {
+    title: registration === 'yes' ? 'Claiming also registers this wallet' : 'Claiming may also register this wallet',
+    lines,
+  };
 }
 
 function confirmationsText(n: number): string {

@@ -26,6 +26,113 @@ export function recoveredWhere(refunded: boolean | undefined, sourceName: string
     : `the bridge paid the fallback address on ${destinationName} instead`;
 }
 
+/**
+ * Where the far leg of a cross-chain swap is, read from the LI.FI status the
+ * delivery poller already receives. Nothing here asks for one.
+ * NOT_FOUND = the bridge has not picked the source tx up yet.
+ */
+export type BridgePhase = 'waiting' | 'bridging' | 'destination';
+
+export function bridgePhaseOf(status: { status: string; substatus?: string | null } | null): BridgePhase | null {
+  if (!status) return null;
+  if (status.status === 'NOT_FOUND') return 'waiting';
+  if (status.status !== 'PENDING') return null;
+  return (status.substatus ?? '').toUpperCase() === 'WAIT_DESTINATION_TRANSACTION' ? 'destination' : 'bridging';
+}
+
+export type SwapStepState = 'done' | 'active' | 'todo' | 'failed';
+export type SwapStep = { key: 'sent' | 'bridge' | 'deposit'; label: string; state: SwapStepState };
+
+/**
+ * The legs of a submitted cross-chain swap. The source leg is confirmed by the
+ * time this screen shows, so it is always done.
+ */
+export function crossChainSwapSteps(input: {
+  delivery: SwapDelivery;
+  phase: BridgePhase | null;
+  sourceName: string;
+  destinationName: string;
+}): SwapStep[] {
+  const { delivery, phase, sourceName, destinationName } = input;
+  let bridge: SwapStepState = 'active';
+  let deposit: SwapStepState = 'todo';
+  if (delivery?.status === 'done') {
+    bridge = 'done';
+    deposit = 'done';
+  } else if (delivery?.status === 'recovered') {
+    // A refund never reached the destination. A fallback payout did, but the
+    // deposit there did not run.
+    bridge = delivery.refunded ? 'failed' : 'done';
+    deposit = 'failed';
+  } else if (delivery?.status === 'failed') {
+    if (phase === 'destination') {
+      bridge = 'done';
+      deposit = 'failed';
+    } else {
+      bridge = 'failed';
+    }
+  } else if (phase === 'destination') {
+    bridge = 'done';
+    deposit = 'active';
+  }
+  return [
+    { key: 'sent', label: `Sent on ${sourceName}`, state: 'done' },
+    { key: 'bridge', label: `Bridge to ${destinationName}`, state: bridge },
+    { key: 'deposit', label: `Deposit on ${destinationName}`, state: deposit },
+  ];
+}
+
+/**
+ * The figure for "what arrives". It is the reviewed estimate until the swap has
+ * settled and the flow holds the note it made, then that note's value. No
+ * figure once the far leg did not deposit: nothing arrived as a note.
+ */
+export function swapResultOutput(input: {
+  estimateWei: bigint;
+  noteWei: bigint | null;
+  delivery: SwapDelivery;
+}): { wei: bigint; estimated: boolean } | null {
+  const { estimateWei, noteWei, delivery } = input;
+  if (delivery?.status === 'recovered' || delivery?.status === 'failed') return null;
+  const settled = delivery === null || delivery.status === 'done';
+  return settled && noteWei !== null ? { wei: noteWei, estimated: false } : { wei: estimateWei, estimated: true };
+}
+
+/** When the new note can be spent. Nothing once the far leg did not deposit. */
+export function swapResultNextStep(input: { crossChain: boolean; forOther: boolean; delivery: SwapDelivery }): string | null {
+  const { crossChain, forOther, delivery } = input;
+  if (delivery?.status === 'recovered' || delivery?.status === 'failed') return null;
+  if (forOther) return 'They can spend it after pool approval.';
+  if (crossChain && delivery?.status === 'pending') return 'You can spend it once it lands and the pool approves it.';
+  return 'You can spend it after pool approval.';
+}
+
+/** The value of the note the swap made, only when it is this account's own. */
+export function ownNoteValue(note: { isOwned?: boolean; value?: string } | null | undefined): bigint | null {
+  if (!note?.isOwned || typeof note.value !== 'string' || note.value === '') return null;
+  try {
+    const value = BigInt(note.value);
+    return value > 0n ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * What to tell the user while the far leg is still running. Matches the code:
+ * the screen is the only place a failure is reported as it happens, and a
+ * closed tab stops the tracking, but not the swap.
+ */
+export const SWAP_KEEP_OPEN = 'Keep this window open until the swap finishes. The bridge step can fail, and this screen will tell you where the funds went.';
+export const SWAP_IF_CLOSED = 'If you close it, the swap keeps going. Your activity shows it as pending until the new note arrives with the next sync.';
+/** A swap-send: the note is the recipient's, so this account never syncs it. */
+export const SWAP_SEND_IF_CLOSED = 'If you close it, the swap keeps going. Your activity lists it as sent.';
+export const SWAP_EXECUTING_KEEP_OPEN = 'Keep this window open until the swap is sent.';
+
+export function swapStayGuidance(delivery: SwapDelivery, forOther = false): string[] {
+  return delivery?.status === 'pending' ? [SWAP_KEEP_OPEN, forOther ? SWAP_SEND_IF_CLOSED : SWAP_IF_CLOSED] : [];
+}
+
 /** LI.FI substatus → refunded to the source chain. */
 export function isRefundSubstatus(substatus: string | null | undefined): boolean {
   return (substatus ?? '').toUpperCase() === 'REFUNDED';

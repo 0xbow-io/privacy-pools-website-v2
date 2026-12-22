@@ -68,6 +68,28 @@ export function swapSendUnregisteredNotice(destinationChainName?: string): strin
   return `This address doesn’t have a Privacy Pools account${destinationChainName ? ` on ${destinationChainName}` : ''}. You’ll get a claim link to send them.`;
 }
 
+/**
+ * The Send form's notice for a recipient with no account (Ameen, 2026-12-17).
+ * Shown under the recipient field as soon as the local registry answers, and
+ * again on the review screen, so Review no longer stops on a separate warning.
+ */
+export function sendUnregisteredNotice(chainName?: string): { title: string; text: string } {
+  return {
+    title: 'Recipient needs a claim link',
+    text: `This address doesn’t have a Privacy Pools account${chainName ? ` on ${chainName}` : ''}. After you send, you get a one-time claim link to give them.`,
+  };
+}
+
+/**
+ * Where Review goes once the recipient lookup answers. The separate warning
+ * step is only for a user who has not seen the inline notice for this exact
+ * recipient and chain yet (the local check had not answered when Review was
+ * pressed).
+ */
+export function sendReviewStep(registered: boolean, warnedInline: boolean): 'review' | 'unregistered-confirm' {
+  return registered || warnedInline ? 'review' : 'unregistered-confirm';
+}
+
 /** The address is complete and well-formed, so a registration lookup is worth running. */
 export function isCheckableRecipient(raw: string): boolean {
   const v = raw.trim().toLowerCase();

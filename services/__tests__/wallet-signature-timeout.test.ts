@@ -168,9 +168,11 @@ describe('signature request ordering and retry', () => {
         let initializing = false;
         const logs: unknown[][] = [];
         const log = (...args: unknown[]) => { logs.push(args); };
+        const phases: string[] = [];
         const timedSign = providerCallback('timedSign', {
           activeConnectorRef: { current: { id: 'com.coinbase.wallet' } },
           stillCurrent: () => true, requestWalletSignature, log, KeySourceChangedError: Error,
+          setWalletSignPhase: (phase: string) => { phases.push(phase); },
         });
         const ensureInitPromiseRef = { current: null };
         const ensure = providerCallback('ensureInitialized', {
@@ -195,6 +197,8 @@ describe('signature request ordering and retry', () => {
         expect(prompts).toBe(1);
         expect(initializing).toBe(false);
         expect(ensureInitPromiseRef.current).toBeNull();
+        // A prompt that timed out never reports a received signature.
+        expect(phases).toEqual(['awaiting']);
         const retry = ensure();
         if (stage === 'legacy') rejectLate(new Error('late rejection'));
         else resolveLate('0xlate');
@@ -204,6 +208,7 @@ describe('signature request ordering and retry', () => {
         resolveRetry('0xretry');
         expect(await retry).toBe('0xretry');
         expect(initializing).toBe(false);
+        expect(phases).toEqual(['awaiting', 'awaiting', 'received']);
         const timeouts = logs.filter((entry) => entry[2] === 'Wallet signature timed out');
         expect(timeouts).toHaveLength(1);
         expect(timeouts[0][3]).toMatchObject({ stage, connectorId: 'com.coinbase.wallet' });

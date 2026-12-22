@@ -2,8 +2,10 @@ import { DialogNotice } from '@/components/ui/dialog-notice';
 import { DialogButton } from '@/components/ui/dialog-button';
 import { DialogText } from '@/components/ui/dialog-typography';
 import { UtilityDialog } from '@/components/ui/utility-dialog';
+import { ProgressIndicator } from '@/components/ui/progress-indicator';
 
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { View } from 'react-native';
 import { useAccount, useConfig, useDisconnect } from 'wagmi';
 import { getAccount } from 'wagmi/actions';
 
@@ -72,7 +74,7 @@ export function SeedDerivationModalProvider({ children }: { children: React.Reac
   const {
     keysReady, ensureInitialized, error, passkeyActive, isInitializing, identityMode,
     isSmartWallet, smartWalletProbeSettled, passkeyPreviewEnabled, signerRefusedDerivation, sessionTarget,
-    choosePasskeyForRefusedSigner, baseAppCannotSign, hasRememberedPasskey, passkeyTapRequests,
+    choosePasskeyForRefusedSigner, baseAppCannotSign, hasRememberedPasskey, passkeyTapRequests, walletSignPhase,
   } = usePoolSession();
   const { disconnectAsync } = useDisconnect();
   const openWalletPicker = useOpenWalletPicker();
@@ -294,6 +296,10 @@ export function SeedDerivationModalProvider({ children }: { children: React.Reac
   // Base / Coinbase app signer: it cannot sign here, so the only way on is
   // another wallet. No passkey offer.
   const showBaseNotice = baseAppCannotSign && !pending;
+  // The wallet answered and the keys are being derived and checked. Without
+  // this the dialog kept saying "Check your wallet" until it closed, which
+  // read as a stall followed by a sudden jump (Ameen, #qa).
+  const signatureReceived = pending && !passkeyActive && walletSignPhase === 'received';
   const switchWallet = useCallback(async () => {
     closeSeedDerivationModal();
     try {
@@ -324,15 +330,16 @@ export function SeedDerivationModalProvider({ children }: { children: React.Reac
   return (
     <SeedDerivationModalContext.Provider value={{ openSeedDerivationModal, closeSeedDerivationModal, isOpen }}>
       {children}
-      <SeedDerivationDialog isOpen={isOpen} closeSeedDerivationModal={closeSeedDerivationModal} pending={pending} slowSign={slowSign} passkeyActive={passkeyActive} isSmartWallet={isSmartWallet} showBaseNotice={showBaseNotice} errorMessage={errorMessage} error={error} switchWallet={switchWallet} handleSign={handleSign} walletReconnecting={walletReconnecting} passkeySecondary={passkeySecondary} offerPasskeyInstead={offerPasskeyInstead} takePasskeyOffer={takePasskeyOffer} />
+      <SeedDerivationDialog isOpen={isOpen} closeSeedDerivationModal={closeSeedDerivationModal} pending={pending} slowSign={slowSign} signatureReceived={signatureReceived} passkeyActive={passkeyActive} isSmartWallet={isSmartWallet} showBaseNotice={showBaseNotice} errorMessage={errorMessage} error={error} switchWallet={switchWallet} handleSign={handleSign} walletReconnecting={walletReconnecting} passkeySecondary={passkeySecondary} offerPasskeyInstead={offerPasskeyInstead} takePasskeyOffer={takePasskeyOffer} />
     </SeedDerivationModalContext.Provider>
   );
 }
 
 
 /** Presentation only; the provider retains signing, cancellation and wallet ownership. */
-export function SeedDerivationDialog({ isOpen, closeSeedDerivationModal, pending, slowSign, passkeyActive, isSmartWallet, showBaseNotice, errorMessage, error, switchWallet, handleSign, walletReconnecting, passkeySecondary, offerPasskeyInstead, takePasskeyOffer }: {
+export function SeedDerivationDialog({ isOpen, closeSeedDerivationModal, pending, slowSign, signatureReceived = false, passkeyActive, isSmartWallet, showBaseNotice, errorMessage, error, switchWallet, handleSign, walletReconnecting, passkeySecondary, offerPasskeyInstead, takePasskeyOffer }: {
   isOpen: boolean; closeSeedDerivationModal: () => void; pending: boolean; slowSign: boolean;
+  signatureReceived?: boolean;
   passkeyActive: boolean; isSmartWallet: boolean; showBaseNotice: boolean;
   errorMessage: string | null; error: string | null; switchWallet: () => void;
   handleSign: (pick?: PasskeyPick, opts?: { tap?: boolean }) => void;
@@ -348,7 +355,7 @@ export function SeedDerivationDialog({ isOpen, closeSeedDerivationModal, pending
           <DialogButton variant="primary" onPress={() => { void switchWallet(); }} testID="seed-derivation-base-another-wallet">{BASE_APP_USE_ANOTHER_WALLET}</DialogButton>
         ) : (
           <DialogButton variant="primary" onPress={() => { void handleSign(undefined, { tap: true }); }} disabled={pending}>
-            {walletReconnecting ? 'Waiting for your wallet…' : pending ? (passkeyActive ? 'Check your device…' : 'Check your wallet…') : 'Sign in'}
+            {walletReconnecting ? 'Waiting for your wallet…' : signatureReceived ? 'Unlocking…' : pending ? (passkeyActive ? 'Check your device…' : 'Check your wallet…') : 'Sign in'}
           </DialogButton>
         )}
       </>}
@@ -375,7 +382,17 @@ export function SeedDerivationDialog({ isOpen, closeSeedDerivationModal, pending
               </DialogNotice>
             )}
 
-            {pending && slowSign && (
+            {signatureReceived && (
+              <View className="w-full flex-row items-center gap-[12px]" testID="seed-derivation-signature-received">
+                <ProgressIndicator label="Unlocking your account" />
+                <View className="min-w-0 flex-1" accessibilityLiveRegion="polite">
+                  <DialogText tone="default" weight="medium">Signature received</DialogText>
+                  <DialogText>Unlocking your account…</DialogText>
+                </View>
+              </View>
+            )}
+
+            {pending && slowSign && !signatureReceived && (
               <DialogText className="text-center">
                 No answer yet. Open your wallet app to approve, or close and sign in later.
               </DialogText>

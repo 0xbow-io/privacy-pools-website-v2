@@ -2,7 +2,21 @@ import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { isRefundSubstatus, recoveredWhere, swapOutcomeTitle } from '../swap-outcome-copy';
+import {
+  bridgePhaseOf,
+  crossChainSwapSteps,
+  isRefundSubstatus,
+  ownNoteValue,
+  recoveredWhere,
+  swapOutcomeTitle,
+  swapResultNextStep,
+  swapResultOutput,
+  swapStayGuidance,
+  SWAP_EXECUTING_KEEP_OPEN,
+  SWAP_IF_CLOSED,
+  SWAP_KEEP_OPEN,
+  SWAP_SEND_IF_CLOSED,
+} from '../swap-outcome-copy';
 
 const ROOT = join(new URL('.', import.meta.url).pathname, '..', '..');
 
@@ -45,5 +59,108 @@ describe('the swap modal uses them', () => {
     // #155 review: the source chain is the one the tx was SENT on, not the live selection.
     expect(src).toContain('const sourceChainName = getChainConfig(txChainId ?? chainId)');
     expect(src.match(/swapOutcomeTitle\(delivery, sourceChainName,/g)?.length).toBe(2);
+  });
+});
+
+describe('bridgePhaseOf', () => {
+  test('reads the leg from a status the poller already has', () => {
+    expect(bridgePhaseOf(null)).toBeNull();
+    expect(bridgePhaseOf({ status: 'NOT_FOUND' })).toBe('waiting');
+    expect(bridgePhaseOf({ status: 'PENDING' })).toBe('bridging');
+    expect(bridgePhaseOf({ status: 'PENDING', substatus: 'WAIT_SOURCE_CONFIRMATIONS' })).toBe('bridging');
+    expect(bridgePhaseOf({ status: 'PENDING', substatus: 'WAIT_DESTINATION_TRANSACTION' })).toBe('destination');
+    expect(bridgePhaseOf({ status: 'DONE', substatus: 'COMPLETED' })).toBeNull();
+  });
+});
+
+describe('crossChainSwapSteps', () => {
+  const steps = (delivery: Parameters<typeof crossChainSwapSteps>[0]['delivery'], phase: Parameters<typeof crossChainSwapSteps>[0]['phase'] = null) =>
+    crossChainSwapSteps({ delivery, phase, sourceName: 'OP Mainnet', destinationName: 'Base' }).map((s) => `${s.key}:${s.state}`);
+
+  test('the source leg is done, the bridge runs, then the deposit', () => {
+    expect(steps({ status: 'pending' })).toEqual(['sent:done', 'bridge:active', 'deposit:todo']);
+    expect(steps({ status: 'pending' }, 'waiting')).toEqual(['sent:done', 'bridge:active', 'deposit:todo']);
+    expect(steps({ status: 'pending' }, 'destination')).toEqual(['sent:done', 'bridge:done', 'deposit:active']);
+    expect(steps({ status: 'done' })).toEqual(['sent:done', 'bridge:done', 'deposit:done']);
+  });
+  test('a fallback payout crossed the bridge, a refund did not, neither deposited', () => {
+    expect(steps({ status: 'recovered' })).toEqual(['sent:done', 'bridge:done', 'deposit:failed']);
+    expect(steps({ status: 'recovered', refunded: true })).toEqual(['sent:done', 'bridge:failed', 'deposit:failed']);
+  });
+  test('a failure marks the leg it was on', () => {
+    expect(steps({ status: 'failed' }, 'bridging')).toEqual(['sent:done', 'bridge:failed', 'deposit:todo']);
+    expect(steps({ status: 'failed' }, 'destination')).toEqual(['sent:done', 'bridge:done', 'deposit:failed']);
+  });
+  test('labels name both chains', () => {
+    expect(crossChainSwapSteps({ delivery: { status: 'pending' }, phase: null, sourceName: 'OP Mainnet', destinationName: 'Base' }).map((s) => s.label))
+      .toEqual(['Sent on OP Mainnet', 'Bridge to Base', 'Deposit on Base']);
+  });
+});
+
+describe('swapResultOutput', () => {
+  test('estimated until settled and held, then the note value', () => {
+    expect(swapResultOutput({ estimateWei: 100n, noteWei: 98n, delivery: { status: 'pending' } })).toEqual({ wei: 100n, estimated: true });
+    expect(swapResultOutput({ estimateWei: 100n, noteWei: 98n, delivery: { status: 'done' } })).toEqual({ wei: 98n, estimated: false });
+    expect(swapResultOutput({ estimateWei: 100n, noteWei: 98n, delivery: null })).toEqual({ wei: 98n, estimated: false });
+  });
+  test('a settled swap without a held note (a send) stays an estimate', () => {
+    expect(swapResultOutput({ estimateWei: 100n, noteWei: null, delivery: null })).toEqual({ wei: 100n, estimated: true });
+    expect(swapResultOutput({ estimateWei: 100n, noteWei: null, delivery: { status: 'done' } })).toEqual({ wei: 100n, estimated: true });
+  });
+  test('nothing arrived as a note when the far leg did not deposit', () => {
+    expect(swapResultOutput({ estimateWei: 100n, noteWei: 98n, delivery: { status: 'recovered' } })).toBeNull();
+    expect(swapResultOutput({ estimateWei: 100n, noteWei: 98n, delivery: { status: 'failed' } })).toBeNull();
+  });
+});
+
+describe('ownNoteValue', () => {
+  test('only an owned note with a value', () => {
+    expect(ownNoteValue({ isOwned: true, value: '0x64' })).toBe(100n);
+    expect(ownNoteValue({ isOwned: true, value: '100' })).toBe(100n);
+    expect(ownNoteValue({ isOwned: false, value: '0x64' })).toBeNull();
+    expect(ownNoteValue({ isOwned: true })).toBeNull();
+    expect(ownNoteValue({ isOwned: true, value: '0x0' })).toBeNull();
+    expect(ownNoteValue({ isOwned: true, value: 'nope' })).toBeNull();
+    expect(ownNoteValue(undefined)).toBeNull();
+  });
+});
+
+describe('swap result guidance', () => {
+  test('only while the far leg is pending', () => {
+    expect(swapStayGuidance({ status: 'pending' })).toEqual([SWAP_KEEP_OPEN, SWAP_IF_CLOSED]);
+    expect(swapStayGuidance({ status: 'pending' }, true)).toEqual([SWAP_KEEP_OPEN, SWAP_SEND_IF_CLOSED]);
+    expect(swapStayGuidance(null)).toEqual([]);
+    expect(swapStayGuidance({ status: 'done' })).toEqual([]);
+    expect(swapStayGuidance({ status: 'failed' })).toEqual([]);
+  });
+  test('next step names approval, and nothing once no note was made', () => {
+    expect(swapResultNextStep({ crossChain: false, forOther: false, delivery: null })).toBe('You can spend it after pool approval.');
+    expect(swapResultNextStep({ crossChain: true, forOther: false, delivery: { status: 'pending' } })).toContain('once it lands');
+    expect(swapResultNextStep({ crossChain: true, forOther: true, delivery: { status: 'pending' } })).toContain('They can spend it');
+    expect(swapResultNextStep({ crossChain: true, forOther: false, delivery: { status: 'recovered' } })).toBeNull();
+  });
+  test('copy rules: no em dashes, no semicolons', () => {
+    const copy = [SWAP_KEEP_OPEN, SWAP_IF_CLOSED, SWAP_SEND_IF_CLOSED, SWAP_EXECUTING_KEEP_OPEN,
+      swapResultNextStep({ crossChain: true, forOther: false, delivery: { status: 'pending' } }) ?? '',
+      ...crossChainSwapSteps({ delivery: { status: 'pending' }, phase: null, sourceName: 'A', destinationName: 'B' }).map((s) => s.label)];
+    for (const line of copy) {
+      expect(line).not.toContain('—');
+      expect(line).not.toContain(';');
+      expect(line.toLowerCase()).not.toContain('ppasset');
+    }
+  });
+});
+
+describe('the swap result screen', () => {
+  const src = readFileSync(join(ROOT, 'components/swap-modal-provider.tsx'), 'utf8');
+  test('shows input and output, the leg list and the guidance', () => {
+    expect(src.match(/<SwapResultSummary/g)?.length).toBe(2);
+    expect(src).toContain('<FlowSteps');
+    expect(src).toContain('swapStayGuidance(delivery, reshieldForOther)');
+    expect(src).toContain('{SWAP_EXECUTING_KEEP_OPEN}');
+  });
+  test('the leg list reads the existing poller, it does not poll', () => {
+    expect(src.match(/getSwapStatus\(/g)?.length).toBe(1);
+    expect(src).toContain('setBridgePhase(bridgePhaseOf(status));');
   });
 });
