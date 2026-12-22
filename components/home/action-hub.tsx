@@ -117,6 +117,8 @@ import { useTxActivity } from '@/components/tx-activity-provider';
 import { InlineOpHost } from '@/components/inline-op-portal';
 import { requestAssetPicker } from '@/services/request-asset-picker';
 import { requestTokenSheet } from '@/services/token-sheet-host';
+import { onRegistrySynced } from '@/services/keystore-registry-events';
+import { registerShieldForOpener, setShieldForIntent, statesShieldForIntent } from '@/services/shield-for-intent';
 import { registerSwapTabHandoff, clearSwapSendDraft, type SwapTabHandoffRequest } from '@/services/swap-handoff';
 import { swapTabRecipientRoute } from '@/services/swap-tab-recipient';
 import { inlineWithdrawTokenToPush } from '@/services/inline-withdraw-token-sync';
@@ -1012,6 +1014,11 @@ export function ActionHub({
     ? `${chainId}:${shieldRecipient.trim().toLowerCase()}`
     : null;
   const [shieldRecipientCheck, setShieldRecipientCheck] = useState<{ key: string; result: 'registered' | 'unregistered' | 'unknown' } | null>(null);
+  // The check reads the local registry, which the background grid fills. An
+  // address typed before it arrived answered 'unknown' and kept that answer;
+  // read it again when a sync lands (still local, no request).
+  const [registrySyncs, setRegistrySyncs] = useState(0);
+  useEffect(() => onRegistrySynced(() => setRegistrySyncs((n) => n + 1)), []);
   useEffect(() => {
     if (!shieldRecipientKey) return;
     let cancelled = false;
@@ -1023,7 +1030,7 @@ export function ActionHub({
       });
     }, 350);
     return () => { cancelled = true; clearTimeout(timer); };
-  }, [shieldRecipientKey, chainId]);
+  }, [shieldRecipientKey, chainId, registrySyncs]);
   const shieldRecipientRegistration: RecipientRegistrationState = !shieldRecipientKey
     ? 'idle'
     : shieldRecipientCheck?.key === shieldRecipientKey ? shieldRecipientCheck.result : 'checking';
@@ -1031,12 +1038,12 @@ export function ActionHub({
     ? null
     : isStellar
       ? { text: 'No private account yet? You get a claim link to send them.', learnMore: false, tone: 'muted' as const }
-      // Not signed in (EVM wallet identity, keys not derived): a registered
+      // Not signed in (EVM, no wallet yet or keys not derived): a registered
       // recipient needs no sign-in, an unregistered one does.
       : recipientRegistrationHint(
         shieldRecipientRegistration,
         getChainConfig(chainId)?.displayName,
-        isSui || identityMode !== 'wallet' || keysReady,
+        isSui || identityMode === 'key' || keysReady,
       );
   // A not-signed-in shield for someone else builds its keyless session before
   // it runs (services/payer-deposit.ts). Editing what was pressed for (tab,
@@ -1692,6 +1699,26 @@ export function ActionHub({
     : payMeta.symbol === shieldPool?.symbol);
   const crossPayShield = action === 'shield' && !isSui && !!shieldPool
     && (!payIsPoolAsset || crossChainShield);
+  const shieldForIntent = isFocused && statesShieldForIntent({
+    onShieldTab: action === 'shield',
+    recipientOpen: shieldRecipientOpen,
+    recipientUnregistered: shieldRecipientRegistration === 'unregistered',
+    converts: crossPayShield,
+    nonEvmChain: isSui,
+  });
+  // Layout effect: the wallet picker reads it in the event that connects.
+  useLayoutEffect(() => {
+    setShieldForIntent(shieldForIntent);
+    return () => setShieldForIntent(false);
+  }, [shieldForIntent]);
+  // The sign-in dialog's way out: this card, Shield tab, recipient field open.
+  useEffect(() => {
+    if (!isFocused || isSui) return;
+    return registerShieldForOpener(() => {
+      setShieldRecipientOpen(true);
+      setActionRef.current('shield');
+    });
+  }, [isFocused, isSui]);
   // A conversion (other pay token, or another chain) ends in ONE deposit call on
   // the pool's chain: the Entrypoint for a plain pool, the PPRouter for a share.
   // When the asset is withdraw-only (prod USDC, deposits closed; it goes in only
