@@ -261,6 +261,17 @@ export function timedOutRelayTxHash(message: string | null | undefined): `0x${st
  * failure: a relay with a low tip can sit in the mempool for minutes and then
  * land (DEV-458). The flow keeps it as pending until the notes are seen spent.
  */
+/**
+ * The relayer returned a hash for a batch, but the data this client has does not
+ * show every proof of it yet. It can have landed, so it stays pending and the
+ * pending-relay record settles it. Never a failure, which invites paying twice.
+ */
+export const BATCH_UNCONFIRMED_MESSAGE = 'The complete batch has not been seen on-chain yet. Check your activity before retrying.';
+
+export function isBatchUnconfirmed(message: string | null | undefined): boolean {
+  return message === BATCH_UNCONFIRMED_MESSAGE;
+}
+
 export function isRelayWaitTimeout(message: string | null | undefined): boolean {
   if (!message) return false;
   return /Relayed transaction was not observed in any block within the wait budget|Timed out while waiting for transaction/i.test(message);

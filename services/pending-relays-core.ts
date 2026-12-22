@@ -43,7 +43,11 @@ export type PendingRelayResolution = {
   ownHash: boolean;
   /** Only outputs of the matched batch spend, from the existing bulk feed. */
   outputs?: string[];
+  /** The proofs of a batch were spent by several transactions, so there is no single spentBy. */
+  parts?: SpendPart[];
 };
+
+export type SpendPart = { txHash: string; outputs: string[] };
 
 /** A different, known transaction spent this record's notes (an earlier attempt, another device). */
 export function settledByOtherSpend(resolution: PendingRelayResolution): boolean {
@@ -60,13 +64,29 @@ export function landedTxHash(resolution: PendingRelayResolution, expectedOutputs
   if (!resolution.spent || settledByOtherSpend(resolution)) return null;
   if (resolution.record.method === 'relayBatchTransfer') {
     if (!resolution.spentBy || !expectedOutputs?.length || !resolution.outputs?.length) return null;
-    // ASP snapshots can carry decimal field elements, the chain index uses hex.
-    const actual = new Set(resolution.outputs.map(value =>
-      typeof value === 'string' && /^\d{1,78}$/.test(value) ? normHex(BigInt(value)) : normHex(value),
-    ).filter(Boolean));
+    const actual = new Set(resolution.outputs.map(normOutput).filter(Boolean));
     if (!expectedOutputs.every(output => actual.has(normHex(output)))) return null;
   }
   return resolution.spentBy ?? resolution.record.txHash;
+}
+
+/** ASP snapshots can carry decimal field elements, the chain index uses hex. */
+const normOutput = (value: unknown) =>
+  typeof value === 'string' && /^\d{1,78}$/.test(value) ? normHex(BigInt(value)) : normHex(value);
+
+/**
+ * The transactions of a split batch that created this send's outputs, and
+ * whether together they created all of them. Another spend of the same notes
+ * has none of the outputs and is left out.
+ */
+export function landedParts(resolution: PendingRelayResolution, expectedOutputs: readonly string[]): { parts: SpendPart[]; complete: boolean } {
+  const expected = new Set(expectedOutputs.map(normOutput));
+  const parts = (resolution.parts ?? []).map(part => ({
+    txHash: part.txHash,
+    outputs: [...new Set(part.outputs.map(normOutput))].filter((o): o is string => o !== null && expected.has(o)),
+  })).filter(part => part.outputs.length > 0);
+  const found = new Set(parts.flatMap(part => part.outputs));
+  return { parts, complete: expected.size > 0 && [...expected].every(o => o !== null && found.has(o)) };
 }
 
 /** A relay older than this is dropped. Its proof's roots have long rotated out. */
@@ -218,6 +238,16 @@ export function settleBySpends(
     const tx = spentBy.get(hit) ?? null;
     // A partial snapshot must never acknowledge a whole private batch.
     if (r.method === 'relayBatchTransfer' && (!tx || !r.nullifiers.every(n => spentBy.get(n) === tx))) {
+      const txs = [...new Set(r.nullifiers.map(n => spentBy.get(n) ?? null))];
+      // Every note is spent, none by the relayed transaction: the proofs were
+      // mined on their own and the batch itself can no longer land. Settle it,
+      // or it blocks these notes until the record expires.
+      if (txs.every((t): t is string => t !== null && t !== r.txHash)) {
+        settled.push({ record: r, spent: true, spentBy: null, ownHash: false, parts: txs.map(txHash => ({
+          txHash, outputs: spends.filter(s => s.txHash?.toLowerCase() === txHash).flatMap(s => s.outputs ?? []),
+        })) });
+        continue;
+      }
       kept.push(r);
       continue;
     }

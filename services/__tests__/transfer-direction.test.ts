@@ -350,6 +350,30 @@ describe('withLineageTransfers', () => {
   });
 });
 
+describe('a private batch emits one event per proof (#185 review)', () => {
+  const proofs = [1, 2, 3, 4].map((i) => transferTx({ id: `proof-${i}`, label: `0x0${i}` } as Partial<Transaction>));
+  const other = transferTx({ id: 'other', txHash: `0x${'c'.repeat(64)}` });
+
+  test('my history shows it once, before and after the lineage row', () => {
+    expect(mergeMyTransactions([...proofs, other], []).map((t) => t.id).sort()).toEqual(['other', 'proof-1']);
+    const lineage = transferTx({ id: 'lineage', direction: 'out', isLineageSynthetic: true } as Partial<Transaction>);
+    expect(mergeMyTransactions(proofs, [lineage]).map((t) => t.id)).toEqual(['lineage']);
+  });
+
+  test('the All tab folds my batch and leaves a stranger\'s alone', () => {
+    expect(withLineageTransfers(proofs, []).map((t) => t.id)).toHaveLength(4);
+    expect(withLineageTransfers(proofs, [], new Set([txHash])).map((t) => t.id)).toEqual(['proof-1']);
+    const lineage = transferTx({ id: 'lineage', direction: 'out', isLineageSynthetic: true } as Partial<Transaction>);
+    expect(withLineageTransfers(proofs, [lineage]).map((t) => t.id)).toEqual(['lineage']);
+  });
+
+  test('another token of the same transaction and a claim row are kept', () => {
+    const token = transferTx({ id: 'token', tokenAddress: `0x${'d'.repeat(40)}` } as Partial<Transaction>);
+    const claim = transferTx({ id: 'claim', claimTxHash: txHash } as Partial<Transaction>);
+    expect(mergeMyTransactions([proofs[0], token, claim], []).map((t) => t.id).sort()).toEqual(['claim', 'proof-1', 'token']);
+  });
+});
+
 describe('the DEV-394 hold', () => {
   const pending = { pending: true, sentTxHashes: new Set<string>(), isPaidRequest: () => false };
 

@@ -112,7 +112,10 @@ function parseResolutions(raw: unknown): PendingRelayResolution[] {
     if (!record || typeof r.spent !== 'boolean' || typeof r.ownHash !== 'boolean') continue;
     if (r.spentBy !== null && typeof r.spentBy !== 'string') continue;
     const outputs = Array.isArray(r.outputs) && r.outputs.every(o => typeof o === 'string') ? r.outputs : undefined;
-    out.push({ record, spent: r.spent, spentBy: r.spentBy ?? null, ownHash: r.ownHash, ...(outputs ? { outputs } : {}) });
+    const parts = Array.isArray(r.parts) && r.parts.every(p => typeof p?.txHash === 'string'
+      && Array.isArray(p.outputs) && p.outputs.every(o => typeof o === 'string')) ? r.parts : undefined;
+    out.push({ record, spent: r.spent, spentBy: r.spentBy ?? null, ownHash: r.ownHash,
+      ...(outputs ? { outputs } : {}), ...(parts ? { parts } : {}) });
   }
   return out;
 }

@@ -4,6 +4,7 @@ import {
   canOverride,
   findBlockingRelay,
   isPendingRelayBlocked,
+  landedParts,
   landedTxHash,
   settledByOtherSpend,
   overrideRelay,
@@ -146,4 +147,25 @@ test('late batch settlement checks recipient outputs, including across snapshot 
   expect(landedTxHash(result, [pad('0x1234'), '0x5678'])).toBe(batch.txHash);
   expect(landedTxHash(result, ['0x1234', '0x9999'])).toBeNull();
   expect(landedTxHash(result)).toBeNull();
+});
+
+test('a batch whose proofs were mined in separate transactions settles with each part', () => {
+  const batch = relay({ method: 'relayBatchTransfer' });
+  const spends = [
+    { txHash: hash('bb'), nullifiers: [N1], outputs: ['0x1234', '0x77'] },
+    { txHash: hash('cc'), nullifiers: [N2], outputs: ['22136'] },
+  ];
+  // Half of it spent elsewhere is not the whole story yet.
+  expect(settleBySpends([batch], 1, spends.slice(0, 1)).kept).toEqual([batch]);
+  const { kept, settled } = settleBySpends([batch], 1, spends);
+  expect(kept).toEqual([]);
+  expect(settled[0]).toMatchObject({ spent: true, spentBy: null, ownHash: false });
+  expect(landedTxHash(settled[0], ['0x1234', '0x5678'])).toBeNull();
+  expect(landedParts(settled[0], [pad('0x1234'), '0x5678'])).toEqual({
+    parts: [{ txHash: hash('bb'), outputs: ['0x1234'] }, { txHash: hash('cc'), outputs: ['0x5678'] }], complete: true,
+  });
+  // One part was someone else's use of the notes: only ours is reported.
+  expect(landedParts(settled[0], ['0x1234', '0x9999'])).toEqual({
+    parts: [{ txHash: hash('bb'), outputs: ['0x1234'] }], complete: false,
+  });
 });

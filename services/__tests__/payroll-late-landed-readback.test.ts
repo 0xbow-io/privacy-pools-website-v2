@@ -71,7 +71,7 @@ describe('transfer modal wiring (source guard)', () => {
     const calls = [...modal.matchAll(/underlyingAmount: ([^\n]*?)\) \}\);/g)].map((m) => m[1]);
     expect(calls.length).toBeGreaterThanOrEqual(2);
     for (const c of calls) expect(c.startsWith('underlyingOfSent(sentReadBack,') || c.startsWith('underlyingOfSent(run.readBack,')).toBe(true);
-    expect(slice('const stampLanded = async', 4000)).toContain('underlyingOfSent(run.readBack,');
+    expect(slice('const stampLanded = async', 6000)).toContain('underlyingOfSent(run.readBack,');
   });
 
   test('a conversion record does not outlive the open that made it', () => {

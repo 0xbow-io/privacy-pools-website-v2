@@ -24,7 +24,7 @@ describe('Send: a relay error after broadcast checks whether the transfer landed
 
   test('only a spend with our own outputs or the relayer\'s own hash is adopted, and the wait is short', () => {
     expect(block).toContain('(landed.outputsMatch === false && (batch || !landedIsOurs))) throw relayErr');
-    expect(src).toContain('batch && (observed ? observed.outputsMatch !== true || !observedTx : !verifiedBatchReceipt)');
+    expect(src).toContain('batch && !verifiedBatchReceipt && !(observedTx && observed?.outputsMatch === true)');
     expect(src).toContain('transferResult.spentNullifiersConfirmed === true');
     // Any other spend of the inputs is an earlier attempt (DEV-458), named as such.
     expect(block).toContain('relayRun.otherSpendHash = landed.txHash');
