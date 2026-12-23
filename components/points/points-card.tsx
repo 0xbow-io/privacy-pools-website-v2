@@ -144,7 +144,7 @@ export function PointsCardView({ state }: { state: PointsState }) {
           )}
         </View>
         {breakdown && (
-          <View className="flex-row items-center gap-[12px]">
+          <View className="ml-auto flex-row items-center gap-[12px]">
             {breakdown.sharedCohort && (
               <Pill tone="info" label={`${formatCohort(breakdown.sharedCohort)} early rate`} testID="points-rate-chip" />
             )}
