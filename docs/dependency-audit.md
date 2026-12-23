@@ -32,4 +32,6 @@ ignored while every patched release is younger than the 7-day `minimumReleaseAge
 until the oldest one passes it. Its GHSA id goes in `.bun-audit-ignore`, one per line. The ignore is by
 advisory id, so it hides that advisory on every path.
 
-There are none.
+- `domutils` (GHSA-42h4-gpjh-8xhf and GHSA-67qx-9g9r-35qr). The fix is in 4.1, a major that `css-select` 5
+  does not accept, and `react-native-svg` needs `css-select` 5. Only the `react-native-svg/css` entry loads it, and
+  the app does not import that entry. Remove both when `react-native-svg` moves to `css-select` 7.
