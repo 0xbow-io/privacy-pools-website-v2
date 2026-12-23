@@ -84,7 +84,7 @@ describe('toPointsNoteInputs', () => {
   const hashLabel = (label: string) => `hash:${label}`;
   const approvedLabels = new Set(['hash:0x01']);
 
-  test.each(['EXITED', 'EXIT_PENDING'])('%s of an approved deposit counts up to the exit', (status) => {
+  for (const status of ['EXITED', 'EXIT_PENDING']) test(`${status} of an approved deposit counts up to the exit`, () => {
     const inputs = toPointsNoteInputs(
       [{ ...base, commitment: 'x', status, label: '0x01' }],
       () => EXIT,
@@ -93,7 +93,7 @@ describe('toPointsNoteInputs', () => {
     expect(inputs.map((n) => [n.aspStatus, n.spentAt])).toEqual([['approved', BigInt(EXIT)]]);
   });
 
-  test.each(['EXITED', 'EXIT_PENDING'])('%s of a deposit that was never approved is left out, even with no spend time', (status) => {
+  for (const status of ['EXITED', 'EXIT_PENDING']) test(`${status} of a deposit that was never approved is left out, even with no spend time`, () => {
     for (const spentAt of [EXIT, null]) {
       const inputs = toPointsNoteInputs(
         [{ ...base, commitment: 'x', status, label: '0x02' }],
