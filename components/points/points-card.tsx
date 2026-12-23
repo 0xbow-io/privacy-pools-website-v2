@@ -42,10 +42,9 @@ function rowNote(row: PointsRow, nowSeconds: number): string | null {
   return null;
 }
 
-function PositionRow({ row, nowSeconds, showRate }: { row: PointsRow; nowSeconds: number; showRate: boolean }) {
+function PositionRow({ row, nowSeconds }: { row: PointsRow; nowSeconds: number }) {
   const chainName = getChainConfig(row.chainId)?.displayName ?? '';
   const note = rowNote(row, nowSeconds);
-  const rate = showRate ? formatCohort(row.cohortBps) : '';
   return (
     <Line testID="points-row">
       <View className="min-w-0 flex-1 flex-row items-center gap-[10px]">
@@ -54,7 +53,6 @@ function PositionRow({ row, nowSeconds, showRate }: { row: PointsRow; nowSeconds
           <View className="flex-row flex-wrap items-baseline gap-x-[8px]">
             <Text className="font-pp-sans-semi-bold text-[15px] leading-[20px] text-text">{row.symbol ? displayTokenSymbol(row.symbol) : 'Unknown asset'}</Text>
             {!!chainName && <Text className="font-pp-sans text-[14px] leading-[20px] text-text-secondary">{chainName}</Text>}
-            {!!rate && <Text className="font-pp-sans-medium text-[13px] leading-[20px] text-accent" testID="points-row-rate">{rate}</Text>}
           </View>
           {!!note && <Text className="font-pp-sans text-[12px] leading-[16px] text-warning" testID="points-row-note">{note}</Text>}
         </View>
@@ -65,13 +63,12 @@ function PositionRow({ row, nowSeconds, showRate }: { row: PointsRow; nowSeconds
   );
 }
 
-function FoldedRow({ fold, kind, showRate = false }: { fold: PointsFold; kind: 'small' | 'closed'; showRate?: boolean }) {
+function FoldedRow({ fold, kind }: { fold: PointsFold; kind: 'small' | 'closed' }) {
   const text = 'font-pp-sans text-[14px] leading-[20px] text-text-muted';
-  const rate = showRate ? formatCohort(fold.cohortBps) : '';
   return (
     <Line testID={`points-${kind}-row`}>
       <Text className={`min-w-0 flex-1 ${text}`}>
-        {fold.count} {kind} {fold.count === 1 ? 'position' : 'positions'}{rate ? ` · ${rate}` : ''}
+        {fold.count} {kind} {fold.count === 1 ? 'position' : 'positions'}
       </Text>
       <Text className={`${text} ${POINTS_COLUMN}`}>{formatPoints(fold.points)}</Text>
       <Text className={`${text} ${PER_DAY_COLUMN}`}>{kind === 'closed' ? '' : formatPoints(fold.pointsPerDay)}</Text>
@@ -145,8 +142,8 @@ export function PointsCardView({ state }: { state: PointsState }) {
         </View>
         {breakdown && (
           <View className="ml-auto flex-row items-center gap-[12px]">
-            {breakdown.sharedCohort && (
-              <Pill tone="info" label={`${formatCohort(breakdown.sharedCohort)} early rate`} testID="points-rate-chip" />
+            {breakdown.earlyRate && (
+              <Pill tone="info" label={`${formatCohort(breakdown.earlyRate)} early rate`} testID="points-rate-chip" />
             )}
             <DisclosureButton
               label="Details"
@@ -192,9 +189,9 @@ export function PointsCardView({ state }: { state: PointsState }) {
             <Text className={`font-pp-sans text-[13px] leading-[18px] text-text-secondary ${PER_DAY_COLUMN}`}>Per day</Text>
           </Line>
           {breakdown.rows.map((row) => (
-            <PositionRow key={row.key} row={row} nowSeconds={state.computedAt} showRate={!breakdown.sharedCohort} />
+            <PositionRow key={row.key} row={row} nowSeconds={state.computedAt} />
           ))}
-          {breakdown.small && <FoldedRow fold={breakdown.small} kind="small" showRate={!breakdown.sharedCohort} />}
+          {breakdown.small && <FoldedRow fold={breakdown.small} kind="small" />}
           {breakdown.closed && <FoldedRow fold={breakdown.closed} kind="closed" />}
           <Line>
             <Message>

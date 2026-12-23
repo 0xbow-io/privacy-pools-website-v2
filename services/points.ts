@@ -252,7 +252,6 @@ export type PointsFold = {
   count: number;
   points: bigint;
   pointsPerDay: bigint;
-  cohortBps: { min: number; max: number } | null;
 };
 
 export type PointsBreakdown = {
@@ -262,21 +261,16 @@ export type PointsBreakdown = {
   small: PointsFold | null;
   /** Every closed position, folded into one line. */
   closed: PointsFold | null;
-  /** The multiplier every open position shares, or null when they differ or there are none. */
-  sharedCohort: { min: number; max: number } | null;
+  /** The multiplier, or the range of them, across every open position. Null when none is above 1×. */
+  earlyRate: { min: number; max: number } | null;
 };
 
 function fold(rows: readonly PointsRow[]): PointsFold | null {
   if (rows.length === 0) return null;
-  const cohorts = rows.flatMap((row) => (row.cohortBps ? [row.cohortBps] : []));
   return {
     count: rows.length,
     points: rows.reduce((sum, row) => sum + pointsTotal(row), 0n),
     pointsPerDay: rows.reduce((sum, row) => sum + row.pointsPerDay, 0n),
-    cohortBps: cohorts.length === 0 ? null : {
-      min: Math.min(...cohorts.map((c) => c.min)),
-      max: Math.max(...cohorts.map((c) => c.max)),
-    },
   };
 }
 
@@ -286,12 +280,14 @@ export function pointsBreakdown(rows: readonly PointsRow[]): PointsBreakdown {
   // A row that is under review or not earning yet says so, which a folded line could not.
   const small = open.filter((row) => row.status === 'accruing' && row.pending === 0n && pointsTotal(row) < ONE_POINT);
   const folds = small.length >= 2 && open.some((row) => pointsTotal(row) >= ONE_POINT);
-  const cohort = fold(open)?.cohortBps ?? null;
+  const cohorts = open.flatMap((row) => (row.cohortBps ? [row.cohortBps] : []));
+  const min = Math.min(...cohorts.map((c) => c.min));
+  const max = Math.max(...cohorts.map((c) => c.max));
   return {
     rows: folds ? open.filter((row) => !small.includes(row)) : open,
     small: folds ? fold(small) : null,
     closed: fold(rows.filter((row) => row.status === 'closed')),
-    sharedCohort: cohort && cohort.min === cohort.max ? cohort : null,
+    earlyRate: cohorts.length > 0 && max > 10_000 ? { min, max } : null,
   };
 }
 
