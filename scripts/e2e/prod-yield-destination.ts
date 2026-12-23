@@ -34,6 +34,7 @@
 // PROBE_URL points at a dev server; ?env=prod switches the world at load
 // (config/app-environment.ts) and is persisted, so the whole run stays on prod.
 import { launchChrome } from '../lib/chrome.mjs';
+import { cacheApiReads } from './api-cache.ts';
 
 const BASE = process.env.PROBE_URL || 'http://localhost:8081';
 
@@ -55,6 +56,7 @@ const NOT_FOUND_LINE = /There is no .* pool on .*/i;
 // Google Chrome stable, sandbox on, version-checked: see scripts/lib/chrome.mjs.
 const browser = await launchChrome({ headless: true });
 const context = await browser.newContext({ viewport: { width: 1440, height: 1200 }, reducedMotion: 'reduce', serviceWorkers: 'block' });
+await cacheApiReads(context);
 const page = await context.newPage();
 // Metro compiles the web bundle on the FIRST request, which on a cold CI runner
 // is minutes, not seconds. Playwright's 30s default turned that into a
