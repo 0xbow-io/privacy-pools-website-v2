@@ -16,6 +16,7 @@ import { useTheme } from '@/components/theme-provider';
 import { Colors } from '@/constants/theme';
 import { defaultChainId, getChainConfig, SUI_TESTNET_ID } from '@/config/chains';
 import { RegisterWalletOffer, registerOfferGasText } from '@/components/register-wallet-offer';
+import { ClaimRegistrationNotice } from '@/components/claim-registration-notice';
 import { linkToken } from '@/services/link-token-registry';
 import { linkAmountText } from '@/services/link-token';
 import { useShareRates } from '@/hooks/use-share-rates';
@@ -78,6 +79,9 @@ export function ImportNoteModalProvider({ children }: { children: React.ReactNod
     importOnChain,
     hasUnanchoredLocalNote,
     approvalBlock,
+    claimFunding,
+    relayCanRegister,
+    relayTopsUpGas,
     reset,
     registerOffer,
     registerState,
@@ -430,6 +434,10 @@ disabled={importsDisabled}>
                   <DialogText tone="muted">
                     Add it to your shielded balance to use it from any device with your wallet.
                   </DialogText>
+                  {canAnchorOnChain && !done && status !== 'anchoring' && !approvalBlock && (
+                    <ClaimRegistrationNotice chainId={receiptChainId} ownerLabel={shortRecipient}
+                      claimFunding={claimFunding} relayCanRegister={relayCanRegister} relayTopsUpGas={relayTopsUpGas} />
+                  )}
                   {/* DEV-569: no device-only import for wallet sessions. Key
                       sessions cannot anchor, so for them it IS the path. */}
                   {!canAnchorOnChain && (

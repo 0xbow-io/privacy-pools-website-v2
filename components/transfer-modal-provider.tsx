@@ -6,6 +6,7 @@ import { FigureText, InlineFigureSkeleton } from '@/components/ui/share-figure';
 import { SupportingText } from '@/components/ui/typography';
 import { MenuSurface } from '@/components/ui/menu-controls';
 import { FieldFeedback, FieldSurface, RecipientField } from '@/components/ui/form-controls';
+import { onRegistrySynced } from '@/services/keystore-registry-events';
 import { DIALOG_HEADER_TOP, ModalTitle, SummaryRow } from '@/components/ui/modal-parts';
 import { AmountPanel, AmountPanelHeader, AmountPanelLabel, ActionButton, AmountInput, SecondaryButton } from '@/components/ui/action-controls';
 import { AssetSelector } from '@/components/ui/asset-selector';
@@ -144,7 +145,7 @@ import { feeMovedUp, overCapReason, sendFeeMode, stableSendMax } from '@/service
 import { previewNoteReceiptUrl } from '@/services/note-receipt-preview';
 import { TokenSelectSheet } from '@/components/ui/token-select-sheet';
 import { TokenMark } from '@/components/ui/token-network-icon';
-import { LEARN_MORE_UNREGISTERED_LABEL, UNREGISTERED_DEPOSIT_DOCS_URL } from '@/services/recipient-registration-hint';
+import { isCheckableRecipient, LEARN_MORE_UNREGISTERED_LABEL, sendReviewStep, sendUnregisteredNotice, UNREGISTERED_DEPOSIT_DOCS_URL } from '@/services/recipient-registration-hint';
 import * as auditStore from '@/services/audit-store';
 import type { SentNoteDisclosure } from '@/services/audit-receipt';
 import { onRelayedTxHash, onRelayCalled } from '@/services/relayed-receipt';
@@ -1262,6 +1263,46 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
     setRecipientIsRegistered(null);
     setRecipientRegistrationCheck(null);
   }, [chainId, recipientAddress]);
+
+  // The recipient's account status, checked as soon as the address is valid so
+  // the claim-link notice shows under the field instead of after Review
+  // (Ameen, 2026-12-17). Privacy: lookupViewingKey only reads the local registry
+  // the fixed feed grid keeps in sync. It never starts a request, so typing an
+  // address sends nothing anywhere. Not for Sui or Stellar, or a swap-send,
+  // which Review never checks here either. The answer is keyed on the exact
+  // chain and address and the state is derived from that key, so a stale answer
+  // never paints. A grid sync re-reads it, so a cold start's 'unknown' clears.
+  const liveRecipientKey = !isSui && !isSwapSend && !isConsolidating && isCheckableRecipient(recipientAddress)
+    ? `${chainId}:${recipientAddress.toLowerCase()}`
+    : null;
+  const [liveRecipientCheck, setLiveRecipientCheck] = useState<{ key: string; registered: boolean | null } | null>(null);
+  const [registrySyncTick, setRegistrySyncTick] = useState(0);
+  useEffect(() => onRegistrySynced(() => setRegistrySyncTick((n) => n + 1)), []);
+  useEffect(() => {
+    if (!liveRecipientKey) return;
+    let cancelled = false;
+    const sep = liveRecipientKey.indexOf(':');
+    const keyChainId = Number(liveRecipientKey.slice(0, sep));
+    const keyRecipient = liveRecipientKey.slice(sep + 1) as SdkAddress;
+    const keystoreAddress = getChainConfig(keyChainId)?.contracts?.keystoreAddress;
+    if (!keystoreAddress) return;
+    void import('@/services/viewing-key-cache')
+      .then(({ lookupViewingKey }) => lookupViewingKey(keyChainId, keyRecipient, {
+        keystoreAddress,
+        useAspCache: IsDefaultPoolActive,
+      }))
+      .then((result) => {
+        if (!cancelled) setLiveRecipientCheck({ key: liveRecipientKey, registered: result.lookupFailed ? null : result.viewingKey !== null });
+      })
+      .catch(() => {
+        if (!cancelled) setLiveRecipientCheck({ key: liveRecipientKey, registered: null });
+      });
+    return () => { cancelled = true; };
+  }, [liveRecipientKey, registrySyncTick]);
+  const liveRecipientUnregistered = !!liveRecipientKey
+    && liveRecipientCheck?.key === liveRecipientKey
+    && liveRecipientCheck.registered === false;
+  const unregisteredNotice = sendUnregisteredNotice(chainDisplayName);
 
   // Validation
   const enteredAmount = parseFloat(amount) || 0;
@@ -4124,6 +4165,21 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
                       {recipientHelperText}
                     </Text>
                   )}
+                  {!recipientError && !plainSelfSendError && liveRecipientUnregistered && (
+                    <View className="mt-[4px]" testID="send-recipient-unregistered">
+                      <ActionNotice tone="warning" title={unregisteredNotice.title}>
+                        <ActionNoticeText>{unregisteredNotice.text}</ActionNoticeText>
+                        <Pressable
+                          onPress={() => Linking.openURL(UNREGISTERED_DEPOSIT_DOCS_URL)}
+                          accessibilityRole="link"
+                          hitSlop={6}
+                          className="mt-[8px]"
+                        >
+                          <ActionNoticeText className="underline">{LEARN_MORE_UNREGISTERED_LABEL}</ActionNoticeText>
+                        </Pressable>
+                      </ActionNotice>
+                    </View>
+                  )}
                 </View>
 
                 {/* One row for both option controls — the privacy toggle on the
@@ -4223,6 +4279,8 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
                       }
                       const checkedChainId = chainId;
                       const checkedRecipient = recipientAddress.toLowerCase();
+                      // The inline notice for this exact recipient was on screen.
+                      const warnedInline = liveRecipientUnregistered;
                       reportTransferError(null);
                       // Pre-flight: ask the Keystore whether the recipient
                       // has a viewing key registered. If not, the SDK will
@@ -4282,7 +4340,7 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
                           source: result.source,
                           aspAvailable: result.aspAvailable,
                         });
-                        setStep(registered ? 'review' : 'unregistered-confirm');
+                        setStep(sendReviewStep(registered, warnedInline));
                       } catch (err) {
                         const current = recipientCheckRef.current;
                         if (
@@ -4356,12 +4414,11 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
             )}
 
             {/* Step: Unregistered recipient confirmation */}
-            {step === 'unregistered-confirm' && (
-              <>
-                <ActionNotice tone="warning" title="Recipient needs a claim receipt">
-                  <ActionNoticeText>
-                    Send the one-time receipt to this recipient after you confirm so they can claim the transfer.
-                  </ActionNoticeText>
+            {/* Also kept on the review screen, since Review now skips this step
+                when the same notice was already shown under the recipient field. */}
+            {(step === 'unregistered-confirm' || (step === 'review' && !isSui && !isConsolidating && recipientIsRegistered === false)) && (
+                <ActionNotice tone="warning" title={unregisteredNotice.title}>
+                  <ActionNoticeText>{unregisteredNotice.text}</ActionNoticeText>
                   {/* The same explainer the Shield card's hint opens: what the
                       link is, what the recipient does with it, and the fee. */}
                   <Pressable
@@ -4374,7 +4431,8 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
                     <ActionNoticeText className="underline">{LEARN_MORE_UNREGISTERED_LABEL}</ActionNoticeText>
                   </Pressable>
                 </ActionNotice>
-
+            )}
+            {step === 'unregistered-confirm' && (
                 <OperationActions inline={inlineHubActive} className="flex-row gap-[12px] w-full">
                   <SecondaryButton
                     className="flex-1"
@@ -4392,7 +4450,6 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
                   </SecondaryButton>
                   <ActionButton className="flex-1" onPress={() => setStep('review')}>Review transfer</ActionButton>
                 </OperationActions>
-              </>
             )}
 
 
