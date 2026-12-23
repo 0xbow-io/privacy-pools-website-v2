@@ -7,7 +7,9 @@ import {
   formatCohort,
   formatCountdown,
   formatPoints,
+  pointsBreakdown,
   pointsTotal,
+  type PointsRow,
   toPointsNoteInputs,
 } from '@/services/points';
 
@@ -231,11 +233,50 @@ describe('aggregatePoints', () => {
   });
 });
 
+describe('pointsBreakdown', () => {
+  const SIX = { min: 60_000, max: 60_000 };
+  const row = (key: string, points: bigint, over: Partial<PointsRow> = {}): PointsRow => ({
+    key, chainId: 1, tokenId: ETH.toLowerCase(), symbol: 'ETH', claimable: 0n, pending: 0n, estimated: points,
+    pointsPerDay: ONE, status: 'accruing', cohortBps: SIX, activatesAt: null, ...over,
+  });
+  const closed = (key: string, points: bigint) => row(key, points, { status: 'closed', cohortBps: null, pointsPerDay: 0n });
+  const keys = (rows: readonly PointsRow[]) => rows.map((r) => r.key);
+
+  test('folds two small positions and every closed one, and the lines still add up', () => {
+    const rows = [row('a', 5n * ONE), row('b', ONE / 2n), row('c', ONE / 4n), closed('d', 200n * ONE), closed('e', ONE / 8n)];
+    const out = pointsBreakdown(rows);
+    expect(keys(out.rows)).toEqual(['a']);
+    expect(out.small).toEqual({ count: 2, points: ONE / 2n + ONE / 4n, pointsPerDay: 2n * ONE, cohortBps: SIX });
+    expect(out.closed).toEqual({ count: 2, points: 200n * ONE + ONE / 8n, pointsPerDay: 0n, cohortBps: null });
+    const listed = out.rows.reduce((sum, r) => sum + pointsTotal(r), 0n);
+    expect(listed + out.small!.points + out.closed!.points).toBe(rows.reduce((sum, r) => sum + pointsTotal(r), 0n));
+  });
+
+  test('lists a single small position, and lists them all when none is bigger', () => {
+    expect(pointsBreakdown([row('a', 5n * ONE), row('b', 1n)])).toMatchObject({ small: null });
+    const tiny = pointsBreakdown([row('a', 2n), row('b', 1n), closed('c', 9n * ONE)]);
+    expect(keys(tiny.rows)).toEqual(['a', 'b']);
+    expect(tiny.small).toBeNull();
+  });
+
+  test('exactly one point is not small', () => {
+    expect(keys(pointsBreakdown([row('a', ONE), row('b', ONE), row('c', 0n)]).rows)).toEqual(['a', 'b', 'c']);
+  });
+
+  test('the shared rate needs every open position to agree, and ignores closed ones', () => {
+    expect(pointsBreakdown([row('a', ONE), row('b', ONE), closed('c', ONE)]).sharedCohort).toEqual(SIX);
+    expect(pointsBreakdown([row('a', ONE), row('b', ONE, { cohortBps: { min: 40_000, max: 40_000 } })]).sharedCohort).toBeNull();
+    expect(pointsBreakdown([row('a', ONE, { cohortBps: { min: 40_000, max: 60_000 } })]).sharedCohort).toBeNull();
+    expect(pointsBreakdown([closed('c', ONE)]).sharedCohort).toBeNull();
+  });
+});
+
 describe('formatting', () => {
   test('formatPoints', () => {
     expect(formatPoints(0n)).toBe('0');
-    expect(formatPoints(1n)).toBe('<0.01');
-    expect(formatPoints(ONE + ONE / 4n)).toBe('1.25');
+    expect(formatPoints(1n)).toBe('<1');
+    expect(formatPoints(ONE - 1n)).toBe('<1');
+    expect(formatPoints(ONE + ONE / 4n)).toBe('1');
     expect(formatPoints(138_000n * ONE)).toBe('138,000');
   });
 

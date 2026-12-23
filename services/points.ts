@@ -246,11 +246,60 @@ export function pointsTotal(points: { claimable: bigint; pending: bigint; estima
   return points.claimable + points.pending + points.estimated;
 }
 
+const ONE_POINT = 10n ** BigInt(POINTS_DECIMALS);
+
+export type PointsFold = {
+  count: number;
+  points: bigint;
+  pointsPerDay: bigint;
+  cohortBps: { min: number; max: number } | null;
+};
+
+export type PointsBreakdown = {
+  /** Positions listed one by one. */
+  rows: PointsRow[];
+  /** Two or more open positions under one point, folded into one line. */
+  small: PointsFold | null;
+  /** Every closed position, folded into one line. */
+  closed: PointsFold | null;
+  /** The multiplier every open position shares, or null when they differ or there are none. */
+  sharedCohort: { min: number; max: number } | null;
+};
+
+function fold(rows: readonly PointsRow[]): PointsFold | null {
+  if (rows.length === 0) return null;
+  const cohorts = rows.flatMap((row) => (row.cohortBps ? [row.cohortBps] : []));
+  return {
+    count: rows.length,
+    points: rows.reduce((sum, row) => sum + pointsTotal(row), 0n),
+    pointsPerDay: rows.reduce((sum, row) => sum + row.pointsPerDay, 0n),
+    cohortBps: cohorts.length === 0 ? null : {
+      min: Math.min(...cohorts.map((c) => c.min)),
+      max: Math.max(...cohorts.map((c) => c.max)),
+    },
+  };
+}
+
+/** How the card lists the rows. Every row lands in exactly one line, so the lines add up to the total. */
+export function pointsBreakdown(rows: readonly PointsRow[]): PointsBreakdown {
+  const open = rows.filter((row) => row.status !== 'closed');
+  const small = open.filter((row) => pointsTotal(row) < ONE_POINT);
+  // With nothing bigger to list, folding would leave a table with no positions in it.
+  const folds = small.length >= 2 && small.length < open.length;
+  const cohort = fold(open)?.cohortBps ?? null;
+  return {
+    rows: folds ? open.filter((row) => !small.includes(row)) : open,
+    small: folds ? fold(small) : null,
+    closed: fold(rows.filter((row) => row.status === 'closed')),
+    sharedCohort: cohort && cohort.min === cohort.max ? cohort : null,
+  };
+}
+
+/** Whole points, and "<1" for anything smaller. */
 export function formatPoints(value: bigint): string {
   if (value === 0n) return '0';
-  const n = Number(formatUnits(value, POINTS_DECIMALS));
-  if (n < 0.01) return '<0.01';
-  return n.toLocaleString('en-US', { maximumFractionDigits: n >= 1000 ? 0 : 2 });
+  if (value < ONE_POINT) return '<1';
+  return Number(formatUnits(value, POINTS_DECIMALS)).toLocaleString('en-US', { maximumFractionDigits: 0 });
 }
 
 function bpsMultiplier(bps: number): string {
