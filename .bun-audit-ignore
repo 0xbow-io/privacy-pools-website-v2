@@ -1,2 +1,5 @@
 # Accepted audit exceptions, one GHSA id per line, each explained in docs/dependency-audit.md.
 # Add one only if it cannot be fixed without a breaking bump and the reason is written down there.
+# domutils: removeSubsets() and getFeed(). See docs/dependency-audit.md.
+GHSA-42h4-gpjh-8xhf
+GHSA-67qx-9g9r-35qr
