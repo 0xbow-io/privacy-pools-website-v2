@@ -19,7 +19,31 @@ export type PointsNoteLike = {
   tokenId: string;
   status: unknown;
   createdAtBlock?: string | null;
+  label?: unknown;
 };
+
+export function isExitedNote(note: PointsNoteLike): boolean {
+  const status = String(note.status).toUpperCase();
+  return status === 'EXITED' || status === 'EXIT_PENDING';
+}
+
+/**
+ * Whether the ASP approved an exited note's deposit, from the pool-wide set of
+ * approved label hashes. Null when that cannot be told: the set is not loaded,
+ * or the note carries no usable label.
+ */
+export function exitApproval(
+  note: PointsNoteLike,
+  approved: ReadonlySet<string> | null,
+  hashLabel: (label: string) => string,
+): boolean | null {
+  if (!approved || typeof note.label !== 'string' || !/^0x[0-9a-fA-F]+$/.test(note.label)) return null;
+  try {
+    return approved.has(hashLabel(note.label));
+  } catch {
+    return null;
+  }
+}
 
 function toSeconds(value: string | null | undefined): bigint {
   if (!value) return 0n;
@@ -34,20 +58,32 @@ function toSeconds(value: string | null | undefined): bigint {
  * Notes as the SDK's input. A spent note whose spend time is not known is sent
  * with spentAt "unknown", which the SDK reports as `unknown-time` and counts
  * nothing for: sending null would count it as still held.
+ *
+ * An exit does not need approval, so an exited note says nothing about its
+ * deposit: one the ASP never approved earns no points and is left out. When
+ * approval is not known (null) the note is reported as not counted yet.
  */
 export function toPointsNoteInputs(
   notes: readonly PointsNoteLike[],
   spentAt: (commitment: string) => number | null,
+  exitApproved: (note: PointsNoteLike) => boolean | null,
 ): PointsNoteInput[] {
   const inputs: PointsNoteInput[] = [];
   for (const note of notes) {
     const status = String(note.status).toUpperCase();
     let aspStatus: PointsNoteInput['aspStatus'];
     let spent = false;
+    let approvalUnknown = false;
     if (status === 'ACTIVE') aspStatus = 'approved';
     else if (status === 'PENDING') aspStatus = 'pending';
     else if (status === 'REJECTED') aspStatus = 'declined';
-    else if (status === 'SPENT' || status === 'EXITED' || status === 'EXIT_PENDING') {
+    else if (status === 'SPENT') {
+      aspStatus = 'approved';
+      spent = true;
+    } else if (isExitedNote(note)) {
+      const approved = exitApproved(note);
+      if (approved === false) continue;
+      approvalUnknown = approved === null;
       aspStatus = 'approved';
       spent = true;
     } else continue;
@@ -60,7 +96,7 @@ export function toPointsNoteInputs(
     }
     if (value <= 0n) continue;
 
-    const spendTime = spent ? spentAt(note.commitment) : null;
+    const spendTime = spent && !approvalUnknown ? spentAt(note.commitment) : null;
     inputs.push({
       commitment: note.commitment as Hash,
       tokenId: note.tokenId,
@@ -100,7 +136,7 @@ export type PointsTotals = {
   estimated: bigint;
   pointsPerDay: bigint;
   rows: PointsRow[];
-  /** Notes left out because their creation or spend time is not known. */
+  /** Notes left out because their creation time, spend time or approval is not known. */
   unknownTimeCount: number;
   /** Latest published epoch number across chains. */
   latestEpoch: bigint | null;

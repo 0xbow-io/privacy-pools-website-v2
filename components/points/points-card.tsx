@@ -180,7 +180,7 @@ export function PointsCardView({ state }: { state: PointsState }) {
       {totals && totals.rows.length === 0 && (
         <View className="px-[16px] py-[14px]">
           <Text className="font-pp-regular text-[12px] text-text-secondary">
-            No points yet. Funds start earning once they have been in the pool past the waiting period.
+            No points yet. Funds in the pool earn points from the moment they arrive.
           </Text>
         </View>
       )}
@@ -189,8 +189,7 @@ export function PointsCardView({ state }: { state: PointsState }) {
         {totals && totals.unknownTimeCount > 0 && (
           <Footnote tone="warning">
             {totals.unknownTimeCount === 1 ? '1 note is' : `${totals.unknownTimeCount} notes are`} not counted yet
-            because when {totals.unknownTimeCount === 1 ? 'it was' : 'they were'} created or spent is not known on this
-            device yet.
+            because some of {totals.unknownTimeCount === 1 ? 'its' : 'their'} details are not known on this device yet.
           </Footnote>
         )}
         {unavailableChains.length > 0 && (
@@ -201,14 +200,13 @@ export function PointsCardView({ state }: { state: PointsState }) {
         )}
         {totals && totals.pending > 0n && (
           <Footnote>
-            Points under review are on deposits the ASP has not approved yet. They become claimable once it approves
-            them; if it declines them, they are not paid.
+            Points under review are on deposits the ASP has not approved yet.
           </Footnote>
         )}
         <Footnote>
-          Points accrue on funds held in the pool, after a waiting period that restarts with each deposit or transfer, at the multiplier of the
-          tier the funds entered in. Spending a note starts its change again in the current tier. Points are worked out on
-          this device from your own notes; nothing about your balance is sent anywhere. Claiming is not live yet.
+          Points are estimated, can&apos;t be claimed yet and may be recalculated. They accrue on funds held in the pool, at
+          the multiplier of the tier the funds entered in. Spending a note starts its change again in the current tier.
+          Points are worked out on this device from your own notes. Nothing about your balance is sent anywhere.
         </Footnote>
       </View>
     </Card>

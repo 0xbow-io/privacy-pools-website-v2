@@ -3,6 +3,7 @@ import type { Hash, NotePoints, PointsSummary } from '@privacy-pools-v2/sdk';
 
 import {
   aggregatePoints,
+  exitApproval,
   formatCohort,
   formatCountdown,
   formatPoints,
@@ -32,6 +33,7 @@ describe('toPointsNoteInputs', () => {
         { ...base, commitment: 'e', status: 'INACTIVE' },
       ],
       (c) => (c === 'd' ? 1_800_000_000 : null),
+      () => null,
     );
     expect(inputs.map((n) => [n.commitment, n.aspStatus, n.spentAt])).toEqual([
       ['a', 'approved', null],
@@ -51,17 +53,18 @@ describe('toPointsNoteInputs', () => {
         { ...base, commitment: 'z', status: 'EXIT_PENDING' },
       ],
       () => null,
+      () => true,
     );
     expect(inputs.map((n) => n.spentAt)).toEqual(['unknown', 'unknown', 'unknown']);
   });
 
   test('an unspent note is sent with spentAt null even if a spend time is recorded', () => {
-    const [input] = toPointsNoteInputs([{ ...base, commitment: 'x', status: 'ACTIVE' }], () => 1_800_000_000);
+    const [input] = toPointsNoteInputs([{ ...base, commitment: 'x', status: 'ACTIVE' }], () => 1_800_000_000, () => null);
     expect(input.spentAt).toBeNull();
   });
 
   test('a missing creation time is sent as 0, which the SDK reports as unknown', () => {
-    const [input] = toPointsNoteInputs([{ ...base, commitment: 'x', status: 'ACTIVE', createdAtBlock: null }], () => null);
+    const [input] = toPointsNoteInputs([{ ...base, commitment: 'x', status: 'ACTIVE', createdAtBlock: null }], () => null, () => null);
     expect(input.createdAt).toBe(0n);
   });
 
@@ -72,8 +75,49 @@ describe('toPointsNoteInputs', () => {
         { ...base, commitment: 'q', status: 'ACTIVE', value: 'nope' },
       ],
       () => null,
+      () => null,
     );
     expect(inputs).toHaveLength(0);
+  });
+
+  const EXIT = 1_800_000_000;
+  const hashLabel = (label: string) => `hash:${label}`;
+  const approvedLabels = new Set(['hash:0x01']);
+
+  test.each(['EXITED', 'EXIT_PENDING'])('%s of an approved deposit counts up to the exit', (status) => {
+    const inputs = toPointsNoteInputs(
+      [{ ...base, commitment: 'x', status, label: '0x01' }],
+      () => EXIT,
+      (n) => exitApproval(n, approvedLabels, hashLabel),
+    );
+    expect(inputs.map((n) => [n.aspStatus, n.spentAt])).toEqual([['approved', BigInt(EXIT)]]);
+  });
+
+  test.each(['EXITED', 'EXIT_PENDING'])('%s of a deposit that was never approved is left out, even with no spend time', (status) => {
+    for (const spentAt of [EXIT, null]) {
+      const inputs = toPointsNoteInputs(
+        [{ ...base, commitment: 'x', status, label: '0x02' }],
+        () => spentAt,
+        (n) => exitApproval(n, approvedLabels, hashLabel),
+      );
+      expect(inputs).toHaveLength(0);
+    }
+  });
+
+  test('an exit whose approval is not known is reported as unknown, never counted', () => {
+    for (const [label, approved] of [['0x01', null], [undefined, approvedLabels], ['nope', approvedLabels]] as const) {
+      const inputs = toPointsNoteInputs(
+        [{ ...base, commitment: 'x', status: 'EXITED', label }],
+        () => EXIT,
+        (n) => exitApproval(n, approved, hashLabel),
+      );
+      expect(inputs.map((n) => n.spentAt)).toEqual(['unknown']);
+    }
+  });
+
+  test('a spent note does not consult exit approval: only approved notes can be spent', () => {
+    const inputs = toPointsNoteInputs([{ ...base, commitment: 'x', status: 'SPENT' }], () => EXIT, () => false);
+    expect(inputs.map((n) => [n.aspStatus, n.spentAt])).toEqual([['approved', BigInt(EXIT)]]);
   });
 });
 
