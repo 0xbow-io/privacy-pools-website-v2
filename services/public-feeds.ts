@@ -321,8 +321,9 @@ export function startPublicFeeds(): void {
       }
       // The vault metrics feed. Registered for EVERY supported chain, not only
       // the ones with a yield deployment configured: which chains this client
-      // asks about is itself a statement, and the dormant chains answer a 404
-      // that costs a few hundred bytes. Small (737 bytes on mainnet) and the
+      // asks about is itself a statement. The chains share one request that
+      // names none of them; when it fails, each chain asks its own route and a
+      // dormant one answers a 404. Small (737 bytes on mainnet) and the
       // headline APY, so it refreshes on the faster grid the other small feeds
       // use. The rate history is read per share further down.
       publicFeeds.register<YieldFeedResult<PpUsdcVaultMetricsResponse>>({

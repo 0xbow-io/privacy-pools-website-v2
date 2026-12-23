@@ -46,8 +46,14 @@ export function createAllPoolRead<T>(fetchAll: () => Promise<T>, now: () => numb
   };
 }
 
+/** The entries of one chain; none when the read failed, is not a list, or leaves the chain out. */
+export function chainEntries<E extends { chainId: string }>(entries: readonly E[] | null, chainId: number): E[] {
+  return Array.isArray(entries) ? entries.filter((e: E) => String(e.chainId) === String(chainId)) : [];
+}
+
 /** The entry for one pool. Entrypoints compare case-insensitively, chain ids as strings. */
 export function findPool<E extends PoolScoped>(entries: readonly E[] | null, chainId: number, entrypoint: string): E | undefined {
   const ep = entrypoint.toLowerCase();
-  return entries?.find((e) => String(e.chainId) === String(chainId) && String(e.entrypoint).toLowerCase() === ep);
+  if (!Array.isArray(entries)) return undefined;
+  return entries.find((e: E) => String(e.chainId) === String(chainId) && String(e.entrypoint).toLowerCase() === ep);
 }

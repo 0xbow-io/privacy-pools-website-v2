@@ -78,6 +78,8 @@ describe('ASP route allowlist', () => {
     '/association-set/root?chainId=11155111',
     '/association-set/leaves?chainId=11155111',
     '/association-set/7/leaves',
+    '/all/public/asset-statistics/all',
+    '/global/public/ppusdc-vault-metrics?window=30d',
     '/association-set/roots',
     '/labels/decisions',
     '/labels/rejected?chainId=11155111',

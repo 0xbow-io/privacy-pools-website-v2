@@ -388,6 +388,15 @@ export interface AllAssetStatisticsResponse {
   cacheTimestamp: string;
 }
 
+/**
+ * GET /global/public/ppusdc-vault-metrics (asp-v2): the per-chain answer for
+ * every chain with a yield token. A chain without one, or whose metrics failed
+ * this time, is left out, so absence does not say which.
+ */
+export interface AllChainsPpUsdcVaultMetricsResponse {
+  chains: PpUsdcVaultMetricsResponse[];
+}
+
 // Mirrors asp-v2 PR #90 (issue #89), branch feat/yield-portfolio-data:
 //   apps/api-gateway/src/controllers/public.controller.ts  (routes, params)
 //   apps/api-gateway/src/services/public.service.ts        (response shapes)

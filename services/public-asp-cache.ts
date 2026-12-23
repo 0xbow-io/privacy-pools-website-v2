@@ -237,7 +237,7 @@ export async function fetchPoolLabelDecisions(chainId: number): Promise<LabelDec
   // different question than the one we are allowed to ask.
   if (!entrypoint) throw new Error('ASP label decisions unavailable');
   const shared = findPool(await allPoolDecisions(), chainId, entrypoint);
-  if (shared) {
+  if (shared && Array.isArray(shared.rejected) && Array.isArray(shared.poiRequired)) {
     return {
       rejected: shared.rejected.map(normalizeHashString),
       poiRequired: shared.poiRequired.map(normalizeHashString),

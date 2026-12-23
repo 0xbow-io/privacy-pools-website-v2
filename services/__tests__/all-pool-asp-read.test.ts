@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import { ALL_POOL_REUSE_MS, ALL_POOL_UNSUPPORTED_MS, createAllPoolRead, findPool } from '../all-pool-asp-read';
+import { ALL_POOL_REUSE_MS, ALL_POOL_UNSUPPORTED_MS, chainEntries, createAllPoolRead, findPool } from '../all-pool-asp-read';
 
 const notFound = () => Object.assign(new Error('API request failed: 404'), { statusCode: 404 });
 
@@ -62,4 +62,17 @@ describe('findPool', () => {
     expect(findPool(entries, 56, '0xabc')).toBeUndefined();
     expect(findPool(null, 1, '0xabc')).toBeUndefined();
   });
+
+  test('an answer that is not a list is unknown, so each pool asks for itself', () => {
+    const wrong = { message: 'maintenance' } as never;
+    expect(findPool(wrong, 1, '0xabc')).toBeUndefined();
+    expect(chainEntries(wrong, 1)).toEqual([]);
+  });
+});
+
+test("chainEntries keeps one chain's entries, and none when the read failed", () => {
+  const entries = [{ chainId: '1', asset: 'a' }, { chainId: '10', asset: 'b' }, { chainId: '1', asset: 'c' }];
+  expect(chainEntries(entries, 1).map((e) => e.asset)).toEqual(['a', 'c']);
+  expect(chainEntries(entries, 56)).toEqual([]);
+  expect(chainEntries(null, 1)).toEqual([]);
 });
