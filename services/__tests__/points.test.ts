@@ -259,6 +259,18 @@ describe('pointsBreakdown', () => {
     expect(tiny.small).toBeNull();
   });
 
+  test('never folds a position that is under review or not earning yet', () => {
+    const rows = [
+      row('a', 5n * ONE), row('b', 1n), row('c', 1n),
+      row('new', 0n, { status: 'activating', activatesAt: 300 }),
+      row('review', 0n, { status: 'pending-review' }),
+      row('part', 0n, { pending: 1n }),
+    ];
+    const out = pointsBreakdown(rows);
+    expect(keys(out.rows)).toEqual(['a', 'new', 'review', 'part']);
+    expect(out.small?.count).toBe(2);
+  });
+
   test('exactly one point is not small', () => {
     expect(keys(pointsBreakdown([row('a', ONE), row('b', ONE), row('c', 0n)]).rows)).toEqual(['a', 'b', 'c']);
   });

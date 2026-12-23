@@ -6,6 +6,7 @@ import { DisclosureButton } from '@/components/ui/disclosure-button';
 import { TokenNetworkIcon } from '@/components/ui/token-network-icon';
 import { displayTokenSymbol } from '@/services/share-display';
 import { getChainConfig } from '@/config/chains';
+import { Pill } from '@/components/ui/pill';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useCollapsed } from '@/hooks/use-collapsed';
 import { usePoints, type PointsState } from '@/hooks/use-points';
@@ -145,9 +146,7 @@ export function PointsCardView({ state }: { state: PointsState }) {
         {breakdown && (
           <View className="flex-row items-center gap-[12px]">
             {breakdown.sharedCohort && (
-              <View className="rounded-control bg-accent-soft px-[10px] py-[4px]" testID="points-rate-chip">
-                <Text className="font-pp-sans-medium text-[13px] leading-[18px] text-accent">{formatCohort(breakdown.sharedCohort)} early rate</Text>
-              </View>
+              <Pill tone="info" label={`${formatCohort(breakdown.sharedCohort)} early rate`} testID="points-rate-chip" />
             )}
             <DisclosureButton
               label="Details"

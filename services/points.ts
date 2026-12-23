@@ -258,7 +258,7 @@ export type PointsFold = {
 export type PointsBreakdown = {
   /** Positions listed one by one. */
   rows: PointsRow[];
-  /** Two or more open positions under one point, folded into one line. */
+  /** Two or more accruing positions under one point, folded into one line. */
   small: PointsFold | null;
   /** Every closed position, folded into one line. */
   closed: PointsFold | null;
@@ -283,9 +283,9 @@ function fold(rows: readonly PointsRow[]): PointsFold | null {
 /** How the card lists the rows. Every row lands in exactly one line, so the lines add up to the total. */
 export function pointsBreakdown(rows: readonly PointsRow[]): PointsBreakdown {
   const open = rows.filter((row) => row.status !== 'closed');
-  const small = open.filter((row) => pointsTotal(row) < ONE_POINT);
-  // With nothing bigger to list, folding would leave a table with no positions in it.
-  const folds = small.length >= 2 && small.length < open.length;
+  // A row that is under review or not earning yet says so, which a folded line could not.
+  const small = open.filter((row) => row.status === 'accruing' && row.pending === 0n && pointsTotal(row) < ONE_POINT);
+  const folds = small.length >= 2 && open.some((row) => pointsTotal(row) >= ONE_POINT);
   const cohort = fold(open)?.cohortBps ?? null;
   return {
     rows: folds ? open.filter((row) => !small.includes(row)) : open,
