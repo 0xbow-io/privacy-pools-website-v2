@@ -331,7 +331,7 @@ export function MyPrivacyPools() {
   return (
     <View ref={cardRef} onLayout={measureCard} testID="my-privacy-pools-card" className="gap-[14px] overflow-visible z-[100]">
       {!isSui && !isStellar && activeChainId === sessionChainId && !isInitializing && !sessionResuming && keysReady && keystoreIdentityStatus === 'incompatible' ? (
-        <AccountUnlockNotice network={getChainConfig(sessionChainId)?.displayName ?? 'this network'} />
+        <AccountUnlockNotice network={getChainConfig(sessionChainId)?.displayName ?? 'this network'} viewOnly={viewOnly} />
       ) : null}
       <FinishSetupBanner />
 
