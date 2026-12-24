@@ -18,13 +18,6 @@ import {
   type PoolRootReader,
   type StateLeaf,
 } from '@/services/snapshot-leaf-proof';
-import {
-  verifySnapshotPoolState,
-  type PoolStateReader,
-} from '@/services/snapshot-pool-state';
-
-/** Chains already warned about a snapshot without poolState, so the warning is once per session. */
-const warnedNoPoolState = new Set<number>();
 
 /**
  * Structural subsets of the SDK interfaces this index needs. Declared locally
@@ -168,14 +161,6 @@ export type OnChainNoteIndexParams = {
    * data. Unset means no hints and the chain stays the source.
    */
   loadEventSnapshotDelta?: (sinceBlock: bigint) => Promise<unknown>;
-  /**
-   * Optional: the configured pool and the two pool-wide root reads that check
-   * a snapshot's `poolState` (asp-v2#150) against the chain. When the roots
-   * match, the tail trusts the advertised cursor instead of the proven bound
-   * (services/snapshot-pool-state.ts). Unset, or any failure, keeps the proven
-   * bound. Set only when the vault being scanned IS this pool.
-   */
-  poolStateCheck?: { poolAddress: string; reader: PoolStateReader };
   /**
    * Optional: the pool's held state leaves and the pool-wide root read that
    * proves them (services/snapshot-leaf-proof.ts). Proven leaves make the ASP's
@@ -663,32 +648,6 @@ export class OnChainNoteIndex {
       this.unprovenGapFrom = null;
       const start = through - SNAPSHOT_OVERLAP_BLOCKS;
       return start > 0n ? start : 0n;
-    }
-    // asp-v2#150: a poolState whose state root equals the chain's root at the
-    // advertised block proves no Deposited/Transacted/Ragequit insert below it
-    // is missing from the ASP's rows, which is exactly what the proven bound
-    // below guards against. Only an exact match buys the advertised cursor;
-    // anything else keeps the proven bound unchanged.
-    const check = this.params.poolStateCheck;
-    if (check) {
-      const verdict = await verifySnapshotPoolState({
-        chainId: this.params.chainId,
-        poolAddress: check.poolAddress,
-        raw,
-        snapshotBlock: cursor,
-        reader: check.reader,
-      });
-      if (verdict.trusted) {
-        this.unprovenGapFrom = null;
-        const start = cursor - SNAPSHOT_OVERLAP_BLOCKS;
-        return start > 0n ? start : 0n;
-      }
-      if ((raw as { poolState?: unknown } | null)?.poolState != null) {
-        console.warn(`[note-index] snapshot poolState not trusted (${verdict.reason}); scanning from the proved figure`);
-      } else if (!warnedNoPoolState.has(this.params.chainId)) {
-        warnedNoPoolState.add(this.params.chainId);
-        console.warn(`[note-index] snapshot carries no poolState on chain ${this.params.chainId}; scanning from the proved figure`);
-      }
     }
     // No row names a block: this snapshot proves no coverage at all. Its rows
     // still merge above as hints, but the chain is scanned in full — expensive,
@@ -1365,50 +1324,6 @@ const ROOT_BUFFER_ABI = [
 ] as const;
 
 /**
- * The poolState reader and chain head over the chain's own RPC endpoints, for
- * the configured pool only. Pool-wide view calls at a historical block: the
- * arguments are a block number and a root-buffer slot, never a note value.
- * They run inside an index build, which already reads the chain at that
- * moment, and a verified block is not read again this session.
- */
-function chainPoolStateWiring(chainId: number, poolAddress: string): Pick<OnChainNoteIndexParams, 'poolStateCheck'> {
-  let client: Promise<{ client: ReturnType<typeof createPublicClient>; pool: `0x${string}` }> | null = null;
-  const connect = () => {
-    client ??= (async () => {
-      const { getChainConfig } = await import('@/config/chains');
-      const chain = getChainConfig(chainId);
-      const pinned = chain?.contracts?.poolAddress;
-      if (!chain || !pinned) throw new Error(`no pinned pool for chain ${chainId}`);
-      return {
-        client: createPublicClient({
-          transport: fallback((chain.rpcUrls ?? [chain.rpcUrl]).map((url) => policedHttp(url))),
-        }),
-        pool: pinned as `0x${string}`,
-      };
-    })();
-    client.catch(() => { client = null; });
-    return client;
-  };
-  return {
-    poolStateCheck: {
-      poolAddress,
-      reader: {
-        stateRootAt: async (blockNumber) => {
-          const { client: c, pool } = await connect();
-          // Only the pinned pool is checked. A caller scanning another pool
-          // (a legacy one) gets a read failure, so it keeps the proven bound.
-          if (pool.toLowerCase() !== poolAddress.toLowerCase()) {
-            throw new Error('scanned pool is not the pinned pool');
-          }
-          const index = await c.readContract({ address: pool, abi: ROOT_BUFFER_ABI, functionName: 'currentRootIndex', blockNumber });
-          return c.readContract({ address: pool, abi: ROOT_BUFFER_ABI, functionName: 'roots', args: [BigInt(index)], blockNumber });
-        },
-      },
-    },
-  };
-}
-
-/**
  * The held leaves and the root read that proves them, over the chain's own RPC
  * endpoints and for the configured pool only. Pool-wide view calls at a historical block: the
  * arguments are a block number and a root-buffer slot, never a note value.
@@ -1460,9 +1375,8 @@ export function createOnChainNoteIndex(params: {
   poolVaultInteractor: OnChainNoteIndexParams['poolVaultInteractor'];
   hashService: OnChainNoteIndexParams['hashService'];
   /**
-   * The pool `poolVaultInteractor` scans. Enables the leaf proof and the
-   * poolState check, which are skipped when this is omitted or is not the
-   * chain config's pinned pool.
+   * The pool `poolVaultInteractor` scans. Enables the leaf proof, which is
+   * skipped when this is omitted or is not the chain config's pinned pool.
    */
   poolAddress?: string;
   staleAfterMs?: number;
@@ -1470,7 +1384,7 @@ export function createOnChainNoteIndex(params: {
   const { poolAddress, ...rest } = params;
   return new OnChainNoteIndex({
     ...rest,
-    ...(poolAddress ? { ...chainPoolStateWiring(params.chainId, poolAddress), ...chainLeafProof(params.chainId, poolAddress) } : {}),
+    ...(poolAddress ? chainLeafProof(params.chainId, poolAddress) : {}),
     loadEventSnapshot: async () => {
       // The copy the public feed grid keeps (services/snapshot-source.ts),
       // shared with the activity query. Reading it never sends a request.
