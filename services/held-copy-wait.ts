@@ -45,8 +45,9 @@ export function settleWithin<T>(work: Promise<T>, ms: number): Promise<T | null>
 export const KEYSTORE_HELD_LEAVES_WAIT_MS = 10_000;
 
 /**
- * How long a note index build waits on the held state leaves before it keeps the
- * block its own rows prove (services/onchain-note-index.ts). The leaves only
- * shorten the scan and find rows the ASP lost, so a build never hangs on them.
+ * How long a note index build with a long scan ahead waits on the held state
+ * leaves before it scans from the block its own rows prove
+ * (services/onchain-note-index.ts). Leaves that come later still show which
+ * rows the ASP lost.
  */
-export const NOTE_INDEX_HELD_LEAVES_WAIT_MS = 5_000;
+export const NOTE_INDEX_HELD_LEAVES_WAIT_MS = 15_000;

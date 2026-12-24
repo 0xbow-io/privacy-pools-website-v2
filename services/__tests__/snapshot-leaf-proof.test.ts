@@ -74,6 +74,8 @@ function makeIndex(opts: {
   chainRows?: boolean;
   readFails?: Error;
   loadLeaves?: () => Promise<unknown>;
+  /** What the vault's leaf read waits for: the app serves it from the same held copy. */
+  stateLeavesAfter?: Promise<unknown>;
 } = {}) {
   const hasher = newHasher();
   const p = pool(hasher);
@@ -84,7 +86,7 @@ function makeIndex(opts: {
       .map((r) => ({ ...r, blockNumber: hex(BigInt(r.blockNumber)), txHash: TX }));
   };
   const vault = {
-    getStateLeaves: mock(async () => p.leaves.map((l) => pad(BigInt(l.leaf)))),
+    getStateLeaves: mock(async () => { await opts.stateLeavesAfter; return p.leaves.map((l) => pad(BigInt(l.leaf))); }),
     getDepositedEvents: mock(async (from?: Hex, to?: Hex) => inRange(p.rows.deposits, from, to)),
     getTransactedEvents: mock(async (from?: Hex, to?: Hex) => inRange(p.rows.transacts, from, to)),
     getRagequitEvents: mock(async (from?: Hex, to?: Hex) => inRange(p.rows.ragequits, from, to)),
@@ -144,11 +146,16 @@ describe('leaves the chain vouches for', () => {
     expect(hasher.hash.mock.calls.length).toBe(before);
   });
 
-  test('a gap one log request covers is scanned, not proven', async () => {
-    const { index, stateRootAt, tailFrom } = makeIndex({ head: ROW + LOG_WINDOW });
-    await index.refresh();
-    expect(stateRootAt.mock.calls.length).toBe(0);
-    expect(tailFrom()).toEqual([FROM_NEWEST_ROW]);
+  test('a scan of up to 50 log requests is run, not proven', async () => {
+    for (const requests of [1n, 50n]) {
+      const { index, stateRootAt, tailFrom } = makeIndex({ head: ROW + requests * LOG_WINDOW });
+      await index.refresh();
+      expect(stateRootAt.mock.calls.length).toBe(0);
+      expect(tailFrom()).toEqual([FROM_NEWEST_ROW]);
+    }
+    const longer = makeIndex({ head: ROW + 50n * LOG_WINDOW + 1n });
+    await longer.index.refresh();
+    expect(longer.stateRootAt.mock.calls.length).toBe(1);
   });
 
   test('an empty pool is proven by a chain root of 0, and only by that', async () => {
@@ -359,6 +366,62 @@ describe('leaf copies the build cannot trust to be there or in place', () => {
       await index.refresh();
       expect(tailFrom()).toEqual([FROM_NEWEST_ROW]);
       expect(waits).toContain(NOTE_INDEX_HELD_LEAVES_WAIT_MS);
+    } finally {
+      globalThis.setTimeout = real;
+    }
+  });
+
+  const lateLeaves = (through: bigint) => {
+    let arrive = () => {};
+    const gate = new Promise<void>((resolve) => { arrive = resolve; });
+    const { leaves } = pool(newHasher());
+    return { arrive, stateLeavesAfter: gate, loadLeaves: async () => { await gate; return { snapshotBlockNumber: String(through), leaves }; } };
+  };
+  const tick = () => new Promise((resolve) => setTimeout(resolve, 5));
+
+  test('a short scan starts before the leaves arrive, and lost rows are still found', async () => {
+    const head = ROW + 50n * LOG_WINDOW;
+    const { arrive, ...late } = lateLeaves(head);
+    const { index, tailFrom, bounded } = makeIndex({ head, rows: { transacts: [] }, ...late });
+    const build = index.refresh();
+    await tick();
+    expect(tailFrom()).toEqual([FROM_NEWEST_ROW]);
+    arrive();
+    await build;
+    expect(index.isNullifierSpent(pad(4n))).toBe(true);
+    expect(index.isNullifierSpent(pad(99n))).toBe(false);
+    // Their blocks are read from the chain, which is what lets a spent note be retired.
+    expect(bounded()).toEqual([ROW - 20n, ROW - 10n].map((b) => [hex(b), hex(b)]));
+  });
+
+  test('a long scan waits for the leaves', async () => {
+    const { arrive, ...late } = lateLeaves(HEAD);
+    const { index, tailFrom } = makeIndex(late);
+    const build = index.refresh();
+    await tick();
+    expect(tailFrom()).toEqual([]);
+    arrive();
+    await build;
+    expect(tailFrom()).toEqual([FROM_HEAD]);
+  });
+
+  test('leaves that miss the wait of a long scan still show the lost rows', async () => {
+    const real = globalThis.setTimeout;
+    let shortened = false;
+    globalThis.setTimeout = ((run: () => void, ms?: number) => {
+      const first = ms === NOTE_INDEX_HELD_LEAVES_WAIT_MS && !shortened;
+      shortened ||= first;
+      return real(run, first ? 0 : ms);
+    }) as typeof setTimeout;
+    try {
+      const { arrive, ...late } = lateLeaves(HEAD);
+      const { index, tailFrom } = makeIndex({ rows: { transacts: [] }, ...late });
+      const build = index.refresh();
+      await tick();
+      expect(tailFrom()).toEqual([FROM_NEWEST_ROW]);
+      arrive();
+      await build;
+      expect(index.isNullifierSpent(pad(4n))).toBe(true);
     } finally {
       globalThis.setTimeout = real;
     }
