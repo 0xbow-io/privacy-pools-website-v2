@@ -14,7 +14,7 @@ const store = new Map<string, string>();
 };
 
 const { envScopedStorageKey } = await import('@/config/app-environment');
-const { createKeystoreRegistriesRead } = await import('@/services/keystore-registries-read');
+const { createFirstAnswerHold, createKeystoreRegistriesRead, REGISTRIES_HOLD_MS } = await import('@/services/keystore-registries-read');
 const hashes = await import('@/services/nullifying-key-hash-cache');
 const { syncViewingKeys, getCachedViewingKey } = await import('@/services/viewing-key-cache');
 
@@ -103,4 +103,13 @@ describe('every keystore registry in one request', () => {
       expect(urls[0]).toContain('/1/public/nullifying-key-hashes?sinceId=0');
     }
   });
+});
+
+test('only the first answer of a page load holds other requests, and a failure passes through', async () => {
+  const held: [Promise<unknown>, number][] = [];
+  const first = createFirstAnswerHold((answer, maxMs) => { held.push([answer, maxMs]); });
+  const failing = Promise.reject(new Error('404'));
+  await expect(first(failing)).rejects.toThrow('404');
+  expect(await first(Promise.resolve(7))).toBe(7);
+  expect(held).toEqual([[failing, REGISTRIES_HOLD_MS]]);
 });

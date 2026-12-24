@@ -79,7 +79,9 @@ export const ASP_MAX_PER_SECOND = 1_000 / ASP_PACE_MS;
 export const ASP_FIRST_GROUP = ASP_MAX_PER_SECOND;
 export const ASP_FIRST_GROUP_RANK = 0;
 /** The rank of a request that nothing on the first screen waits for. */
-export const ASP_DEFAULT_RANK = 5;
+export const ASP_DEFAULT_RANK = 6;
+/** The lowest rank that a hold keeps back (see holdUntil). The large downloads start here. */
+export const ASP_HELD_FROM_RANK = 2;
 /** A stalled/background tab must not retain an unlimited promise chain. */
 export const ASP_MAX_PENDING = 128;
 
@@ -110,6 +112,12 @@ export function createAspPacer(opts: {
   let timer: unknown;
   let released = 0;
   let nextSlot = -Infinity;
+  /** The hold in force, if any (see holdUntil). */
+  let hold: { timer: unknown } | undefined;
+  const endHold = () => {
+    if (hold) clearTimer(hold.timer);
+    hold = undefined;
+  };
   const cancelTimer = () => {
     if (timer !== undefined) clearTimer(timer);
     timer = undefined;
@@ -125,6 +133,8 @@ export function createAspPacer(opts: {
       const index = takeNext();
       const at = now();
       const inFirstGroup = released < firstGroup && queue[index].rank <= ASP_FIRST_GROUP_RANK;
+      // The lowest rank is next, so everything else in the queue is held too.
+      if (hold && queue[index].rank >= ASP_HELD_FROM_RANK) return;
       if (!inFirstGroup && nextSlot > at) {
         cancelTimer();
         timer = setTimer(drain, nextSlot - at);
@@ -176,8 +186,25 @@ export function createAspPacer(opts: {
     // busy microtask delay its fetch until the next permit is already due.
     run,
     wait: (signal?: AbortSignal | null) => run(() => undefined, signal),
+    /**
+     * Keeps every request from ASP_HELD_FROM_RANK up waiting until `answer` settles, for at most
+     * `maxMs`. On a slow connection all downloads share the line, so a small answer that the user
+     * waits for would otherwise finish among the large ones.
+     */
+    holdUntil: (answer: Promise<unknown>, maxMs: number) => {
+      endHold();
+      const mine: { timer: unknown } = { timer: undefined };
+      const release = () => {
+        if (hold !== mine) return;
+        endHold();
+        drain();
+      };
+      hold = mine;
+      mine.timer = setTimer(release, maxMs);
+      answer.then(release, release);
+    },
     cancelPending,
-    reset: () => { cancelPending(); released = 0; nextSlot = -Infinity; },
+    reset: () => { cancelPending(); endHold(); released = 0; nextSlot = -Infinity; },
   };
 }
 

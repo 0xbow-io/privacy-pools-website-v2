@@ -33,21 +33,25 @@ export function aspRequestRank(path: string): number {
   // together (ASP_FIRST_GROUP_RANK), so keep this rank to a few answers and the large ones out of it.
   if (pathname === '/global/public/entrypoints' || pathname === '/global/public/token-prices'
     || pathname === '/global/public/statistics' || pathname === '/all/public/assets-stats') return 0;
-  if (pathname.endsWith('/public/points/cohorts')) return 1;
-  // A chain's later pages are asked for one after another, and the transaction count waits for the last.
-  if (pathname === '/global/public/events') return params.get('page') !== '1' ? 2 : params.has('chainId') ? 1 : 0;
-  if (pathname.endsWith('/public/event-snapshot/payload')) return params.get('include') === 'leaves,keystoreLeaves' ? 2 : 1;
-  // One request each for what sign-in and every balance wait for, on all chains.
-  if (pathname === '/association-set/all' || pathname === '/global/public/keystore-registries') return 2;
+  // The first transaction rows wait for each chain's newest page, so a hold lets rank 1 leave too
+  // (ASP_HELD_FROM_RANK). A chain's later pages are asked for one after another, and the transaction
+  // count waits for the last.
+  if (pathname === '/global/public/events') return params.get('page') !== '1' ? 3 : params.has('chainId') ? 1 : 0;
+  if (pathname.endsWith('/public/points/cohorts')) return 2;
+  if (pathname.endsWith('/public/event-snapshot/payload')) return params.get('include') === 'leaves,keystoreLeaves' ? 3 : 2;
+  // Sign-in waits for the registries. Rank 0 also keeps them out of their own hold (services/keystore-registries-read.ts).
+  if (pathname === '/global/public/keystore-registries') return 0;
+  // One request for what every balance waits for, on all chains.
+  if (pathname === '/association-set/all') return 3;
   if (pathname === '/association-set/roots' || pathname === '/association-set/root'
-    || pathname === '/labels/decisions' || pathname === '/labels/rejected' || pathname === '/labels/poi-required') return 2;
+    || pathname === '/labels/decisions' || pathname === '/labels/rejected' || pathname === '/labels/poi-required') return 3;
   // Sign-in waits for the two registries of the wallet's chain.
   if (pathname === '/association-set/leaves' || pathname.endsWith('/public/nullifying-key-hashes')
-    || pathname.endsWith('/public/viewing-keys')) return 3;
+    || pathname.endsWith('/public/viewing-keys')) return 4;
   if (pathname.endsWith('/public/yield-deposits') || pathname.endsWith('/public/ppusdc-vault-metrics')
-    || pathname === '/public-key') return 4;
+    || pathname === '/public-key') return 5;
   // A share's newest rate values its yield. The older pages only fill charts.
-  if (pathname.endsWith('/public/ppusdc-rate-history')) return params.has('sinceId') ? 6 : 4;
+  if (pathname.endsWith('/public/ppusdc-rate-history')) return params.has('sinceId') ? 7 : 5;
   return ASP_DEFAULT_RANK;
 }
 
