@@ -53,6 +53,7 @@ import { createPublicClient, fallback, isAddress, keccak256, toBytes, toHex, byt
 import { VIEM_CHAIN_BY_ID } from '@/config/wagmi-chain-map';
 import { policedHttp } from '@/services/egress-transport';
 import { x25519 } from '@noble/curves/ed25519.js';
+import { viewOnlyManagerConfig, withoutSpendKey } from '@/services/view-only-key';
 import { derivePasskeyKeysFromHex } from './passkey-derivation';
 import { createOnChainNoteIndex, type OnChainNoteIndex } from '@/services/onchain-note-index';
 import { classifyPoolRead, routePoolRead } from '@/services/pool-read-router';
@@ -318,6 +319,11 @@ export function derivePasskeyKeystoreManager(prfSecret: Hex, revocableKeyIndex: 
     viewingPublicKey: keys.viewingPublicKey,
     revocableKeyIndex,
   });
+}
+
+/** View-only session: reads and never signs a spend (services/view-only-key.ts). */
+export function createViewOnlyKeystoreManager(keys: { viewingPrivateKey: Hex; nullifyingKey: Hex }): IKeystoreManager {
+  return withoutSpendKey(createKeystoreManager(viewOnlyManagerConfig(keys)));
 }
 
 export function deriveLegacyKeccakKeystoreManager(signature: Hex): IKeystoreManager {

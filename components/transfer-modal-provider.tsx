@@ -58,6 +58,7 @@ import { STELLAR_TESTNET_CONTRACTS } from '@/config/stellar-deployment';
 import { recordOwnAction } from '@/services/own-actions-store';
 import { recordWithdrawFee } from '@/services/withdraw-fees-store';
 import { useRequireConnection } from '@/hooks/use-require-connection';
+import { useViewOnlyGuard } from '@/hooks/use-view-only-guard';
 import { useTabCloseGuard } from '@/hooks/use-tab-close-guard';
 import { LinkLeaveConfirm } from '@/components/ui/link-leave-confirm';
 import { needsLeaveConfirm, receiptLeaveCopy, SUI_RECEIPT_LEAVE } from '@/services/link-leave-guard';
@@ -460,6 +461,7 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
   const { sendTransactionAsync } = useSendTransaction();
   // Relayed flow: an account-key session is enough — no wallet tx is posted.
   const ensureConnected = useRequireConnection({ allowAccountKey: true });
+  const refuseViewOnly = useViewOnlyGuard();
   // Key gate: actions that need the derived keys prompt for the one-time
   // signature on demand (the modal no longer auto-opens on connect). Read
   // through a ref so the onSigned continuation re-enters with fresh state.
@@ -3696,11 +3698,12 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
   }, [reportTransferError]);
   const openConsolidation = useCallback(() => {
     if ((isOpen && isConsolidating)) return;
+    if (!isSui && !isStellar && refuseViewOnly()) return;
     opEpochRef.current += 1;
     setInlinePreferred(false);
     showConsolidationAssets();
     setIsOpen(true);
-  }, [isOpen, isConsolidating, showConsolidationAssets]);
+  }, [isOpen, isConsolidating, showConsolidationAssets, isSui, isStellar, refuseViewOnly]);
 
   const closeTransferModal = useCallback(() => {
     setReceiveAsset(null);

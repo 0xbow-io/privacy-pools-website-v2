@@ -222,8 +222,8 @@ function EvmRegistrationStatusCard() {
       {keysReady && !canRegister ? (
         <Text className="pt-[6px] font-pp-sans text-[12px] leading-[17px] text-text-muted">
           {partialCount > 0
-            ? 'To finish setup, sign out of the account key and connect the owner wallet. Publishing a viewing key needs a wallet transaction.'
-            : 'To register, sign out of the account key and connect the owner wallet.'}
+            ? 'To finish setup, sign out of this key and connect the owner wallet. Publishing a viewing key needs a wallet transaction.'
+            : 'To register, sign out of this key and connect the owner wallet.'}
         </Text>
       ) : null}
     </RegistrationCardFrame>

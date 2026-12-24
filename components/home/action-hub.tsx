@@ -63,6 +63,7 @@ import { useChainPrices } from '@/hooks/use-all-chains-price-map';
 import { resolveConfiguredEntrypoint } from '@/services/pool-entrypoint';
 import { useOpenWalletPicker, useWalletPicker, WalletPickerBody, walletPickerTitle } from '@/components/wallet-connect-modal-provider';
 import { usePoolSession } from '@/hooks/use-pool-session';
+import { useViewOnlyGuard } from '@/hooks/use-view-only-guard';
 import { useSeedDerivationModal } from '@/components/seed-derivation-modal-provider';
 import { useWithdrawModal } from '@/components/withdraw-modal-provider';
 import { useTransferModal } from '@/components/transfer-modal-provider';
@@ -455,7 +456,8 @@ export function ActionHub({
   // stable while the resolved action/setter live later in the component.
   const actionRef = useRef<Action>('shield');
   const setActionRef = useRef<(a: Action) => void>(() => {});
-  const { identityMode, keysReady, sessionAddress } = usePoolSession();
+  const { identityMode, keysReady, sessionAddress, viewOnly: viewOnlySession } = usePoolSession();
+  const refuseViewOnly = useViewOnlyGuard();
   // Per-tab amounts (QA 2026-08-18): each action keeps its own entry — 0.1
   // typed on Shield must not prefill Withdraw. One map, keyed by the live
   // action (via actionRef so functional updates hit the tab that's showing).
@@ -1633,6 +1635,8 @@ export function ActionHub({
   // initializes itself, so it is never "locked" in this sense.
   // EVM session lock only: Sui and Stellar unlock inside their own flows.
   const sessionLocked = !isSui && identityMode === 'wallet' && !keysReady;
+  // A view-only account draws no operation form: nothing here can be sent.
+  const viewOnly = viewOnlySession && !isSui && !isStellar;
   // Stellar: Varial connected but the account not unlocked yet, so the
   // shielded figures are not known. Say so instead of showing 0.
   const { stellarLocked, unlockStellar } = useWalletUnlockGate();
@@ -2964,6 +2968,7 @@ export function ActionHub({
   useBackHandler(pickerOpen, closePicker);
 
   const launch = () => {
+    if (viewOnly && refuseViewOnly()) return;
     // An account-key session covers the relayed EVM actions (withdraw / send /
     // request); shield still needs a wallet and falls through to its own
     // connect gate inside the deposit modal. `walletConnected` is the unified
@@ -3223,6 +3228,7 @@ export function ActionHub({
     // An executing swap is NOT txPending (the swap flow has no beginTx), so
     // gate on it here too: a URL-driven tab change during its proving must
     // not mount a second inline flow next to it (two hosts, one id; Kimi bug 1).
+    if (viewOnly) return;
     if (!inlineOps || txPending || pickerOpen || swapExecuting) return;
     // The editable form can mount before a wallet connects. The visitor face
     // owns the connect action until the selected chain has a usable session.
@@ -3283,7 +3289,7 @@ export function ActionHub({
     return () => clearInterval(watchdog);
     // Deliberately NOT keyed on `amount`/token: those sync live below without
     // reopening (which would reset the flow while the user types).
-  }, [action, inlineOps, txPending, pickerOpen, walletConnected, isSui, identityMode, withdrawInline, withdrawIsOpen, transferInline, transferIsOpen, requestInline, requestIsOpen, swapInline, swapIsOpen, swapAvailable, swapInlineSend, swapStep, swapExecuting, isFocused, navigation]);
+  }, [action, inlineOps, txPending, pickerOpen, walletConnected, isSui, identityMode, viewOnly, withdrawInline, withdrawIsOpen, transferInline, transferIsOpen, requestInline, requestIsOpen, swapInline, swapIsOpen, swapAvailable, swapInlineSend, swapStep, swapExecuting, isFocused, navigation]);
 
   // Signing out returns the card to its visitor face, as the page does with its
   // panels: a settled flow (a success or error panel, a form) no longer belongs
@@ -3398,7 +3404,7 @@ export function ActionHub({
     // Still pricing the conversion: a press could only answer "one moment",
     // so the CTA is dead until the quote lands.
     const shieldPricing = !zeroInput && crossPayShield && crossPayAllowed && shieldQuote.status === 'loading';
-    const ctaDisabled = ((a === 'withdraw' || a === 'send') && !!amountField.error)
+    const ctaDisabled = viewOnly || ((a === 'withdraw' || a === 'send') && !!amountField.error)
       || (a === 'swap' && (!swapOutToken || swapRecipientBlocks))
       || (a === 'shield' && (shieldRecipientInvalid || shieldPricing || shieldDepositsPaused || directVaultDisabled
         || (walletConnected && ((!crossPayShield && walletBalanceLoading) || !Number.isFinite(Number(pageAmount)) || Number(pageAmount) <= 0))));
@@ -4257,7 +4263,7 @@ export function ActionHub({
           of the form (sign intent, Create Request, the pay link) draws here.
           This branch also REPLACES the hub CTA, which is what keeps the
           provider's own "Create Request" the only one on screen. */}
-      {((a === 'withdraw' && withdrawInline) || (a === 'send' && (transferInline || swapInlineSend)) || (a === 'swap' && swapInline && !swapInlineSend) || (a === 'request' && requestInline)) ? (
+      {!viewOnly && ((a === 'withdraw' && withdrawInline) || (a === 'send' && (transferInline || swapInlineSend)) || (a === 'swap' && swapInline && !swapInlineSend) || (a === 'request' && requestInline)) ? (
         /* The operation's extra inputs/info (recipient, receive-as, fees,
            anonymity set, review) draw here, right under the amount card,
            absorbing the zone's remaining height.
@@ -4373,7 +4379,7 @@ export function ActionHub({
               A-f, Matthew). Name the requirement instead. EVM only: on Sui a
               key session has no relayed bypass, so the press connects a Sui
               wallet and the onboarding wording is still the true one. */}
-          {!walletConnected && active.key === 'shield' && identityMode === 'key' && !isSui
+          {viewOnly ? 'View-only account' : !walletConnected && active.key === 'shield' && identityMode === 'key' && !isSui
             ? `Connect a wallet to shield ${displayTokenSymbol(pageTargetSymbol)}`
             : !walletConnected && active.key === 'shield'
               ? `Get Started Shielding ${displayTokenSymbol(pageTargetSymbol)}`

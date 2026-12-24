@@ -89,7 +89,7 @@ export function ModalUrlBridge() {
   // reports disconnected even though the Sui modals can open — gating deep
   // links on wagmi alone stripped every Sui `?modal=` entry.
   const { isConnected } = useMultiChainWallet();
-  const { identityMode } = usePoolSession();
+  const { identityMode, viewOnly } = usePoolSession();
 
   // Inline (hub-hosted) flows are NOT modals: they live under `?action=…`
   // owned by the router, so the bridge must treat them as closed — otherwise
@@ -111,10 +111,10 @@ export function ModalUrlBridge() {
   // account-key session is enough; the picker itself always opens.
   const keySession = identityMode === 'key';
   const canOpen: Record<ModalName, boolean> = {
-    deposit: isConnected,
-    withdraw: isConnected || keySession,
-    send: isConnected || keySession,
-    request: isConnected || keySession,
+    deposit: isConnected && !viewOnly,
+    withdraw: (isConnected || keySession) && !viewOnly,
+    send: (isConnected || keySession) && !viewOnly,
+    request: (isConnected || keySession) && !viewOnly,
     connect: true,
   };
   const canOpenRef = useRef(canOpen);

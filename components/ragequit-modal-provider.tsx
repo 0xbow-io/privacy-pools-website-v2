@@ -40,6 +40,7 @@ import { useDebug } from '@/components/debug-provider';
 import { useTxActivity } from '@/components/tx-activity-provider';
 import { useKeystoreRegistrationModal } from '@/components/keystore-registration-modal-provider';
 import { usePoolSession } from '@/hooks/use-pool-session';
+import { useViewOnlyGuard } from '@/hooks/use-view-only-guard';
 import { useSeedDerivationModal } from '@/components/seed-derivation-modal-provider';
 import { useNotes } from '@/hooks/use-notes';
 import { getExplorerTxUrl, getExplorerName, getChainConfig, STELLAR_TESTNET_ID, SUI_TESTNET_ID } from '@/config/chains';
@@ -188,6 +189,7 @@ export function RagequitModalProvider({ children }: { children: React.ReactNode 
   // Key gate: prompt for the one-time signature on demand (no auto-open on
   // connect). Ref so the onSigned continuation re-enters with fresh state.
   const { keysReady, identityMode } = usePoolSession();
+  const refuseViewOnly = useViewOnlyGuard();
   const keysReadyRef = useRef(keysReady);
   useLayoutEffect(() => { keysReadyRef.current = keysReady; });
   const { openSeedDerivationModal } = useSeedDerivationModal();
@@ -639,6 +641,7 @@ export function RagequitModalProvider({ children }: { children: React.ReactNode 
     // is the EVM pool-key gate; Sui derives its own keys inside the Sui ragequit
     // path, so don't force an EVM signature on a Sui user who happens to also
     // have a wagmi wallet auto-connected.
+    if (!isSui && refuseViewOnly()) return;
     if (!isSui && connectedAddress && !keysReadyRef.current) {
       openSeedDerivationModal({ onSigned: () => openRagequitModal(transaction) });
       return;
@@ -655,7 +658,7 @@ export function RagequitModalProvider({ children }: { children: React.ReactNode 
     refetchNotes();
     initializeSdkForRagequit();
     log('debug', 'Ragequit', 'Ragequit modal opened');
-  }, [initializeSdkForRagequit, log, refetchNotes, isSui, connectedAddress, openSeedDerivationModal]);
+  }, [initializeSdkForRagequit, log, refetchNotes, isSui, connectedAddress, openSeedDerivationModal, refuseViewOnly]);
 
   const closeRagequitModal = useCallback(() => {
     opEpochRef.current += 1;
