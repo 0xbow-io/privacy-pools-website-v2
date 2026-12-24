@@ -1,6 +1,6 @@
 import { throwIfAborted } from '@/services/abort-signal';
 import { assertEgressAllowed, EgressRefusedError, type EgressIntent, type EgressParty } from '@/services/egress-policy';
-import { AspBackoffError, createAspBackoff, createAspPacer, responseIsRateLimit, type AspProbe } from '@/services/asp-backoff';
+import { ASP_DEFAULT_RANK, AspBackoffError, createAspBackoff, createAspPacer, responseIsRateLimit, type AspProbe } from '@/services/asp-backoff';
 import { torFetchFor } from '@/services/tor-fetch';
 
 /** Match URL origins and path boundaries, never string prefixes of hostnames. */
@@ -20,21 +20,31 @@ export function configuredEgressPath(party: EgressParty, baseUrl: string, url: s
   }
 }
 
-// Priorities follow fixed public resources across all configured chains. The
-// deposit facts and event snapshot can settle direct deposits before history.
-// The activity feed's first page is queued at page load, so it leaves early as ordinary traffic. Its
-// later pages go with the basis, because otherwise they wait behind every rate-history request.
-function accountingPriority(path: string) {
+/**
+ * The order in which queued ASP requests leave, lowest first. It is read from the path alone, so it
+ * is the same for every client and every chain. It follows what each figure on the first screen
+ * waits for: a chain's notes and balances appear only once its events, state leaves and association
+ * set are all held.
+ */
+export function aspRequestRank(path: string): number {
   const [pathname, query] = path.split('?');
-  if (pathname === '/global/public/entrypoints' || pathname.endsWith('/public/yield-deposits')) return 'basis';
   const params = new URLSearchParams(query);
-  if (pathname.endsWith('/public/event-snapshot/payload') && params.get('include') === 'deposits,transacts,ragequits,notes') return 'basis';
-  if (pathname.endsWith('/public/ppusdc-rate-history') && params.has('asset')) return 'history';
-  if (pathname === '/global/public/events' && params.get('page') !== '1') return 'basis';
-  // The association set's leaves decide which notes can be withdrawn. They are asked for only after
-  // the root answers, so as ordinary traffic they wait behind everything queued at page load.
-  if (pathname === '/association-set/leaves') return 'basis';
-  return 'ordinary';
+  // Every pool request waits for the entrypoints. The rest of this rank is small and shown at once.
+  if (pathname === '/global/public/entrypoints' || pathname === '/global/public/token-prices'
+    || pathname === '/global/public/statistics' || pathname === '/all/public/assets-stats'
+    || pathname.endsWith('/public/points/cohorts')) return 0;
+  if (pathname === '/global/public/events') return params.get('page') === '1' ? 0 : 4;
+  if (pathname.endsWith('/public/event-snapshot/payload')) return params.get('include') === 'leaves,keystoreLeaves' ? 2 : 1;
+  if (pathname === '/association-set/roots' || pathname === '/association-set/root'
+    || pathname === '/labels/decisions' || pathname === '/labels/rejected' || pathname === '/labels/poi-required') return 2;
+  // Sign-in waits for the two registries of the wallet's chain.
+  if (pathname === '/association-set/leaves' || pathname.endsWith('/public/nullifying-key-hashes')
+    || pathname.endsWith('/public/viewing-keys')) return 3;
+  if (pathname.endsWith('/public/yield-deposits') || pathname.endsWith('/public/ppusdc-vault-metrics')
+    || pathname === '/public-key') return 4;
+  // A share's newest rate values its yield. The older pages only fill charts.
+  if (pathname.endsWith('/public/ppusdc-rate-history')) return params.has('sinceId') ? 6 : 4;
+  return ASP_DEFAULT_RANK;
 }
 
 /** Forgetting the URLs this page has read costs one full answer each, so the set stays small. */
@@ -131,7 +141,7 @@ export function createEgressFetch(
     };
     // Policy first, backoff before queueing, and again at the actual send.
     const response = await (party === 'asp'
-      ? pacer.run(dispatch, init.signal, intent ? 'ordinary' : accountingPriority(path))
+      ? pacer.run(dispatch, init.signal, intent ? 0 : aspRequestRank(path))
       : dispatch());
     if (cached && response.ok) {
       if (readUrls.size >= MAX_READ_URLS) readUrls.clear();
