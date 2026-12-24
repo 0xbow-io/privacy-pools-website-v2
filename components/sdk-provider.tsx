@@ -3311,28 +3311,37 @@ export function SdkProvider({ children }: { children: React.ReactNode }) {
   // What a pass is about to scan, read from the held pool-wide snapshot (never
   // a request while the grid owns the chain). Recorded once the pass completes
   // so the grid's background pass skips a chain a sweep already covered.
+  // The rows are held here and hashed only once the pass is over: hashing
+  // Ethereum's takes about 0.3 s of the page's thread, and nothing in the pass
+  // needs the result.
   const heldScanFingerprint = async (cid: number) => {
     const { loadPoolEventSnapshot } = await import('@/services/snapshot-source');
     const held = await loadPoolEventSnapshot(cid).catch(() => null);
-    const fingerprint = snapshotActivityFingerprint(held, {
+    const decisions = {
       associationRoot: readableAssociationRoot(cid),
       labelDecisions: feedData(publicFeeds.read(feedLabelDecisions(cid))),
-    });
-    return { held, fingerprint };
+    };
+    return { held, fingerprint: () => snapshotActivityFingerprint(held, decisions) };
   };
   const markSnapshotScanned = (
     owner: object,
     cid: number,
-    scan: { held: unknown; fingerprint: string | null },
+    scan: { held: unknown; fingerprint: () => string | null },
     cursor: () => unknown,
   ) => {
-    if (scan.fingerprint === null || !snapshotScanComplete(scan.held, cursor())) return;
-    let seen = backgroundSnapshotsRef.current.get(owner);
-    if (!seen) {
-      seen = new Map();
-      backgroundSnapshotsRef.current.set(owner, seen);
-    }
-    seen.set(cid, scan.fingerprint);
+    if (!snapshotScanComplete(scan.held, cursor())) return;
+    // After the figures this pass found are drawn. A grid pass that starts
+    // before the hash is recorded only scans the chain once more.
+    setTimeout(() => {
+      const fingerprint = scan.fingerprint();
+      if (fingerprint === null) return;
+      let seen = backgroundSnapshotsRef.current.get(owner);
+      if (!seen) {
+        seen = new Map();
+        backgroundSnapshotsRef.current.set(owner, seen);
+      }
+      seen.set(cid, fingerprint);
+    }, 0);
   };
 
   const discoverSiblingChain = useCallback(async (
