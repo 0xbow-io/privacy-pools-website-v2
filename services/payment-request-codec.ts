@@ -419,6 +419,10 @@ export class PaymentLinkDamagedError extends Error {
  * big-endian and reduced into the field, as circomlib and the SDK do.
  */
 export function paymentRequestTag(paymentId: Hex): Hex {
+  // TODO: Remove this and assertPaymentRequestTag once links are read with the
+  // Rust SDK's decodePaymentRequestLink, which checks the tag itself. The
+  // current SDK hashes only through PoseidonHashService, which loads async,
+  // and links are decoded synchronously.
   return `0x${poseidon1([BigInt(paymentId)]).toString(16).padStart(64, '0')}` as Hex;
 }
 
