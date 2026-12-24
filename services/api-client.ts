@@ -16,6 +16,7 @@ import type {
   WalletScreeningCheckResponse,
   AssociationSetRootResponse,
   AssociationSetRootsResponse,
+  AssociationSetsResponse,
   AssociationSetLeavesResponse,
   LabelDecisionsResponse,
   LabelStatusResponse,
@@ -492,6 +493,11 @@ class APIClient {
   getRejectedLabels(chainId?: string, entrypoint?: string): Promise<{ labels: string[] }> {
     const query = this.buildQuery({ chainId, entrypoint: aspEntrypoint(entrypoint) });
     return this.request<{ labels: string[] }>(`/labels/rejected${query}`);
+  }
+
+  /** Every pool's association set, root and leaves, in one request that names no pool (asp-v2 association-set/all). */
+  getAllAssociationSets(): Promise<AssociationSetsResponse> {
+    return this.request<AssociationSetsResponse>('/association-set/all', undefined, undefined, ALL_CHAINS_REQUEST_TIMEOUT_MS);
   }
 
   /** Every pool's rejected and poi-required labels in one request that names no pool (asp-v2 labels/decisions). */

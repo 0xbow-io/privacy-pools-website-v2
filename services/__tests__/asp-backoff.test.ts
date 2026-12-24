@@ -448,8 +448,8 @@ describe('production ASP pacing and fixed-grid recovery', () => {
       expect(perChain(id).map(aspRequestRank)).toEqual([1, 1, 2, 2, 2, 2, 3, 3, 3, 4, 4, 2, 5, 6]);
     }
     expect(['/global/public/entrypoints', '/global/public/token-prices', '/global/public/events?page=1&perPage=100',
-      '/1/public/points/cohorts?limit=200', '/association-set/roots', '/labels/decisions', '/public-key']
-      .map(aspRequestRank)).toEqual([0, 0, 0, 1, 2, 2, 4]);
+      '/1/public/points/cohorts?limit=200', '/association-set/roots', '/association-set/all', '/labels/decisions', '/public-key']
+      .map(aspRequestRank)).toEqual([0, 0, 0, 1, 2, 2, 2, 4]);
   });
 
   test('the second page of the state leaves goes ahead of work queued before it', async () => {

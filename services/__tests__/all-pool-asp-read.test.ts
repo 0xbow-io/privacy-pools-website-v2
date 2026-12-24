@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import { ALL_POOL_REUSE_MS, ALL_POOL_UNSUPPORTED_MS, chainEntries, createAllPoolRead, findPool, findPoolRoot } from '../all-pool-asp-read';
+import { ALL_POOL_REUSE_MS, ALL_POOL_UNSUPPORTED_MS, chainEntries, createAllPoolRead, createFirstAssociationSets, findPool, findPoolRoot } from '../all-pool-asp-read';
 
 const notFound = () => Object.assign(new Error('API request failed: 404'), { statusCode: 404 });
 
@@ -88,4 +88,48 @@ test("chainEntries keeps one chain's entries, and none when the read failed", ()
   expect(chainEntries(entries, 1).map((e) => e.asset)).toEqual(['a', 'c']);
   expect(chainEntries(entries, 56)).toEqual([]);
   expect(chainEntries(null, 1)).toEqual([]);
+});
+
+describe('createFirstAssociationSets', () => {
+  const A = '0xAAAA';
+  const pool = (chainId: string, root: string, leaves: string[]) => ({ chainId, entrypoint: A.toLowerCase(), root, leaves });
+
+  test('one request serves every pool its root and the leaves under it', async () => {
+    let calls = 0;
+    const sets = createFirstAssociationSets(async () => { calls += 1; return [pool('1', '7', ['a']), pool('10', '8', ['b'])]; });
+    sets.start();
+    expect(await Promise.all([sets.root(1, A), sets.root(10, A)])).toEqual(['7', '8']);
+    expect([sets.leaves(1, A), sets.leaves(10, A)]).toEqual([['a'], ['b']]);
+    expect(calls).toBe(1);
+  });
+
+  test('a later refresh gets nothing from it, so it reads the current root and leaves', async () => {
+    let calls = 0;
+    const sets = createFirstAssociationSets(async () => { calls += 1; return [pool('1', '7', ['a'])]; });
+    // The first root was answered but its leaves never read.
+    expect(await sets.root(1, A)).toBe('7');
+    expect(await sets.root(1, A)).toBeNull();
+    expect(sets.leaves(1, A)).toBeNull();
+    expect(calls).toBe(1);
+  });
+
+  test('a pool that first refreshes late reads the current root instead', async () => {
+    let t = 0;
+    const sets = createFirstAssociationSets(async () => [pool('1', '7', ['a']), pool('10', '8', ['b'])], () => t);
+    expect(await sets.root(1, A)).toBe('7');
+    t += ALL_POOL_REUSE_MS;
+    expect(await sets.root(10, A)).toBeNull();
+    expect(sets.leaves(10, A)).toBeNull();
+  });
+
+  test('a missing pool or a failed request leaves the pool to its own requests, and is not repeated', async () => {
+    let calls = 0;
+    const failing = createFirstAssociationSets(async () => { calls += 1; throw notFound(); });
+    expect([await failing.root(1, A), await failing.root(10, A)]).toEqual([null, null]);
+    expect(calls).toBe(1);
+    const partial = createFirstAssociationSets(async () => [pool('10', '8', [])]);
+    expect(await partial.root(1, A)).toBeNull();
+    expect(await partial.root(10, A)).toBe('8');
+    expect(partial.leaves(10, A)).toEqual([]);
+  });
 });

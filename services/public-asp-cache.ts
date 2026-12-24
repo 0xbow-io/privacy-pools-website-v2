@@ -1,7 +1,7 @@
 import { Platform } from 'react-native';
 import type { Hash } from '@privacy-pools-v2/sdk';
 import { LEGACY_CONFIG } from '@/config/env';
-import { createAllPoolRead, findPool, findPoolRoot } from '@/services/all-pool-asp-read';
+import { createAllPoolRead, createFirstAssociationSets, findPool, findPoolRoot } from '@/services/all-pool-asp-read';
 import { createBulkLabelCache } from '@/services/bulk-label-cache';
 import {
   feedLabelDecisions,
@@ -118,12 +118,18 @@ const allPoolDecisions = createAllPoolRead(async () => {
   const { default: apiClient } = await import('@/services/api-client');
   return (await apiClient.getAllLabelDecisions()).pools;
 });
+const firstAssociationSets = createFirstAssociationSets(async () => {
+  const { default: apiClient } = await import('@/services/api-client');
+  return (await apiClient.getAllAssociationSets()).pools;
+});
 export const approvedLabelCache = ((): ReturnType<typeof createBulkLabelCache> => {
   const existing = (globalThis as Record<string, unknown>)[LEAF_CACHE_FLAG];
   if (existing) return existing as ReturnType<typeof createBulkLabelCache>;
   const created = createBulkLabelCache({
     fetchRoot: async (chainId: number) => {
       const entrypoint = await resolveConfiguredEntrypoint(chainId).catch(() => undefined);
+      const first = entrypoint ? await firstAssociationSets.root(chainId, entrypoint) : null;
+      if (first !== null) return first;
       const shared = entrypoint ? findPoolRoot(await allPoolRoots(), chainId, entrypoint) : null;
       if (shared !== null) return shared;
       const { default: apiClient } = await import('@/services/api-client');
@@ -157,6 +163,8 @@ export const onSavedAssociationSet = approvedLabelCache.onSavedServed;
 function associationSetLeafSource(chainId: number, entrypoint: string | undefined) {
   return {
     getLeaves: async () => {
+      const first = entrypoint ? firstAssociationSets.leaves(chainId, entrypoint) : null;
+      if (first) return first;
       const { default: apiClient } = await import('@/services/api-client');
       const response = await apiClient.getAssociationSetLeaves(String(chainId), entrypoint);
       return response.leaves;
@@ -178,6 +186,8 @@ export async function getPoolAssociationSetLeaves(chainId: number): Promise<read
  * that asks the ASP for it once the grid runs. Resolves to the root it holds.
  */
 export async function refreshPoolAssociationSet(chainId: number): Promise<string | null> {
+  // It names no pool, so it need not wait for the entrypoints.
+  firstAssociationSets.start();
   const entrypoint = await resolveConfiguredEntrypoint(chainId).catch(() => undefined);
   const poolKey = `${chainId}:${(entrypoint ?? '').toLowerCase()}`;
   const { root } = await approvedLabelCache.refresh(associationSetLeafSource(chainId, entrypoint), chainId, poolKey);

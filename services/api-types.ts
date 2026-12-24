@@ -200,6 +200,11 @@ export interface AssociationSetLeavesResponse {
 
 // ── Labels ───────────────────────────────────────────────────
 
+/** Every enabled pool's root with the leaves under it. A pool whose set failed is left out: unknown, never empty. */
+export interface AssociationSetsResponse {
+  pools: { chainId: string; entrypoint: string; root: string; leaves: string[] }[];
+}
+
 /** Every enabled pool's rejected and poi-required labels. A pool whose lists failed is left out: unknown, never none. */
 export interface LabelDecisionsResponse {
   pools: { chainId: string; entrypoint: string; rejected: string[]; poiRequired: string[] }[];
