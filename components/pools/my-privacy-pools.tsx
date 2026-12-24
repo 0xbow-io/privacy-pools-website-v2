@@ -91,7 +91,7 @@ export function MyPrivacyPools() {
   const { isLoading: notesLoading, notes } = useNotes();
   // An active keystore sync is also a loading state for the figures: a just
   // signed-in account shows 0 for several seconds while discovery runs.
-  const { isSyncing, isInitializing, sessionResuming, isInitialized, keysReady, error: sessionError, sessionAddress, sessionTarget, keystoreIdentityStatus } = usePoolSession();
+  const { isSyncing, isInitializing, sessionResuming, isInitialized, keysReady, error: sessionError, sessionAddress, sessionTarget, keystoreIdentityStatus, viewOnly } = usePoolSession();
   const sessionChainId = useSessionChainId();
   // Same flow the receipt page runs; the notes are already in the local store, so
   // the link is not needed to anchor them, only to have got them here.
@@ -367,7 +367,7 @@ export function MyPrivacyPools() {
           <CardHeading title="My private balance" />
           {!unsignedEmpty && (sessionLocked || noHoldings || (!isSui && !isStellar)) && <BalanceHeaderActions>
             {sessionLocked ? <CardSignInButton retry={keyInitFailed} onPress={keyInitFailed ? retryKeyInit : openSeedDerivationModal} /> : <>
-              {!noHoldings && keysReady && sessionAddress && balancePools.length > 0 && <ConsolidationAction
+              {!noHoldings && !viewOnly && keysReady && sessionAddress && balancePools.length > 0 && <ConsolidationAction
                 pools={balancePools.filter(pool => supportedEvmChainIds.includes(pool.chainId))}
                 activeChainId={activeChainId} activeNotes={notes} owner={sessionAddress} onPress={openConsolidation} />}
               {noHoldings ? <ArrowAction primary testID="shield-first" onPress={startShielding}
