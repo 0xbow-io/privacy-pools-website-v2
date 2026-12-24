@@ -597,3 +597,69 @@ describe('the ASP request deadline over Tor', () => {
     expect(raised).not.toContain(45_000);
   });
 });
+
+// The device's HTTP cache outlives the page, and the ASP's ETags carry a feed's last row id: a stored one sent
+// after a reload tells the ASP when this device last synced. The ASP's feeds also allow
+// `stale-while-revalidate=300`, which would serve a poll the previous poll's body.
+describe('the HTTP cache never links a page load to an earlier one', () => {
+  const RELAYER = 'https://relayer.example';
+  const FEED = `${ASP}/1/public/viewing-keys?sinceId=0`;
+  const realFetch = globalThis.fetch;
+  const realNavigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  let sent: { cache?: RequestCache; headers: Record<string, string> }[] = [];
+  let answer: () => Response = () => Response.json({});
+  /** A new transport is what a page load starts with. */
+  const pageLoad = () => createEgressFetch(createAspBackoff(), createAspPacer({ paceMs: 0 }));
+  beforeAll(() => {
+    globalThis.fetch = (async (_url, init) => {
+      sent.push({ cache: init?.cache, headers: Object.fromEntries(new Headers(init?.headers).entries()) });
+      return answer();
+    }) as typeof fetch;
+  });
+  afterEach(() => {
+    sent = [];
+    answer = () => Response.json({});
+    if (realNavigator) Object.defineProperty(globalThis, 'navigator', realNavigator);
+    else delete (globalThis as { navigator?: unknown }).navigator;
+  });
+  afterAll(() => { globalThis.fetch = realFetch; });
+
+  test('each page load reads a URL past the cache once, then asks the server every time', async () => {
+    for (let load = 0; load < 2; load += 1) {
+      const page = pageLoad();
+      await page.policedFetch('asp', ASP, FEED);
+      await page.policedFetch('asp', ASP, FEED);
+      await page.policedFetch('asp', ASP, `${ASP}/global/public/statistics`);
+    }
+    expect(sent.map((s) => s.cache)).toEqual(['reload', 'no-cache', 'reload', 'reload', 'no-cache', 'reload']);
+    // A header here would cost every read a CORS preflight.
+    for (const { headers } of sent) expect(headers).toEqual({});
+  });
+
+  test('a failed first read leaves the older copy in the cache, so the next read still ignores it', async () => {
+    const page = pageLoad();
+    answer = () => new Response('', { status: 503 });
+    await page.policedFetch('asp', ASP, FEED);
+    answer = () => Response.json({});
+    await page.policedFetch('asp', ASP, FEED);
+    await page.policedFetch('asp', ASP, FEED);
+    expect(sent.map((s) => s.cache)).toEqual(['reload', 'reload', 'no-cache']);
+  });
+
+  test('native fetch, which ignores `cache`, gets the same rule as headers', async () => {
+    Object.defineProperty(globalThis, 'navigator', { value: { product: 'ReactNative' }, configurable: true });
+    const page = pageLoad();
+    await page.policedFetch('asp', ASP, FEED);
+    await page.policedFetch('asp', ASP, FEED);
+    expect(sent).toEqual([
+      { cache: undefined, headers: { 'cache-control': 'no-cache', 'if-none-match': '"0"' } },
+      { cache: undefined, headers: { 'cache-control': 'max-age=0' } },
+    ]);
+  });
+
+  test('relayer requests keep the default mode', async () => {
+    const page = pageLoad();
+    await page.policedFetch('relayer', RELAYER, `${RELAYER}/v1/details`);
+    expect(sent).toEqual([{ cache: undefined, headers: {} }]);
+  });
+});
