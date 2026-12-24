@@ -1,3 +1,4 @@
+import { Platform } from 'react-native';
 import type { Hash } from '@privacy-pools-v2/sdk';
 import { LEGACY_CONFIG } from '@/config/env';
 import { createAllPoolRead, findPool } from '@/services/all-pool-asp-read';
@@ -181,9 +182,11 @@ export async function refreshPoolAssociationSet(chainId: number): Promise<string
   const poolKey = `${chainId}:${(entrypoint ?? '').toLowerCase()}`;
   const { root } = await approvedLabelCache.refresh(associationSetLeafSource(chainId, entrypoint), chainId, poolKey);
   // Hash the set as soon as it lands, for every client alike, so a balance
-  // pass finds its root ready. Local work: it sends nothing.
+  // pass finds its root ready. Local work: it sends nothing. Only the web has a
+  // worker for it: elsewhere it would hold up the app's only thread, so the
+  // first balance pass hashes the set instead.
   const held = approvedLabelCache.heldLeafList(chainId, poolKey);
-  if (held?.length) {
+  if (Platform.OS === 'web' && held?.length) {
     void import('@/services/shared-merkle-root')
       .then(({ sharedMerkleRoot }) => sharedMerkleRoot(held as readonly Hash[]))
       .catch(() => {});
