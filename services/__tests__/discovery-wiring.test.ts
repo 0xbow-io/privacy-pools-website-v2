@@ -18,7 +18,7 @@ const feedReady = (ready: (cid: number) => boolean = () => true) => ({
   setSweptManager() {},
   discoveriesRef: { current: new WeakMap() },
   earliestScanOptions, noteManager: undefined, limitSiblingDiscoveryRef: { current: createChainLimiter() }, siblingFlightsRef: { current: new WeakMap() },
-  SNAPSHOT_READY_WAIT_MS: 0, deferredPrimaryRef: { current: null as unknown },
+  SNAPSHOT_READY_WAIT_MS: 0, SNAPSHOT_LOADING_WAIT_MS: 0, deferredPrimaryRef: { current: null as unknown },
   // The sweep records what it scanned for the grid pass; covered by snapshot-request-timing.
   heldScanFingerprint: async () => ({ held: null, fingerprint: null }), markSnapshotScanned() {},
 });

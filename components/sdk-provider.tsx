@@ -99,6 +99,9 @@ import { assertDepositUnlock, assertUnlockFor, type UnlockPurpose } from '@/serv
 // How long a sweep waits for a chain's held event snapshot before deferring that
 // chain to the feed grid (services/chain-sweep.ts waitForFeed).
 const SNAPSHOT_READY_WAIT_MS = 15_000;
+// The same wait while the first copy is still downloading: as long as one ASP request
+// may take (ASP_REQUEST_TIMEOUT_MS, services/api-client.ts).
+const SNAPSHOT_LOADING_WAIT_MS = 45_000;
 // Lazy-loaded to avoid pulling snarkjs/ffjavascript at page load
 const getPoolSessionService = () => import('@/services/sdk-runtime');
 const getSdkSetup = () => import('@/services/sdk-runtime');
@@ -3367,7 +3370,7 @@ export function SdkProvider({ children }: { children: React.ReactNode }) {
       // Discovery reads the chain's Note events from the grid's held snapshot.
       // Without it the SDK walks the chain from the deployment block, so wait
       // for the data and otherwise leave the chain to the grid's next refresh.
-      if (!(await waitForFeed(publicFeeds, feedEventSnapshot(cid), SNAPSHOT_READY_WAIT_MS))) {
+      if (!(await waitForFeed(publicFeeds, feedEventSnapshot(cid), SNAPSHOT_READY_WAIT_MS, SNAPSHOT_LOADING_WAIT_MS))) {
         log('info', 'SDK', 'Discovery deferred until the event snapshot is held', { chainId: cid });
         return siblingWorldUnchanged(started) ? 'deferred' : 'stale';
       }
@@ -3491,7 +3494,7 @@ export function SdkProvider({ children }: { children: React.ReactNode }) {
           // Same data gate as the other chains. A deferred primary keeps its
           // requested range for the grid-driven pass below.
           primaryReady = getChainConfig(chainId)?.chainType !== 'evm'
-            || await waitForFeed(publicFeeds, feedEventSnapshot(chainId), SNAPSHOT_READY_WAIT_MS);
+            || await waitForFeed(publicFeeds, feedEventSnapshot(chainId), SNAPSHOT_READY_WAIT_MS, SNAPSHOT_LOADING_WAIT_MS);
           if (!siblingWorldUnchanged(started)) return;
           const deferred = deferredPrimaryRef.current?.managers === owner ? deferredPrimaryRef.current : null;
           // Retain the requested range on either a missing feed or a failed scan.

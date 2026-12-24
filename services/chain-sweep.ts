@@ -90,8 +90,13 @@ export function feedHasData(state: { status: string; data?: unknown }): boolean 
  * walking the chain from the deployment block (Citrea: 1000-block windows, 800+
  * eth_getLogs, minutes; measured on prod 2026-10-15 while the ASP answered 429).
  * Sends nothing itself.
+ *
+ * With `loadingTimeoutMs`, a first copy that is still on its way at `timeoutMs`
+ * gets until then, or until its refresh fails. On a slow connection Ethereum's
+ * snapshot takes longer than the shorter limit, and giving up on it put its scan
+ * behind every other chain's.
  */
-export function waitForFeed(feeds: FeedReader, key: string, timeoutMs: number): Promise<boolean> {
+export function waitForFeed(feeds: FeedReader, key: string, timeoutMs: number, loadingTimeoutMs = timeoutMs): Promise<boolean> {
   if (feedHasData(feeds.read(key))) return Promise.resolve(true);
   return new Promise((resolve) => {
     let done = false;
@@ -102,8 +107,21 @@ export function waitForFeed(feeds: FeedReader, key: string, timeoutMs: number): 
       unsubscribe();
       resolve(ok);
     };
-    const unsubscribe = feeds.subscribe(key, () => { if (feedHasData(feeds.read(key))) finish(true); });
-    const timer = setTimeout(() => finish(feedHasData(feeds.read(key))), timeoutMs);
+    let onlyWhileLoading = false;
+    const unsubscribe = feeds.subscribe(key, () => {
+      const state = feeds.read(key);
+      if (feedHasData(state)) finish(true);
+      else if (onlyWhileLoading && state.status === 'error') finish(false);
+    });
+    let timer = setTimeout(() => {
+      const state = feeds.read(key);
+      if (feedHasData(state) || state.status === 'error' || loadingTimeoutMs <= timeoutMs) {
+        finish(feedHasData(state));
+        return;
+      }
+      onlyWhileLoading = true;
+      timer = setTimeout(() => finish(feedHasData(feeds.read(key))), loadingTimeoutMs - timeoutMs);
+    }, timeoutMs);
   });
 }
 

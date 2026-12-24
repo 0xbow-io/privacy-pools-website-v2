@@ -169,3 +169,37 @@ test('every production chain starts at once, whichever one is selected', () => {
     expect(started).toEqual(siblings);
   }
 });
+
+test('waitForFeed: a copy still downloading gets the longer limit, a failed refresh does not', async () => {
+  const feed = (initial: { status: string; data?: unknown }) => {
+    let state = initial;
+    const listeners = new Set<() => void>();
+    return {
+      read: () => state,
+      subscribe: (_key: string, listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
+      set: (next: typeof state) => { state = next; for (const listener of [...listeners]) listener(); },
+      listeners,
+    };
+  };
+  const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+  const late = feed({ status: 'empty' });
+  const landed = waitForFeed(late, 'k', 5, 5_000);
+  await sleep(20);
+  late.set({ status: 'ready', data: 1 });
+  expect(await landed).toBe(true);
+  expect(late.listeners.size).toBe(0);
+
+  // The refresh had already failed at the shorter limit.
+  expect(await waitForFeed(feed({ status: 'error' }), 'k', 5, 5_000)).toBe(false);
+
+  // It fails later, while the wait is on its longer limit.
+  const failing = feed({ status: 'empty' });
+  const failed = waitForFeed(failing, 'k', 5, 5_000);
+  await sleep(20);
+  failing.set({ status: 'error' });
+  expect(await failed).toBe(false);
+
+  // Nothing arrives at all.
+  expect(await waitForFeed(feed({ status: 'empty' }), 'k', 5, 10)).toBe(false);
+});
