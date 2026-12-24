@@ -182,7 +182,7 @@ export async function refreshPoolAssociationSet(chainId: number): Promise<string
   const { root } = await approvedLabelCache.refresh(associationSetLeafSource(chainId, entrypoint), chainId, poolKey);
   // Hash the set as soon as it lands, for every client alike, so a balance
   // pass finds its root ready. Local work: it sends nothing.
-  const held = approvedLabelCache.heldLeaves(chainId, poolKey);
+  const held = approvedLabelCache.heldLeafList(chainId, poolKey);
   if (held?.length) {
     void import('@/services/shared-merkle-root')
       .then(({ sharedMerkleRoot }) => sharedMerkleRoot(held as readonly Hash[]))
