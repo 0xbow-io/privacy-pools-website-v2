@@ -135,7 +135,7 @@ Concretely, on any path a user can reach:
 | choosing which queued ASP request leaves next from the active chain, tab, notes or last visit | `aspRequestRank()` (`services/egress-fetch.ts`): the rank comes from the request path alone, and requests of equal rank leave in the order the feeds asked for them, which is fixed |
 | a cursor saved by an earlier page load (`?sinceId=`) | keep the cursor in memory: the first sync of each page load sends `sinceId=0`, later ones the delta (`services/nullifying-key-hash-cache.ts`) |
 | an ETag stored by an earlier page load (`If-None-Match`) | `services/egress-fetch.ts`: the first read of a URL in each page load ignores the device's HTTP cache, later ones revalidate |
-| the association set of the chain in use | every pool's in one request that has no parameters: `/association-set/all` once per page load (`services/all-pool-asp-read.ts`). A pool the answer lacks uses its own route, as every client then does |
+| the association set or key registries of the chain in use | every pool's in one request that has no parameters: `/association-set/all` once per page load (`services/all-pool-asp-read.ts`), `/global/public/keystore-registries` on the grid (`services/keystore-registries-read.ts`). A pool the answer lacks uses its own route, as every client then does |
 | ENS lookup of a counterparty over the pool RPC | off by default (`EXPO_PUBLIC_ENS_RESOLUTION`), separate `EXPO_PUBLIC_ENS_RPC_URL` when on |
 | narrowing a bulk fetch to "only the blocks with my notes" | fetch every distinct block in the tail set (see `fetchBlockTimestamps`) |
 

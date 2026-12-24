@@ -82,6 +82,7 @@ describe('ASP route allowlist', () => {
     '/global/public/ppusdc-vault-metrics?window=30d',
     '/association-set/roots',
     '/association-set/all',
+    '/global/public/keystore-registries',
     '/labels/decisions',
     '/labels/rejected?chainId=11155111',
     '/public-key',
@@ -114,6 +115,7 @@ describe('ASP route allowlist', () => {
   test('the all-pool routes take no parameter that could name a pool', () => {
     expect(checkAspRequest(get('/association-set/roots?chainId=11155111')).allowed).toBe(false);
     expect(checkAspRequest(get('/association-set/all?chainId=11155111')).allowed).toBe(false);
+    expect(checkAspRequest(get('/global/public/keystore-registries?sinceId=0')).allowed).toBe(false);
     expect(checkAspRequest(get(`/labels/decisions?entrypoint=${ADDRESS}`)).allowed).toBe(false);
   });
 

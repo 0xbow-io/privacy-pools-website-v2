@@ -97,6 +97,7 @@ describe('real request construction reaches the egress allowlist', () => {
           ['getAssociationSetLeaves', () => api.getAssociationSetLeaves('11155111', ADDRESS)],
           ['getAllLabelDecisions', () => api.getAllLabelDecisions()],
           ['getAllAssociationSets', () => api.getAllAssociationSets()],
+          ['getAllKeystoreRegistries', () => api.getAllKeystoreRegistries()],
           ['getLabelStatus', () => api.getLabelStatus(HASH, '11155111', ADDRESS, 'user-initiated-audit')],
           ['getPoiRequiredLabels', () => api.getPoiRequiredLabels('11155111', ADDRESS)],
           ['getRejectedLabels', () => api.getRejectedLabels('11155111', ADDRESS)],

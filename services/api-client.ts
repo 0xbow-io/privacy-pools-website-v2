@@ -17,6 +17,7 @@ import type {
   AssociationSetRootResponse,
   AssociationSetRootsResponse,
   AssociationSetsResponse,
+  KeystoreRegistriesResponse,
   AssociationSetLeavesResponse,
   LabelDecisionsResponse,
   LabelStatusResponse,
@@ -498,6 +499,11 @@ class APIClient {
   /** Every pool's association set, root and leaves, in one request that names no pool (asp-v2 association-set/all). */
   getAllAssociationSets(): Promise<AssociationSetsResponse> {
     return this.request<AssociationSetsResponse>('/association-set/all', undefined, undefined, ALL_CHAINS_REQUEST_TIMEOUT_MS);
+  }
+
+  /** Both registries of every keystore in one request that names none (asp-v2 global/public/keystore-registries). */
+  getAllKeystoreRegistries(): Promise<KeystoreRegistriesResponse> {
+    return this.request<KeystoreRegistriesResponse>('/global/public/keystore-registries', undefined, undefined, ALL_CHAINS_REQUEST_TIMEOUT_MS);
   }
 
   /** Every pool's rejected and poi-required labels in one request that names no pool (asp-v2 labels/decisions). */

@@ -26,6 +26,7 @@ import { Platform } from 'react-native';
 import { envScopedStorageKey } from '@/config/app-environment';
 import { ASP_URL } from '@/config/env';
 import { REGISTRATION_INCOMPATIBLE_MESSAGE, REGISTRATION_UNCONFIRMED_MESSAGE, type RegistryView } from '@/services/keystore-identity-status';
+import type { ReadKeystoreRegistries } from '@/services/keystore-registries-read';
 import { notifyRegistrySynced, onRegistrySynced } from '@/services/keystore-registry-events';
 import { getCachedViewingKey, isOtherKeystore, isViewingKeyRegistryFresh, registryEntrypointParam } from '@/services/viewing-key-cache';
 
@@ -157,31 +158,39 @@ export async function syncNullifyingKeyHashes(
   send: typeof policedFetch = policedFetch,
   /** Injected only by tests. */
   resolveEntrypoint?: (chainId: number) => Promise<string | undefined>,
+  /** Every keystore's registries in one shared request, tried before this chain's own. */
+  readAll?: ReadKeystoreRegistries,
 ): Promise<NullifyingKeyHashSyncOutcome> {
   const scope = cacheScope(chainId, keystoreAddress);
   if (aspUnavailable.has(scope)) return { ok: false, reason: 'not-deployed' };
   const registry = readRegistry(chainId, keystoreAddress);
   const next: CachedRegistry = { byAccount: { ...registry.byAccount }, lastSyncedId: registry.lastSyncedId, lastSyncedAt: registry.lastSyncedAt };
-  const entrypointParam = await registryEntrypointParam(chainId, resolveEntrypoint);
+  // The shared answer is always the whole registry, so it needs no cursor.
+  const all = await readAll?.(chainId, keystoreAddress);
+  const entrypointParam = all ? '' : await registryEntrypointParam(chainId, resolveEntrypoint);
   let applied = 0;
   for (let page = 0; page < MAX_PAGES; page += 1) {
-    const url = `${ASP_URL}/${chainId}/public/nullifying-key-hashes?sinceId=${next.lastSyncedId}${entrypointParam}`;
-    let response: Response;
-    try {
-      response = await send('asp', ASP_URL, url, { headers: { Accept: 'application/json' } });
-    } catch (error) {
-      return { ok: false, reason: 'network', error };
-    }
-    if (response.status === 404) {
-      aspUnavailable.add(scope);
-      return { ok: false, reason: 'not-deployed' };
-    }
-    if (!response.ok) return { ok: false, reason: 'network', error: `HTTP ${response.status}` };
     let payload: NullifyingKeyHashesResponse;
-    try {
-      payload = (await response.json()) as NullifyingKeyHashesResponse;
-    } catch (error) {
-      return { ok: false, reason: 'parse', error };
+    if (all) {
+      payload = { ...all.nullifyingKeyHashes, keystore: all.keystore, hasMore: false };
+    } else {
+      const url = `${ASP_URL}/${chainId}/public/nullifying-key-hashes?sinceId=${next.lastSyncedId}${entrypointParam}`;
+      let response: Response;
+      try {
+        response = await send('asp', ASP_URL, url, { headers: { Accept: 'application/json' } });
+      } catch (error) {
+        return { ok: false, reason: 'network', error };
+      }
+      if (response.status === 404) {
+        aspUnavailable.add(scope);
+        return { ok: false, reason: 'not-deployed' };
+      }
+      if (!response.ok) return { ok: false, reason: 'network', error: `HTTP ${response.status}` };
+      try {
+        payload = (await response.json()) as NullifyingKeyHashesResponse;
+      } catch (error) {
+        return { ok: false, reason: 'parse', error };
+      }
     }
     if (!payload || !Array.isArray(payload.entries) || typeof payload.lastSyncedId !== 'string' || !/^\d+$/.test(payload.lastSyncedId)) {
       return { ok: false, reason: 'parse' };

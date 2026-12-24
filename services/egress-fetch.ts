@@ -37,8 +37,8 @@ export function aspRequestRank(path: string): number {
   // A chain's later pages are asked for one after another, and the transaction count waits for the last.
   if (pathname === '/global/public/events') return params.get('page') !== '1' ? 2 : params.has('chainId') ? 1 : 0;
   if (pathname.endsWith('/public/event-snapshot/payload')) return params.get('include') === 'leaves,keystoreLeaves' ? 2 : 1;
-  // One request for what every balance waits for, on all chains.
-  if (pathname === '/association-set/all') return 2;
+  // One request each for what sign-in and every balance wait for, on all chains.
+  if (pathname === '/association-set/all' || pathname === '/global/public/keystore-registries') return 2;
   if (pathname === '/association-set/roots' || pathname === '/association-set/root'
     || pathname === '/labels/decisions' || pathname === '/labels/rejected' || pathname === '/labels/poi-required') return 2;
   // Sign-in waits for the two registries of the wallet's chain.

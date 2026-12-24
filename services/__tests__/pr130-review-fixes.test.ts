@@ -47,13 +47,13 @@ describe('no per-recipient viewing-key read on the pool RPC when the ASP registr
   test('the full registry re-pull is scheduled, throttled, and its failure is not silently treated as a cache miss', () => {
     const src = read('services/viewing-key-cache.ts');
     expect(src).toContain('const sinceId = fromStart ? \'0\' : registry.lastSyncedId;');
-    expect(src).toContain('export async function refreshViewingKeyRegistry(chainId: number, keystoreAddress?: string)');
+    expect(src).toContain('export async function refreshViewingKeyRegistry(');
     expect(src).toContain('FULL_RESYNC_INTERVAL_MS = 5 * 60_000');
     expect(src).toContain('fullResyncFailed.set(scope, true);');
     expect(src).not.toContain('shouldFullResync(chainId, keystoreAddress)');
 
     const feeds = read('services/public-feeds.ts');
-    expect(feeds).toContain('refreshViewingKeyRegistry(chainId, chainKeystoreAddress)');
+    expect(feeds).toContain('refreshViewingKeyRegistry(chainId, chainKeystoreAddress, readKeystoreRegistries)');
   });
 
   test('Send and the deposit recipient check trust the registry and do not confirm a miss on the RPC', () => {
