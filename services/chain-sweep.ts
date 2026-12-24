@@ -21,7 +21,13 @@ import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js';
 // for the feed grid instead of walking the chain from the deployment block.
 export type ChainStepResult = 'synced' | 'skipped' | 'failed' | 'deferred' | 'stale';
 
-export const DEFAULT_CHAIN_SWEEP_CONCURRENCY = 4;
+/**
+ * Room for every EVM chain this build serves (seven in production). With fewer
+ * slots than chains, the last ones start when an earlier one finishes, so their
+ * reads would be timed by which chain is selected and how long the others took.
+ * Each chain has its own RPC hosts, so a wider sweep sends no host more at once.
+ */
+export const DEFAULT_CHAIN_SWEEP_CONCURRENCY = 8;
 
 /** Shared by grid passes and foreground sweeps, including queued old sessions. */
 export function createChainLimiter() {

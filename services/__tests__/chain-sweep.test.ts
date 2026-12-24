@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { createChainLimiter, feedHasData, snapshotActivityFingerprint, sweepChains, waitForFeed } from '../chain-sweep';
+import { DEFAULT_CHAIN_SWEEP_CONCURRENCY, createChainLimiter, feedHasData, snapshotActivityFingerprint, sweepChains, waitForFeed } from '../chain-sweep';
 
 
 describe('sweepChains', () => {
@@ -134,7 +134,7 @@ test('approval or rejection changes invalidate discovery even without a new chai
 });
 
 
-test('grid discoveries and a foreground sweep share the four-sibling limit', async () => {
+test('grid discoveries and a foreground sweep share one limit', async () => {
   const limited = createChainLimiter();
   const gates: (() => void)[] = [];
   let running = 0;
@@ -149,12 +149,23 @@ test('grid discoveries and a foreground sweep share the four-sibling limit', asy
     return 'synced';
   };
   const grid = [limited(step), limited(step), limited(step)];
-  const foreground = sweepChains([1, 2, 3, 4, 5], () => limited(step));
-  expect(running).toBe(4);
-  while (finished < 8) {
+  const chains = Array.from({ length: DEFAULT_CHAIN_SWEEP_CONCURRENCY }, (_, i) => i + 1);
+  const foreground = sweepChains(chains, () => limited(step));
+  expect(running).toBe(DEFAULT_CHAIN_SWEEP_CONCURRENCY);
+  while (finished < grid.length + chains.length) {
     gates.shift()!();
     await new Promise<void>(resolve => setImmediate(resolve));
   }
   await Promise.all([...grid, foreground]);
-  expect(peak).toBe(4);
+  expect(peak).toBe(DEFAULT_CHAIN_SWEEP_CONCURRENCY);
+});
+
+test('every production chain starts at once, whichever one is selected', () => {
+  const production = [1, 10, 56, 8453, 42161, 4114, 4663];
+  for (const active of production) {
+    const started: number[] = [];
+    const siblings = production.filter((id) => id !== active);
+    void sweepChains(siblings, (id) => { started.push(id); return new Promise<never>(() => {}); });
+    expect(started).toEqual(siblings);
+  }
 });
