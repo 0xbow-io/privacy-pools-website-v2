@@ -6,6 +6,10 @@ import { policedHttp } from '@/services/egress-transport';
 import type { Hash, Hex } from '@/services/sdk-types';
 import { getAspBlockTimestamp } from '@/services/asp-block-timestamps';
 import {
+  COMMITMENT_LEAF_TAG,
+  stateLeafHash,
+} from '@/services/snapshot-leaf-proof';
+import {
   verifySnapshotPoolState,
   type PoolStateReader,
 } from '@/services/snapshot-pool-state';
@@ -106,10 +110,6 @@ type PoolVaultLike = {
  *   deeper range falls back to the claim and says so. See
  *   services/asp-event-snapshot.ts.
  */
-
-/** Must match `Constants.COMMITMENT_LEAF_TAG` in PoolVault. */
-const COMMITMENT_LEAF_TAG =
-  '0x086205d9d9e32ce53fc309585685ddb629e878ddd2dd04f575089c3a421342d9' as const;
 
 /** Window during which a built index is reused without re-fetching. */
 const DEFAULT_STALE_AFTER_MS = 30_000;
@@ -1064,12 +1064,7 @@ export class OnChainNoteIndex {
 
     for (const [commitment, timestamp] of commitments) {
       if (exempt.has(commitment)) continue; // chain-derived: the leaf's own operand
-      const leaf = this.params.hashService.hash([
-        COMMITMENT_LEAF_TAG,
-        commitment as Hex,
-        timestamp,
-      ]);
-      if (!leafSet.has(key(leaf))) dropped.push(commitment);
+      if (!leafSet.has(stateLeafHash(this.params.hashService, COMMITMENT_LEAF_TAG, commitment, timestamp))) dropped.push(commitment);
     }
     for (const commitment of dropped) commitments.delete(commitment);
 
