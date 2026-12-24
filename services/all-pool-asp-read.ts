@@ -68,45 +68,29 @@ export type PoolAssociationSet = PoolScoped & { root: string; leaves: string[] }
 
 /**
  * Every pool's association set in one request, sent once per page load by every
- * client. Each pool takes its set from it once, for its first refresh. Later
- * refreshes ask for the roots, and for the leaves of a pool whose root moved. A
- * pool the answer leaves out, or a gateway without the route, makes its own
- * requests from the start. So does a pool that first refreshes more than
- * ALL_POOL_REUSE_MS after the answer, because a proof needs the latest root.
+ * client. The root still comes from the root probe, so a saved copy answers
+ * readers without waiting for this download, and a pool takes its leaves from
+ * here only under the root just probed. A pool the answer leaves out, one whose
+ * root moved in between, or a gateway without the route reads that pool's own
+ * leaves.
  */
-export function createFirstAssociationSets(fetchAll: () => Promise<readonly PoolAssociationSet[]>, now: () => number = Date.now) {
-  let answeredAt = 0;
+export function createFirstAssociationSets(fetchAll: () => Promise<readonly PoolAssociationSet[]>) {
   let sets: Promise<Map<string, PoolAssociationSet>> | null = null;
-  const taken = new Map<string, string[]>();
   const keyOf = (chainId: number | string, entrypoint: string) => `${chainId}:${entrypoint.toLowerCase()}`;
   const start = () => (sets ??= fetchAll().then(
-    (pools) => {
-      answeredAt = now();
-      return new Map(pools.map((pool) => [keyOf(pool.chainId, pool.entrypoint), pool]));
-    },
+    (pools) => new Map(pools.map((pool) => [keyOf(pool.chainId, pool.entrypoint), pool])),
     () => new Map<string, PoolAssociationSet>(),
   ));
   return {
     /** Sends the request if this page load has not. */
     start: () => { void start(); },
-    /** The pool's root on its first call. Null afterwards, or when the answer lacks the pool. */
-    async root(chainId: number, entrypoint: string): Promise<string | null> {
-      const key = keyOf(chainId, entrypoint);
-      // Leaves nobody took belong to an older root.
-      taken.delete(key);
+    /** The pool's leaves under `root`, on its first call. Null afterwards, or when the answer holds another root. */
+    async leaves(chainId: number, entrypoint: string, root: string): Promise<string[] | null> {
       const held = await start();
+      const key = keyOf(chainId, entrypoint);
       const set = held.get(key);
       held.delete(key);
-      if (!set || !Array.isArray(set.leaves) || now() - answeredAt >= ALL_POOL_REUSE_MS) return null;
-      taken.set(key, set.leaves);
-      return String(set.root);
-    },
-    /** The leaves under the root just answered, once. */
-    leaves(chainId: number, entrypoint: string): string[] | null {
-      const key = keyOf(chainId, entrypoint);
-      const leaves = taken.get(key) ?? null;
-      taken.delete(key);
-      return leaves;
+      return set && Array.isArray(set.leaves) && String(set.root) === root ? set.leaves : null;
     },
   };
 }

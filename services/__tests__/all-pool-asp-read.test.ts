@@ -94,42 +94,33 @@ describe('createFirstAssociationSets', () => {
   const A = '0xAAAA';
   const pool = (chainId: string, root: string, leaves: string[]) => ({ chainId, entrypoint: A.toLowerCase(), root, leaves });
 
-  test('one request serves every pool its root and the leaves under it', async () => {
+  test('one request serves every pool the leaves under the root just probed', async () => {
     let calls = 0;
-    const sets = createFirstAssociationSets(async () => { calls += 1; return [pool('1', '7', ['a']), pool('10', '8', ['b'])]; });
+    const sets = createFirstAssociationSets(async () => { calls += 1; return [pool('1', '7', ['a']), pool('10', '8', [])]; });
     sets.start();
-    expect(await Promise.all([sets.root(1, A), sets.root(10, A)])).toEqual(['7', '8']);
-    expect([sets.leaves(1, A), sets.leaves(10, A)]).toEqual([['a'], ['b']]);
+    expect(await Promise.all([sets.leaves(1, A, '7'), sets.leaves(10, A, '8')])).toEqual([['a'], []]);
     expect(calls).toBe(1);
   });
 
-  test('a later refresh gets nothing from it, so it reads the current root and leaves', async () => {
+  test('leaves under any other root are refused, so the pool reads its own', async () => {
+    const sets = createFirstAssociationSets(async () => [pool('1', '7', ['a'])]);
+    expect(await sets.leaves(1, A, '9')).toBeNull();
+  });
+
+  test('a later refresh gets nothing from it', async () => {
     let calls = 0;
     const sets = createFirstAssociationSets(async () => { calls += 1; return [pool('1', '7', ['a'])]; });
-    // The first root was answered but its leaves never read.
-    expect(await sets.root(1, A)).toBe('7');
-    expect(await sets.root(1, A)).toBeNull();
-    expect(sets.leaves(1, A)).toBeNull();
+    expect(await sets.leaves(1, A, '7')).toEqual(['a']);
+    expect(await sets.leaves(1, A, '7')).toBeNull();
     expect(calls).toBe(1);
-  });
-
-  test('a pool that first refreshes late reads the current root instead', async () => {
-    let t = 0;
-    const sets = createFirstAssociationSets(async () => [pool('1', '7', ['a']), pool('10', '8', ['b'])], () => t);
-    expect(await sets.root(1, A)).toBe('7');
-    t += ALL_POOL_REUSE_MS;
-    expect(await sets.root(10, A)).toBeNull();
-    expect(sets.leaves(10, A)).toBeNull();
   });
 
   test('a missing pool or a failed request leaves the pool to its own requests, and is not repeated', async () => {
     let calls = 0;
     const failing = createFirstAssociationSets(async () => { calls += 1; throw notFound(); });
-    expect([await failing.root(1, A), await failing.root(10, A)]).toEqual([null, null]);
+    expect([await failing.leaves(1, A, '7'), await failing.leaves(10, A, '8')]).toEqual([null, null]);
     expect(calls).toBe(1);
     const partial = createFirstAssociationSets(async () => [pool('10', '8', [])]);
-    expect(await partial.root(1, A)).toBeNull();
-    expect(await partial.root(10, A)).toBe('8');
-    expect(partial.leaves(10, A)).toEqual([]);
+    expect(await partial.leaves(1, A, '7')).toBeNull();
   });
 });

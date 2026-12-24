@@ -15,8 +15,9 @@ export function createKeystoreRegistriesRead(
     if (!keystoreAddress) return null;
     const all = await readAll();
     if (!Array.isArray(all)) return null;
-    return all.find((entry: KeystoreRegistries) => String(entry.chainId) === String(chainId)
-      && String(entry.keystore).toLowerCase() === keystoreAddress.toLowerCase()) ?? null;
+    const found = all.find((entry: KeystoreRegistries) => String(entry.chainId) === String(chainId)
+      && String(entry.keystore).toLowerCase() === keystoreAddress.toLowerCase());
+    return Array.isArray(found?.viewingKeys?.keys) && Array.isArray(found?.nullifyingKeyHashes?.entries) ? found : null;
   };
 }
 

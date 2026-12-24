@@ -105,7 +105,9 @@ function aspEntrypoint(entrypoint: string | undefined): string | undefined {
 const ASP_REQUEST_TIMEOUT_MS = 45_000;
 
 // An all-chain answer holds up every chain's feed, and each chain asks its own
-// route once this fails, so it gets less time than an ordinary request.
+// route once this fails, so it gets less time than an ordinary request. The two
+// bulk answers (association sets, key registries) are too large for it: on a
+// slow connection it would abort them part-way and download the data again.
 const ALL_CHAINS_REQUEST_TIMEOUT_MS = 15_000;
 
 /**
@@ -498,12 +500,12 @@ class APIClient {
 
   /** Every pool's association set, root and leaves, in one request that names no pool (asp-v2 association-set/all). */
   getAllAssociationSets(): Promise<AssociationSetsResponse> {
-    return this.request<AssociationSetsResponse>('/association-set/all', undefined, undefined, ALL_CHAINS_REQUEST_TIMEOUT_MS);
+    return this.request<AssociationSetsResponse>('/association-set/all');
   }
 
   /** Both registries of every keystore in one request that names none (asp-v2 global/public/keystore-registries). */
   getAllKeystoreRegistries(): Promise<KeystoreRegistriesResponse> {
-    return this.request<KeystoreRegistriesResponse>('/global/public/keystore-registries', undefined, undefined, ALL_CHAINS_REQUEST_TIMEOUT_MS);
+    return this.request<KeystoreRegistriesResponse>('/global/public/keystore-registries');
   }
 
   /** Every pool's rejected and poi-required labels in one request that names no pool (asp-v2 labels/decisions). */

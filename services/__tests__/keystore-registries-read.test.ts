@@ -54,6 +54,13 @@ describe('every keystore registry in one request', () => {
     hashes.resetNullifyingKeyHashCacheForTests();
   });
 
+  test('an entry without one of its registries sends the chain to its own routes', async () => {
+    const { nullifyingKeyHashes: _, ...half } = entry(1);
+    const read = createKeystoreRegistriesRead(async () => [half as never, entry(10)]);
+    expect(await read(1, KEYSTORE)).toBeNull();
+    expect(await read(10, KEYSTORE)).not.toBeNull();
+  });
+
   test('the 14 pulls of one grid instant share one request', async () => {
     let requests = 0;
     const read = createKeystoreRegistriesRead(async () => { requests += 1; return CHAINS.map(entry); });

@@ -128,8 +128,6 @@ export const approvedLabelCache = ((): ReturnType<typeof createBulkLabelCache> =
   const created = createBulkLabelCache({
     fetchRoot: async (chainId: number) => {
       const entrypoint = await resolveConfiguredEntrypoint(chainId).catch(() => undefined);
-      const first = entrypoint ? await firstAssociationSets.root(chainId, entrypoint) : null;
-      if (first !== null) return first;
       const shared = entrypoint ? findPoolRoot(await allPoolRoots(), chainId, entrypoint) : null;
       if (shared !== null) return shared;
       const { default: apiClient } = await import('@/services/api-client');
@@ -162,8 +160,8 @@ export const onSavedAssociationSet = approvedLabelCache.onSavedServed;
 
 function associationSetLeafSource(chainId: number, entrypoint: string | undefined) {
   return {
-    getLeaves: async () => {
-      const first = entrypoint ? firstAssociationSets.leaves(chainId, entrypoint) : null;
+    getLeaves: async (root: string | null) => {
+      const first = entrypoint && root !== null ? await firstAssociationSets.leaves(chainId, entrypoint, root) : null;
       if (first) return first;
       const { default: apiClient } = await import('@/services/api-client');
       const response = await apiClient.getAssociationSetLeaves(String(chainId), entrypoint);
