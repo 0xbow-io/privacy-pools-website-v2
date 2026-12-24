@@ -226,6 +226,12 @@ type Built = {
   mintTx: Map<string, string>;
 };
 
+type ChainRows = [
+  Awaited<ReturnType<PoolVaultLike['getDepositedEvents']>>,
+  Awaited<ReturnType<PoolVaultLike['getTransactedEvents']>>,
+  Awaited<ReturnType<PoolVaultLike['getRagequitEvents']>>,
+];
+
 export class OnChainNoteIndex {
   private readonly params: OnChainNoteIndexParams;
   private readonly staleAfterMs: number;
@@ -645,6 +651,15 @@ export class OnChainNoteIndex {
     return start > 0n ? start : 0n;
   }
 
+  private readEvents(from?: Hex, to?: Hex): Promise<ChainRows> {
+    const vault = this.params.poolVaultInteractor;
+    return Promise.all([
+      vault.getDepositedEvents(from, to),
+      vault.getTransactedEvents(from, to),
+      vault.getRagequitEvents(from, to),
+    ]);
+  }
+
   /**
    * Chain-verified means "this timestamp came from a block WE read", which is
    * the provenance that exempts a commitment from the leaf proof. A timestamp
@@ -658,20 +673,13 @@ export class OnChainNoteIndex {
   }
 
   private async applyChainTail(target: Built, snapshotBlock: bigint | null): Promise<void> {
-    const vault = this.params.poolVaultInteractor;
     // Inclusive of the snapshot block: re-delivering the boundary block's events
     // is harmless (everything here is set/map keyed); skipping them is not.
     const fromBlock = snapshotBlock === null ? undefined : (toHex(snapshotBlock) as Hex);
 
-    const readTail = (from?: Hex) => Promise.all([
-      vault.getDepositedEvents(from),
-      vault.getTransactedEvents(from),
-      vault.getRagequitEvents(from),
-    ]);
-
     let deposits; let transacts; let ragequits;
     try {
-      [deposits, transacts, ragequits] = await readTail(fromBlock);
+      [deposits, transacts, ragequits] = await this.readEvents(fromBlock);
     } catch (error) {
       // The proved start can sit far below the advertised one in a pool that
       // has been quiet for a long time, and a pruning provider refuses that
@@ -690,7 +698,7 @@ export class OnChainNoteIndex {
       // (codex, 2026-09-15).
       if (!isRangeDepthRefusal(error)) throw error;
       console.warn(`[note-index] tail from proved block ${snapshotBlock} was refused; retrying from the advertised ${fallbackFrom}. Events below it are NOT covered by this build.`);
-      [deposits, transacts, ragequits] = await readTail(
+      [deposits, transacts, ragequits] = await this.readEvents(
         toHex(fallbackFrom > 0n ? fallbackFrom : 0n) as Hex,
       );
     }
