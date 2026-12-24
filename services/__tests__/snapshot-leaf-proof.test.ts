@@ -1,4 +1,4 @@
-import { describe, expect, mock, test } from 'bun:test';
+import { beforeEach, describe, expect, mock, test } from 'bun:test';
 import { encodePacked, keccak256 } from 'viem';
 
 import { NOTE_INDEX_HELD_LEAVES_WAIT_MS } from '@/services/held-copy-wait';
@@ -10,13 +10,18 @@ import {
   leanImtRoot,
   NULLIFIER_LEAF_TAG,
   parseStateLeaves,
+  resetLeafProofMemo,
   unexplainedLeaves,
 } from '@/services/snapshot-leaf-proof';
 
+const POOL = '0xabcdef0123456789abcdef0123456789abcdef01';
 const CHAIN = 4114;
 const HEAD = 2_000_000n;
 // The newest row is far below the advertised block: the quiet pool.
 const ROW = 830_000n;
+const LOG_WINDOW = 1000n;
+
+const TX = `0x${'ab'.repeat(32)}`;
 
 const pad = (n: bigint): Hex => `0x${n.toString(16).padStart(64, '0')}` as Hex;
 const hex = (n: bigint): Hex => `0x${n.toString(16)}` as Hex;
@@ -60,40 +65,108 @@ function pool(hasher: Hasher) {
 function makeIndex(opts: {
   rows?: Partial<ReturnType<typeof pool>['rows']>;
   leaves?: unknown;
+  leavesThrough?: bigint;
   head?: bigint;
+  stateRootAt?: (b: bigint) => Promise<bigint>;
   chainTimes?: Map<string, Hex>;
+  wired?: boolean;
+  /** The chain answers log reads with the pool's rows; otherwise it answers with none. */
+  chainRows?: boolean;
+  readFails?: Error;
   loadLeaves?: () => Promise<unknown>;
 } = {}) {
   const hasher = newHasher();
   const p = pool(hasher);
+  const inRange = <T extends { blockNumber: string }>(list: T[], from?: Hex, to?: Hex) => {
+    if (to !== undefined && opts.readFails) throw opts.readFails;
+    return !opts.chainRows ? [] : list
+      .filter((r) => BigInt(r.blockNumber) >= BigInt(from ?? 0) && (to === undefined || BigInt(r.blockNumber) <= BigInt(to)))
+      .map((r) => ({ ...r, blockNumber: hex(BigInt(r.blockNumber)), txHash: TX }));
+  };
   const vault = {
     getStateLeaves: mock(async () => p.leaves.map((l) => pad(BigInt(l.leaf)))),
-    getDepositedEvents: mock(async (_from?: Hex, _to?: Hex) => []),
-    getTransactedEvents: mock(async () => []),
-    getRagequitEvents: mock(async () => []),
+    getDepositedEvents: mock(async (from?: Hex, to?: Hex) => inRange(p.rows.deposits, from, to)),
+    getTransactedEvents: mock(async (from?: Hex, to?: Hex) => inRange(p.rows.transacts, from, to)),
+    getRagequitEvents: mock(async (from?: Hex, to?: Hex) => inRange(p.rows.ragequits, from, to)),
   };
+  const stateRootAt = mock(opts.stateRootAt ?? (async () => p.root));
   const head = opts.head ?? HEAD;
   const index = new OnChainNoteIndex({
     chainId: CHAIN,
     poolVaultInteractor: vault as never,
     hashService: hasher as never,
     loadEventSnapshot: async () => ({ chainId: String(CHAIN), snapshotBlockNumber: String(head), ...p.rows, ...opts.rows }),
-    leafProof: {
-      loadLeaves: opts.loadLeaves ?? (async () => ({ snapshotBlockNumber: String(head), leaves: opts.leaves ?? p.leaves })),
-    },
+    ...(opts.wired === false ? {} : {
+      leafProof: {
+        poolAddress: POOL,
+        reader: { stateRootAt },
+        loadLeaves: opts.loadLeaves ?? (async () => ({ snapshotBlockNumber: String(opts.leavesThrough ?? head), leaves: 'leaves' in opts ? opts.leaves : p.leaves })),
+        logWindow: async () => LOG_WINDOW,
+      },
+    }),
   });
   (index as unknown as { fetchBlockTimestamps: () => Promise<Map<string, Hex>> }).fetchBlockTimestamps =
     async () => opts.chainTimes ?? new Map();
-  // The open-ended tail scans only; a bounded call is a heal proof.
+  // The open-ended tail scans only; a bounded call is a heal proof or a read below the tail.
   const tailFrom = () => vault.getDepositedEvents.mock.calls.filter((c) => c[1] === undefined).map((c) => c[0]);
-  return { index, tailFrom };
+  const bounded = () => vault.getRagequitEvents.mock.calls.filter((c) => c[1] !== undefined);
+  return { index, stateRootAt, tailFrom, bounded, hasher, p };
 }
 
+const FROM_HEAD = hex(HEAD - 300n);
 const FROM_NEWEST_ROW = hex(ROW - 300n);
+
+beforeEach(() => resetLeafProofMemo());
+
+describe('leaves the chain vouches for', () => {
+  test('a quiet pool starts its tail at the advertised block, on one root read', async () => {
+    const { index, stateRootAt, tailFrom } = makeIndex();
+    await index.refresh();
+    expect(tailFrom()).toEqual([FROM_HEAD]);
+    expect(stateRootAt.mock.calls).toEqual([[HEAD]]);
+    expect(index.isNullifierSpent(pad(4n))).toBe(true);
+    expect(index.isNullifierSpent(pad(99n))).toBe(false);
+    expect(index.hasCommitment(pad(99n))).toBe(false);
+  });
+
+  test('the tail starts at the older of the two copies', async () => {
+    const { index, tailFrom } = makeIndex({ leavesThrough: HEAD - 5000n });
+    await index.refresh();
+    expect(tailFrom()).toEqual([hex(HEAD - 5300n)]);
+  });
+
+  test('a rebuild reads no root and hashes nothing again', async () => {
+    const { index, stateRootAt, hasher } = makeIndex();
+    await index.refresh();
+    const before = hasher.hash.mock.calls.length;
+    await index.refresh({ force: true });
+    expect(stateRootAt.mock.calls.length).toBe(1);
+    expect(hasher.hash.mock.calls.length).toBe(before);
+  });
+
+  test('a gap one log request covers is scanned, not proven', async () => {
+    const { index, stateRootAt, tailFrom } = makeIndex({ head: ROW + LOG_WINDOW });
+    await index.refresh();
+    expect(stateRootAt.mock.calls.length).toBe(0);
+    expect(tailFrom()).toEqual([FROM_NEWEST_ROW]);
+  });
+
+  test('an empty pool is proven by a chain root of 0, and only by that', async () => {
+    const none = { rows: { deposits: [], transacts: [], ragequits: [] }, leaves: [] };
+    const ok = makeIndex({ ...none, stateRootAt: async () => 0n });
+    await ok.index.refresh();
+    expect(ok.tailFrom()).toEqual([FROM_HEAD]);
+    resetLeafProofMemo();
+    const bad = makeIndex({ ...none, stateRootAt: async () => 5n });
+    await bad.index.refresh();
+    expect(bad.tailFrom()).toEqual([undefined]);
+  });
+});
 
 describe('a row the ASP lost', () => {
   const older = pool(newHasher()).rows;
 
+  // Both quiet and busy: the busy pool never proves the root, and still has to see it.
   for (const [name, head] of [['quiet pool', HEAD], ['busy pool', ROW + 10n]] as const) {
     test(`${name}: a transact below the newest row still reports its spend and its outputs`, async () => {
       const { index } = makeIndex({ head, rows: { transacts: [older.transacts[1]] } });
@@ -115,6 +188,13 @@ describe('a row the ASP lost', () => {
     });
   }
 
+  test('a row swapped for a made-up one is caught when the leaves are proven', async () => {
+    const swapped = { ...older.transacts[0], nullifierHashes: [pad(0xbadn)] };
+    const { index } = makeIndex({ rows: { transacts: [swapped, older.transacts[1]] } });
+    await index.refresh();
+    expect(index.isNullifierSpent(pad(4n))).toBe(true);
+  });
+
   test("the chain's block time wins over the leaf row's", async () => {
     const hasher = newHasher();
     const wrong = pool(hasher).leaves.map((l) => (l.blockNumber === String(ROW) ? { ...l, blockTimestamp: iso(ROW + 7n) } : l));
@@ -122,6 +202,105 @@ describe('a row the ASP lost', () => {
     await index.refresh();
     expect(index.isNullifierSpent(pad(7n))).toBe(true);
   });
+});
+
+describe('chain reads below a proven tail', () => {
+  const { rows } = pool(newHasher());
+  const times = new Map([ROW - 30n, ROW - 20n, ROW - 10n, ROW].map((b) => [hex(b), secondsAt(b)]));
+  const lostRow = { rows: { transacts: [rows.transacts[1]] }, chainTimes: times };
+
+  test('the spends near the newest row are still read, so they keep chain evidence', async () => {
+    const { index, bounded, tailFrom } = makeIndex({ chainRows: true, chainTimes: times });
+    await index.refresh();
+    expect(tailFrom()).toEqual([FROM_HEAD]);
+    expect(bounded()).toEqual([[hex(ROW - 20n), hex(ROW)]]);
+  });
+
+  test('no spend near the newest row means no read', async () => {
+    const hasher = newHasher();
+    const { deposits } = pool(hasher).rows;
+    const only = pool(hasher).leaves.slice(0, 1);
+    const { index, bounded, tailFrom } = makeIndex({
+      rows: { deposits, transacts: [], ragequits: [] }, leaves: only, stateRootAt: async () => BigInt(only[0].leaf),
+    });
+    await index.refresh();
+    expect(tailFrom()).toEqual([FROM_HEAD]);
+    expect(bounded()).toEqual([]);
+  });
+
+  test("a lost row is read from its own block and keeps the short tail", async () => {
+    const { index, bounded, tailFrom } = makeIndex({ ...lostRow, chainRows: true });
+    await index.refresh();
+    expect(tailFrom()).toEqual([FROM_HEAD]);
+    expect(bounded()[0]).toEqual([hex(ROW - 20n), hex(ROW - 20n)]);
+    expect(index.isNullifierSpent(pad(4n))).toBe(true);
+    // The row itself, not only its leaves: a receipt needs the transaction that spent the note.
+    expect(index.findTransacted({ nullifiers: [pad(4n)] })?.txHash).toBe(TX);
+  });
+
+  test('rows read below the tail do not pile up over rebuilds', async () => {
+    const { index } = makeIndex({ ...lostRow, chainRows: true });
+    const held = () => (index as unknown as { state: { transacts: unknown[] } }).state.transacts.length;
+    await index.refresh();
+    const first = held();
+    await index.refresh({ force: true });
+    expect(held()).toBe(first);
+  });
+
+  const scans: [string, Parameters<typeof makeIndex>[0]][] = [
+    ['a lost leaf its block does not produce', lostRow],
+    ['a lost leaf whose block time cannot be read', {
+      ...lostRow,
+      chainRows: true,
+      chainTimes: new Map(),
+      leaves: pool(newHasher()).leaves.map((l) => (l.blockNumber === String(ROW - 20n) ? { ...l, blockTimestamp: iso(ROW + 7n) } : l)),
+    }],
+    ['a read below the tail that fails', { readFails: new Error('timeout') }],
+  ];
+  for (const [name, opts] of scans) {
+    test(`${name} falls back to the scan`, async () => {
+      const { index, tailFrom } = makeIndex(opts);
+      await index.refresh();
+      expect(tailFrom()).toEqual([FROM_NEWEST_ROW]);
+    });
+  }
+
+  test('rows that name no block get the full scan', async () => {
+    const bare = <T extends { blockNumber: string }>(list: T[]) => list.map(({ blockNumber: _, ...row }) => row) as unknown as T[];
+    const { index, tailFrom } = makeIndex({
+      rows: { deposits: bare(rows.deposits), transacts: bare(rows.transacts), ragequits: bare(rows.ragequits) },
+    });
+    await index.refresh();
+    expect(tailFrom()).toEqual([undefined]);
+  });
+
+  test('a node that refuses the depth keeps the short tail', async () => {
+    const { index, tailFrom } = makeIndex({ readFails: new Error('block range is too large') });
+    await index.refresh();
+    expect(tailFrom()).toEqual([FROM_HEAD]);
+  });
+});
+
+describe('leaves that prove nothing keep the proven bound', () => {
+  const { leaves } = pool(newHasher());
+  const cases: [string, Parameters<typeof makeIndex>[0]][] = [
+    ['another root on chain', { stateRootAt: async () => 5n }],
+    ['the root read fails', { stateRootAt: async () => { throw new Error('header not found'); } }],
+    ['a withheld last leaf', { leaves: leaves.slice(0, -1) }],
+    ['a hole', { leaves: leaves.filter((_, i) => i !== 2) }],
+    ['a value that is not a number', { leaves: leaves.map((l, i) => (i === 2 ? { ...l, leaf: 'x' } : l)) }],
+    ['no leaves section', { leaves: undefined }],
+    ['a leaf past the block they cover', { leavesThrough: ROW - 1n }],
+    ['leaves the app does not hold', { loadLeaves: async () => { throw new Error('not a feed'); } }],
+    ['nothing wired', { wired: false }],
+  ];
+  for (const [name, opts] of cases) {
+    test(name, async () => {
+      const { index, tailFrom } = makeIndex(opts);
+      await index.refresh();
+      expect(tailFrom()).toEqual([FROM_NEWEST_ROW]);
+    });
+  }
 });
 
 describe('leanImtRoot', () => {
@@ -185,9 +364,42 @@ describe('leaf copies the build cannot trust to be there or in place', () => {
     }
   });
 
+  test('leaves newer than the event copy are left out of the proof', async () => {
+    const { leaves } = pool(newHasher());
+    const newer = { leaf: '123', leafIndex: String(leaves.length), ...at(HEAD + 5n) };
+    const { index, tailFrom } = makeIndex({ leaves: [...leaves, newer], leavesThrough: HEAD + 10n });
+    await index.refresh();
+    expect(tailFrom()).toEqual([FROM_HEAD]);
+  });
+
+  test('leaves that change at a proven block are proven again', async () => {
+    const { leaves } = pool(newHasher());
+    let held = leaves;
+    const { index, tailFrom, stateRootAt } = makeIndex({
+      loadLeaves: async () => ({ snapshotBlockNumber: String(HEAD), leaves: held }),
+    });
+    await index.refresh();
+    held = leaves.map((l, i) => (i === 1 ? { ...l, leaf: '123' } : l));
+    await index.refresh({ force: true });
+    expect(stateRootAt.mock.calls.length).toBe(2);
+    expect(tailFrom()).toEqual([FROM_HEAD, FROM_NEWEST_ROW]);
+  });
+
   test('a list with a hole is no list', () => {
     const { leaves } = pool(newHasher());
     expect(parseStateLeaves({ leaves })?.length).toBe(leaves.length);
     expect(parseStateLeaves({ leaves: leaves.filter((_, i) => i !== 2) })).toBeNull();
+  });
+
+  test('a leaf placed above the event copy to hide it breaks the root there', async () => {
+    const hasher = newHasher();
+    const { leaves, root, rows } = pool(hasher);
+    const moved = leaves.map((l, i) => (i === leaves.length - 1 ? { ...l, blockNumber: String(HEAD + 5n) } : l));
+    const { index, tailFrom, stateRootAt } = makeIndex({
+      leaves: moved, leavesThrough: HEAD + 10n, rows: { ...rows, ragequits: [] }, stateRootAt: async () => root,
+    });
+    await index.refresh();
+    expect(stateRootAt.mock.calls).toEqual([[HEAD]]);
+    expect(tailFrom()).toEqual([hex(ROW - 310n)]);
   });
 });

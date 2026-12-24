@@ -1,4 +1,5 @@
 import { newestSnapshotRowBlock, snapshotCursor } from '@/services/asp-event-snapshot';
+import { DEFAULT_MAX_BLOCK_RANGE } from '@/services/rpc-log-chunking';
 import { NOTE_INDEX_HELD_LEAVES_WAIT_MS, settleWithin } from '@/services/held-copy-wait';
 import { isRangeDepthRefusal } from '@/services/rpc-range-refusal';
 import { createPublicClient, fallback } from 'viem';
@@ -11,8 +12,10 @@ import {
   findLeaf,
   NULLIFIER_LEAF_TAG,
   parseStateLeaves,
+  proveLeaves,
   stateLeafHash,
   unexplainedLeaves,
+  type PoolRootReader,
   type StateLeaf,
 } from '@/services/snapshot-leaf-proof';
 import {
@@ -174,14 +177,19 @@ export type OnChainNoteIndexParams = {
    */
   poolStateCheck?: { poolAddress: string; reader: PoolStateReader };
   /**
-   * Optional: the pool's held state leaves (services/snapshot-leaf-proof.ts). A
-   * leaf no row explains still reports its spend. Unset, or any failure, leaves
-   * the rows as the only source. Set only when the vault being scanned IS this
-   * pool.
+   * Optional: the pool's held state leaves and the pool-wide root read that
+   * proves them (services/snapshot-leaf-proof.ts). Proven leaves make the ASP's
+   * advertised block safe to start the tail from, and a leaf no row explains
+   * still reports its spend. Unset, or any failure, keeps the proven bound. Set
+   * only when the vault being scanned IS this pool.
    */
   leafProof?: {
+    poolAddress: string;
+    reader: PoolRootReader;
     /** The held leaves payload. Never a request of its own. */
     loadLeaves: () => Promise<unknown>;
+    /** Blocks one log request covers. A shorter gap is scanned, not proven: it costs no more. */
+    logWindow: () => Promise<bigint>;
   };
   staleAfterMs?: number;
 };
@@ -251,6 +259,9 @@ type ChainRows = [
   Awaited<ReturnType<PoolVaultLike['getRagequitEvents']>>,
 ];
 
+/** More blocks than this with lost rows, and the build scans instead of reading each one. */
+const MAX_LOST_BLOCKS = 10;
+
 export class OnChainNoteIndex {
   private readonly params: OnChainNoteIndexParams;
   private readonly staleAfterMs: number;
@@ -275,6 +286,9 @@ export class OnChainNoteIndex {
    * refused by a pruning provider. Null whenever the claim was proved.
    */
   private unprovenGapFrom: bigint | null = null;
+
+  /** Chain rows this build read below its tail start (see applyLeafProof). */
+  private belowTail: ChainRows[] = [];
   /**
    * Block number -> block.timestamp, kept across refreshes. Timestamps are
    * immutable, so a rebuild only resolves blocks it has not seen; without
@@ -447,6 +461,7 @@ export class OnChainNoteIndex {
       unexplained: [],
     };
 
+    this.belowTail = [];
     const snapshotBlock = await this.applySnapshot(next);
     await this.applyChainTail(next, snapshotBlock);
     // Leaf-verify only ASP-SOURCED timestamps. Chain-derived ones (tail scan:
@@ -639,7 +654,16 @@ export class OnChainNoteIndex {
     // when the proved figure sends us deeper than the claim, the scan is
     // allowed to fall back to the claim rather than fail (see applyChainTail).
     if (cursor === null) return null;
-    await this.applyLeafProof(target, snapshot, cursor);
+    const proven = newestSnapshotRowBlock(snapshot, cursor);
+    // Leaves the chain vouches for settle it without a scan: every row at or
+    // below the block they cover is either held or left over in `unexplained`,
+    // where the queries find it.
+    const through = await this.applyLeafProof(target, snapshot, cursor, proven);
+    if (through !== null) {
+      this.unprovenGapFrom = null;
+      const start = through - SNAPSHOT_OVERLAP_BLOCKS;
+      return start > 0n ? start : 0n;
+    }
     // asp-v2#150: a poolState whose state root equals the chain's root at the
     // advertised block proves no Deposited/Transacted/Ragequit insert below it
     // is missing from the ASP's rows, which is exactly what the proven bound
@@ -666,7 +690,6 @@ export class OnChainNoteIndex {
         console.warn(`[note-index] snapshot carries no poolState on chain ${this.params.chainId}; scanning from the proved figure`);
       }
     }
-    const proven = newestSnapshotRowBlock(snapshot, cursor);
     // No row names a block: this snapshot proves no coverage at all. Its rows
     // still merge above as hints, but the chain is scanned in full — expensive,
     // never wrong.
@@ -685,30 +708,80 @@ export class OnChainNoteIndex {
   }
 
   /**
-   * Finds the rows the ASP lost, by comparing its rows with the pool's held state
-   * leaves. Only counts are compared, so complete rows cost no hashing.
+   * Finds the rows the ASP lost, and returns the block the snapshot is proven
+   * complete through, or null when the proven bound has to stand.
+   *
+   * The root is proven only when that saves log requests. On a busy pool the
+   * newest row is close to the head, so only the leaf counts are compared.
+   *
+   * A proven build still reads two things from the chain below its tail: the
+   * blocks of any lost rows, and the pool's spends near the newest row. The longer
+   * scan covered those, and services/balance-crosscheck.ts retires a spent note
+   * only on a chain row. Both are pool-wide block ranges, the same for every client.
    */
-  private async applyLeafProof(target: Built, snapshot: EventSnapshotLike, cursor: bigint): Promise<void> {
+  private async applyLeafProof(
+    target: Built,
+    snapshot: EventSnapshotLike,
+    cursor: bigint,
+    proven: bigint | null,
+  ): Promise<bigint | null> {
     const check = this.params.leafProof;
-    if (!check) return;
+    if (!check) return null;
     try {
       const raw = await settleWithin(check.loadLeaves(), NOTE_INDEX_HELD_LEAVES_WAIT_MS);
-      if (raw === null) return;
+      if (raw === null) return null;
       const held = parseStateLeaves(raw);
       const covered = snapshotCursor(raw, ['leaves']);
-      if (held === null || covered === null) return;
+      if (held === null || covered === null) return null;
       const through = covered < cursor ? covered : cursor;
       const leaves = held.filter((l) => l.blockNumber <= through);
-      const lost = await unexplainedLeaves(snapshot, leaves, this.params.hashService, false);
+      const hasher = this.params.hashService;
+      let isProven = false;
+      if (proven === null || through - proven > await check.logWindow()) {
+        const verdict = await proveLeaves({
+          chainId: this.params.chainId,
+          poolAddress: check.poolAddress,
+          leaves,
+          through,
+          hasher,
+          reader: check.reader,
+        });
+        isProven = verdict.proven;
+        if (!verdict.proven) console.warn(`[note-index] ${verdict.reason}; scanning from the proved figure`);
+      }
+      const lost = await unexplainedLeaves(snapshot, leaves, hasher, isProven);
       if (lost.length > 0) {
         const blocks = [...new Set(lost.map((l) => toHex(l.blockNumber) as Hex))];
         console.warn(`[note-index] the ASP lacks the rows behind ${lost.length} leaves in ${blocks.length} block(s) on chain ${this.params.chainId}`);
         // A leaf commits to the chain's own block time, which the ASP's copy can miss.
         const times = await this.fetchBlockTimestamps(blocks, true).catch(() => new Map<string, Hex>());
         target.unexplained = lost.map((l) => ({ ...l, timestamp: times.get(toHex(l.blockNumber)) ?? l.timestamp }));
+        // The root vouches for the leaves, not for the block each one names. Only
+        // that block's own events do, so a leaf they do not produce means a scan.
+        if (isProven && !(await this.readLostRows(target.unexplained, blocks))) return null;
       }
+      if (!isProven) return null;
+      // Rows that name no block cannot say where their spends are to be read.
+      if (proven === null) return leaves.length === 0 ? through : null;
+      const nearNewest = [...(snapshot.transacts ?? []), ...(snapshot.ragequits ?? [])]
+        .map((row) => BigInt(row.blockNumber ?? 0))
+        .filter((block) => block <= proven && block >= proven - SNAPSHOT_OVERLAP_BLOCKS)
+        .sort((a, b) => (a < b ? -1 : 1));
+      if (nearNewest.length > 0) {
+        try {
+          this.belowTail.push(await this.readEvents(
+            toHex(nearNewest[0]) as Hex,
+            toHex(nearNewest[nearNewest.length - 1]) as Hex,
+          ));
+        } catch (error) {
+          // A node that refuses this depth refuses the longer scan too.
+          if (!isRangeDepthRefusal(error)) return null;
+        }
+      }
+      return through;
     } catch (error) {
-      console.warn('[note-index] leaf check skipped:', error instanceof Error ? error.message : String(error));
+      console.warn('[note-index] leaf proof skipped:', error instanceof Error ? error.message : String(error));
+      return null;
     }
   }
 
@@ -719,6 +792,28 @@ export class OnChainNoteIndex {
       vault.getTransactedEvents(from, to),
       vault.getRagequitEvents(from, to),
     ]);
+  }
+
+  /** Reads the lost rows from their own blocks. False unless they produce every leaf in `lost`. */
+  private async readLostRows(lost: readonly StateLeaf[], blocks: readonly Hex[]): Promise<boolean> {
+    if (blocks.length > MAX_LOST_BLOCKS) return false;
+    const rows = await Promise.all(blocks.map((b) => this.readEvents(b, b)));
+    this.belowTail.push(...rows);
+    const produced = new Map<bigint, [Hex, Hex][]>();
+    const add = (block: Hex, tag: Hex, value: Hex) => {
+      const at = BigInt(block);
+      produced.set(at, [...(produced.get(at) ?? []), [tag, value]]);
+    };
+    for (const [deposits, transacts, ragequits] of rows) {
+      for (const d of deposits) add(d.blockNumber, COMMITMENT_LEAF_TAG, d.outputCommitment);
+      for (const t of transacts) {
+        for (const c of t.outputCommitments) add(t.blockNumber, COMMITMENT_LEAF_TAG, c);
+        for (const n of t.nullifierHashes) add(t.blockNumber, NULLIFIER_LEAF_TAG, n);
+      }
+      for (const r of ragequits) add(r.blockNumber, NULLIFIER_LEAF_TAG, r.nullifierHash);
+    }
+    return lost.every((l) => (produced.get(l.blockNumber) ?? [])
+      .some(([tag, value]) => stateLeafHash(this.params.hashService, tag, value, l.timestamp) === l.leaf));
   }
 
   /**
@@ -763,6 +858,10 @@ export class OnChainNoteIndex {
         toHex(fallbackFrom > 0n ? fallbackFrom : 0n) as Hex,
       );
     }
+
+    deposits = [...deposits, ...this.belowTail.flatMap((r) => r[0])];
+    transacts = [...transacts, ...this.belowTail.flatMap((r) => r[1])];
+    ragequits = [...ragequits, ...this.belowTail.flatMap((r) => r[2])];
 
     // Presence and spent state first, from every event, before any timestamp
     // work can fail.
@@ -1310,18 +1409,47 @@ function chainPoolStateWiring(chainId: number, poolAddress: string): Pick<OnChai
 }
 
 /**
- * The configured pool's held leaves. They come from the public feed, so an
- * index build never sends a request for them.
+ * The held leaves and the root read that proves them, over the chain's own RPC
+ * endpoints and for the configured pool only. Pool-wide view calls at a historical block: the
+ * arguments are a block number and a root-buffer slot, never a note value.
+ * They run inside an index build, which already reads the chain at that
+ * moment, and a verified block is not read again this session.
  */
 function chainLeafProof(chainId: number, poolAddress: string): Pick<OnChainNoteIndexParams, 'leafProof'> {
+  let client: Promise<{ client: ReturnType<typeof createPublicClient>; pool: `0x${string}`; logWindow: bigint }> | null = null;
+  const connect = () => {
+    client ??= (async () => {
+      const { getChainConfig } = await import('@/config/chains');
+      const chain = getChainConfig(chainId);
+      const pinned = chain?.contracts?.poolAddress;
+      if (!chain || !pinned) throw new Error(`no pinned pool for chain ${chainId}`);
+      return {
+        logWindow: chain.logsMaxBlockRange ?? DEFAULT_MAX_BLOCK_RANGE,
+        client: createPublicClient({
+          transport: fallback((chain.rpcUrls ?? [chain.rpcUrl]).map((url) => policedHttp(url))),
+        }),
+        pool: pinned as `0x${string}`,
+      };
+    })();
+    client.catch(() => { client = null; });
+    return client;
+  };
   return {
     leafProof: {
+      poolAddress,
+      logWindow: async () => (await connect()).logWindow,
       loadLeaves: async () => {
-        const { getChainConfig } = await import('@/config/chains');
         // A caller scanning another pool (a legacy one) has no held leaves.
-        if (getChainConfig(chainId)?.contracts?.poolAddress?.toLowerCase() !== poolAddress.toLowerCase()) throw new Error('scanned pool is not the pinned pool');
+        if ((await connect()).pool.toLowerCase() !== poolAddress.toLowerCase()) throw new Error('scanned pool is not the pinned pool');
         const { loadPoolLeaves } = await import('@/services/snapshot-source');
         return loadPoolLeaves(chainId, { heldOnly: true });
+      },
+      reader: {
+        stateRootAt: async (blockNumber) => {
+          const { client: c, pool } = await connect();
+          const index = await c.readContract({ address: pool, abi: ROOT_BUFFER_ABI, functionName: 'currentRootIndex', blockNumber });
+          return c.readContract({ address: pool, abi: ROOT_BUFFER_ABI, functionName: 'roots', args: [BigInt(index)], blockNumber });
+        },
       },
     },
   };
@@ -1332,7 +1460,7 @@ export function createOnChainNoteIndex(params: {
   poolVaultInteractor: OnChainNoteIndexParams['poolVaultInteractor'];
   hashService: OnChainNoteIndexParams['hashService'];
   /**
-   * The pool `poolVaultInteractor` scans. Enables the leaf check and the
+   * The pool `poolVaultInteractor` scans. Enables the leaf proof and the
    * poolState check, which are skipped when this is omitted or is not the
    * chain config's pinned pool.
    */
