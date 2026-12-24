@@ -68,7 +68,12 @@ describe('unknown transfer outcome stays unknown until the chain says otherwise'
 
   test('the relayed hash moves the stepper on while the SDK still waits', () => {
     const hear = src.indexOf('onRelayedTxHash((relayedHash, method) => {');
-    expect(src).toContain("if (method !== 'relayTransfer' || !live()) return;");
+    expect(src).toContain("const relayMethod = committedBatch ? 'relayBatchTransfer' : 'relayTransfer';");
+    // Another relay's hash is ignored; a closed window keeps the hash for the records only.
+    const heard = src.slice(hear, src.indexOf('setTxHash(relayedHash as Hash);', hear));
+    expect(heard).toContain('if (method !== relayMethod) return;');
+    expect(heard).toContain('if (!live()) return;');
+    expect(hear).toBeLessThan(src.indexOf('submission.quote.submit(submission.items)'));
     expect(hear).toBeGreaterThan(-1);
     expect(hear).toBeLessThan(src.indexOf('relay: (option) => session.relayTransfer(option)'));
     expect(src).toContain('stopHearingRelay();');

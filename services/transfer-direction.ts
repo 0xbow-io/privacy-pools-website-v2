@@ -3,6 +3,26 @@ import type { Transaction } from '@/components/pools-provider';
 import { withoutFoldedSwapOutputs, withSwapRows } from '@/services/swap-rows';
 
 /**
+ * One row per relayed batch. The pool emits one event per proof, so a batch
+ * reaches the feed as several Transfer rows under one hash, while the amount of
+ * a transfer is decoded for the whole transaction. Left apart, every row shows
+ * the full payment and an export adds them up. `only` limits it to some hashes.
+ */
+export function collapseBatchTransfers(rows: readonly Transaction[], only?: ReadonlySet<string>): Transaction[] {
+  const seen = new Set<string>();
+  return rows.filter((tx) => {
+    const hash = String(tx.txHash || '').toLowerCase();
+    // Rows that already carry their own direction and amount are never proofs of a batch.
+    if (tx.type !== 'Transfer' || !hash || tx.isLineageSynthetic || tx.direction || tx.claimTxHash) return true;
+    if (only && !only.has(hash)) return true;
+    const key = `${tx.chainId}|${hash}|${String(tx.tokenAddress || '').toLowerCase()}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+/**
  * Merges the connected user's own ASP event rows with the reconstructed
  * lineage rows for the "My Transactions" scope (#215).
  *
@@ -44,7 +64,7 @@ export function mergeMyTransactions(
   // the swapped value in the SAME tx, so the feed carries a Deposit row with
   // the spend's tx hash, and dropping every row by tx hash swallowed it (Pat,
   // 2026-08-30: the 0.95 USDT deposit of a reshield showed in All, not Mine).
-  const keptEventRows = eventRowsMine.filter((tx) => {
+  const keptEventRows = collapseBatchTransfers(eventRowsMine).filter((tx) => {
     if (tx.type === 'Deposit') return true;
     const hash = String(tx.txHash || '').toLowerCase();
     if (!hash) return true;
@@ -67,13 +87,15 @@ export function mergeMyTransactions(
  * read as a receipt of its own output. The feed guesses Transfer from output
  * arity, so a lineage Withdrawal replaces it too: my mixed-label withdrawal
  * leaves one change note per label and read as a stranger's private transfer.
- * Rows of strangers have no lineage row and stay as they are, and so do all
- * the Transfer rows of a batch tx.
+ * Rows of strangers have no lineage row and stay as they are, and so do the
+ * Transfer rows of a batch tx, unless the batch is a transfer I sent or received.
  */
-export function withLineageTransfers(eventRows: Transaction[], lineageRows: readonly Transaction[]): Transaction[] {
+export function withLineageTransfers(eventRows: Transaction[], lineageRows: readonly Transaction[], sentTxHashes: ReadonlySet<string> = new Set()): Transaction[] {
   // My own swaps likewise take the place of the feed rows they explain
   // (services/swap-rows.ts); strangers' rows are untouched.
-  const rows = withSwapRows(eventRows, lineageRows);
+  const ownTransfers = new Set(sentTxHashes);
+  for (const row of lineageRows) if (row.type === 'Transfer' && row.txHash) ownTransfers.add(row.txHash.toLowerCase());
+  const rows = collapseBatchTransfers(withSwapRows(eventRows, lineageRows), ownTransfers);
   const byTx = new Map<string, Transaction>();
   for (const row of lineageRows) {
     const key = String(row.txHash || '').toLowerCase();

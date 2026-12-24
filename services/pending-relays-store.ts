@@ -111,7 +111,11 @@ function parseResolutions(raw: unknown): PendingRelayResolution[] {
     const [record] = parsePendingRelays([r.record]);
     if (!record || typeof r.spent !== 'boolean' || typeof r.ownHash !== 'boolean') continue;
     if (r.spentBy !== null && typeof r.spentBy !== 'string') continue;
-    out.push({ record, spent: r.spent, spentBy: r.spentBy ?? null, ownHash: r.ownHash });
+    const outputs = Array.isArray(r.outputs) && r.outputs.every(o => typeof o === 'string') ? r.outputs : undefined;
+    const parts = Array.isArray(r.parts) && r.parts.every(p => typeof p?.txHash === 'string'
+      && Array.isArray(p.outputs) && p.outputs.every(o => typeof o === 'string')) ? r.parts : undefined;
+    out.push({ record, spent: r.spent, spentBy: r.spentBy ?? null, ownHash: r.ownHash,
+      ...(outputs ? { outputs } : {}), ...(parts ? { parts } : {}) });
   }
   return out;
 }
@@ -230,7 +234,7 @@ export function settlePendingRelayByReceipt(txHash: string, status: boolean): vo
 /** Nullifiers seen spent on `chainId`, from the bulk index or the event snapshot. */
 export function settlePendingRelaysBySpends(
   chainId: number,
-  spends: readonly { txHash: string | null; nullifiers: readonly string[] }[],
+  spends: readonly { txHash: string | null; nullifiers: readonly string[]; outputs?: readonly string[] }[],
 ): void {
   withStorageLock(() => {
     const current = readAll();

@@ -40,7 +40,7 @@ const leafFor = (commitment: Hex, timestamp: Hex): Hex =>
 
 type VaultOpts = {
   deposits?: { blockNumber: Hex; outputCommitment: Hex }[];
-  transacts?: { blockNumber: Hex; outputCommitments: Hex[]; nullifierHashes: Hex[] }[];
+  transacts?: { txHash?: Hash; blockNumber: Hex; outputCommitments: Hex[]; nullifierHashes: Hex[] }[];
   ragequits?: { blockNumber: Hex; commitment: Hex; nullifierHash: Hex }[];
   leaves?: Hash[];
 };
@@ -927,4 +927,21 @@ describe('waitForNullifiersSpent', () => {
     const { index } = makeIndex({});
     expect(await waitForNullifiersSpent(index, [], { attempts: 1, intervalMs: 1 })).toBe(false);
   });
+});
+
+test('batch confirmation needs every input and expected output in the same known transaction', async () => {
+  for (const txHash of [pad(77n), pad(78n), undefined]) {
+    const { index } = makeIndex({ transacts: [
+      { blockNumber: BLOCK_A, txHash: pad(77n), nullifierHashes: [NULLIFIER_A], outputCommitments: [COMMITMENT_A] },
+      { blockNumber: BLOCK_A, txHash, nullifierHashes: [NULLIFIER_B], outputCommitments: [COMMITMENT_B] },
+    ] });
+    await index.refresh();
+    const nullifiers = [NULLIFIER_A, NULLIFIER_B];
+    const observed = index.findTransacted({ nullifiers, outputCommitments: [COMMITMENT_A, COMMITMENT_B] });
+    if (txHash !== pad(77n)) expect(observed).toBeNull();
+    else {
+      expect(observed?.outputsMatch).toBe(true);
+      expect(index.findTransacted({ nullifiers, outputCommitments: [pad(99n)] })?.outputsMatch).toBe(false);
+    }
+  }
 });

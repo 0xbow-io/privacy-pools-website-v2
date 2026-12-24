@@ -53,7 +53,11 @@ export function resolveSepoliaRelayerBaseUrl(
   return era?.relayerBaseUrl ?? CURRENT_RELAYER_BASE_URL;
 }
 
-/** Sepolia relays are per vault. Unknown vaults route to the V8 service. */
+/**
+ * Sepolia relays are per vault. Unknown vaults route to the V8 service.
+ * The Citrea mainnet relayer refuses every batch, quotes included (v2-monorepo#538).
+ */
 export function relaySupportsBatchWithdrawals(chainId: number, vault?: string): boolean {
+  if (chainId === 4114) return false;
   return chainId !== 11155111 || RELAY_PROCESSOR_BY_VAULT[vault?.toLowerCase() ?? '']?.supportsBatchWithdrawals === true;
 }

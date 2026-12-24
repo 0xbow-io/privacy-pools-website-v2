@@ -1,8 +1,8 @@
 diff --git a/dist/core-sdk.d.cts b/dist/core-sdk.d.cts
-index 3457d1e..111d457 100644
+index 037010a..4fb754b 100644
 --- a/dist/core-sdk.d.cts
 +++ b/dist/core-sdk.d.cts
-@@ -8652,7 +8652,16 @@ interface SwapQuoteRequest<TAddress = Address> {
+@@ -8733,7 +8733,16 @@ interface SwapQuoteRequest<TAddress = Address> {
   * Result of a swap quote containing the calldata needed for on-chain execution, generic over the
   * chain's address type `TAddress`.
   */
@@ -16,18 +16,18 @@ index 3457d1e..111d457 100644
 +}
  interface SwapQuoteResult<TAddress = Address> {
 +    feeCosts?: QuoteFeeCost[];
-     /** Input amount in token units (wei). */
+     /** Input amount the transaction spends, in input-token units (wei). */
      fromAmount: string;
-     /** Expected output amount in token units (wei). */
-@@ -8750,6 +8759,7 @@ interface SwapAndDepositQuoteRequest<TAddress = Address> {
+     /** Expected output delivered to the recipient, in output-token units (wei). Informational. */
+@@ -8848,6 +8857,7 @@ interface SwapAndDepositQuoteRequest<TAddress = Address> {
   * Result of a swap-and-deposit quote, generic over the chain's address type `TAddress`.
   */
  interface SwapAndDepositQuoteResult<TAddress = Address> {
 +    feeCosts?: QuoteFeeCost[];
-     /** Input amount in token units (wei). */
+     /** Input amount the transaction spends, in input-token units (wei). */
      fromAmount: string;
-     /** Deposit amount in token units (wei). */
-@@ -9628,6 +9638,7 @@ interface EstimateReshieldParams<TAddress = Address> {
+     /**
+@@ -9738,6 +9748,7 @@ interface EstimateReshieldParams<TAddress = Address> {
  }
  /** Result of estimateReshieldAmount(). */
  interface ReshieldEstimate<TAddress = Address> {
@@ -36,10 +36,10 @@ index 3457d1e..111d457 100644
      feeAmount: string;
      /** Net amount after fee, used for LiFi swap. */
 diff --git a/dist/core-sdk.d.ts b/dist/core-sdk.d.ts
-index 0907d37..35a2e2b 100644
+index cd82b61..1d70c5c 100644
 --- a/dist/core-sdk.d.ts
 +++ b/dist/core-sdk.d.ts
-@@ -8652,7 +8652,16 @@ interface SwapQuoteRequest<TAddress = Address> {
+@@ -8733,7 +8733,16 @@ interface SwapQuoteRequest<TAddress = Address> {
   * Result of a swap quote containing the calldata needed for on-chain execution, generic over the
   * chain's address type `TAddress`.
   */
@@ -53,18 +53,18 @@ index 0907d37..35a2e2b 100644
 +}
  interface SwapQuoteResult<TAddress = Address> {
 +    feeCosts?: QuoteFeeCost[];
-     /** Input amount in token units (wei). */
+     /** Input amount the transaction spends, in input-token units (wei). */
      fromAmount: string;
-     /** Expected output amount in token units (wei). */
-@@ -8750,6 +8759,7 @@ interface SwapAndDepositQuoteRequest<TAddress = Address> {
+     /** Expected output delivered to the recipient, in output-token units (wei). Informational. */
+@@ -8848,6 +8857,7 @@ interface SwapAndDepositQuoteRequest<TAddress = Address> {
   * Result of a swap-and-deposit quote, generic over the chain's address type `TAddress`.
   */
  interface SwapAndDepositQuoteResult<TAddress = Address> {
 +    feeCosts?: QuoteFeeCost[];
-     /** Input amount in token units (wei). */
+     /** Input amount the transaction spends, in input-token units (wei). */
      fromAmount: string;
-     /** Deposit amount in token units (wei). */
-@@ -9628,6 +9638,7 @@ interface EstimateReshieldParams<TAddress = Address> {
+     /**
+@@ -9738,6 +9748,7 @@ interface EstimateReshieldParams<TAddress = Address> {
  }
  /** Result of estimateReshieldAmount(). */
  interface ReshieldEstimate<TAddress = Address> {
@@ -73,10 +73,10 @@ index 0907d37..35a2e2b 100644
      feeAmount: string;
      /** Net amount after fee, used for LiFi swap. */
 diff --git a/dist/index.cjs b/dist/index.cjs
-index 5da4331..d35d5bc 100644
+index 2db49d1..8ecfb5b 100644
 --- a/dist/index.cjs
 +++ b/dist/index.cjs
-@@ -9134,6 +9134,7 @@ var PoolSessionReshield = class {
+@@ -9262,6 +9262,7 @@ var PoolSessionReshield = class {
      return {
        feeAmount: prelimQuote.feeAmount,
        netSwapAmount: netSwapAmount.toString(),
@@ -84,7 +84,7 @@ index 5da4331..d35d5bc 100644
        estimatedOutput: swapEstimate.toAmount,
        estimatedMinOutput: swapEstimate.toAmountMin,
        noteValue: `0x${noteValue.toString(16)}`,
-@@ -10954,6 +10955,7 @@ var PoolSessionReshieldCrosschain = class {
+@@ -11087,6 +11088,7 @@ var PoolSessionReshieldCrosschain = class {
        denyExchanges
      });
      let guaranteed = probe?.budget;
@@ -92,7 +92,7 @@ index 5da4331..d35d5bc 100644
      let reportedFeeAmount = prelimQuote.feeAmount;
      let reportedNetSwapAmount = netSwapAmount;
      const isNativeInput = this.addressEqualityComparator.equals(tokenId, this.nativeAssetAddress);
-@@ -10961,6 +10963,7 @@ var PoolSessionReshieldCrosschain = class {
+@@ -11094,6 +11096,7 @@ var PoolSessionReshieldCrosschain = class {
        let sizedAgainst = probe;
        let reduced;
        let mainLegBudget;
@@ -100,7 +100,7 @@ index 5da4331..d35d5bc 100644
        for (let attempt = 1; ; attempt++) {
          const b2 = await this.sizeB2GasSwap({
            transactionValue: sizedAgainst.transactionValue,
-@@ -10971,6 +10974,7 @@ var PoolSessionReshieldCrosschain = class {
+@@ -11104,6 +11107,7 @@ var PoolSessionReshieldCrosschain = class {
            slippage,
            denyExchanges
          });
@@ -108,7 +108,7 @@ index 5da4331..d35d5bc 100644
          const b2FeeQuote = await this.relayerInteractor.getSwapQuote(relayerInfo, {
            asset: tokenId,
            amount: BigInt(amount).toString(),
-@@ -11017,6 +11021,7 @@ var PoolSessionReshieldCrosschain = class {
+@@ -11150,6 +11154,7 @@ var PoolSessionReshieldCrosschain = class {
          sizedAgainst = reduced;
        }
        guaranteed = reduced?.budget;
@@ -116,7 +116,7 @@ index 5da4331..d35d5bc 100644
        if (guaranteed === void 0) {
          safeMinOutput = safeMinOutput * mainLegBudget / netSwapAmount;
        }
-@@ -11058,6 +11063,7 @@ var PoolSessionReshieldCrosschain = class {
+@@ -11191,6 +11196,7 @@ var PoolSessionReshieldCrosschain = class {
          );
        }
        guaranteed = reduced?.budget;
@@ -124,7 +124,7 @@ index 5da4331..d35d5bc 100644
        if (guaranteed === void 0) {
          safeMinOutput = safeMinOutput * reducedFrom / netSwapAmount;
        }
-@@ -11091,6 +11097,7 @@ var PoolSessionReshieldCrosschain = class {
+@@ -11224,6 +11230,7 @@ var PoolSessionReshieldCrosschain = class {
        );
      }
      return {
@@ -132,7 +132,7 @@ index 5da4331..d35d5bc 100644
        feeAmount: reportedFeeAmount,
        netSwapAmount: reportedNetSwapAmount.toString(),
        estimatedOutput: swapEstimate.toAmount,
-@@ -11131,6 +11138,7 @@ var PoolSessionReshieldCrosschain = class {
+@@ -11264,6 +11271,7 @@ var PoolSessionReshieldCrosschain = class {
      const budget = this.swapChainAdapter.getDestinationCallAmount(quote.transactionData, ESTIMATE_PROBE_CALLDATA) ?? (quote.destinationCallAmount !== void 0 ? BigInt(quote.destinationCallAmount) : void 0);
      return {
        budget,
@@ -140,7 +140,7 @@ index 5da4331..d35d5bc 100644
        transactionValue: quote.transactionValue,
        fromAmount: quote.fromAmount,
        transactionTo: quote.transactionTo,
-@@ -11901,6 +11909,7 @@ var PoolSessionReshieldCrosschain = class {
+@@ -12034,6 +12042,7 @@ var PoolSessionReshieldCrosschain = class {
        swapValue,
        gasSwapMaxInput,
        gasSwapCalldata: gasSwapQuote.transactionData,
@@ -148,7 +148,7 @@ index 5da4331..d35d5bc 100644
        gasSwapInput,
        swapTarget: gasSwapQuote.transactionTo,
        approvalAddress: gasSwapQuote.approvalAddress
-@@ -20681,6 +20690,7 @@ var LiFiSwapQuoteProvider = class {
+@@ -20855,6 +20864,7 @@ var LiFiSwapQuoteProvider = class {
        }
      }
      const result = {
@@ -156,7 +156,7 @@ index 5da4331..d35d5bc 100644
        fromAmount: estimate.fromAmount,
        toAmount: estimate.toAmount,
        ...estimate.toAmountMin ? { toAmountMin: estimate.toAmountMin } : {},
-@@ -20762,6 +20772,7 @@ var LiFiSwapQuoteProvider = class {
+@@ -20936,6 +20946,7 @@ var LiFiSwapQuoteProvider = class {
        );
      }
      const result = {
@@ -165,10 +165,10 @@ index 5da4331..d35d5bc 100644
        toAmount: estimate.toAmount,
        toAmountMin: estimate.toAmountMin,
 diff --git a/dist/index.js b/dist/index.js
-index 1e9351f..4ca484f 100644
+index fb6739e..fffe36d 100644
 --- a/dist/index.js
 +++ b/dist/index.js
-@@ -9127,6 +9127,7 @@ var PoolSessionReshield = class {
+@@ -9255,6 +9255,7 @@ var PoolSessionReshield = class {
      return {
        feeAmount: prelimQuote.feeAmount,
        netSwapAmount: netSwapAmount.toString(),
@@ -176,7 +176,7 @@ index 1e9351f..4ca484f 100644
        estimatedOutput: swapEstimate.toAmount,
        estimatedMinOutput: swapEstimate.toAmountMin,
        noteValue: `0x${noteValue.toString(16)}`,
-@@ -10947,6 +10948,7 @@ var PoolSessionReshieldCrosschain = class {
+@@ -11080,6 +11081,7 @@ var PoolSessionReshieldCrosschain = class {
        denyExchanges
      });
      let guaranteed = probe?.budget;
@@ -184,7 +184,7 @@ index 1e9351f..4ca484f 100644
      let reportedFeeAmount = prelimQuote.feeAmount;
      let reportedNetSwapAmount = netSwapAmount;
      const isNativeInput = this.addressEqualityComparator.equals(tokenId, this.nativeAssetAddress);
-@@ -10954,6 +10956,7 @@ var PoolSessionReshieldCrosschain = class {
+@@ -11087,6 +11089,7 @@ var PoolSessionReshieldCrosschain = class {
        let sizedAgainst = probe;
        let reduced;
        let mainLegBudget;
@@ -192,7 +192,7 @@ index 1e9351f..4ca484f 100644
        for (let attempt = 1; ; attempt++) {
          const b2 = await this.sizeB2GasSwap({
            transactionValue: sizedAgainst.transactionValue,
-@@ -10964,6 +10967,7 @@ var PoolSessionReshieldCrosschain = class {
+@@ -11097,6 +11100,7 @@ var PoolSessionReshieldCrosschain = class {
            slippage,
            denyExchanges
          });
@@ -200,7 +200,7 @@ index 1e9351f..4ca484f 100644
          const b2FeeQuote = await this.relayerInteractor.getSwapQuote(relayerInfo, {
            asset: tokenId,
            amount: BigInt(amount).toString(),
-@@ -11010,6 +11014,7 @@ var PoolSessionReshieldCrosschain = class {
+@@ -11143,6 +11147,7 @@ var PoolSessionReshieldCrosschain = class {
          sizedAgainst = reduced;
        }
        guaranteed = reduced?.budget;
@@ -208,7 +208,7 @@ index 1e9351f..4ca484f 100644
        if (guaranteed === void 0) {
          safeMinOutput = safeMinOutput * mainLegBudget / netSwapAmount;
        }
-@@ -11051,6 +11056,7 @@ var PoolSessionReshieldCrosschain = class {
+@@ -11184,6 +11189,7 @@ var PoolSessionReshieldCrosschain = class {
          );
        }
        guaranteed = reduced?.budget;
@@ -216,7 +216,7 @@ index 1e9351f..4ca484f 100644
        if (guaranteed === void 0) {
          safeMinOutput = safeMinOutput * reducedFrom / netSwapAmount;
        }
-@@ -11084,6 +11090,7 @@ var PoolSessionReshieldCrosschain = class {
+@@ -11217,6 +11223,7 @@ var PoolSessionReshieldCrosschain = class {
        );
      }
      return {
@@ -224,7 +224,7 @@ index 1e9351f..4ca484f 100644
        feeAmount: reportedFeeAmount,
        netSwapAmount: reportedNetSwapAmount.toString(),
        estimatedOutput: swapEstimate.toAmount,
-@@ -11124,6 +11131,7 @@ var PoolSessionReshieldCrosschain = class {
+@@ -11257,6 +11264,7 @@ var PoolSessionReshieldCrosschain = class {
      const budget = this.swapChainAdapter.getDestinationCallAmount(quote.transactionData, ESTIMATE_PROBE_CALLDATA) ?? (quote.destinationCallAmount !== void 0 ? BigInt(quote.destinationCallAmount) : void 0);
      return {
        budget,
@@ -232,7 +232,7 @@ index 1e9351f..4ca484f 100644
        transactionValue: quote.transactionValue,
        fromAmount: quote.fromAmount,
        transactionTo: quote.transactionTo,
-@@ -11894,6 +11902,7 @@ var PoolSessionReshieldCrosschain = class {
+@@ -12027,6 +12035,7 @@ var PoolSessionReshieldCrosschain = class {
        swapValue,
        gasSwapMaxInput,
        gasSwapCalldata: gasSwapQuote.transactionData,
@@ -240,7 +240,7 @@ index 1e9351f..4ca484f 100644
        gasSwapInput,
        swapTarget: gasSwapQuote.transactionTo,
        approvalAddress: gasSwapQuote.approvalAddress
-@@ -20674,6 +20683,7 @@ var LiFiSwapQuoteProvider = class {
+@@ -20848,6 +20857,7 @@ var LiFiSwapQuoteProvider = class {
        }
      }
      const result = {
@@ -248,7 +248,7 @@ index 1e9351f..4ca484f 100644
        fromAmount: estimate.fromAmount,
        toAmount: estimate.toAmount,
        ...estimate.toAmountMin ? { toAmountMin: estimate.toAmountMin } : {},
-@@ -20755,6 +20765,7 @@ var LiFiSwapQuoteProvider = class {
+@@ -20929,6 +20939,7 @@ var LiFiSwapQuoteProvider = class {
        );
      }
      const result = {

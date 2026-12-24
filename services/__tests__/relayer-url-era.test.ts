@@ -30,6 +30,8 @@ describe('Sepolia pool and relayer routing', () => {
     expect(relaySupportsBatchWithdrawals(11155111)).toBe(false);
     expect(relaySupportsBatchWithdrawals(11155111, V9_VAULT.toUpperCase())).toBe(true);
     expect(relaySupportsBatchWithdrawals(1, V8_VAULT)).toBe(true);
+    // Citrea mainnet: the relayer refuses batches (v2-monorepo#538).
+    expect(relaySupportsBatchWithdrawals(4114, V9_VAULT)).toBe(false);
   });
 
   test('unmapped vault falls back to the current relayer', () => {

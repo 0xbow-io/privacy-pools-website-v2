@@ -1184,8 +1184,8 @@ export function Transactions({
     // The "all" feed is ASP-event-only: lineage rows (#215) add nothing to it,
     // but one of mine stands in for its own feed Transfer or swap rows there
     // too, and anyone else's same-chain swap is one Swap row like mine.
-    () => scoped(withPublicSwapRows(withLineageTransfers(data.recentPublicTransactions ?? data.transactions, data.lineageRows), data.swapRouteKinds)),
-    [data.transactions, data.recentPublicTransactions, data.lineageRows, data.swapRouteKinds, scoped],
+    () => scoped(withPublicSwapRows(withLineageTransfers(data.recentPublicTransactions ?? data.transactions, data.lineageRows, sentTxHashes), data.swapRouteKinds)),
+    [data.transactions, data.recentPublicTransactions, data.lineageRows, data.swapRouteKinds, scoped, sentTxHashes],
   );
   const scopedTransactions = scopeTab === 'all' ? publicTransactions : myTransactions;
 

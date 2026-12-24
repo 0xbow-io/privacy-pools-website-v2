@@ -4,6 +4,7 @@ import {
   canOverride,
   findBlockingRelay,
   isPendingRelayBlocked,
+  landedParts,
   landedTxHash,
   settledByOtherSpend,
   overrideRelay,
@@ -120,4 +121,51 @@ describe('settling', () => {
 test('parse drops malformed records', () => {
   expect(parsePendingRelays([relay(), { ...relay(), txHash: '0x12' }, null, 'x'])).toHaveLength(1);
   expect(parsePendingRelays('nope')).toEqual([]);
+});
+
+test('partial or unrelated bulk spend rows cannot settle an atomic transfer batch', () => {
+  const batch = relay({ method: 'relayBatchTransfer' });
+  const first = { txHash: batch.txHash, nullifiers: [N1] };
+  expect(settleBySpends([batch], 1, [first]).kept).toEqual([batch]);
+  expect(settleBySpends([batch], 1, [first, { txHash: hash('bb'), nullifiers: [N2] }]).kept).toEqual([batch]);
+  expect(settleBySpends([batch], 1, [first, { txHash: batch.txHash, nullifiers: [N2] }]).settled[0].ownHash).toBe(true);
+});
+
+test('successful status alone cannot acknowledge a batch, but a revert releases its inputs', () => {
+  const batch = relay({ method: 'relayBatchTransfer' });
+  expect(settleByReceipt([batch], batch.txHash, true).kept).toEqual([batch]);
+  expect(settleByReceipt([batch], batch.txHash, false).settled[0].spent).toBe(false);
+});
+
+test('late batch settlement checks recipient outputs, including across snapshot rows', () => {
+  const batch = relay({ method: 'relayBatchTransfer' });
+  const result = settleBySpends([batch], 1, spendsFromSnapshot([
+    { txHash: batch.txHash, nullifierHashes: [N1], outputCommitments: ['0x1234'] },
+    { txHash: batch.txHash, nullifierHashes: [N2], outputCommitments: ['22136'] },
+    { txHash: hash('bb'), nullifierHashes: [N3], outputCommitments: ['0x9999'] },
+  ])).settled[0];
+  expect(landedTxHash(result, [pad('0x1234'), '0x5678'])).toBe(batch.txHash);
+  expect(landedTxHash(result, ['0x1234', '0x9999'])).toBeNull();
+  expect(landedTxHash(result)).toBeNull();
+});
+
+test('a batch whose proofs were mined in separate transactions settles with each part', () => {
+  const batch = relay({ method: 'relayBatchTransfer' });
+  const spends = [
+    { txHash: hash('bb'), nullifiers: [N1], outputs: ['0x1234', '0x77'] },
+    { txHash: hash('cc'), nullifiers: [N2], outputs: ['22136'] },
+  ];
+  // Half of it spent elsewhere is not the whole story yet.
+  expect(settleBySpends([batch], 1, spends.slice(0, 1)).kept).toEqual([batch]);
+  const { kept, settled } = settleBySpends([batch], 1, spends);
+  expect(kept).toEqual([]);
+  expect(settled[0]).toMatchObject({ spent: true, spentBy: null, ownHash: false });
+  expect(landedTxHash(settled[0], ['0x1234', '0x5678'])).toBeNull();
+  expect(landedParts(settled[0], [pad('0x1234'), '0x5678'])).toEqual({
+    parts: [{ txHash: hash('bb'), outputs: ['0x1234'] }, { txHash: hash('cc'), outputs: ['0x5678'] }], complete: true,
+  });
+  // One part was someone else's use of the notes: only ours is reported.
+  expect(landedParts(settled[0], ['0x1234', '0x9999'])).toEqual({
+    parts: [{ txHash: hash('bb'), outputs: ['0x1234'] }], complete: false,
+  });
 });
