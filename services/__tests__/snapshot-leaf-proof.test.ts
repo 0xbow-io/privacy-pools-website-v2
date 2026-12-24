@@ -1,6 +1,8 @@
 import { describe, expect, mock, test } from 'bun:test';
 import { encodePacked, keccak256 } from 'viem';
 
+import { NOTE_INDEX_HELD_LEAVES_WAIT_MS } from '@/services/held-copy-wait';
+import { OnChainNoteIndex } from '@/services/onchain-note-index';
 import type { Hex } from '@/services/sdk-types';
 import {
   COMMITMENT_LEAF_TAG,
@@ -11,6 +13,9 @@ import {
   unexplainedLeaves,
 } from '@/services/snapshot-leaf-proof';
 
+const CHAIN = 4114;
+const HEAD = 2_000_000n;
+// The newest row is far below the advertised block: the quiet pool.
 const ROW = 830_000n;
 
 const pad = (n: bigint): Hex => `0x${n.toString(16).padStart(64, '0')}` as Hex;
@@ -51,6 +56,73 @@ function pool(hasher: Hasher) {
   const root = BigInt(naiveRoot(leaves.map((l) => pad(BigInt(l.leaf))), hasher) ?? 0);
   return { rows: { deposits, transacts, ragequits }, leaves, root };
 }
+
+function makeIndex(opts: {
+  rows?: Partial<ReturnType<typeof pool>['rows']>;
+  leaves?: unknown;
+  head?: bigint;
+  chainTimes?: Map<string, Hex>;
+  loadLeaves?: () => Promise<unknown>;
+} = {}) {
+  const hasher = newHasher();
+  const p = pool(hasher);
+  const vault = {
+    getStateLeaves: mock(async () => p.leaves.map((l) => pad(BigInt(l.leaf)))),
+    getDepositedEvents: mock(async (_from?: Hex, _to?: Hex) => []),
+    getTransactedEvents: mock(async () => []),
+    getRagequitEvents: mock(async () => []),
+  };
+  const head = opts.head ?? HEAD;
+  const index = new OnChainNoteIndex({
+    chainId: CHAIN,
+    poolVaultInteractor: vault as never,
+    hashService: hasher as never,
+    loadEventSnapshot: async () => ({ chainId: String(CHAIN), snapshotBlockNumber: String(head), ...p.rows, ...opts.rows }),
+    leafProof: {
+      loadLeaves: opts.loadLeaves ?? (async () => ({ snapshotBlockNumber: String(head), leaves: opts.leaves ?? p.leaves })),
+    },
+  });
+  (index as unknown as { fetchBlockTimestamps: () => Promise<Map<string, Hex>> }).fetchBlockTimestamps =
+    async () => opts.chainTimes ?? new Map();
+  // The open-ended tail scans only; a bounded call is a heal proof.
+  const tailFrom = () => vault.getDepositedEvents.mock.calls.filter((c) => c[1] === undefined).map((c) => c[0]);
+  return { index, tailFrom };
+}
+
+const FROM_NEWEST_ROW = hex(ROW - 300n);
+
+describe('a row the ASP lost', () => {
+  const older = pool(newHasher()).rows;
+
+  for (const [name, head] of [['quiet pool', HEAD], ['busy pool', ROW + 10n]] as const) {
+    test(`${name}: a transact below the newest row still reports its spend and its outputs`, async () => {
+      const { index } = makeIndex({ head, rows: { transacts: [older.transacts[1]] } });
+      await index.refresh();
+      expect(index.isNullifierSpent(pad(4n))).toBe(true);
+      expect(index.nullifierSpentAt(pad(4n))).toBe(secondsAt(ROW - 20n));
+      expect(index.hasCommitment(pad(2n))).toBe(true);
+      expect(index.commitmentTimestamp(pad(3n))).toBe(secondsAt(ROW - 20n));
+      // Neither a commitment's nullifier-tagged twin nor a stranger matches.
+      expect(index.isNullifierSpent(pad(2n))).toBe(false);
+      expect(index.isNullifierSpent(pad(99n))).toBe(false);
+    });
+
+    test(`${name}: a lost ragequit and a lost deposit are seen`, async () => {
+      const { index } = makeIndex({ head, rows: { ragequits: [], deposits: [] } });
+      await index.refresh();
+      expect(index.isNullifierSpent(pad(7n))).toBe(true);
+      expect(index.hasCommitment(pad(1n))).toBe(true);
+    });
+  }
+
+  test("the chain's block time wins over the leaf row's", async () => {
+    const hasher = newHasher();
+    const wrong = pool(hasher).leaves.map((l) => (l.blockNumber === String(ROW) ? { ...l, blockTimestamp: iso(ROW + 7n) } : l));
+    const { index } = makeIndex({ leaves: wrong, rows: { ragequits: [] }, chainTimes: new Map([[hex(ROW), secondsAt(ROW)]]) });
+    await index.refresh();
+    expect(index.isNullifierSpent(pad(7n))).toBe(true);
+  });
+});
 
 describe('leanImtRoot', () => {
   test('growing, shrinking and changed trees all match a rebuild from nothing', async () => {
@@ -99,6 +171,20 @@ describe('unexplainedLeaves and findLeaf', () => {
 });
 
 describe('leaf copies the build cannot trust to be there or in place', () => {
+  test('leaves that never arrive hold a build for the bounded wait only', async () => {
+    const waits: number[] = [];
+    const real = globalThis.setTimeout;
+    globalThis.setTimeout = ((run: () => void, ms?: number) => { waits.push(ms ?? 0); return real(run, 0); }) as typeof setTimeout;
+    try {
+      const { index, tailFrom } = makeIndex({ loadLeaves: () => new Promise(() => {}) });
+      await index.refresh();
+      expect(tailFrom()).toEqual([FROM_NEWEST_ROW]);
+      expect(waits).toContain(NOTE_INDEX_HELD_LEAVES_WAIT_MS);
+    } finally {
+      globalThis.setTimeout = real;
+    }
+  });
+
   test('a list with a hole is no list', () => {
     const { leaves } = pool(newHasher());
     expect(parseStateLeaves({ leaves })?.length).toBe(leaves.length);

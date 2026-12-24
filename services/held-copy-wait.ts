@@ -43,3 +43,10 @@ export function settleWithin<T>(work: Promise<T>, ms: number): Promise<T | null>
  * for the grid's refresh, because sweeping that one over RPC is the expensive fallback.
  */
 export const KEYSTORE_HELD_LEAVES_WAIT_MS = 10_000;
+
+/**
+ * How long a note index build waits on the held state leaves before it keeps the
+ * block its own rows prove (services/onchain-note-index.ts). The leaves only
+ * shorten the scan and find rows the ASP lost, so a build never hangs on them.
+ */
+export const NOTE_INDEX_HELD_LEAVES_WAIT_MS = 5_000;
