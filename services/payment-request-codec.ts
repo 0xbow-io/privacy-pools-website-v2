@@ -1,5 +1,7 @@
+import { poseidon1 } from 'poseidon-lite/poseidon1';
 import { keccak256, toBytes, verifyTypedData } from 'viem';
 
+import { CHECKED_PAYMENT_LINKS_ENABLED } from '@/config/checked-payment-links';
 import { NoteStatus } from '@/services/sdk-types';
 import { isStellarContractAddress } from '@/services/stellar/strkey';
 import type { AccountExport, Hex, Hash, Address, PublicKey, Secret } from '@/services/sdk-types';
@@ -394,6 +396,47 @@ export async function assertPaymentRequestPayable(
     : { payable: true, signed: true };
 }
 
+/** What a payer sees for a link that fails an integrity check. */
+export const PAYMENT_LINK_DAMAGED_MESSAGE = 'This payment request link is damaged. Ask the sender to send it again.';
+
+/**
+ * Thrown when a payment link reads but fails an integrity check, so the UI can
+ * call it damaged rather than unreadable. `checksum`: a checked link's bytes
+ * do not match its checksum. `tag`: the tag is not Poseidon(paymentId), so one
+ * of the two changed on the way.
+ */
+export class PaymentLinkDamagedError extends Error {
+  readonly reason: 'checksum' | 'tag';
+  constructor(reason: 'checksum' | 'tag') {
+    super(PAYMENT_LINK_DAMAGED_MESSAGE);
+    this.name = 'PaymentLinkDamagedError';
+    this.reason = reason;
+  }
+}
+
+/**
+ * The SDK's request tag, Poseidon([paymentId]) over BN254. paymentId is read
+ * big-endian and reduced into the field, as circomlib and the SDK do.
+ */
+export function paymentRequestTag(paymentId: Hex): Hex {
+  // TODO: Remove this and assertPaymentRequestTag once links are read with the
+  // Rust SDK's decodePaymentRequestLink, which checks the tag itself. The
+  // current SDK hashes only through PoseidonHashService, which loads async,
+  // and links are decoded synchronously.
+  return `0x${poseidon1([BigInt(paymentId)]).toString(16).padStart(64, '0')}` as Hex;
+}
+
+/**
+ * A payer fulfils against the tag the link carries, and the requester scans
+ * for Poseidon(paymentId). A link where the two disagree would pay a note the
+ * requester never finds, so it is refused as damaged.
+ */
+function assertPaymentRequestTag(payload: PaymentRequestPayloadV3): void {
+  if (payload.tag.toLowerCase() !== paymentRequestTag(payload.paymentId)) {
+    throw new PaymentLinkDamagedError('tag');
+  }
+}
+
 function toBase64Url(value: string): string {
   if (typeof btoa === 'function') {
     return btoa(value).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
@@ -417,15 +460,43 @@ function fromBase64Url(value: string): string {
   throw new Error('Base64 decoding is unavailable in this environment.');
 }
 
+/*
+ * Packed link layouts. The first byte is the marker; every integer is
+ * big-endian.
+ *
+ * 0x01, 0x02  chainId u32 | requestId 16 | recipientAddress 20 |
+ *             noteAddressHash (0x01) or recipientViewingPubKey (0x02) 32 |
+ *             tokenId 20 | amountLen u8 | amount
+ * 0x03        chainId u32 | paymentId 32 | tag 32 | paymentPubKey 32 |
+ *             tokenId 20 | amountLen u8 (1..32) | amount |
+ *             slotCount u8 (1..255) | slotCount x (noteAddressHash 32 | noteSecret 32)
+ * 0x04        the 0x03 layout | expiresAt u64 (unix ms)
+ * 0x05        the 0x03 layout | checksum 4
+ * 0x06        the 0x04 layout | checksum 4
+ *
+ * checksum is the first 4 bytes of keccak256 over every byte before it,
+ * the marker included. A reader verifies it before it reads any field.
+ * Signed and address-bearing requests travel as JSON instead (first byte `{`).
+ */
 const MARKER_REQUEST_V1 = 0x01;
 const MARKER_REQUEST_V2 = 0x02;
 const MARKER_REQUEST_V3 = 0x03;
 /**
- * The v3 layout followed by the SDK's expiresAt as an 8-byte big-endian unix
- * ms. A request without a deadline still packs under 0x03, byte for byte as
- * before, so every link made before this decodes unchanged.
+ * A request without a deadline still packs under 0x03, byte for byte as
+ * before, so every link made before 0x04 decodes unchanged.
  */
 const MARKER_REQUEST_V3_EXPIRING = 0x04;
+/**
+ * Checked forms of 0x03 and 0x04. Unchecked links stay readable, so links
+ * already shared keep working. Written only with the build flag in
+ * config/checked-payment-links.ts.
+ */
+const MARKER_REQUEST_V3_CHECKED = 0x05;
+const MARKER_REQUEST_V3_EXPIRING_CHECKED = 0x06;
+const CHECKSUM_BYTES = 4;
+const V3_MARKERS: ReadonlySet<number> = new Set([
+  MARKER_REQUEST_V3, MARKER_REQUEST_V3_EXPIRING, MARKER_REQUEST_V3_CHECKED, MARKER_REQUEST_V3_EXPIRING_CHECKED,
+]);
 const EXPIRES_AT_BYTES = 8;
 /** Any hex word up to 32 bytes: the SDK mints expiresAt padded to one (bigintToHex). */
 const EXPIRES_AT_INPUT_RE = /^0x[0-9a-fA-F]{1,64}$/;
@@ -510,7 +581,11 @@ function base64UrlToBytes(value: string): Uint8Array {
   return bytes;
 }
 
-function packPaymentRequestV3(payload: PaymentRequestPayloadV3): Uint8Array {
+function checksumOf(bytes: Uint8Array): Uint8Array {
+  return keccak256(bytes, 'bytes').subarray(0, CHECKSUM_BYTES);
+}
+
+function packPaymentRequestV3(payload: PaymentRequestPayloadV3, checksum: boolean): Uint8Array {
   const rawAmount = payload.amount.startsWith('0x') || payload.amount.startsWith('0X')
     ? payload.amount.slice(2)
     : payload.amount;
@@ -522,7 +597,9 @@ function packPaymentRequestV3(payload: PaymentRequestPayloadV3): Uint8Array {
   const expiresAt = payload.expiresAt !== undefined ? normalizeExpiresAt(payload.expiresAt) : undefined;
 
   const parts: number[] = [];
-  parts.push(expiresAt !== undefined ? MARKER_REQUEST_V3_EXPIRING : MARKER_REQUEST_V3);
+  parts.push(expiresAt !== undefined
+    ? (checksum ? MARKER_REQUEST_V3_EXPIRING_CHECKED : MARKER_REQUEST_V3_EXPIRING)
+    : (checksum ? MARKER_REQUEST_V3_CHECKED : MARKER_REQUEST_V3));
   const c = payload.chainId >>> 0;
   parts.push((c >>> 24) & 0xff, (c >>> 16) & 0xff, (c >>> 8) & 0xff, c & 0xff);
   for (const b of hexToBytes(payload.paymentId, 32)) parts.push(b);
@@ -545,15 +622,32 @@ function packPaymentRequestV3(payload: PaymentRequestPayloadV3): Uint8Array {
     }
     parts.push(...tail);
   }
-  return new Uint8Array(parts);
+  const packed = new Uint8Array(parts);
+  if (!checksum) return packed;
+  const link = new Uint8Array(packed.length + CHECKSUM_BYTES);
+  link.set(packed);
+  link.set(checksumOf(packed), packed.length);
+  return link;
 }
 
-function unpackPaymentRequestV3(bytes: Uint8Array): PaymentRequestPayloadV3 {
-  const marker = bytes[0];
-  if (marker !== MARKER_REQUEST_V3 && marker !== MARKER_REQUEST_V3_EXPIRING) {
-    throw new Error(`Unexpected marker for v3 payment request: 0x${bytes[0].toString(16)}`);
+/** The bytes a checked link covers, once its checksum matches them. */
+function verifiedChecksumBody(link: Uint8Array): Uint8Array {
+  if (link.length <= CHECKSUM_BYTES) throw new PaymentLinkDamagedError('checksum');
+  const body = link.subarray(0, link.length - CHECKSUM_BYTES);
+  const expected = checksumOf(body);
+  const carried = link.subarray(link.length - CHECKSUM_BYTES);
+  if (expected.some((byte, i) => byte !== carried[i])) throw new PaymentLinkDamagedError('checksum');
+  return body;
+}
+
+function unpackPaymentRequestV3(link: Uint8Array): PaymentRequestPayloadV3 {
+  const marker = link[0];
+  if (!V3_MARKERS.has(marker)) {
+    throw new Error(`Unexpected marker for v3 payment request: 0x${marker.toString(16)}`);
   }
-  const expiring = marker === MARKER_REQUEST_V3_EXPIRING;
+  const checked = marker === MARKER_REQUEST_V3_CHECKED || marker === MARKER_REQUEST_V3_EXPIRING_CHECKED;
+  const bytes = checked ? verifiedChecksumBody(link) : link;
+  const expiring = marker === MARKER_REQUEST_V3_EXPIRING || marker === MARKER_REQUEST_V3_EXPIRING_CHECKED;
   const MIN_FIXED = 1 + 4 + 32 + 32 + 32 + 20 + 1 + 1 + (expiring ? EXPIRES_AT_BYTES : 0);
   if (bytes.length < MIN_FIXED) {
     throw new Error(`v3 payment request payload truncated (${bytes.length} < ${MIN_FIXED} bytes)`);
@@ -910,7 +1004,7 @@ export function parsePaymentRequestPayload(raw: string): PaymentRequestPayload {
         throw new Error('Payment request SDK-native noteSecretsMap entry is invalid.');
       }
     }
-    return {
+    const request: PaymentRequestPayloadV3 = {
       kind: 'ppv2-sdk-payment-request',
       version: 1,
       chainId: sdk.chainId,
@@ -928,6 +1022,8 @@ export function parsePaymentRequestPayload(raw: string): PaymentRequestPayload {
       createdAt: typeof sdk.createdAt === 'string' ? sdk.createdAt : '',
       signature: parseSignature(sdk.signature),
     };
+    assertPaymentRequestTag(request);
+    return request;
   }
 
   const base = parsed as Partial<PaymentRequestPayloadV1 | PaymentRequestPayloadV2> & { version?: number };
@@ -1048,7 +1144,14 @@ function encodePublicRequestJson(payload: PaymentRequestPayloadV2 | PaymentReque
   return toBase64Url(JSON.stringify({ kind: payload.kind, version: payload.version, ...publicFields, ...fields }));
 }
 
-export function encodePaymentRequestPayloadForUrl(payload: PaymentRequestPayload, { includeWalletAddress = false } = {}): string {
+/**
+ * The link fragment for a request. `checksum` writes an unsigned SDK request
+ * under 0x05 or 0x06 and defaults to the build flag.
+ */
+export function encodePaymentRequestPayloadForUrl(
+  payload: PaymentRequestPayload,
+  { includeWalletAddress = false, checksum = CHECKED_PAYMENT_LINKS_ENABLED } = {},
+): string {
   if (payload.kind === 'ppv2-sdk-payment-request') {
     // Choke point: no matter what a caller passes, the encoded link carries
     // neither the per-request private key nor any recipient noteSecret.
@@ -1056,7 +1159,7 @@ export function encodePaymentRequestPayloadForUrl(payload: PaymentRequestPayload
     if (shareable.signature || shareable.recipientAddress) {
       return encodePublicRequestJson(shareable);
     }
-    return bytesToBase64Url(packPaymentRequestV3(shareable));
+    return bytesToBase64Url(packPaymentRequestV3(shareable, checksum));
   }
   if (payload.version === 2 && payload.signature) {
     return encodePublicRequestJson(payload);
@@ -1073,8 +1176,10 @@ export function decodePaymentRequestPayloadFromUrl(encoded: string): PaymentRequ
     const decoded = fromBase64Url(encoded);
     return parsePaymentRequestPayload(decoded);
   }
-  if (bytes[0] === MARKER_REQUEST_V3 || bytes[0] === MARKER_REQUEST_V3_EXPIRING) {
-    return unpackPaymentRequestV3(bytes);
+  if (V3_MARKERS.has(bytes[0])) {
+    const request = unpackPaymentRequestV3(bytes);
+    assertPaymentRequestTag(request);
+    return request;
   }
   return unpackPaymentRequest(bytes);
 }

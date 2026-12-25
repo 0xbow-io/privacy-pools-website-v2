@@ -36,7 +36,7 @@ test('real export/import preserves session requests alongside SDK backups', () =
     const { ACTIVE_APP_ENVIRONMENT } = await import('./config/app-environment');
     const { addSessionPaymentRequest, listSessionPaymentRequests } = await import('./services/session-payment-requests');
     const { exportAllPaymentRequests, serializePaymentRequestBackup, importAllPaymentRequests } = await import('./services/payment-request-recovery');
-    const { encodePaymentRequestPayloadForUrl, decodePaymentRequestPayloadFromUrl } = await import('./services/payment-request-codec');
+    const { encodePaymentRequestPayloadForUrl, decodePaymentRequestPayloadFromUrl, paymentRequestTag } = await import('./services/payment-request-codec');
     const { getPaymentRequestRevision } = await import('./services/payment-request-revision');
     const owner = '0x' + 'ab'.repeat(20);
     const other = '0x' + 'cd'.repeat(20);
@@ -98,7 +98,7 @@ test('real export/import preserves session requests alongside SDK backups', () =
     await assert.rejects(importAllPaymentRequests(raw, other));
     const sdkRecord = {
       paymentId: hash(1), noteAddressHashes: [hash(2)], noteSecretsMap: new Map([[hash(2), hash(3)]]),
-      amount: '0x1234', tokenId: token, tag: hash(5), paymentPubKey: hash(6),
+      amount: '0x1234', tokenId: token, tag: paymentRequestTag(hash(1)), paymentPubKey: hash(6),
       paymentPrivKey: hash(7), recipientAddress: owner, status: 'OPEN',
       createdAt: '0x19794ba2c00', fulfilledByCommitments: [], consumedSlots: [],
     };
