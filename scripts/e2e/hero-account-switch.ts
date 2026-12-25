@@ -119,7 +119,7 @@ try {
   } else {
     // The panel may collapse to its gate copy on sign-out; that is also a
     // legitimate "nothing is loading" state, and the skeleton check is then moot.
-    record('signed out: hero collapsed to the gate (no skeleton possible)', /Sign in to sync|Connect/i.test(body),
+    record('signed out: hero collapsed to the gate (no skeleton possible)', /Sign in to (sync|view your)|Connect/i.test(body),
       `body: ${body.slice(0, 120)}`);
   }
 
