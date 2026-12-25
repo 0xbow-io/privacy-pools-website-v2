@@ -1314,14 +1314,15 @@ describe('isolation groups over the worker pool', () => {
     + '  <p>Your client does not have permission to get URL <code>/relayer/request</code> from this server.  <ins>That’s all we know.</ins>\n';
   const html = (body: string, status: number) => new Response(body, { status, headers: { 'content-type': 'text/html; charset=UTF-8' } });
   /** A keyed worker that answers each call with `reply`, recording its URL, key and body. */
-  function refusing(reply: (url: string, call: number) => Response) {
+  function refusing(reply: (url: string, call: number, key?: string) => Response | Promise<Response>) {
     const calls: { url: string; key?: string; body: string }[] = [];
     const module = { AnonRpcWorker: class {
       ready = Promise.resolve();
       close() {}
       fetch = async (url: string, init?: AnonInit) => {
-        calls.push({ url, key: init?.anonOptions?.isolationKey, body: init?.body ? new TextDecoder().decode(init.body as Uint8Array) : '' });
-        return reply(url, calls.filter((call) => call.url === url).length);
+        const key = init?.anonOptions?.isolationKey;
+        calls.push({ url, key, body: init?.body ? new TextDecoder().decode(init.body as Uint8Array) : '' });
+        return reply(url, calls.filter((call) => call.url === url).length, key);
       };
     } };
     return { calls, loaded: transport(true, () => module, { cores: 12 }) };
@@ -1356,6 +1357,39 @@ describe('isolation groups over the worker pool', () => {
     const rpc = 'https://rpc.example/';
     await loaded.tor.torFetchFor('rpc', '')!(rpc, { method: 'POST', body: rpcBody('eth_blockNumber'), redirect: 'error' }).catch(() => {});
     expect(calls.find((call) => call.url === rpc)?.key).toBe('public:rpc');
+  });
+
+  test('calls refused on one circuit move their group once, and every retry shares the new key', async () => {
+    const CONCURRENT = 10;
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    let first = 0;
+    const { calls, loaded } = refusing(async (_url, _call, key) => {
+      if (key !== 'public:rpc') return Response.json({ jsonrpc: '2.0', id: 1, result: '0x1' });
+      // Hold every first answer until all the calls are on the refused circuit.
+      if (++first === CONCURRENT) release();
+      await held;
+      return html(GOOGLE_403, 403);
+    });
+    const rpc = loaded.tor.torFetchFor('rpc', '')!;
+    const answers = await Promise.all(Array.from({ length: CONCURRENT }, (_, i) =>
+      rpc(`https://rpc.example/${i}`, { method: 'POST', body: rpcBody('eth_blockNumber'), redirect: 'error' })));
+    expect(answers.map((answer) => answer.status)).toEqual(new Array(CONCURRENT).fill(200));
+    const retried = calls.filter((call) => call.key !== 'public:rpc').map((call) => call.key);
+    expect(retried).toHaveLength(CONCURRENT);
+    expect(new Set(retried).size).toBe(1);
+    expect(retried[0]).toMatch(/^[0-9a-f]{32}$/);
+  });
+
+  test('a group whose last retry is refused leaves that circuit too, so its next call starts on a new one', async () => {
+    const asp = 'https://asp.example/public/events';
+    const { calls, loaded } = refusing(() => html(GOOGLE_403, 403));
+    const send = loaded.tor.torFetchFor('asp', asp)!;
+    expect((await send(asp, { redirect: 'error' })).status).toBe(403);
+    const refused = calls.map((call) => call.key);
+    expect(new Set(refused).size).toBe(1 + loaded.tor.TOR_EXIT_REFUSAL_RETRIES);
+    await send(asp, { redirect: 'error' });
+    expect(refused).not.toContain(calls[refused.length].key);
   });
 
   test('a 429 to a chain read goes again on a new circuit; the service\'s own 403, another HTML 403, and any other 429 go out once', async () => {

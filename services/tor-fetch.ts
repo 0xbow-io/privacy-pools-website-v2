@@ -473,10 +473,14 @@ function isolationKeyFor(group: string): string {
 }
 
 /**
- * Move `group` to a new key: 16 random bytes in hex. Native isolation keys are
- * 1 to 256 bytes, so a suffix on the group's own key could outgrow one.
+ * Move `group` off the key `left` to a new key: 16 random bytes in hex. Native
+ * isolation keys are 1 to 256 bytes, so a suffix on the group's own key could
+ * outgrow one. A group that has already moved off `left`, for another call
+ * that failed on the same circuit, stays on its new key, so calls that fail
+ * together move it once and retry together on one new circuit.
  */
-function moveToNewCircuit(group: string): void {
+function leaveCircuit(group: string, left: string): void {
+  if (isolationKeyFor(group) !== left) return;
   const random = (globalThis as { crypto?: { getRandomValues?: (b: Uint8Array) => Uint8Array } }).crypto;
   if (!random?.getRandomValues) throw new TorUnavailableError('No secure random source for an isolation key.');
   const bytes = random.getRandomValues(new Uint8Array(16));
@@ -498,15 +502,20 @@ function repeatable(init: RequestInit | undefined): boolean {
  * `replacing`'s fetch for `group`, under the group's isolation key. An exit
  * failure moves the group to a new key; a call whose exit failed goes once
  * more when it can go out twice. An answer that refuses the exit moves it too,
- * and the call goes again, up to TOR_EXIT_REFUSAL_RETRIES times.
+ * and the call goes again, up to TOR_EXIT_REFUSAL_RETRIES times. Either way the
+ * group leaves only the circuit the call used (leaveCircuit).
  */
 function keyedFetch(module: Harness, replacing: AnonFetcher, group: string): TorClient['fetch'] {
   return async (url, init) => {
-    const send = () => replacing.fetch(url, { ...init, anonOptions: { isolationKey: isolationKeyFor(group) } })
-      .catch((error: unknown) => {
-        if (module.isTorExitFailure(error)) moveToNewCircuit(group);
+    // The key the last send went out under: the circuit a failure or a refusal leaves.
+    let used = isolationKeyFor(group);
+    const send = () => {
+      const key = used = isolationKeyFor(group);
+      return replacing.fetch(url, { ...init, anonOptions: { isolationKey: key } }).catch((error: unknown) => {
+        if (module.isTorExitFailure(error)) leaveCircuit(group, key);
         throw error;
       });
+    };
     const attempt = async () => {
       try {
         return await send();
@@ -519,9 +528,11 @@ function keyedFetch(module: Harness, replacing: AnonFetcher, group: string): Tor
     };
     for (let retries = TOR_EXIT_REFUSAL_RETRIES; ; retries--) {
       const { response, refused } = await exitRefusal(await attempt(), init);
-      if (!refused || retries === 0) return response;
+      if (!refused) return response;
+      // The last refusal too, so the group's next call starts elsewhere.
+      leaveCircuit(group, used);
+      if (retries === 0) return response;
       await response.body?.cancel().catch(() => {});
-      moveToNewCircuit(group);
     }
   };
 }
