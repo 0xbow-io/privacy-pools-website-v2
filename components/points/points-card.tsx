@@ -132,6 +132,10 @@ export function PointsCardView({ state }: { state: PointsState }) {
     : [];
   const missing = totals?.unknownTimeCount ?? 0;
   const incomplete = missing > 0 || unavailableChains.length > 0;
+  const total = totals && (breakdown || !incomplete) ? formatPoints(pointsTotal(totals)) : null;
+  const totalSize = width < 335 && total && total.length > 10
+    ? 'text-[22px] leading-[30px]'
+    : 'text-[28px] leading-[34px]';
   const rate = breakdown?.earlyRate;
   const badge = rate && (
     <View ref={rateRef} onLayout={measureRate} className="shrink-0">
@@ -173,15 +177,22 @@ export function PointsCardView({ state }: { state: PointsState }) {
         {state.status === 'loading' && <Skeleton width={120} height={28} accessibilityLabel="Total points loading" />}
         {state.status === 'error' && <SupportingText>Points are temporarily unavailable.</SupportingText>}
 
-        {totals && (breakdown || !incomplete) && (
-          <View className="flex-row flex-wrap items-baseline gap-x-[12px] gap-y-[4px]">
-            <Text className="font-pp-sans-semi-bold text-[28px] leading-[34px] tracking-[-0.5px] text-text" testID="points-total">
-              <FigureText text={formatPoints(pointsTotal(totals))} />
-            </Text>
-            {totals.pending > 0n && (
-              <Text className="font-pp-sans text-[14px] leading-[20px] text-text-secondary" testID="points-under-review">
-                <FigureText text={formatPoints(totals.pending)} /> under review
+        {totals && total !== null && (
+          <View className="items-start gap-[4px]">
+            <View className="max-w-full flex-row flex-wrap items-baseline gap-x-[8px]">
+              <Text className={`font-pp-sans-semi-bold tracking-[-0.5px] text-text ${totalSize}`} testID="points-total">
+                <FigureText text={total} />
               </Text>
+              {breakdown && (
+                <Text className="font-pp-sans text-[14px] leading-[20px] text-text-secondary" testID="points-estimate">
+                  estimate
+                </Text>
+              )}
+            </View>
+            {totals.pending > 0n && (
+              <SupportingText testID="points-under-review">
+                Includes <FigureText text={formatPoints(totals.pending)} /> under review
+              </SupportingText>
             )}
           </View>
         )}
@@ -217,7 +228,7 @@ export function PointsCardView({ state }: { state: PointsState }) {
             {breakdown.small && <FoldedRow fold={breakdown.small} kind="small" compact={compact} />}
             {breakdown.closed && <FoldedRow fold={breakdown.closed} kind="closed" compact={compact} />}
             <SupportingText muted className="mt-[10px]">
-              Points are estimates and may be recalculated. Claims aren’t available yet.
+              Points may be recalculated. Claims aren’t available yet.
             </SupportingText>
           </View>
         )}
