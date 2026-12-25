@@ -352,6 +352,17 @@ export function createBulkLabelCache(deps: BulkLabelCacheDeps) {
     },
 
     /**
+     * The leaves the owner last brought for this pool, or null when nothing is
+     * held (or no owner refreshes the chain). A pure read, never a request.
+     */
+    heldLeaves(chainId: number, poolKey: string): ReadonlySet<string> | null {
+      const owner = owners.get(chainId);
+      const entry = entries.get(poolKey);
+      if (!deps.owns?.(chainId) || !owner?.held || owner.poolKey !== poolKey || !entry) return null;
+      return entry.set;
+    },
+
+    /**
      * The root held after the owner's next successful refresh that STARTS
      * after this call, or null at the deadline (or when no owner refreshes the
      * chain). Waits on the grid's own clock and never sends a request, so a

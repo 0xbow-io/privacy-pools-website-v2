@@ -174,6 +174,15 @@ export async function associationSetRootWatch(chainId: number): Promise<{
   };
 }
 
+/**
+ * The approved label hashes the feed grid holds for this chain's pool, or null
+ * while it holds none. A pure read of the pool-wide set, never a request.
+ */
+export async function heldApprovedLabels(chainId: number): Promise<ReadonlySet<string> | null> {
+  const entrypoint = await resolveConfiguredEntrypoint(chainId).catch(() => undefined);
+  return approvedLabelCache.heldLeaves(chainId, `${chainId}:${(entrypoint ?? '').toLowerCase()}`);
+}
+
 export async function bulkApprovedLabels(
   provider: { getLeaves: () => Promise<Hash[]> },
   chainId: number,

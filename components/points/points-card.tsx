@@ -1,215 +1,278 @@
-import type { ReactNode } from 'react';
-import { Text, View, useWindowDimensions } from 'react-native';
+import { Link, type Href } from 'expo-router';
+import { Pressable, Text, useWindowDimensions, View } from 'react-native';
 
-import { Card, CardTitle } from '@/components/ui/card';
-import { TokenNetworkIcon } from '@/components/ui/token-network-icon';
-import { displayTokenSymbol } from '@/services/share-display';
-import { getChainConfig } from '@/config/chains';
+import { useTheme } from '@/components/theme-provider';
+import { AppIcon } from '@/components/ui/app-icon';
+import { AssetIdentity, AssetValue, ledgerValueType } from '@/components/ui/asset-ledger';
+import { ChartCaption } from '@/components/ui/attribution-link';
+import { Card, CARD_CONTENT_INSET, CardTitle, DisclosureChevron, LedgerHeadingRow } from '@/components/ui/card';
+import { DisclosureButton } from '@/components/ui/disclosure-button';
+import { InfoHint } from '@/components/ui/info-hint';
+import { LedgerHeader, LedgerHeadingCell } from '@/components/ui/ledger-header';
+import { NoticeSurface } from '@/components/ui/notice-surface';
+import { Pill } from '@/components/ui/pill';
+import { FigureText } from '@/components/ui/share-figure';
 import { Skeleton } from '@/components/ui/skeleton';
+import { SupportingText } from '@/components/ui/typography';
+import { getChainConfig } from '@/config/chains';
+import { getPoolPath, poolDisplayLabel } from '@/config/pool-paths';
+import { getKnownTokenMetadata } from '@/config/tokens';
+import { Colors } from '@/constants/theme-data';
+import { useCollapsed } from '@/hooks/use-collapsed';
+import { useMeasuredWidth } from '@/hooks/use-measured-width';
 import { usePoints, type PointsState } from '@/hooks/use-points';
+import { PAGE_CONTENT_MAX_WIDTH } from '@/services/page-layout';
 import {
   formatCohort,
   formatCountdown,
   formatPoints,
+  pointsBreakdown,
   pointsTotal,
+  type PointsFold,
   type PointsRow,
-  type PointsRowStatus,
 } from '@/services/points';
+import { localizeFigures } from '@/services/number-locale';
+import { displayTokenSymbol } from '@/services/share-display';
 
-const STATUS_LABEL: Record<PointsRowStatus, string> = {
-  accruing: 'Accruing',
-  activating: 'Activating',
-  'pending-review': 'Under review',
-  closed: 'Closed',
-};
+const POINTS_COLUMN = 'w-[144px] items-end';
+const DAILY_COLUMN = 'w-[112px] items-end';
 
-const STATUS_TONE: Record<PointsRowStatus, { border: string; text: string }> = {
-  accruing: { border: 'border-success', text: 'text-success' },
-  activating: { border: 'border-warning', text: 'text-warning' },
-  'pending-review': { border: 'border-warning', text: 'text-warning' },
-  closed: { border: 'border-border', text: 'text-text-muted' },
-};
-
-function StatusChip({ status }: { status: PointsRowStatus }) {
-  const tone = STATUS_TONE[status];
-  return (
-    <View className={`self-start rounded-control border px-[7px] py-[2px] ${tone.border}`}>
-      <Text className={`font-pp-semi-bold text-[10px] uppercase tracking-[0.4px] ${tone.text}`}>{STATUS_LABEL[status]}</Text>
-    </View>
-  );
+function rowNote(row: PointsRow, nowSeconds: number): string | null {
+  if (row.pending > 0n) return `${localizeFigures(formatPoints(row.pending))} under review`;
+  if (row.status === 'pending-review') return 'Under review';
+  if (row.status === 'activating') {
+    return row.activatesAt === null ? 'Not earning yet' : `Starts in ${formatCountdown(Math.max(0, row.activatesAt - nowSeconds))}`;
+  }
+  return null;
 }
 
-function Stat({ label, value, hint, loading = false }: { label: string; value: string; hint?: string; loading?: boolean }) {
-  return (
-    <View className="min-w-[140px] flex-1 gap-[6px] p-[20px]">
-      <Text className="font-pp-regular text-[12px] leading-[12px] text-text-secondary">{label}</Text>
-      {loading ? <Skeleton width={104} height={28} accessibilityLabel={`${label} loading`} /> : <Text className={value === 'Unavailable' ? "font-pp-bold text-[16px] leading-[28px] text-text" : "font-pp-bold text-[24px] leading-[28px] text-text"}>{value}</Text>}
-      {!!hint && <Text className="font-pp-regular text-[11px] text-text-muted">{hint}</Text>}
-    </View>
-  );
-}
+function Figures({ points, daily, compact }: {
+  points: bigint; daily?: bigint; compact: boolean;
+}) {
+  const total = formatPoints(points);
+  const rate = daily === undefined ? null : formatPoints(daily);
+  if (compact) {
+    return <View className="max-w-[54%] items-end gap-[2px]">
+      <AssetValue dense compactPhone value={`${total} pts`} />
+      {rate && <SupportingText><FigureText text={`${rate}/day`} /></SupportingText>}
+    </View>;
+  }
 
-function HeaderCell({ label, className }: { label: string; className: string }) {
-  return <Text className={`font-pp-semi-bold text-[10px] uppercase text-text-muted ${className}`}>{label}</Text>;
+  return <>
+    <View className={POINTS_COLUMN}><AssetValue value={total} /></View>
+    <View className={DAILY_COLUMN}>{rate && <AssetValue value={rate} />}</View>
+  </>;
 }
 
 function PositionRow({ row, nowSeconds, compact }: { row: PointsRow; nowSeconds: number; compact: boolean }) {
-  const muted = row.status === 'activating' || row.status === 'closed';
-  const chainName = getChainConfig(row.chainId)?.displayName ?? '';
-  const rateText = row.status === 'activating' && row.activatesAt !== null
-    ? `starts in ${formatCountdown(Math.max(0, row.activatesAt - nowSeconds))}`
-    : `${formatPoints(row.pointsPerDay)}/day`;
+  const network = getChainConfig(row.chainId);
+  const chain = network?.displayName ?? `Chain ${row.chainId}`;
+  const token = network && getKnownTokenMetadata(row.tokenId, row.chainId);
+  const symbol = token?.symbol ?? row.symbol;
+  const name = token ? poolDisplayLabel(symbol, row.chainId) : displayTokenSymbol(symbol) || 'Unknown asset';
+  const note = rowNote(row, nowSeconds);
+  const identity = <AssetIdentity inline={!compact} dense={compact} symbol={symbol} name={name} chain={chain} chainId={row.chainId} />;
+  const status = note && <Text testID="points-row-note" className="shrink font-pp-sans text-[13px] leading-[18px] min-[640px]:text-[14px] min-[640px]:leading-[20px] text-text">{note}</Text>;
+
   return (
-    <View className="flex-row items-center gap-[8px] border-t border-t-border-light py-[10px]" testID="points-row">
-      <View className="flex-[1.4] flex-row items-center gap-[8px]">
-        <TokenNetworkIcon symbol={row.symbol} size={20} chainId={row.chainId} />
-        <View>
-          <Text className="font-pp-semi-bold text-[12px] text-text">{row.symbol ? displayTokenSymbol(row.symbol) : 'Unknown asset'}</Text>
-          {!!chainName && <Text className="font-pp-regular text-[10px] text-text-muted">{chainName}</Text>}
-        </View>
-      </View>
-      <View className="flex-[1.2]">
-        <StatusChip status={row.status} />
-      </View>
-      {!compact && (
-        <Text className="flex-[0.8] text-right font-pp-regular text-[12px] text-text">{formatCohort(row.cohortBps)}</Text>
+    <View testID="points-row" className="ledger-action-row relative -mx-[12px] rounded-control px-[12px] py-[12px] min-[640px]:py-[8px]">
+      {token && (
+        <Link asChild href={getPoolPath(symbol, row.chainId) as Href}>
+          <Pressable accessibilityRole="link" accessibilityLabel={`View ${name} pool on ${chain}`}
+            className="interaction-surface absolute inset-0 rounded-control" />
+        </Link>
       )}
-      <View className="flex-1 items-end">
-        <Text className={`text-right font-pp-regular text-[12px] ${muted ? 'text-text-muted' : 'text-text'}`}>
-          {formatPoints(pointsTotal(row))}
-        </Text>
-        {row.pending > 0n && (
-          <Text className="text-right font-pp-regular text-[10px] text-warning" testID="points-row-pending">
-            {formatPoints(row.pending)} under review
-          </Text>
+      <View pointerEvents="none" className="flex-row items-start gap-[12px] min-[640px]:items-center min-[640px]:gap-[16px]">
+        {compact ? identity : (
+          // Hang the token icon in the gutter so wrapped notes align with the network name.
+          <View className="min-w-0 flex-1 flex-row flex-wrap items-end gap-x-[12px] gap-y-[2px] pl-[44px]">
+            <View className="-ml-[44px] shrink flex-row">{identity}</View>
+            {status}
+          </View>
         )}
+        <Figures points={pointsTotal(row)} daily={row.pointsPerDay} compact={compact} />
       </View>
-      {!compact && (
-        <Text className={`flex-[1.3] text-right font-pp-regular text-[12px] ${muted ? 'text-text-muted' : 'text-text'}`}>
-          {rateText}
-        </Text>
+      {compact && status && (
+        <View pointerEvents="none" className="ml-[40px] mt-[2px] min-[640px]:ml-[44px]">
+          {status}
+        </View>
       )}
     </View>
   );
 }
 
-function Footnote({ children, tone = 'muted' }: { children: ReactNode; tone?: 'muted' | 'warning' }) {
+function FoldedRow({ fold, kind, compact }: { fold: PointsFold; kind: 'small' | 'closed'; compact: boolean }) {
   return (
-    <Text className={`font-pp-regular text-[12px] leading-[18px] ${tone === 'warning' ? 'text-warning' : 'text-text-muted'}`}>
-      {children}
-    </Text>
+    <View className="flex-row items-center gap-[12px] py-[12px] min-[640px]:py-[8px] min-[640px]:gap-[16px]" testID={`points-${kind}-row`}>
+      <Text className={`min-w-0 flex-1 font-pp-sans ${ledgerValueType} text-text-secondary`}>
+        {fold.count} {kind} {fold.count === 1 ? 'position' : 'positions'}
+      </Text>
+      <Figures points={fold.points} daily={kind === 'small' ? fold.pointsPerDay : undefined} compact={compact} />
+    </View>
   );
 }
 
-/**
- * Points on the Portfolio page. Every figure is computed on this device by the
- * SDK, from the account's own notes and the parameters the ASP publishes with
- * each epoch (hooks/use-points.ts). With points disabled it renders nothing.
- */
 export function PointsCard({ locked = false }: { locked?: boolean }) {
   return <PointsCardView state={usePoints(locked)} />;
 }
 
-/** Presentation only; the account-scoped calculation remains in usePoints. */
+/** Daily rates can reveal approximate balances. Only mount them inside Details. */
 export function PointsCardView({ state }: { state: PointsState }) {
-  const { width } = useWindowDimensions();
-  const compact = width < 640;
-
+  const [collapsed, toggleCollapsed] = useCollapsed('portfolio-points', true);
+  const viewport = useWindowDimensions();
+  const { width, ref, onLayout } = useMeasuredWidth(Math.min(viewport.width - 40, PAGE_CONTENT_MAX_WIDTH));
+  const { colorScheme } = useTheme();
+  const narrow = width < 324;
+  const compact = width < 600;
+  const { width: pillWidth, ref: pillRef, onLayout: measurePill } = useMeasuredWidth(120);
   if (state.status === 'disabled') return null;
 
   const totals = state.status === 'ready' ? state.totals : null;
+  const breakdown = totals && totals.rows.length > 0 ? pointsBreakdown(totals.rows) : null;
+  const open = breakdown !== null && !collapsed;
   const unavailableChains = state.status === 'ready'
     ? state.unavailableChainIds.map((chainId) => getChainConfig(chainId)?.displayName ?? `chain ${chainId}`)
     : [];
+  const missing = totals?.unknownTimeCount ?? 0;
+  const incomplete = missing > 0 || unavailableChains.length > 0;
+  const total = totals && (breakdown || !incomplete) ? formatPoints(pointsTotal(totals)) : null;
+  const totalSize = width < 335 && total && total.length > 10
+    ? 'text-[22px] leading-[30px]'
+    : 'text-[28px] leading-[34px]';
+  const rate = breakdown?.earlyRate;
+  // Allow for card padding, title and hint, gaps and the full Details button.
+  const iconOnly = compact && rate && width < pillWidth + 208;
+  const title = (
+    <View className={`card-title-hint z-[1] flex-row items-center ${width < 288 && rate ? 'gap-[4px]' : 'gap-[8px]'}`}>
+      <CardTitle>Points</CardTitle>
+      <InfoHint hint="Your device estimates new points using the last published epoch’s rates." accessibilityLabel="How points work" />
+    </View>
+  );
+
+  const summary = totals && total !== null && (
+    <View className={compact ? 'items-start gap-[4px]' : 'max-w-full flex-row flex-wrap items-baseline gap-x-[16px] gap-y-[4px]'}>
+      <View className="max-w-full flex-row flex-wrap items-baseline gap-x-[8px]">
+        <Text className={`font-pp-sans-semi-bold tracking-[-0.5px] text-text ${totalSize}`} testID="points-total">
+          <FigureText text={total} />
+        </Text>
+        {breakdown && (
+          <Text className="font-pp-sans text-[14px] leading-[20px] text-text-secondary" testID="points-estimate">estimate</Text>
+        )}
+      </View>
+      {totals.pending > 0n && (
+        <View className="pl-[22px]">
+          <Text testID="points-under-review" className="font-pp-sans text-[14px] leading-[20px] text-text-secondary">
+            <Text className="font-pp-sans-medium"><FigureText text={formatPoints(totals.pending)} /></Text> under review
+          </Text>
+          {/* Keep the text baseline aligned with the estimate regardless of the icon size. */}
+          <View className="absolute left-0 top-0 h-[20px] justify-center">
+            {/* nw-keep(data-color): the clock SVG uses the same secondary theme colour as the review text. */}
+            <AppIcon name="clock" size={16} color={Colors[colorScheme].textSecondary} />
+          </View>
+        </View>
+      )}
+    </View>
+  );
+
+  const actions = (
+    <View className={compact ? 'flex-row items-center gap-[8px]' : 'flex-row items-center gap-[16px]'}>
+      {rate && (
+        <View ref={pillRef} onLayout={measurePill}>
+          <Pill tone="info" label={`${formatCohort(rate)} early rate`} compact={narrow} testID="points-rate-chip" />
+        </View>
+      )}
+      {iconOnly ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Points details"
+          accessibilityState={{ expanded: open }}
+          aria-expanded={open}
+          onPress={toggleCollapsed}
+          testID="points-details"
+          className="menu-option-focus -my-[5px] -ml-[8px] -mr-[16px] h-[44px] w-[44px] items-center justify-center"
+        >
+          <DisclosureChevron expanded={open} />
+        </Pressable>
+      ) : (
+        <DisclosureButton
+          label="Details"
+          accessibilityLabel="Points details"
+          accessibilityState={{ expanded: open }}
+          aria-expanded={open}
+          expanded={open}
+          alignEnd
+          onPress={toggleCollapsed}
+          testID="points-details"
+        />
+      )}
+    </View>
+  );
 
   return (
-    <Card noPadding testID="portfolio-points-card">
-      <View className="flex-row flex-wrap items-baseline gap-[8px] border-b border-b-border-light px-[16px] pt-[20px] pb-[16px]">
-        <CardTitle>Points</CardTitle>
-        {totals?.latestEpoch != null && (
-          <Text className="font-pp-bold text-[12px] text-text-muted">Epoch {String(totals.latestEpoch)}</Text>
-        )}
-        <Text className="ml-auto font-pp-regular text-[12px] text-text-secondary">Calculated on this device</Text>
-      </View>
-
-      {state.status === 'locked' ? (
-        <Text className="px-[16px] py-[14px] font-pp-regular text-[12px] text-text-secondary">Sign in to sync your points.</Text>
-      ) : state.status === 'no-epochs' ? (
-        <View className="px-[16px] py-[14px]">
-          <Text className="font-pp-regular text-[12px] text-text-secondary">
-            Points start with the first published epoch. Funds already in the pool will be counted from when they arrived.
-          </Text>
-        </View>
-      ) : (
-        <View className="flex-row flex-wrap border-b border-b-border-light">
-          <Stat
-            loading={state.status === 'loading'}
-            label="Total points"
-            value={totals ? formatPoints(pointsTotal(totals)) : 'Unavailable'}
-            hint={totals && totals.pending > 0n ? `${formatPoints(totals.pending)} under ASP review` : undefined}
-          />
-          <Stat
-            loading={state.status === 'loading'}
-            label="Accrual rate"
-            value={totals ? `${formatPoints(totals.pointsPerDay)}/day` : 'Unavailable'}
-          />
-          <Stat
-            loading={state.status === 'loading'}
-            label="Since last epoch"
-            value={totals ? formatPoints(totals.estimated) : 'Unavailable'}
-            hint="Estimate until the next epoch is published"
-          />
-        </View>
-      )}
-
-      {totals && totals.rows.length > 0 && (
-        <View className="px-[16px] py-[8px]">
-          <View className="flex-row items-center gap-[8px] py-[6px]">
-            <HeaderCell label="Position" className="flex-[1.4]" />
-            <HeaderCell label="Status" className="flex-[1.2]" />
-            {!compact && <HeaderCell label="Multiplier" className="flex-[0.8] text-right" />}
-            <HeaderCell label="Points" className="flex-1 text-right" />
-            {!compact && <HeaderCell label="Rate" className="flex-[1.3] text-right" />}
+    <Card ref={ref} onLayout={onLayout} noPadding testID="portfolio-points-card">
+      <View className={`${CARD_CONTENT_INSET} pb-[16px] ${open ? 'min-[640px]:pb-[24px]' : ''}`}>
+        {breakdown && !compact ? (
+          <View className="pt-[16px] flex-row items-center justify-between gap-[16px]">
+            <View className="min-w-0 shrink items-start gap-[4px]">
+              {title}
+              {summary}
+            </View>
+            {actions}
           </View>
-          {totals.rows.map((row) => (
-            <PositionRow key={row.key} row={row} nowSeconds={state.status === 'ready' ? state.computedAt : 0} compact={compact} />
-          ))}
-        </View>
-      )}
+        ) : (
+          <>
+            <LedgerHeadingRow summary keepActionsInline={!!breakdown}>
+              {title}
+              {breakdown && actions}
+            </LedgerHeadingRow>
+            {summary}
+          </>
+        )}
 
-      {totals && totals.rows.length === 0 && (
-        <View className="px-[16px] py-[14px]">
-          <Text className="font-pp-regular text-[12px] text-text-secondary">
-            No points yet. Funds start earning once they have been in the pool past the waiting period.
-          </Text>
-        </View>
-      )}
+        {state.status === 'locked' && <SupportingText>Sign in to sync your points.</SupportingText>}
+        {state.status === 'no-epochs' && (
+          <SupportingText>
+            Points start with the first published epoch. Funds already in the pool will be counted from when they arrived.
+          </SupportingText>
+        )}
+        {state.status === 'loading' && <Skeleton width={120} height={28} accessibilityLabel="Total points loading" />}
+        {state.status === 'error' && <SupportingText>Points are temporarily unavailable.</SupportingText>}
 
-      <View className="gap-[6px] border-t border-t-border-light px-[16px] py-[12px]">
-        {totals && totals.unknownTimeCount > 0 && (
-          <Footnote tone="warning">
-            {totals.unknownTimeCount === 1 ? '1 note is' : `${totals.unknownTimeCount} notes are`} not counted yet
-            because when {totals.unknownTimeCount === 1 ? 'it was' : 'they were'} created or spent is not known on this
-            device yet.
-          </Footnote>
+        {totals && !breakdown && !incomplete && (
+          <SupportingText>No points yet. Funds in the pool earn points from the moment they arrive.</SupportingText>
         )}
-        {unavailableChains.length > 0 && (
-          <Footnote tone="warning">
-            Points on {unavailableChains.join(', ')} could not be loaded and are not included. They will be retried
-            automatically.
-          </Footnote>
+        {incomplete && (
+          <NoticeSurface tone="warning" className="mt-[12px] gap-[4px] p-[12px]" testID="points-incomplete">
+            {missing > 0 && (
+              <SupportingText>
+                {missing === 1 ? '1 note is' : `${missing} notes are`} excluded until this device has the missing details.
+              </SupportingText>
+            )}
+            {unavailableChains.length > 0 && (
+              <SupportingText>Totals exclude {unavailableChains.join(', ')}. We’ll retry automatically.</SupportingText>
+            )}
+          </NoticeSurface>
         )}
-        {totals && totals.pending > 0n && (
-          <Footnote>
-            Points under review are on deposits the ASP has not approved yet. They become claimable once it approves
-            them; if it declines them, they are not paid.
-          </Footnote>
+
+        {open && state.status === 'ready' && (
+          <View className="mt-[16px]" testID="points-breakdown">
+            {!compact && (
+              <LedgerHeader className="-mx-[12px] gap-[16px]">
+                <LedgerHeadingCell label="Position" className="min-w-0 flex-1" />
+                <LedgerHeadingCell label="Points" className={POINTS_COLUMN} />
+                <LedgerHeadingCell label="Per day" className={DAILY_COLUMN} />
+              </LedgerHeader>
+            )}
+            {breakdown.rows.map(row => (
+              <PositionRow key={row.key} row={row} nowSeconds={state.computedAt} compact={compact} />
+            ))}
+            {breakdown.small && <FoldedRow fold={breakdown.small} kind="small" compact={compact} />}
+            {breakdown.closed && <FoldedRow fold={breakdown.closed} kind="closed" compact={compact} />}
+            <View className="mt-[12px]">
+              <ChartCaption>Points are estimated on this device and may change. Claims aren’t available yet.</ChartCaption>
+            </View>
+          </View>
         )}
-        <Footnote>
-          Points accrue on funds held in the pool, after a waiting period that restarts with each deposit or transfer, at the multiplier of the
-          tier the funds entered in. Spending a note starts its change again in the current tier. Points are worked out on
-          this device from your own notes; nothing about your balance is sent anywhere. Claiming is not live yet.
-        </Footnote>
       </View>
     </Card>
   );
