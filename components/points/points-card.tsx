@@ -1,9 +1,11 @@
 import { Link, type Href } from 'expo-router';
 import { Pressable, Text, useWindowDimensions, View } from 'react-native';
 
+import { useTheme } from '@/components/theme-provider';
+import { AppIcon } from '@/components/ui/app-icon';
 import { AssetIdentity, AssetValue, ledgerValueType } from '@/components/ui/asset-ledger';
 import { ChartCaption } from '@/components/ui/attribution-link';
-import { Card, CARD_CONTENT_INSET, CardTitle, LedgerHeadingRow } from '@/components/ui/card';
+import { Card, CARD_CONTENT_INSET, CardTitle, DisclosureChevron, LedgerHeadingRow } from '@/components/ui/card';
 import { DisclosureButton } from '@/components/ui/disclosure-button';
 import { InfoHint } from '@/components/ui/info-hint';
 import { LedgerHeader, LedgerHeadingCell } from '@/components/ui/ledger-header';
@@ -15,6 +17,7 @@ import { SupportingText } from '@/components/ui/typography';
 import { getChainConfig } from '@/config/chains';
 import { getPoolPath, poolDisplayLabel } from '@/config/pool-paths';
 import { getKnownTokenMetadata } from '@/config/tokens';
+import { Colors } from '@/constants/theme-data';
 import { useCollapsed } from '@/hooks/use-collapsed';
 import { useMeasuredWidth } from '@/hooks/use-measured-width';
 import { usePoints, type PointsState } from '@/hooks/use-points';
@@ -118,11 +121,10 @@ export function PointsCardView({ state }: { state: PointsState }) {
   const [collapsed, toggleCollapsed] = useCollapsed('portfolio-points', true);
   const viewport = useWindowDimensions();
   const { width, ref, onLayout } = useMeasuredWidth(Math.min(viewport.width - 40, PAGE_CONTENT_MAX_WIDTH));
-  // A fractional range can be wider than a single rate. Reserve the remaining
-  // space for card insets, the title and hint, both gaps, and Details.
-  const { width: rateWidth, ref: rateRef, onLayout: measureRate } = useMeasuredWidth(120);
-  const stackRate = width < rateWidth + 224;
+  const { colorScheme } = useTheme();
+  const narrow = width < 324;
   const compact = width < 600;
+  const { width: pillWidth, ref: pillRef, onLayout: measurePill } = useMeasuredWidth(120);
   if (state.status === 'disabled') return null;
 
   const totals = state.status === 'ready' ? state.totals : null;
@@ -138,36 +140,94 @@ export function PointsCardView({ state }: { state: PointsState }) {
     ? 'text-[22px] leading-[30px]'
     : 'text-[28px] leading-[34px]';
   const rate = breakdown?.earlyRate;
-  const badge = rate && (
-    <View ref={rateRef} onLayout={measureRate} className="shrink-0">
-      <Pill tone="info" label={`${formatCohort(rate)} early rate`} testID="points-rate-chip" />
+  // Allow for card padding, title and hint, gaps and the full Details button.
+  const iconOnly = compact && rate && width < pillWidth + 208;
+  const title = (
+    <View className={`card-title-hint z-[1] flex-row items-center ${width < 288 && rate ? 'gap-[4px]' : 'gap-[8px]'}`}>
+      <CardTitle>Points</CardTitle>
+      <InfoHint hint="Your device estimates new points using the last published epoch’s rates." accessibilityLabel="How points work" />
     </View>
   );
-  const hint = 'Your device estimates new points using the last published epoch’s rates.';
+
+  const summary = totals && total !== null && (
+    <View className={compact ? 'items-start gap-[4px]' : 'max-w-full flex-row flex-wrap items-baseline gap-x-[16px] gap-y-[4px]'}>
+      <View className="max-w-full flex-row flex-wrap items-baseline gap-x-[8px]">
+        <Text className={`font-pp-sans-semi-bold tracking-[-0.5px] text-text ${totalSize}`} testID="points-total">
+          <FigureText text={total} />
+        </Text>
+        {breakdown && (
+          <Text className="font-pp-sans text-[14px] leading-[20px] text-text-secondary" testID="points-estimate">estimate</Text>
+        )}
+      </View>
+      {totals.pending > 0n && (
+        <View className="pl-[22px]">
+          <Text testID="points-under-review" className="font-pp-sans text-[14px] leading-[20px] text-text-secondary">
+            <Text className="font-pp-sans-medium"><FigureText text={formatPoints(totals.pending)} /></Text> under review
+          </Text>
+          {/* Keep the text baseline aligned with the estimate regardless of the icon size. */}
+          <View className="absolute left-0 top-0 h-[20px] justify-center">
+            {/* nw-keep(data-color): the clock SVG uses the same secondary theme colour as the review text. */}
+            <AppIcon name="clock" size={16} color={Colors[colorScheme].textSecondary} />
+          </View>
+        </View>
+      )}
+    </View>
+  );
+
+  const actions = (
+    <View className={compact ? 'flex-row items-center gap-[8px]' : 'flex-row items-center gap-[16px]'}>
+      {rate && (
+        <View ref={pillRef} onLayout={measurePill}>
+          <Pill tone="info" label={`${formatCohort(rate)} early rate`} compact={narrow} testID="points-rate-chip" />
+        </View>
+      )}
+      {iconOnly ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Points details"
+          accessibilityState={{ expanded: open }}
+          aria-expanded={open}
+          onPress={toggleCollapsed}
+          testID="points-details"
+          className="menu-option-focus -my-[5px] -ml-[8px] -mr-[16px] h-[44px] w-[44px] items-center justify-center"
+        >
+          <DisclosureChevron expanded={open} />
+        </Pressable>
+      ) : (
+        <DisclosureButton
+          label="Details"
+          accessibilityLabel="Points details"
+          accessibilityState={{ expanded: open }}
+          aria-expanded={open}
+          expanded={open}
+          alignEnd
+          onPress={toggleCollapsed}
+          testID="points-details"
+        />
+      )}
+    </View>
+  );
 
   return (
     <Card ref={ref} onLayout={onLayout} noPadding testID="portfolio-points-card">
       <View className={`${CARD_CONTENT_INSET} pb-[16px] ${open ? 'min-[640px]:pb-[24px]' : ''}`}>
-        <LedgerHeadingRow summary>
-          <View className="flex-row items-center gap-[20px]">
-            <View className="card-title-hint z-[1] flex-row items-center gap-[8px]">
-              <CardTitle>Points</CardTitle>
-              <InfoHint hint={hint} accessibilityLabel="How points work" />
+        {breakdown && !compact ? (
+          <View className="pt-[16px] flex-row items-center justify-between gap-[16px]">
+            <View className="min-w-0 shrink items-start gap-[4px]">
+              {title}
+              {summary}
             </View>
-            {!stackRate && badge}
+            {actions}
           </View>
-          {breakdown && (
-            <DisclosureButton
-              label="Details"
-              accessibilityLabel="Points details"
-              accessibilityState={{ expanded: open }}
-              expanded={open}
-              alignEnd
-              onPress={toggleCollapsed}
-              testID="points-details"
-            />
-          )}
-        </LedgerHeadingRow>
+        ) : (
+          <>
+            <LedgerHeadingRow summary keepActionsInline={!!breakdown}>
+              {title}
+              {breakdown && actions}
+            </LedgerHeadingRow>
+            {summary}
+          </>
+        )}
 
         {state.status === 'locked' && <SupportingText>Sign in to sync your points.</SupportingText>}
         {state.status === 'no-epochs' && (
@@ -178,26 +238,6 @@ export function PointsCardView({ state }: { state: PointsState }) {
         {state.status === 'loading' && <Skeleton width={120} height={28} accessibilityLabel="Total points loading" />}
         {state.status === 'error' && <SupportingText>Points are temporarily unavailable.</SupportingText>}
 
-        {totals && total !== null && (
-          <View className="items-start gap-[4px]">
-            <View className="max-w-full flex-row flex-wrap items-baseline gap-x-[8px]">
-              <Text className={`font-pp-sans-semi-bold tracking-[-0.5px] text-text ${totalSize}`} testID="points-total">
-                <FigureText text={total} />
-              </Text>
-              {breakdown && (
-                <Text className="font-pp-sans text-[14px] leading-[20px] text-text-secondary" testID="points-estimate">
-                  estimate
-                </Text>
-              )}
-            </View>
-            {totals.pending > 0n && (
-              <SupportingText testID="points-under-review">
-                Includes <FigureText text={formatPoints(totals.pending)} /> under review
-              </SupportingText>
-            )}
-          </View>
-        )}
-        {stackRate && badge && <View className="mt-[8px] self-start">{badge}</View>}
         {totals && !breakdown && !incomplete && (
           <SupportingText>No points yet. Funds in the pool earn points from the moment they arrive.</SupportingText>
         )}
