@@ -246,11 +246,56 @@ export function pointsTotal(points: { claimable: bigint; pending: bigint; estima
   return points.claimable + points.pending + points.estimated;
 }
 
+const ONE_POINT = 10n ** BigInt(POINTS_DECIMALS);
+
+export type PointsFold = {
+  count: number;
+  points: bigint;
+  pointsPerDay: bigint;
+};
+
+export type PointsBreakdown = {
+  /** Positions listed one by one. */
+  rows: PointsRow[];
+  /** Two or more accruing positions under one point, folded into one line. */
+  small: PointsFold | null;
+  /** Every closed position, folded into one line. */
+  closed: PointsFold | null;
+  /** The multiplier, or the range of them, across every open position. Null when none is above 1×. */
+  earlyRate: { min: number; max: number } | null;
+};
+
+function fold(rows: readonly PointsRow[]): PointsFold | null {
+  if (rows.length === 0) return null;
+  return {
+    count: rows.length,
+    points: rows.reduce((sum, row) => sum + pointsTotal(row), 0n),
+    pointsPerDay: rows.reduce((sum, row) => sum + row.pointsPerDay, 0n),
+  };
+}
+
+/** How the card lists the rows. Every row lands in exactly one line, so the lines add up to the total. */
+export function pointsBreakdown(rows: readonly PointsRow[]): PointsBreakdown {
+  const open = rows.filter((row) => row.status !== 'closed');
+  // A row that is under review or not earning yet says so, which a folded line could not.
+  const small = open.filter((row) => row.status === 'accruing' && row.pending === 0n && pointsTotal(row) < ONE_POINT);
+  const folds = small.length >= 2 && open.some((row) => pointsTotal(row) >= ONE_POINT);
+  const cohorts = open.flatMap((row) => (row.cohortBps ? [row.cohortBps] : []));
+  const min = Math.min(...cohorts.map((c) => c.min));
+  const max = Math.max(...cohorts.map((c) => c.max));
+  return {
+    rows: folds ? open.filter((row) => !small.includes(row)) : open,
+    small: folds ? fold(small) : null,
+    closed: fold(rows.filter((row) => row.status === 'closed')),
+    earlyRate: cohorts.length > 0 && max > 10_000 ? { min, max } : null,
+  };
+}
+
+/** Whole points, and "<1" for anything smaller. */
 export function formatPoints(value: bigint): string {
   if (value === 0n) return '0';
-  const n = Number(formatUnits(value, POINTS_DECIMALS));
-  if (n < 0.01) return '<0.01';
-  return n.toLocaleString('en-US', { maximumFractionDigits: n >= 1000 ? 0 : 2 });
+  if (value < ONE_POINT) return '<1';
+  return Number(formatUnits(value, POINTS_DECIMALS)).toLocaleString('en-US', { maximumFractionDigits: 0 });
 }
 
 function bpsMultiplier(bps: number): string {
