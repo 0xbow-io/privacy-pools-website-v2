@@ -3,14 +3,15 @@
  *
  * WHAT GOES ON THE WIRE. Nothing from here. Parameters come from the points
  * feed's cache (services/points-feed.ts, on the app-wide grid, the same for
- * every client); notes from the live session (its chain) and the per-chain
+ * every client); approvals of exited deposits from the pool-wide approved set
+ * the same grid holds; notes from the live session (its chain) and the per-chain
  * account exports already in storage (the others); spend times from the
  * session sync's bulk index. The only clock is a one-minute tick so the
  * estimate since the last epoch moves on screen.
  */
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { useAccount } from 'wagmi';
-import type { IHashService, PointsEpochParams } from '@privacy-pools-v2/sdk';
+import type { Hash, IHashService, PointsEpochParams } from '@privacy-pools-v2/sdk';
 
 import { loadStoredAccountExport, loadStoredNoteSpendTimes, useSdkContext } from '@/components/sdk-provider';
 import { getChainConfig, supportedChainIds } from '@/config/chains';
@@ -19,10 +20,13 @@ import { getTokenMetadata } from '@/config/tokens';
 import { useNotes } from '@/hooks/use-notes';
 import { useSessionChainId } from '@/hooks/use-session-chain-id';
 import { noteSpendTime, restoreNoteSpendTimes, subscribeNoteSpendTimes } from '@/services/note-spend-times';
+import { feedAssociationSet, heldApprovedLabels, normalizeHashString } from '@/services/public-asp-cache';
 import { feedData, publicFeeds } from '@/services/public-feed-scheduler';
 import { feedPointsEpochs, type PointsFeedValue } from '@/services/points-feed';
 import {
   aggregatePoints,
+  exitApproval,
+  isExitedNote,
   toPointsNoteInputs,
   type ChainPoints,
   type PointsNoteLike,
@@ -53,7 +57,10 @@ function subscribeInputs(onChange: () => void): () => void {
     onChange();
   };
   const offs = [subscribeNoteSpendTimes(bump)];
-  for (const cid of supportedChainIds) offs.push(publicFeeds.subscribe(feedPointsEpochs(cid), bump));
+  for (const cid of supportedChainIds) {
+    offs.push(publicFeeds.subscribe(feedPointsEpochs(cid), bump));
+    offs.push(publicFeeds.subscribe(feedAssociationSet(cid), bump));
+  }
   return () => {
     for (const off of offs) off();
   };
@@ -140,7 +147,7 @@ export function usePoints(locked = false): PointsState {
         const feeds = new Map<number, YieldFeedResult<PointsFeedValue>>();
         const unavailableChainIds: number[] = [];
         let stillLoading = false;
-        for (const cid of notesByChain.keys()) {
+        for (const [cid, notes] of notesByChain) {
           const feedState = publicFeeds.read<YieldFeedResult<PointsFeedValue>>(feedPointsEpochs(cid));
           const data = feedData(feedState);
           if (data !== undefined) feeds.set(cid, data);
@@ -148,6 +155,12 @@ export function usePoints(locked = false): PointsState {
           // so one failing chain neither hides the others nor loads forever.
           else if (feedState.status === 'error') unavailableChainIds.push(cid);
           else stillLoading = true;
+          // An exit counts only if its deposit was approved: wait for the
+          // approved set's first load rather than show a total without it.
+          if (notes.some(isExitedNote) && publicFeeds.registered().includes(feedAssociationSet(cid))) {
+            const approvals = publicFeeds.read<string | null>(feedAssociationSet(cid));
+            if (feedData(approvals) === undefined && approvals.status !== 'error') stillLoading = true;
+          }
         }
         if (stillLoading) {
           publish({ status: 'loading' });
@@ -173,7 +186,12 @@ export function usePoints(locked = false): PointsState {
             }
             publishedParamsCache.set(feed.value, published);
           }
-          const inputs = toPointsNoteInputs(notes, (commitment) => noteSpendTime(chainId, account, commitment));
+          let exitApproved: (note: PointsNoteLike) => boolean | null = () => null;
+          if (notes.some(isExitedNote)) {
+            const [approved, hashService] = await Promise.all([heldApprovedLabels(chainId), pointsHashService()]);
+            exitApproved = (note) => exitApproval(note, approved, (label) => normalizeHashString(hashService.hash([label as Hash])));
+          }
+          const inputs = toPointsNoteInputs(notes, (commitment) => noteSpendTime(chainId, account, commitment), exitApproved);
           // The stretch since the last snapshot, priced with that epoch's parameters:
           // an estimate until the next epoch publishes its own.
           const latest = published[published.length - 1];

@@ -2,6 +2,22 @@
 
 All notable changes to the Privacy Pools v2 web app are documented in this file.
 
+## [1.10.0] - 2026-12-25
+
+### Added
+- Points: Portfolio shows a compact Points card, with the breakdown behind Details. Points are estimated on your device from your own notes, can't be claimed yet, and may change (#173, #195).
+- The swap screens show what went in, the new note, and a step list for cross-chain swaps (#179).
+- Before a claim or a note import that registers the wallet, a notice explains the registration and what it costs (#177).
+
+### Changed
+- Send warns about a recipient without an account as the address is typed, instead of on an extra screen (#176).
+- The unlock dialog shows a spinner once the wallet signature is received (#174).
+
+### Fixed
+- The chain registration card clears once setup completes, without a reload (#178).
+- A damaged payment link says it is damaged instead of opening (#186).
+- Dependency advisories fixed (#186, #192).
+
 ## [1.9.2] - 2026-12-21
 
 ### Fixed

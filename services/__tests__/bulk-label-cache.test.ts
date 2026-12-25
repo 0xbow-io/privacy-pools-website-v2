@@ -349,6 +349,18 @@ describe('createBulkLabelCache, owned by a refresher', () => {
     expect(h.rootCalls).toBe(1);
   });
 
+  test('heldLeaves is a pure read of what the owner brought', async () => {
+    const h = owned();
+    expect(h.cache.heldLeaves(CHAIN, POOL)).toBeNull();
+    expect(h.rootCalls).toBe(0);
+    await h.cache.refresh(source(['0xA']), CHAIN, POOL);
+    const [leaf] = await h.cache.leaves(source([]), CHAIN, POOL);
+    expect([...h.cache.heldLeaves(CHAIN, POOL)!]).toEqual([leaf]);
+    expect(h.cache.heldLeaves(CHAIN, `${CHAIN}:0xelse`)).toBeNull();
+    expect(h.rootCalls).toBe(1);
+    expect(harness().cache.heldLeaves(CHAIN, POOL)).toBeNull();
+  });
+
   test('nextRefresh resolves with the root of a refresh started after it, and sends nothing', async () => {
     const h = owned();
     const owner = source(['0xA']);
