@@ -41,7 +41,21 @@ async function poll<T>(read: () => Promise<T>, ready: (value: T) => boolean, mes
   } while (Date.now() < until);
   throw new Error(message);
 }
+/**
+ * Wait until this page's own viewing-key registry lists the recipient. The app
+ * never asks about one address: it re-reads the whole list every five minutes
+ * (services/viewing-key-cache.ts), and until then offers a claim link instead.
+ * Match that registry by key: the nullifying-key one has the same shape and
+ * refreshes on its own schedule.
+ */
+async function waitForListedRecipient(page, to: string) {
+  await poll(() => page.evaluate((address: string) => Object.entries(localStorage).some(([name, value]) => {
+    if (!name.includes('ppv2_viewing_keys_v1_')) return false;
+    try { return !!JSON.parse(String(value))?.byAccount?.[address]; } catch { return false; }
+  }), to.toLowerCase()), Boolean, `the app never listed ${to} as registered`);
+}
 async function sendPrivately(page, to: string, amount: string) {
+  await waitForListedRecipient(page, to);
   await tab(page, 'Send');
   await selectToken(page, 'Send');
   await fillRecipient(page, to, 'Send');
@@ -69,8 +83,8 @@ async function asPartner(step) {
   }
 }
 /**
- * Register the partner before the deposit: the ASP needs a few seconds to list a
- * new account, and until then the app offers a claim link instead of a private send.
+ * Register the partner before the deposit, so the approval wait overlaps the
+ * time the sender's page needs to list it (waitForListedRecipient).
  */
 async function preparePartner() {
   // Gas for its one-time registration only: the relayer pays for the sends.
