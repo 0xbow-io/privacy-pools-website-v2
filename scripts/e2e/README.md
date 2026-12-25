@@ -11,7 +11,6 @@ EXPO_PUBLIC_APP_ENV=staging
 EXPO_PUBLIC_TEST_MODE=true
 TEST_MODE=true
 EXPO_PUBLIC_ASP_URL=https://api-dev.0xbow.io
-EXPO_PUBLIC_SEPOLIA_RELAYER_URL=https://relayer-v2-staging-149184580131.us-east1.run.app
 EXPO_PUBLIC_RPC_URL=https://ethereum-sepolia-rpc.publicnode.com
 EXPO_PUBLIC_BATCH_WITHDRAWALS=false
 ```
@@ -40,7 +39,7 @@ bun scripts/e2e/payment-request.ts 0.0006
 
 Ensure Git LFS circuit artifacts are present and install Chromium with `bunx playwright install chromium`.
 
-The default is Sepolia V8, whose verifiers match the ceremony keys in `public/artifacts`. Run `bun scripts/e2e/sepolia-circuits.ts --require-current` to check all 27 verifier keys without replacing artifacts; CI runs the same check. V8's relay does not support batch withdrawals, so leave `EXPO_PUBLIC_BATCH_WITHDRAWALS=false`; the runner explicitly skips that journey. Existing V9 notes remain in V9 and are not migrated by this change. Screenshots and backups are saved under ignored `.e2e-shots/`.
+The default is Sepolia V8, whose verifiers match the ceremony keys in `public/artifacts`. Run `bun scripts/e2e/sepolia-circuits.ts --require-current` to check all 27 verifier keys without replacing artifacts; CI runs the same check. The app sends to the relayer that serves the selected pool, `relayer-v2-testing` for V8, the one CI sets. `EXPO_PUBLIC_SEPOLIA_RELAYER_URL` overrides it, so set it only to a relayer that serves the same pool: `relayer-v2-staging` serves V9. V8's relay does not support batch withdrawals, so leave `EXPO_PUBLIC_BATCH_WITHDRAWALS=false`; the runner explicitly skips that journey. Existing V9 notes remain in V9 and are not migrated by this change. Screenshots and backups are saved under ignored `.e2e-shots/`.
 
 ## CI and funds
 
