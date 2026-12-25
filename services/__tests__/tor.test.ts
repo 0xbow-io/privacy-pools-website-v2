@@ -1307,6 +1307,91 @@ describe('isolation groups over the worker pool', () => {
   const EXIT_FAILURE = () => Object.assign(new Error('Failed to connect: remote stream error'), { code: 'CONNECTION', torKind: 'RemoteStreamError' });
   const answer = (url: string) => Response.json(url.includes('torproject') ? { IsTor: true } : { result: '0x1' });
 
+  // Google's front end answers some Tor exits with this page in front of a
+  // Cloud Run service, which never sees the request.
+  const GOOGLE_403 = '<!DOCTYPE html>\n<html lang=en>\n  <meta charset=utf-8>\n  <title>Error 403 (Forbidden)!!1</title>\n'
+    + '  <a href=//www.google.com/><span id=logo aria-label=Google></span></a>\n  <p><b>403.</b> <ins>That’s an error.</ins>\n'
+    + '  <p>Your client does not have permission to get URL <code>/relayer/request</code> from this server.  <ins>That’s all we know.</ins>\n';
+  const html = (body: string, status: number) => new Response(body, { status, headers: { 'content-type': 'text/html; charset=UTF-8' } });
+  /** A keyed worker that answers each call with `reply`, recording its URL, key and body. */
+  function refusing(reply: (url: string, call: number) => Response) {
+    const calls: { url: string; key?: string; body: string }[] = [];
+    const module = { AnonRpcWorker: class {
+      ready = Promise.resolve();
+      close() {}
+      fetch = async (url: string, init?: AnonInit) => {
+        calls.push({ url, key: init?.anonOptions?.isolationKey, body: init?.body ? new TextDecoder().decode(init.body as Uint8Array) : '' });
+        return reply(url, calls.filter((call) => call.url === url).length);
+      };
+    } };
+    return { calls, loaded: transport(true, () => module, { cores: 12 }) };
+  }
+  const rpcBody = (method: string) => JSON.stringify({ jsonrpc: '2.0', id: 1, method, params: [] });
+
+  test('a refusal from Google\'s front end sends the call again on a new circuit, a withdrawal included, at most TOR_EXIT_REFUSAL_RETRIES times', async () => {
+    const relay = 'https://relayer.example/relayer/request';
+    const { calls, loaded } = refusing((url, call) =>
+      url === relay && call <= 2 ? html(GOOGLE_403, 403) : url === relay ? Response.json({ success: true }) : html(GOOGLE_403, 403));
+    const retries = loaded.tor.TOR_EXIT_REFUSAL_RETRIES;
+    expect(retries).toBeGreaterThan(0);
+    expect(retries).toBeLessThanOrEqual(3);
+    const end = loaded.tor.beginTorOperationScope();
+    const body = JSON.stringify({ withdrawal: { processooor: '0x01' }, proof: '0x02' });
+    const sent = await loaded.tor.torFetchFor('relayer', relay)!(relay, { method: 'POST', body, redirect: 'error' });
+    end();
+    expect(await sent.json()).toEqual({ success: true });
+    const relayed = calls.filter((call) => call.url === relay);
+    expect(relayed.map((call) => call.body)).toEqual([body, body, body]);
+    expect(relayed[0].key).toBe('operation:1');
+    for (const call of relayed.slice(1)) expect(call.key).toMatch(/^[0-9a-f]{32}$/);
+    expect(new Set(relayed.map((call) => call.key)).size).toBe(3);
+
+    // A refusal on every exit: the call goes out 1 + retries times, and the
+    // caller gets the last refusal with its body. Other groups keep their keys.
+    const asp = 'https://asp.example/public/events';
+    const refused = await loaded.tor.torFetchFor('asp', asp)!(asp, { redirect: 'error' });
+    expect(refused.status).toBe(403);
+    expect(await refused.text()).toContain('Error 403 (Forbidden)!!1');
+    expect(calls.filter((call) => call.url === asp)).toHaveLength(1 + retries);
+    const rpc = 'https://rpc.example/';
+    await loaded.tor.torFetchFor('rpc', '')!(rpc, { method: 'POST', body: rpcBody('eth_blockNumber'), redirect: 'error' }).catch(() => {});
+    expect(calls.find((call) => call.url === rpc)?.key).toBe('public:rpc');
+  });
+
+  test('a 429 to a chain read goes again on a new circuit; the service\'s own 403, another HTML 403, and any other 429 go out once', async () => {
+    const { calls, loaded } = refusing((url, call) => {
+      if (url.endsWith('/read')) return call === 1 ? Response.json({ error: 'rate limited' }, { status: 429 }) : Response.json({ jsonrpc: '2.0', id: 1, result: '0x1' });
+      if (url.endsWith('/own-403')) return Response.json({ error: 'forbidden' }, { status: 403 });
+      if (url.endsWith('/other-html')) return html('<html><body><h1>403 Forbidden</h1></body></html>', 403);
+      if (url.endsWith('/follows')) return html(GOOGLE_403, 403);
+      return Response.json({ error: 'rate limited' }, { status: 429 });
+    });
+    const rpc = loaded.tor.torFetchFor('rpc', '')!;
+    const read = await rpc('https://rpc.example/read', { method: 'POST', body: `[${rpcBody('eth_call')},${rpcBody('eth_getLogs')}]`, redirect: 'error' });
+    expect(read.status).toBe(200);
+    const reads = calls.filter((call) => call.url.endsWith('/read'));
+    expect(reads.map((call) => call.key?.length)).toEqual(['public:rpc'.length, 32]);
+
+    const once: [string, RequestInit, number][] = [
+      // A broadcast is not repeated on a 429, nor is a relayer call or a GET,
+      // which the ASP's own backoff handles.
+      ['https://rpc.example/send', { method: 'POST', body: rpcBody('eth_sendRawTransaction'), redirect: 'error' }, 429],
+      ['https://relayer.example/v1/quote', { method: 'POST', body: '{"amount":"1"}', redirect: 'error' }, 429],
+      ['https://asp.example/limited', { redirect: 'error' }, 429],
+      ['https://relayer.example/own-403', { method: 'POST', body: '{}', redirect: 'error' }, 403],
+      ['https://relayer.example/other-html', { method: 'POST', body: '{}', redirect: 'error' }, 403],
+      // A followed redirect is several requests, and an earlier hop may have
+      // taken effect.
+      ['https://relayer.example/follows', { method: 'POST', body: '{}' }, 403],
+    ];
+    for (const [url, init, status] of once) {
+      const response = await rpc(url, init);
+      expect([url, response.status]).toEqual([url, status]);
+      expect((await response.text()).length).toBeGreaterThan(0);
+      expect(calls.filter((call) => call.url === url).map((call) => call.key)).toEqual([reads[1].key]);
+    }
+  });
+
   test('each draft and each Test goes out under a key of its own, which an exit failure moves to a new circuit', async () => {
     const keys: (string | undefined)[] = [];
     let failures = 0;

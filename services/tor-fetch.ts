@@ -497,7 +497,8 @@ function repeatable(init: RequestInit | undefined): boolean {
 /**
  * `replacing`'s fetch for `group`, under the group's isolation key. An exit
  * failure moves the group to a new key; a call whose exit failed goes once
- * more when it can go out twice.
+ * more when it can go out twice. An answer that refuses the exit moves it too,
+ * and the call goes again, up to TOR_EXIT_REFUSAL_RETRIES times.
  */
 function keyedFetch(module: Harness, replacing: AnonFetcher, group: string): TorClient['fetch'] {
   return async (url, init) => {
@@ -506,16 +507,78 @@ function keyedFetch(module: Harness, replacing: AnonFetcher, group: string): Tor
         if (module.isTorExitFailure(error)) moveToNewCircuit(group);
         throw error;
       });
-    try {
-      return await send();
-    } catch (error) {
-      // An aborted call rejects with its caller's reason, untouched.
-      if (init?.signal?.aborted) throw error;
-      if (!module.isTorExitFailure(error) || !repeatable(init)) throw clockSkewError(error) ?? error;
-      return send();
+    const attempt = async () => {
+      try {
+        return await send();
+      } catch (error) {
+        // An aborted call rejects with its caller's reason, untouched.
+        if (init?.signal?.aborted) throw error;
+        if (!module.isTorExitFailure(error) || !repeatable(init)) throw clockSkewError(error) ?? error;
+        return send();
+      }
+    };
+    for (let retries = TOR_EXIT_REFUSAL_RETRIES; ; retries--) {
+      const { response, refused } = await exitRefusal(await attempt(), init);
+      if (!refused || retries === 0) return response;
+      await response.body?.cancel().catch(() => {});
+      moveToNewCircuit(group);
     }
   };
 }
+
+/**
+ * Whether `response` refuses the exit rather than the call, so the call can go
+ * again from another exit. Reads the body of an HTML 403 to tell, and then
+ * returns the response rebuilt around it. Two answers count:
+ *
+ * - Google's front end answers many Tor exits with its own error page in front
+ *   of a Cloud Run service such as the relayer. The page comes from the front
+ *   end in place of the service, so the request never reached the service, and
+ *   any call can go again, a relayed withdrawal included. A followed redirect
+ *   is the exception: an earlier hop may have reached a server. The relayer's
+ *   own 403 is JSON and never matches.
+ * - A 429 to JSON-RPC reads only. A public endpoint limits by the exit's
+ *   address, and a read changes nothing, so it is safe to repeat. A broadcast
+ *   is never repeated, a relayer's 429 is the relayer's own answer, and the
+ *   ASP's is left to its backoff (services/asp-backoff.ts).
+ */
+async function exitRefusal(response: Response, init: RequestInit | undefined): Promise<{ response: Response; refused: boolean }> {
+  if (response.status === 429) return { response, refused: chainReadsOnly(init?.body) };
+  if (response.status !== 403 || !repeatable(init) || !/text\/html/i.test(response.headers.get('content-type') ?? '')) {
+    return { response, refused: false };
+  }
+  const text = await response.text();
+  return {
+    response: new Response(text, { status: response.status, statusText: response.statusText, headers: response.headers }),
+    refused: text.includes(GOOGLE_FRONT_END_403),
+  };
+}
+
+/** The title of the 403 page Google's front end serves in place of the service behind it. */
+const GOOGLE_FRONT_END_403 = '<title>Error 403 (Forbidden)!!1</title>';
+
+/** Whether `body` is a JSON-RPC call, or a batch of them, that only reads the chain. */
+function chainReadsOnly(body: RequestInit['body']): boolean {
+  const text = typeof body === 'string' ? body : body instanceof Uint8Array ? new TextDecoder().decode(body) : '';
+  try {
+    const parsed: unknown = JSON.parse(text);
+    const calls: unknown[] = Array.isArray(parsed) ? parsed : [parsed];
+    return calls.length > 0 && calls.every((call) => {
+      const { jsonrpc, method } = (call ?? {}) as { jsonrpc?: unknown; method?: unknown };
+      return jsonrpc === '2.0' && typeof method === 'string' && CHAIN_READS.has(method);
+    });
+  } catch {
+    return false;
+  }
+}
+
+/** JSON-RPC methods that only read. Anything else, a broadcast above all, is not repeated after a 429. */
+const CHAIN_READS: ReadonlySet<string> = new Set([
+  'eth_blockNumber', 'eth_call', 'eth_chainId', 'eth_estimateGas', 'eth_feeHistory', 'eth_gasPrice',
+  'eth_getBalance', 'eth_getBlockByHash', 'eth_getBlockByNumber', 'eth_getCode', 'eth_getLogs',
+  'eth_getStorageAt', 'eth_getTransactionByHash', 'eth_getTransactionCount', 'eth_getTransactionReceipt',
+  'eth_maxPriorityFeePerGas', 'net_version',
+]);
 
 /** A ReplacingWorker, which takes the harness's per-call options (anon-rpc §9.3). */
 type AnonFetcher = { fetch: BrowserHarness.AnonFetch };
@@ -894,6 +957,18 @@ const PROBE_ATTEMPTS = 3;
  * most 61 s (2026-10-19).
  */
 export const TOR_PROBE_TIMEOUT_MS = 180_000;
+
+/**
+ * How many times a call goes again after an answer that refuses its exit
+ * (exitRefusal), each time on a new circuit. On Sepolia over Tor
+ * (2026-12-24), Google's front end refused 18 of 32 calls to the relayer from
+ * one client and 24 of 32 from another. If each new exit is refused at those
+ * rates, a call still fails after three new circuits about 1 time in 10 or 1
+ * in 3, against 1 in 2 or 3 in 4 with none. Each retry builds a circuit and a
+ * TLS session and asks a server that has just refused once more, so the
+ * limit stays small. The caller's own timeout still bounds the whole call.
+ */
+export const TOR_EXIT_REFUSAL_RETRIES = 3;
 
 /** See rpcTimeoutMs. The slowest call that still answered took 52 s. */
 export const TOR_RPC_TIMEOUT_MS = 90_000;
