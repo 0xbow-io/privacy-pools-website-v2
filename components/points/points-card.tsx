@@ -1,7 +1,8 @@
 import { Link, type Href } from 'expo-router';
 import { Pressable, Text, useWindowDimensions, View } from 'react-native';
 
-import { AssetIdentity, AssetValue } from '@/components/ui/asset-ledger';
+import { AssetIdentity, AssetValue, ledgerValueType } from '@/components/ui/asset-ledger';
+import { ChartCaption } from '@/components/ui/attribution-link';
 import { Card, CARD_CONTENT_INSET, CardTitle, LedgerHeadingRow } from '@/components/ui/card';
 import { DisclosureButton } from '@/components/ui/disclosure-button';
 import { InfoHint } from '@/components/ui/info-hint';
@@ -30,8 +31,8 @@ import {
 import { localizeFigures } from '@/services/number-locale';
 import { displayTokenSymbol } from '@/services/share-display';
 
-const POINTS_COLUMN = 'w-[28%] items-end';
-const DAILY_COLUMN = 'w-[24%] items-end';
+const POINTS_COLUMN = 'w-[144px] items-end';
+const DAILY_COLUMN = 'w-[112px] items-end';
 
 function rowNote(row: PointsRow, nowSeconds: number): string | null {
   if (row.pending > 0n) return `${localizeFigures(formatPoints(row.pending))} under review`;
@@ -55,8 +56,8 @@ function Figures({ points, daily, compact }: {
   }
 
   return <>
-    <View className={POINTS_COLUMN}><AssetValue dense value={total} /></View>
-    <View className={DAILY_COLUMN}>{rate && <AssetValue dense value={rate} />}</View>
+    <View className={POINTS_COLUMN}><AssetValue value={total} /></View>
+    <View className={DAILY_COLUMN}>{rate && <AssetValue value={rate} />}</View>
   </>;
 }
 
@@ -67,18 +68,18 @@ function PositionRow({ row, nowSeconds, compact }: { row: PointsRow; nowSeconds:
   const symbol = token?.symbol ?? row.symbol;
   const name = token ? poolDisplayLabel(symbol, row.chainId) : displayTokenSymbol(symbol) || 'Unknown asset';
   const note = rowNote(row, nowSeconds);
-  const identity = <AssetIdentity inline={!compact} dense symbol={symbol} name={name} chain={chain} chainId={row.chainId} />;
-  const status = note && <Text testID="points-row-note" className="shrink font-pp-sans text-[13px] leading-[18px] text-text">{note}</Text>;
+  const identity = <AssetIdentity inline={!compact} dense={compact} symbol={symbol} name={name} chain={chain} chainId={row.chainId} />;
+  const status = note && <Text testID="points-row-note" className="shrink font-pp-sans text-[13px] leading-[18px] min-[640px]:text-[14px] min-[640px]:leading-[20px] text-text">{note}</Text>;
 
   return (
-    <View testID="points-row" className="ledger-action-row relative -mx-[12px] rounded-control px-[12px] py-[12px]">
+    <View testID="points-row" className="ledger-action-row relative -mx-[12px] rounded-control px-[12px] py-[12px] min-[640px]:py-[8px]">
       {token && (
         <Link asChild href={getPoolPath(symbol, row.chainId) as Href}>
           <Pressable accessibilityRole="link" accessibilityLabel={`View ${name} pool on ${chain}`}
             className="interaction-surface absolute inset-0 rounded-control" />
         </Link>
       )}
-      <View pointerEvents="none" className="flex-row items-start gap-[12px] min-[640px]:gap-[16px]">
+      <View pointerEvents="none" className="flex-row items-start gap-[12px] min-[640px]:items-center min-[640px]:gap-[16px]">
         {compact ? identity : (
           // Hang the token icon in the gutter so wrapped notes align with the network name.
           <View className="min-w-0 flex-1 flex-row flex-wrap items-end gap-x-[12px] gap-y-[2px] pl-[44px]">
@@ -99,8 +100,8 @@ function PositionRow({ row, nowSeconds, compact }: { row: PointsRow; nowSeconds:
 
 function FoldedRow({ fold, kind, compact }: { fold: PointsFold; kind: 'small' | 'closed'; compact: boolean }) {
   return (
-    <View className="flex-row items-center gap-[12px] py-[12px] min-[640px]:gap-[16px]" testID={`points-${kind}-row`}>
-      <Text className="min-w-0 flex-1 font-pp-sans text-[16px] leading-[22px] text-text-secondary">
+    <View className="flex-row items-center gap-[12px] py-[12px] min-[640px]:py-[8px] min-[640px]:gap-[16px]" testID={`points-${kind}-row`}>
+      <Text className={`min-w-0 flex-1 font-pp-sans ${ledgerValueType} text-text-secondary`}>
         {fold.count} {kind} {fold.count === 1 ? 'position' : 'positions'}
       </Text>
       <Figures points={fold.points} daily={kind === 'small' ? fold.pointsPerDay : undefined} compact={compact} />
@@ -146,7 +147,7 @@ export function PointsCardView({ state }: { state: PointsState }) {
 
   return (
     <Card ref={ref} onLayout={onLayout} noPadding testID="portfolio-points-card">
-      <View className={`${CARD_CONTENT_INSET} pb-[16px]`}>
+      <View className={`${CARD_CONTENT_INSET} pb-[16px] ${open ? 'min-[640px]:pb-[24px]' : ''}`}>
         <LedgerHeadingRow summary>
           <View className="flex-row items-center gap-[20px]">
             <View className="card-title-hint z-[1] flex-row items-center gap-[8px]">
@@ -227,9 +228,9 @@ export function PointsCardView({ state }: { state: PointsState }) {
             ))}
             {breakdown.small && <FoldedRow fold={breakdown.small} kind="small" compact={compact} />}
             {breakdown.closed && <FoldedRow fold={breakdown.closed} kind="closed" compact={compact} />}
-            <SupportingText muted className="mt-[10px]">
-              Points may be recalculated. Claims aren’t available yet.
-            </SupportingText>
+            <View className="mt-[12px]">
+              <ChartCaption>Points may be recalculated. Claims aren’t available yet.</ChartCaption>
+            </View>
           </View>
         )}
       </View>
