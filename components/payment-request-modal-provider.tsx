@@ -178,7 +178,7 @@ import { receiptChain } from '@/services/receipt-chain-registry';
 import { requestChainRefusal } from '@/services/receipt-chain';
 import { linkToken } from '@/services/link-token-registry';
 
-import { decodePaymentReceiptPayloadFromUrl, decodePaymentRequestPayloadFromUrl, encodePaymentReceiptPayloadForUrl, encodePaymentRequestPayloadForUrl, normalizeExpiresAt, getPaymentRequestSigningDomain, getPaymentRequestSigningMessage, sanitizePaymentRequestPayloadForSharing, stellarSdkPaymentRequestPayload, type PaymentReceiptPayload, type PaymentRequestPayload, type PaymentRequestPayloadV2, type PaymentRequestPayloadV3, PAYMENT_REQUEST_V2_SIGNING_TYPES, findStoredPaymentRequest, removeStoredPaymentRequest, mergeImportedNote, parsePaymentReceiptPayload, parsePaymentRequestPayload, verifyPaymentRequestSignature, assertPaymentRequestPayable, getPaymentRequestV3TypedData, isPaymentRequestExpired, paymentRequestRefusalMessage, PAYMENT_REQUEST_EXPIRED_MESSAGE } from '@/services/payment-requests';
+import { decodePaymentReceiptPayloadFromUrl, decodePaymentRequestPayloadFromUrl, encodePaymentReceiptPayloadForUrl, encodePaymentRequestPayloadForUrl, normalizeExpiresAt, getPaymentRequestSigningDomain, getPaymentRequestSigningMessage, sanitizePaymentRequestPayloadForSharing, stellarSdkPaymentRequestPayload, type PaymentReceiptPayload, type PaymentRequestPayload, type PaymentRequestPayloadV2, type PaymentRequestPayloadV3, PAYMENT_REQUEST_V2_SIGNING_TYPES, findStoredPaymentRequest, removeStoredPaymentRequest, mergeImportedNote, parsePaymentReceiptPayload, parsePaymentRequestPayload, PaymentLinkDamagedError, verifyPaymentRequestSignature, assertPaymentRequestPayable, getPaymentRequestV3TypedData, isPaymentRequestExpired, paymentRequestRefusalMessage, PAYMENT_REQUEST_EXPIRED_MESSAGE } from '@/services/payment-requests';
 import { usePaymentRequestExpired } from '@/hooks/use-payment-request-expired';
 import { payStatusBoxHidden, paySuccessDetail } from '@/services/pay-status-display';
 
@@ -2047,7 +2047,9 @@ export function PaymentRequestModalProvider({ children }: { children: React.Reac
       const request = (() => {
         try {
           return parsePaymentRequestPayload(payloadSource);
-        } catch {
+        } catch (error) {
+          // It parsed but is damaged: reading it as a link would hide why.
+          if (error instanceof PaymentLinkDamagedError) throw error;
           return decodePaymentRequestPayloadFromUrl(payloadSource);
         }
       })();
@@ -2752,7 +2754,9 @@ export function PaymentRequestModalProvider({ children }: { children: React.Reac
       const request = (() => {
         try {
           return parsePaymentRequestPayload(payloadSource);
-        } catch {
+        } catch (error) {
+          // It parsed but is damaged: reading it as a link would hide why.
+          if (error instanceof PaymentLinkDamagedError) throw error;
           return decodePaymentRequestPayloadFromUrl(payloadSource);
         }
       })();
