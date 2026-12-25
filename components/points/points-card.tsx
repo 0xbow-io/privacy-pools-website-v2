@@ -60,14 +60,14 @@ function Figures({ points, daily, compact }: {
   </>;
 }
 
-function PositionRow({ row, nowSeconds, compact, stackNote }: { row: PointsRow; nowSeconds: number; compact: boolean; stackNote: boolean }) {
+function PositionRow({ row, nowSeconds, compact }: { row: PointsRow; nowSeconds: number; compact: boolean }) {
   const network = getChainConfig(row.chainId);
   const chain = network?.displayName ?? `Chain ${row.chainId}`;
   const token = network && getKnownTokenMetadata(row.tokenId, row.chainId);
   const symbol = token?.symbol ?? row.symbol;
   const name = token ? poolDisplayLabel(symbol, row.chainId) : displayTokenSymbol(symbol) || 'Unknown asset';
   const note = rowNote(row, nowSeconds);
-  const identity = <AssetIdentity inline={!stackNote} dense symbol={symbol} name={name} chain={chain} chainId={row.chainId} />;
+  const identity = <AssetIdentity inline={!compact} dense symbol={symbol} name={name} chain={chain} chainId={row.chainId} />;
   const status = note && <Text testID="points-row-note" className="shrink font-pp-sans text-[13px] leading-[18px] text-text">{note}</Text>;
 
   return (
@@ -79,15 +79,16 @@ function PositionRow({ row, nowSeconds, compact, stackNote }: { row: PointsRow; 
         </Link>
       )}
       <View pointerEvents="none" className="flex-row items-start gap-[12px] min-[640px]:gap-[16px]">
-        {stackNote ? identity : (
-          <View className="min-w-0 flex-1 flex-row flex-wrap items-end gap-x-[12px] gap-y-[2px]">
-            {identity}
+        {compact ? identity : (
+          // Hang the token icon in the gutter so wrapped notes align with the network name.
+          <View className="min-w-0 flex-1 flex-row flex-wrap items-end gap-x-[12px] gap-y-[2px] pl-[44px]">
+            <View className="-ml-[44px] shrink flex-row">{identity}</View>
             {status}
           </View>
         )}
         <Figures points={pointsTotal(row)} daily={row.pointsPerDay} compact={compact} />
       </View>
-      {stackNote && status && (
+      {compact && status && (
         <View pointerEvents="none" className="ml-[40px] mt-[2px] min-[640px]:ml-[44px]">
           {status}
         </View>
@@ -116,8 +117,10 @@ export function PointsCardView({ state }: { state: PointsState }) {
   const [collapsed, toggleCollapsed] = useCollapsed('portfolio-points', true);
   const viewport = useWindowDimensions();
   const { width, ref, onLayout } = useMeasuredWidth(Math.min(viewport.width - 40, PAGE_CONTENT_MAX_WIDTH));
-  // Leave room for the title hint's 44px hit area and the Details control.
-  const stackRate = width < 344;
+  // A fractional range can be wider than a single rate. Reserve the remaining
+  // space for card insets, the title and hint, both gaps, and Details.
+  const { width: rateWidth, ref: rateRef, onLayout: measureRate } = useMeasuredWidth(120);
+  const stackRate = width < rateWidth + 224;
   const compact = width < 600;
   if (state.status === 'disabled') return null;
 
@@ -130,7 +133,11 @@ export function PointsCardView({ state }: { state: PointsState }) {
   const missing = totals?.unknownTimeCount ?? 0;
   const incomplete = missing > 0 || unavailableChains.length > 0;
   const rate = breakdown?.earlyRate;
-  const badge = rate && <Pill tone="info" label={`${formatCohort(rate)} early rate`} testID="points-rate-chip" />;
+  const badge = rate && (
+    <View ref={rateRef} onLayout={measureRate} className="shrink-0">
+      <Pill tone="info" label={`${formatCohort(rate)} early rate`} testID="points-rate-chip" />
+    </View>
+  );
   const hint = 'Your device estimates new points using the last published epoch’s rates.';
 
   return (
@@ -205,7 +212,7 @@ export function PointsCardView({ state }: { state: PointsState }) {
               </LedgerHeader>
             )}
             {breakdown.rows.map(row => (
-              <PositionRow key={row.key} row={row} nowSeconds={state.computedAt} compact={compact} stackNote={width < 720} />
+              <PositionRow key={row.key} row={row} nowSeconds={state.computedAt} compact={compact} />
             ))}
             {breakdown.small && <FoldedRow fold={breakdown.small} kind="small" compact={compact} />}
             {breakdown.closed && <FoldedRow fold={breakdown.closed} kind="closed" compact={compact} />}
