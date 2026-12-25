@@ -30,8 +30,8 @@ import {
 import { localizeFigures } from '@/services/number-locale';
 import { displayTokenSymbol } from '@/services/share-display';
 
-const POINTS_COLUMN = 'w-[22%] items-end';
-const DAILY_COLUMN = 'w-[18%] items-end';
+const POINTS_COLUMN = 'w-[28%] items-end';
+const DAILY_COLUMN = 'w-[24%] items-end';
 
 function rowNote(row: PointsRow, nowSeconds: number): string | null {
   if (row.pending > 0n) return `${localizeFigures(formatPoints(row.pending))} under review`;
@@ -42,33 +42,33 @@ function rowNote(row: PointsRow, nowSeconds: number): string | null {
   return null;
 }
 
-function Figures({ points, daily, compact, folded = false }: {
-  points: bigint; daily?: bigint; compact: boolean; folded?: boolean;
+function Figures({ points, daily, compact }: {
+  points: bigint; daily?: bigint; compact: boolean;
 }) {
   const total = formatPoints(points);
   const rate = daily === undefined ? null : formatPoints(daily);
   if (compact) {
     return <View className="max-w-[54%] items-end gap-[2px]">
-      <AssetValue dense compactPhone={folded ? 'secondary' : true} value={`${total} pts`} />
+      <AssetValue dense compactPhone value={`${total} pts`} />
       {rate && <SupportingText><FigureText text={`${rate}/day`} /></SupportingText>}
     </View>;
   }
-  const size = folded ? 'secondary' : false;
+
   return <>
-    <View className={POINTS_COLUMN}><AssetValue dense compactPhone={size} value={total} /></View>
-    <View className={DAILY_COLUMN}>{rate && <AssetValue dense compactPhone={size} value={rate} />}</View>
+    <View className={POINTS_COLUMN}><AssetValue dense value={total} /></View>
+    <View className={DAILY_COLUMN}>{rate && <AssetValue dense value={rate} />}</View>
   </>;
 }
 
-function PositionRow({ row, nowSeconds, compact }: { row: PointsRow; nowSeconds: number; compact: boolean }) {
+function PositionRow({ row, nowSeconds, compact, stackNote }: { row: PointsRow; nowSeconds: number; compact: boolean; stackNote: boolean }) {
   const network = getChainConfig(row.chainId);
   const chain = network?.displayName ?? `Chain ${row.chainId}`;
   const token = network && getKnownTokenMetadata(row.tokenId, row.chainId);
   const symbol = token?.symbol ?? row.symbol;
   const name = token ? poolDisplayLabel(symbol, row.chainId) : displayTokenSymbol(symbol) || 'Unknown asset';
   const note = rowNote(row, nowSeconds);
-  const identity = <AssetIdentity dense symbol={symbol} name={name} chain={chain} chainId={row.chainId} />;
-  const status = note && <SupportingText testID="points-row-note">{note}</SupportingText>;
+  const identity = <AssetIdentity inline={!stackNote} dense symbol={symbol} name={name} chain={chain} chainId={row.chainId} />;
+  const status = note && <Text testID="points-row-note" className="shrink font-pp-sans text-[13px] leading-[18px] text-text">{note}</Text>;
 
   return (
     <View testID="points-row" className="ledger-action-row relative -mx-[12px] rounded-control px-[12px] py-[12px]">
@@ -78,27 +78,31 @@ function PositionRow({ row, nowSeconds, compact }: { row: PointsRow; nowSeconds:
             className="interaction-surface absolute inset-0 rounded-control" />
         </Link>
       )}
-      <View pointerEvents="none" className="flex-row items-center gap-[12px]">
-        {compact ? identity : (
-          <View className="min-w-0 flex-1 flex-row items-center gap-[12px]">
-            <View className="max-w-[210px] flex-1 flex-row">{identity}</View>
-            {status && <View className="min-w-0 flex-1">{status}</View>}
+      <View pointerEvents="none" className="flex-row items-start gap-[12px] min-[640px]:gap-[16px]">
+        {stackNote ? identity : (
+          <View className="min-w-0 flex-1 flex-row flex-wrap items-end gap-x-[12px] gap-y-[2px]">
+            {identity}
+            {status}
           </View>
         )}
         <Figures points={pointsTotal(row)} daily={row.pointsPerDay} compact={compact} />
       </View>
-      {compact && status && <View pointerEvents="none" className="ml-[40px] mt-[4px] min-[640px]:ml-[44px]">{status}</View>}
+      {stackNote && status && (
+        <View pointerEvents="none" className="ml-[40px] mt-[2px] min-[640px]:ml-[44px]">
+          {status}
+        </View>
+      )}
     </View>
   );
 }
 
 function FoldedRow({ fold, kind, compact }: { fold: PointsFold; kind: 'small' | 'closed'; compact: boolean }) {
   return (
-    <View className="flex-row items-center gap-[12px] py-[10px]" testID={`points-${kind}-row`}>
-      <SupportingText className="min-w-0 flex-1">
+    <View className="flex-row items-center gap-[12px] py-[12px] min-[640px]:gap-[16px]" testID={`points-${kind}-row`}>
+      <Text className="min-w-0 flex-1 font-pp-sans text-[16px] leading-[22px] text-text-secondary">
         {fold.count} {kind} {fold.count === 1 ? 'position' : 'positions'}
-      </SupportingText>
-      <Figures points={fold.points} daily={kind === 'small' ? fold.pointsPerDay : undefined} compact={compact} folded />
+      </Text>
+      <Figures points={fold.points} daily={kind === 'small' ? fold.pointsPerDay : undefined} compact={compact} />
     </View>
   );
 }
@@ -112,6 +116,8 @@ export function PointsCardView({ state }: { state: PointsState }) {
   const [collapsed, toggleCollapsed] = useCollapsed('portfolio-points', true);
   const viewport = useWindowDimensions();
   const { width, ref, onLayout } = useMeasuredWidth(Math.min(viewport.width - 40, PAGE_CONTENT_MAX_WIDTH));
+  // Leave room for the title hint's 44px hit area and the Details control.
+  const stackRate = width < 344;
   const compact = width < 600;
   if (state.status === 'disabled') return null;
 
@@ -125,20 +131,18 @@ export function PointsCardView({ state }: { state: PointsState }) {
   const incomplete = missing > 0 || unavailableChains.length > 0;
   const rate = breakdown?.earlyRate;
   const badge = rate && <Pill tone="info" label={`${formatCohort(rate)} early rate`} testID="points-rate-chip" />;
-  const hint = 'Your total includes points under review. Only approved deposits qualify for payment.'
-    + (rate ? ' The early rate multiplies the base rate for eligible deposits.' : '')
-    + (rate && rate.min !== rate.max ? ' The range shows the lowest and highest rates across your open deposits.' : '');
+  const hint = 'Your device estimates new points using the last published epoch’s rates.';
 
   return (
     <Card ref={ref} onLayout={onLayout} noPadding testID="portfolio-points-card">
       <View className={`${CARD_CONTENT_INSET} pb-[16px]`}>
         <LedgerHeadingRow summary>
-          <View className="flex-row items-center gap-[16px]">
+          <View className="flex-row items-center gap-[20px]">
             <View className="card-title-hint z-[1] flex-row items-center gap-[8px]">
               <CardTitle>Points</CardTitle>
               <InfoHint hint={hint} accessibilityLabel="How points work" />
             </View>
-            {!compact && badge}
+            {!stackRate && badge}
           </View>
           {breakdown && (
             <DisclosureButton
@@ -163,19 +167,18 @@ export function PointsCardView({ state }: { state: PointsState }) {
         {state.status === 'error' && <SupportingText>Points are temporarily unavailable.</SupportingText>}
 
         {totals && (breakdown || !incomplete) && (
-          <View className="flex-row flex-wrap items-baseline gap-x-[10px] gap-y-[4px]">
+          <View className="flex-row flex-wrap items-baseline gap-x-[12px] gap-y-[4px]">
             <Text className="font-pp-sans-semi-bold text-[28px] leading-[34px] tracking-[-0.5px] text-text" testID="points-total">
               <FigureText text={formatPoints(pointsTotal(totals))} />
             </Text>
-            <SupportingText>estimate</SupportingText>
             {totals.pending > 0n && (
-              <SupportingText testID="points-under-review">
+              <Text className="font-pp-sans text-[14px] leading-[20px] text-text-secondary" testID="points-under-review">
                 <FigureText text={formatPoints(totals.pending)} /> under review
-              </SupportingText>
+              </Text>
             )}
           </View>
         )}
-        {compact && badge && <View className="mt-[8px] self-start">{badge}</View>}
+        {stackRate && badge && <View className="mt-[8px] self-start">{badge}</View>}
         {totals && !breakdown && !incomplete && (
           <SupportingText>No points yet. Funds in the pool earn points from the moment they arrive.</SupportingText>
         )}
@@ -195,19 +198,19 @@ export function PointsCardView({ state }: { state: PointsState }) {
         {open && state.status === 'ready' && (
           <View className="mt-[16px]" testID="points-breakdown">
             {!compact && (
-              <LedgerHeader className="-mx-[12px] gap-[12px]">
+              <LedgerHeader className="-mx-[12px] gap-[16px]">
                 <LedgerHeadingCell label="Position" className="min-w-0 flex-1" />
                 <LedgerHeadingCell label="Points" className={POINTS_COLUMN} />
                 <LedgerHeadingCell label="Per day" className={DAILY_COLUMN} />
               </LedgerHeader>
             )}
             {breakdown.rows.map(row => (
-              <PositionRow key={row.key} row={row} nowSeconds={state.computedAt} compact={compact} />
+              <PositionRow key={row.key} row={row} nowSeconds={state.computedAt} compact={compact} stackNote={width < 720} />
             ))}
             {breakdown.small && <FoldedRow fold={breakdown.small} kind="small" compact={compact} />}
             {breakdown.closed && <FoldedRow fold={breakdown.closed} kind="closed" compact={compact} />}
-            <SupportingText className="mt-[10px]">
-              This device calculates your points. They may change before claims open.
+            <SupportingText muted className="mt-[10px]">
+              Points are estimates and may be recalculated. Claims aren’t available yet.
             </SupportingText>
           </View>
         )}
