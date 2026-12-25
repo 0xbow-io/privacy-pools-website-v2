@@ -22,6 +22,8 @@ import {
   joinChainNames,
   markFinishSetupFromClaim,
   partialReceiveChains,
+  receiptKeysUnchanged,
+  receiveSetupAdvances,
   receiveSetupFromIdentity,
   receiveSetupVersion,
   resetReceiveSetupStore,
@@ -160,6 +162,66 @@ describe('the partial state machine', () => {
     for (const previous of states) expect(acceptReceiveSetup(previous, 'partial', 'local')).toBe(true);
     for (const previous of states) expect(acceptReceiveSetup(previous, 'complete', 'local')).toBe(false);
     expect(acceptReceiveSetup('complete', 'partial', 'local')).toBe(false);
+  });
+
+  test('a registry sync only moves a chain forward', () => {
+    expect(receiveSetupAdvances('partial', 'complete')).toBe(true);
+    expect(receiveSetupAdvances('unregistered', 'partial')).toBe(true);
+    expect(receiveSetupAdvances('unknown', 'complete')).toBe(true);
+    // A registry that has not caught up yet.
+    expect(receiveSetupAdvances('partial', 'unregistered')).toBe(false);
+    expect(receiveSetupAdvances('partial', 'unknown')).toBe(false);
+    expect(receiveSetupAdvances('partial', 'partial')).toBe(false);
+    expect(receiveSetupAdvances('complete', 'partial')).toBe(false);
+    // A different unlock is never progress, and never undone by one.
+    expect(receiveSetupAdvances('partial', 'incompatible')).toBe(false);
+    expect(receiveSetupAdvances('incompatible', 'complete')).toBe(false);
+  });
+
+  test('a partial chain clears on a grid sync, with no request and no downgrade', () => {
+    const provider = read('components/sdk-provider.tsx');
+    const effect = provider.slice(provider.indexOf('const unsubscribe = onRegistrySynced('), provider.indexOf('}, [keysReady, effectiveAddress, keystoreStatusForChain]);'));
+    expect(effect.length).toBeGreaterThan(0);
+    expect(effect).toContain('partialReceiveChains(owner)');
+    expect(effect).toContain('receiveSetupAdvances(getReceiveSetup(owner, id), next)');
+    // The status read is answered from the local registry view only.
+    expect(effect).not.toMatch(/fetch\(|refetch|getViewingKey\(|readContract/);
+    // Simulated: a sync that still says partial (or less) leaves the store alone.
+    setReceiveSetup(OWNER, 1, 'partial', 'onchain');
+    for (const lagging of ['unregistered', 'unknown', 'partial'] as const) {
+      if (receiveSetupAdvances(getReceiveSetup(OWNER, 1), lagging)) setReceiveSetup(OWNER, 1, lagging, 'onchain');
+    }
+    expect(getReceiveSetup(OWNER, 1)).toBe('partial');
+    if (receiveSetupAdvances(getReceiveSetup(OWNER, 1), 'complete')) setReceiveSetup(OWNER, 1, 'complete', 'onchain');
+    expect(getReceiveSetup(OWNER, 1)).toBe('complete');
+    expect(partialReceiveChains(OWNER)).toEqual([]);
+  });
+
+  test('a viewing-key receipt seen after the modal closed completes setup', () => {
+    const modal = read('components/keystore-registration-modal-provider.tsx');
+    const watcher = modal.slice(modal.indexOf('const watchSentRegistration = ('), modal.indexOf('} else if (outcome === \'reverted\')'));
+    expect(watcher).toContain('const sameKeys = receiptKeysUnchanged(sentWithKeys, getCommittedManagers().keystoreManager);');
+    expect(watcher).toContain("if (leg && sameKeys) confirmedRegistration(owner, chainId, leg === 'viewing-key');");
+    expect(watcher).toMatch(/if \(leg === 'viewing-key' && sameKeys\) \{\n[^}]*setReceiveSetup\(owner, chainId, 'complete', 'onchain'\);/);
+    // Otherwise the registry read, which cannot invent a registration.
+    expect(watcher.indexOf('await keystoreStatusForChain(chainId)')).toBeGreaterThan(watcher.indexOf("if (leg === 'viewing-key' && sameKeys)"));
+    expect(modal).toContain("sentLeg = 'viewing-key';");
+    expect(modal).toContain("sentLeg = 'keystore';");
+    // Captured from the keys the calldata is built with, before any send.
+    const run = modal.slice(modal.indexOf('const session = crossChainTarget'));
+    expect(run.indexOf('sentWithKeys = getCommittedManagers().keystoreManager;')).toBeGreaterThan(-1);
+    expect(run.indexOf('sentWithKeys = getCommittedManagers().keystoreManager;')).toBeLessThan(run.indexOf('sendRegistrationLeg('));
+  });
+
+  test('a late receipt is recorded only for the keys that sent it', () => {
+    const sent = {};
+    expect(receiptKeysUnchanged(sent, sent)).toBe(true);
+    // Unlock source switched on the same address: new keys, nothing of theirs on chain.
+    expect(receiptKeysUnchanged(sent, {})).toBe(false);
+    // Torn down (no committed keys), or never captured.
+    expect(receiptKeysUnchanged(sent, null)).toBe(false);
+    expect(receiptKeysUnchanged(null, sent)).toBe(false);
+    expect(receiptKeysUnchanged(null, null)).toBe(false);
   });
 
   test('onchain answers win, except a failed read over a known state', () => {

@@ -55,6 +55,30 @@ export function DepositSwapSummary({ quote }: { quote: {
   );
 }
 
+/**
+ * A submitted swap: what went in and on which chain, and what comes out and
+ * where. The caller labels the output as estimated until it has settled, and
+ * leaves it out when nothing arrived as a note.
+ */
+export function SwapResultSummary({ inputLabel, inputText, inputWhere, outputLabel, outputText, outputWhere }: {
+  inputLabel: string;
+  inputText: string;
+  inputWhere: string;
+  outputLabel?: string;
+  outputText?: string;
+  outputWhere?: string;
+}) {
+  const where = (text?: string) => !!text && <Text className="font-pp-sans text-[14px] text-text-secondary">{text}</Text>;
+  return (
+    <View className="w-full" testID="swap-result-summary">
+      <OperationSummary input label={inputLabel} amount={inputText}>{where(inputWhere)}</OperationSummary>
+      {outputLabel && outputText && (
+        <PairOutput><OperationSummary label={outputLabel} amount={outputText}>{where(outputWhere)}</OperationSummary></PairOutput>
+      )}
+    </View>
+  );
+}
+
 export function SwapReviewOutput({ label, value, chain, estimateHint }: { label: string; value: ShareBalanceDisplay; chain?: string; estimateHint?: string }) {
   const usd = value.loading ? null : estimatedUsdLabel(value.usd);
   return (

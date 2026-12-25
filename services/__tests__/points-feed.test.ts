@@ -198,6 +198,22 @@ describe('points: Hex feed through the SDK to the card totals', () => {
     expect(() => epochParamsFromRateLeaves(epochs[0].epoch, forged, null, fakeHash)).toThrow('rate leaves do not recompute to rateRoot');
   });
 
+  test('with a published cliff of 0 a new deposit earns from the moment it is created', () => {
+    const epoch = { ...epochs[0].epoch, cliffSeconds: 0 };
+    const params = epochParamsFromRateLeaves(epoch, { ...epochs[0].rateLeaves, cliffSeconds: 0 }, null, fakeHash);
+    const createdAt = params.snapshotTime + DAY;
+    const inputs = toPointsNoteInputs(
+      [{ tokenId: USDC, value: '0xde0b6b3a7640000', createdAtBlock: String(createdAt), commitment: `0x${'a'.repeat(64)}`, status: 'ACTIVE' }],
+      () => null,
+      () => null,
+    );
+    const at = (now: bigint) => computePoints(inputs, [params], liveEpochParams(params, now)).notes[0];
+
+    expect(at(createdAt).status).toBe('accruing');
+    expect(at(createdAt).pointsPerDay).toBeGreaterThan(0n);
+    expect(at(createdAt + 60n).estimated).toBeGreaterThan(0n);
+  });
+
   test('a pending note\'s published points are pending, never claimable', () => {
     const published = publishedParams();
     const base = { tokenId: USDC, value: '0xde0b6b3a7640000', createdAtBlock: String(T0) };
@@ -207,6 +223,7 @@ describe('points: Hex feed through the SDK to the card totals', () => {
         { ...base, commitment: `0x${'b'.repeat(64)}`, status: 'PENDING' },
         { ...base, commitment: `0x${'c'.repeat(64)}`, status: 'SPENT' },
       ],
+      () => null,
       () => null,
     );
     const live = liveEpochParams(published[published.length - 1], T0 + 25n * DAY);

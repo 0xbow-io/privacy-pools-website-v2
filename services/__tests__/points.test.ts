@@ -3,10 +3,13 @@ import type { Hash, NotePoints, PointsSummary } from '@privacy-pools-v2/sdk';
 
 import {
   aggregatePoints,
+  exitApproval,
   formatCohort,
   formatCountdown,
   formatPoints,
+  pointsBreakdown,
   pointsTotal,
+  type PointsRow,
   toPointsNoteInputs,
 } from '@/services/points';
 
@@ -32,6 +35,7 @@ describe('toPointsNoteInputs', () => {
         { ...base, commitment: 'e', status: 'INACTIVE' },
       ],
       (c) => (c === 'd' ? 1_800_000_000 : null),
+      () => null,
     );
     expect(inputs.map((n) => [n.commitment, n.aspStatus, n.spentAt])).toEqual([
       ['a', 'approved', null],
@@ -51,17 +55,18 @@ describe('toPointsNoteInputs', () => {
         { ...base, commitment: 'z', status: 'EXIT_PENDING' },
       ],
       () => null,
+      () => true,
     );
     expect(inputs.map((n) => n.spentAt)).toEqual(['unknown', 'unknown', 'unknown']);
   });
 
   test('an unspent note is sent with spentAt null even if a spend time is recorded', () => {
-    const [input] = toPointsNoteInputs([{ ...base, commitment: 'x', status: 'ACTIVE' }], () => 1_800_000_000);
+    const [input] = toPointsNoteInputs([{ ...base, commitment: 'x', status: 'ACTIVE' }], () => 1_800_000_000, () => null);
     expect(input.spentAt).toBeNull();
   });
 
   test('a missing creation time is sent as 0, which the SDK reports as unknown', () => {
-    const [input] = toPointsNoteInputs([{ ...base, commitment: 'x', status: 'ACTIVE', createdAtBlock: null }], () => null);
+    const [input] = toPointsNoteInputs([{ ...base, commitment: 'x', status: 'ACTIVE', createdAtBlock: null }], () => null, () => null);
     expect(input.createdAt).toBe(0n);
   });
 
@@ -72,8 +77,49 @@ describe('toPointsNoteInputs', () => {
         { ...base, commitment: 'q', status: 'ACTIVE', value: 'nope' },
       ],
       () => null,
+      () => null,
     );
     expect(inputs).toHaveLength(0);
+  });
+
+  const EXIT = 1_800_000_000;
+  const hashLabel = (label: string) => `hash:${label}`;
+  const approvedLabels = new Set(['hash:0x01']);
+
+  for (const status of ['EXITED', 'EXIT_PENDING']) test(`${status} of an approved deposit counts up to the exit`, () => {
+    const inputs = toPointsNoteInputs(
+      [{ ...base, commitment: 'x', status, label: '0x01' }],
+      () => EXIT,
+      (n) => exitApproval(n, approvedLabels, hashLabel),
+    );
+    expect(inputs.map((n) => [n.aspStatus, n.spentAt])).toEqual([['approved', BigInt(EXIT)]]);
+  });
+
+  for (const status of ['EXITED', 'EXIT_PENDING']) test(`${status} of a deposit that was never approved is left out, even with no spend time`, () => {
+    for (const spentAt of [EXIT, null]) {
+      const inputs = toPointsNoteInputs(
+        [{ ...base, commitment: 'x', status, label: '0x02' }],
+        () => spentAt,
+        (n) => exitApproval(n, approvedLabels, hashLabel),
+      );
+      expect(inputs).toHaveLength(0);
+    }
+  });
+
+  test('an exit whose approval is not known is reported as unknown, never counted', () => {
+    for (const [label, approved] of [['0x01', null], [undefined, approvedLabels], ['nope', approvedLabels]] as const) {
+      const inputs = toPointsNoteInputs(
+        [{ ...base, commitment: 'x', status: 'EXITED', label }],
+        () => EXIT,
+        (n) => exitApproval(n, approved, hashLabel),
+      );
+      expect(inputs.map((n) => n.spentAt)).toEqual(['unknown']);
+    }
+  });
+
+  test('a spent note does not consult exit approval: only approved notes can be spent', () => {
+    const inputs = toPointsNoteInputs([{ ...base, commitment: 'x', status: 'SPENT' }], () => EXIT, () => false);
+    expect(inputs.map((n) => [n.aspStatus, n.spentAt])).toEqual([['approved', BigInt(EXIT)]]);
   });
 });
 
@@ -187,11 +233,66 @@ describe('aggregatePoints', () => {
   });
 });
 
+describe('pointsBreakdown', () => {
+  const SIX = { min: 60_000, max: 60_000 };
+  const row = (key: string, points: bigint, over: Partial<PointsRow> = {}): PointsRow => ({
+    key, chainId: 1, tokenId: ETH.toLowerCase(), symbol: 'ETH', claimable: 0n, pending: 0n, estimated: points,
+    pointsPerDay: ONE, status: 'accruing', cohortBps: SIX, activatesAt: null, ...over,
+  });
+  const closed = (key: string, points: bigint) => row(key, points, { status: 'closed', cohortBps: null, pointsPerDay: 0n });
+  const keys = (rows: readonly PointsRow[]) => rows.map((r) => r.key);
+
+  test('folds two small positions and every closed one, and the lines still add up', () => {
+    const rows = [row('a', 5n * ONE), row('b', ONE / 2n), row('c', ONE / 4n), closed('d', 200n * ONE), closed('e', ONE / 8n)];
+    const out = pointsBreakdown(rows);
+    expect(keys(out.rows)).toEqual(['a']);
+    expect(out.small).toEqual({ count: 2, points: ONE / 2n + ONE / 4n, pointsPerDay: 2n * ONE });
+    expect(out.closed).toEqual({ count: 2, points: 200n * ONE + ONE / 8n, pointsPerDay: 0n });
+    const listed = out.rows.reduce((sum, r) => sum + pointsTotal(r), 0n);
+    expect(listed + out.small!.points + out.closed!.points).toBe(rows.reduce((sum, r) => sum + pointsTotal(r), 0n));
+  });
+
+  test('lists a single small position, and lists them all when none is bigger', () => {
+    expect(pointsBreakdown([row('a', 5n * ONE), row('b', 1n)])).toMatchObject({ small: null });
+    const tiny = pointsBreakdown([row('a', 2n), row('b', 1n), closed('c', 9n * ONE)]);
+    expect(keys(tiny.rows)).toEqual(['a', 'b']);
+    expect(tiny.small).toBeNull();
+  });
+
+  test('never folds a position that is under review or not earning yet', () => {
+    const rows = [
+      row('a', 5n * ONE), row('b', 1n), row('c', 1n),
+      row('new', 0n, { status: 'activating', activatesAt: 300 }),
+      row('review', 0n, { status: 'pending-review' }),
+      row('part', 0n, { pending: 1n }),
+    ];
+    const out = pointsBreakdown(rows);
+    expect(keys(out.rows)).toEqual(['a', 'new', 'review', 'part']);
+    expect(out.small?.count).toBe(2);
+  });
+
+  test('exactly one point is not small', () => {
+    expect(keys(pointsBreakdown([row('a', ONE), row('b', ONE), row('c', 0n)]).rows)).toEqual(['a', 'b', 'c']);
+  });
+
+  test('the early rate covers every open position, as one number or a range, and ignores closed ones', () => {
+    const rate = (min: number, max = min) => ({ cohortBps: { min, max } });
+    const earlyRate = (...rows: PointsRow[]) => pointsBreakdown(rows).earlyRate;
+    expect(earlyRate(row('a', ONE), row('b', ONE), closed('c', ONE))).toEqual(SIX);
+    expect(earlyRate(row('a', ONE), row('b', ONE, rate(40_000)))).toEqual({ min: 40_000, max: 60_000 });
+    expect(earlyRate(row('a', ONE, rate(20_000, 60_000)))).toEqual({ min: 20_000, max: 60_000 });
+    expect(earlyRate(row('a', ONE), row('b', 1n, rate(10_000)), row('c', 1n))).toEqual({ min: 10_000, max: 60_000 });
+    expect(earlyRate(row('a', ONE, rate(10_000)))).toBeNull();
+    expect(earlyRate(closed('c', ONE))).toBeNull();
+  });
+});
+
 describe('formatting', () => {
   test('formatPoints', () => {
     expect(formatPoints(0n)).toBe('0');
-    expect(formatPoints(1n)).toBe('<0.01');
-    expect(formatPoints(ONE + ONE / 4n)).toBe('1.25');
+    expect(formatPoints(1n)).toBe('<1');
+    expect(formatPoints(ONE - 1n)).toBe('<1');
+    expect(formatPoints(ONE + ONE / 4n)).toBe('1');
     expect(formatPoints(138_000n * ONE)).toBe('138,000');
   });
 

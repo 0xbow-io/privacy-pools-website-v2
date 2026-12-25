@@ -20,7 +20,7 @@ See the [modal design system](modal-design-system.md) for dialog composition and
 | Asset controls and token picker | `components/ui/asset-selector.tsx`, `components/ui/token-select-sheet.tsx` |
 | Asset identities, holdings and financial metrics | `components/ui/asset-ledger.tsx`, `components/pools/stat-display.tsx` |
 | Asset and network artwork | `components/ui/token-network-icon.tsx` |
-| Progress and transaction receipts | `components/ui/progress-indicator.tsx`, `components/ui/operation-summary.tsx`, `components/ui/explorer-privacy-hint.tsx` |
+| Progress and transaction receipts | `components/ui/progress-indicator.tsx`, `components/ui/flow-progress.tsx`, `components/ui/operation-summary.tsx`, `components/ui/explorer-privacy-hint.tsx` |
 | Personal-card geometry | `components/pools/my-pools-card-layout.tsx` |
 | Hover, press and arrow motion | `global.css` |
 | Menu shadows and navigation material | `components/ui/web-style-shims.ts` |
@@ -93,7 +93,7 @@ Keep recipient editing with the destination panel. `RecipientField` owns its aut
 
 Use the same widget for landing and signed-in journeys. Retain drafts, selection and focus across tab changes. A handoff from Portfolio carries the selected asset and chain in memory and expires after one use. A URL can carry the action and opaque handoff ID. Amounts, addresses from private form fields and private selections stay out of the URL.
 
-During review, `OperationSummary` displays the frozen quote or receipt. Preserve estimates, minimums, fees, recipient, network, expiry and public fallback where applicable. Use `FlowProgress` for the actual wallet, SDK or relay step. A signature prompt appears when signing is required. Reduced motion retains status updates. Use `ReceiptExplorerLink` with its independent privacy hint for explorer and bridge tracking links.
+During review, `OperationSummary` displays the frozen quote or receipt. Preserve estimates, minimums, fees, recipient, network, expiry and public fallback where applicable. Use `FlowProgress` for the actual wallet, SDK or relay step, and `FlowSteps` for legs that run after the transaction (a bridge), marked from status the flow already holds. A signature prompt appears when signing is required. Reduced motion retains status updates. Use `ReceiptExplorerLink` with its independent privacy hint for explorer and bridge tracking links.
 
 ## Token picker
 

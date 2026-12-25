@@ -36,8 +36,8 @@ import { isViewingKeyGasShort, usePublishViewingKey } from '@/hooks/use-publish-
 import { useKeystoreRegistrationModal } from '@/components/keystore-registration-modal-provider';
 import { formatGasTopUp } from '@/services/gas-top-up';
 import { FeeWarning } from '@/components/fee-warning';
-import { claimProgressSurface, claimSetupPlan, claimSetupSteps } from '@/services/claim-setup-steps';
-import { useWalletTokens } from '@/components/wallet-tokens-provider';
+import { claimProgressSurface, claimSetupPlan, claimSetupSteps, knownNativeBalanceWei } from '@/services/claim-setup-steps';
+import { useWalletTokens, useWalletTokensLoaded } from '@/components/wallet-tokens-provider';
 import { NATIVE_ASSET_ADDRESS } from '@/config/environments';
 import { useFeePricing } from '@/hooks/use-fee-pricing';
 import { useTransferFeeEstimate } from '@/hooks/use-transfer-fee-estimate';
@@ -45,6 +45,7 @@ import { decideRegistrationPath } from '@/services/cold-start-claim';
 import { relayedSpendBreakdown } from '@/services/fee-warning';
 import { SHIELDED_TRANSFER_GAS } from '@/services/transfer-fee-estimate';
 import { RegisterWalletOffer, registerOfferGasText } from '@/components/register-wallet-offer';
+import { ClaimRegistrationNotice } from '@/components/claim-registration-notice';
 import { CLAIM_FINISH_SETUP_BODY, CLAIM_ONE_STEP_LEFT, FINISH_SETUP_PRIMARY, markFinishSetupFromClaim } from '@/services/receive-setup';
 
 /** Stellar claim links (`xlmn.…`) have their own page; everything else is the EVM one. */
@@ -67,6 +68,7 @@ function EvmImportNoteScreen({ encoded }: { encoded?: string }) {
     claimPhase,
     claimFunding,
     relayCanRegister,
+    relayTopsUpGas,
     errMessage,
     busy,
     done,
@@ -181,7 +183,9 @@ function EvmImportNoteScreen({ encoded }: { encoded?: string }) {
   const walletTokensOn = useWalletTokens();
   // Read from data the page already holds (wallet balances, fee pricing).
   // undefined / null: not loaded yet, or the read failed.
-  const nativeBalanceWei = walletTokensOn(receiptChainId).find((t) => t.address.toLowerCase() === NATIVE_ASSET_ADDRESS)?.balance;
+  const walletTokensLoaded = useWalletTokensLoaded();
+  // A missing native entry is 0n only once the holdings read covered this chain.
+  const nativeBalanceWei = knownNativeBalanceWei(walletTokensOn(receiptChainId), NATIVE_ASSET_ADDRESS, walletTokensLoaded(receiptChainId));
   const claimGasPriceWei = feePricing.gasPriceOf(receiptChainId);
   const walletPays = nativeBalanceWei !== undefined && claimGasPriceWei !== null
     && decideRegistrationPath({ supported: true, balanceWei: nativeBalanceWei, gasPriceWei: claimGasPriceWei }).reason === 'funded';
@@ -456,6 +460,10 @@ function EvmImportNoteScreen({ encoded }: { encoded?: string }) {
 
             {recipientMatches && (
               <>
+                {canAnchorOnChain && keysReady && !done && !approvalBlocked && !chainMismatch && status !== 'anchoring' && (
+                  <ClaimRegistrationNotice chainId={receiptChainId} ownerLabel={shortRecipient}
+                    claimFunding={claimFunding} relayCanRegister={relayCanRegister} relayTopsUpGas={relayTopsUpGas} />
+                )}
                 {canAnchorOnChain && !done && !approvalBlocked && !chainMismatch && setupSteps && (status !== 'anchoring' || inSetup) && (
                   <View testID="claim-setup-steps" className="gap-[2px]">
                     <DialogText className={inSetup ? 'text-primary' : undefined}>{setupSteps.setup}</DialogText>

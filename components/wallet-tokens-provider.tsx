@@ -64,6 +64,11 @@ type WalletTokensLookup = (chainId: number) => WalletToken[];
 
 const noTokens: WalletTokensLookup = () => EMPTY;
 const WalletTokensContext = createContext<WalletTokensLookup>(noTokens);
+// Whether the custom-RPC read has answered for this chain and the connected
+// address. The lookup above returns the same empty list for "not read" and
+// for "read, holds nothing" (a zero native balance is left out), and a claim
+// has to tell those apart.
+const WalletTokensLoadedContext = createContext<(chainId: number) => boolean>(() => false);
 
 /**
  * The default picker uses configured assets and sends no portfolio-by-address
@@ -109,7 +114,15 @@ export function WalletTokensProvider({ children }: { children: ReactNode }) {
     return out;
   }, [verifiedOn, onChainData]);
   const tokensFor = useCallback((chainId: number) => marked[chainId] ?? EMPTY, [marked]);
-  return <WalletTokensContext.Provider value={tokensFor}>{children}</WalletTokensContext.Provider>;
+  const loadedFor = useCallback((chainId: number) => {
+    const i = ONCHAIN_WALLET_CHAIN_IDS.indexOf(chainId);
+    return i >= 0 && onChainData[i] !== undefined;
+  }, [onChainData]);
+  return (
+    <WalletTokensContext.Provider value={tokensFor}>
+      <WalletTokensLoadedContext.Provider value={loadedFor}>{children}</WalletTokensLoadedContext.Provider>
+    </WalletTokensContext.Provider>
+  );
 }
 
 /**
@@ -119,4 +132,9 @@ export function WalletTokensProvider({ children }: { children: ReactNode }) {
  */
 export function useWalletTokens(): WalletTokensLookup {
   return useContext(WalletTokensContext);
+}
+
+/** True once the holdings read for `chainId` has answered (only chains on a custom RPC are read). */
+export function useWalletTokensLoaded(): (chainId: number) => boolean {
+  return useContext(WalletTokensLoadedContext);
 }
