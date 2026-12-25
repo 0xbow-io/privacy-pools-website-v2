@@ -77,6 +77,7 @@ import { coinbaseTwoTapProof, CoinbaseConfirmNextTapError, isCoinbaseAppCannotSi
 import { BaseAppCannotSignError } from '@/services/base-app-passkey-choice';
 import { isCoinbaseWalletIdentity, isWalletConnectConnector, requestWalletSignature, resolveWalletIdentity, walletProvider, type SignatureStage, type WalletConnector } from '@/services/wallet-signature-timeout';
 import { useTxActivity } from '@/components/tx-activity-provider';
+import { ACTIVE_DEPLOYMENTS_BY_CHAIN } from '@/config/environments';
 import { getChainConfig, isSupportedEvmChainId, queryableEvmChainIds, supportedChainIds } from '@/config/chains';
 import {
   clearReceiveSetupForAddress,
@@ -102,6 +103,10 @@ const SNAPSHOT_READY_WAIT_MS = 15_000;
 // Lazy-loaded to avoid pulling snarkjs/ffjavascript at page load
 const getPoolSessionService = () => import('@/services/sdk-runtime');
 const getSdkSetup = () => import('@/services/sdk-runtime');
+// Every keyless payer-only session (createPayerDepositSession). exportAccount
+// refuses them: exporting one would write its empty note set over the stored
+// notes of the wallet that paid.
+const PAYER_ONLY_SESSIONS = new WeakSet<object>();
 
 // Key derivation now uses the SDK's canonical HKDF scheme via
 // services/sdk-setup (buildSecretDerivationPayload +
@@ -812,6 +817,13 @@ interface SdkContextValue {
     sourceChainId: number;
     walletInteractor: unknown;
   }) => Promise<PoolSession | null>;
+  /**
+   * A session for the CONNECTED WALLET with no keys at all, for a wallet that
+   * has not signed in and is shielding for another registered address
+   * (services/payer-deposit.ts). Only `prepareDepositFor` can succeed on it;
+   * every key read throws. Never committed, cached or exported.
+   */
+  createPayerDepositSession: (chainId: number, payerAddress: string) => Promise<PoolSession | null>;
   keysReady: boolean;
   /** UI only: where the wallet prompt of the current sign-in stands. 'received'
    *  covers the work after a signature returns and before keys are ready, so
@@ -2843,6 +2855,10 @@ export function SdkProvider({ children }: { children: React.ReactNode }) {
   ): Promise<AccountExport | null> => {
     const sessionToExport = sessionOverride ?? poolSession;
     if (!sessionToExport || !effectiveAddress) return null;
+    if (PAYER_ONLY_SESSIONS.has(sessionToExport)) {
+      log('error', 'SDK', 'Refused to export a payer-only session: it holds no account');
+      return null;
+    }
     // Persist under the exported session's COMMITTED identity. For the live
     // session that is sessionTarget (never the render's chainId — mid
     // connector-switch the render already points at the NEW chain while
@@ -3984,6 +4000,62 @@ export function SdkProvider({ children }: { children: React.ReactNode }) {
     });
   }, [buildSessionForChain]);
 
+  /** See the context type: a keyless session to shield for someone else. */
+  const createPayerDepositSession = useCallback(async (targetChainId: number, payerAddress: string): Promise<PoolSession | null> => {
+    if (!address || !isSupportedEvmChainId(targetChainId)) return null;
+    // One source for the payer: the caller keys its cache on the wallet it saw,
+    // and the session must be built for that same wallet, never a newer one.
+    if (payerAddress.toLowerCase() !== address.toLowerCase()) {
+      throw new Error('Wallet changed. Press Shield again. Nothing was sent.');
+    }
+    const payer = address;
+    const targetConfig = getChainConfig(targetChainId);
+    const fromBlock = targetConfig?.contracts?.fromBlock;
+    let entrypointAddress: Address;
+    let poolAddress: Address;
+    let keystoreAddress: Address;
+    if (LEGACY_CONFIG) {
+      entrypointAddress = LEGACY_CONFIG.entrypoint as Address;
+      poolAddress = LEGACY_CONFIG.pool as Address;
+      keystoreAddress = LEGACY_CONFIG.keystore as Address;
+    } else {
+      const localPool = targetConfig?.contracts?.poolAddress;
+      const localKeystore = targetConfig?.contracts?.keystoreAddress;
+      if (fromBlock === undefined || !localPool || !isAddress(localPool) || !localKeystore || !isAddress(localKeystore)) {
+        throw new Error(`Missing pool/keystore config for chain ${targetChainId}`);
+      }
+      // Never fetch the ASP feed on a Shield press. Only a local pin can
+      // authorize the payer-only session on this network.
+      const rawEntrypoint = ACTIVE_DEPLOYMENTS_BY_CHAIN[targetChainId]?.entrypoint;
+      if (typeof rawEntrypoint !== 'string' || !isAddress(rawEntrypoint)) {
+        throw new Error(`No entrypoint for chain ${targetChainId}`);
+      }
+      entrypointAddress = rawEntrypoint as Address;
+      poolAddress = localPool as Address;
+      keystoreAddress = localKeystore as Address;
+    }
+    const { createNoteManager, createCircuitArtifacts } = await getSdkSetup();
+    const { createPoolSession } = await getPoolSessionService();
+    // A fresh, empty note manager that nothing exports: a deposit for someone
+    // else never writes a note to it (the SDK only adds OWNED notes), and this
+    // session is never committed, cached or persisted, so the signed-in
+    // account's stored notes for this wallet are never read or overwritten.
+    const session = (await createPoolSession({
+      ownerAddress: payer as Address,
+      chainId: targetChainId,
+      entrypointAddress,
+      poolAddress,
+      keystoreAddress,
+      noteManager: createNoteManager() as never,
+      circuitArtifacts: createCircuitArtifacts(CIRCUIT_ARTIFACTS_BASE_URL),
+      ...(fromBlock !== undefined ? { deploymentBlock: Number(fromBlock) } : {}),
+      payerOnly: true,
+    })) as unknown as PoolSession;
+    PAYER_ONLY_SESSIONS.add(session as unknown as object);
+    log('info', 'SDK', 'Payer-only session created for a deposit to another address', { chainId: targetChainId });
+    return session;
+  }, [address, log]);
+
   /**
    * Flow 4's two sessions. Refused unless config/intent-swaps says this exact
    * pair can route, so an unsupported destination cannot reach the SDK at all.
@@ -4423,6 +4495,7 @@ export function SdkProvider({ children }: { children: React.ReactNode }) {
     getBatchWithdrawSession,
     getSelfSubmitTransferSession,
     createCrossChainShieldSession,
+    createPayerDepositSession,
     createReshieldCrosschainSessions,
     sessionForChain,
     keysReady,
