@@ -269,7 +269,7 @@ export function PointsCardView({ state }: { state: PointsState }) {
             {breakdown.small && <FoldedRow fold={breakdown.small} kind="small" compact={compact} />}
             {breakdown.closed && <FoldedRow fold={breakdown.closed} kind="closed" compact={compact} />}
             <View className="mt-[12px]">
-              <ChartCaption>Points may be recalculated. Claims aren’t available yet.</ChartCaption>
+              <ChartCaption>Points are estimated on this device and may change. Claims aren’t available yet.</ChartCaption>
             </View>
           </View>
         )}
