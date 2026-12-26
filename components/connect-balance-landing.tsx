@@ -15,6 +15,7 @@ import {
   shouldOpenSeedOnConnectLanding,
   type ConnectLandingPhase,
 } from '@/services/connect-landing';
+import { hasShieldForIntent } from '@/services/shield-for-intent';
 import {
   getUiParam,
   installUiUrlGuard,
@@ -236,6 +237,8 @@ export function ConnectBalanceLanding() {
     if (seedOpenedRef.current || landingDismissedRef.current || machineRef.current.phase === 'stopped') return;
     if (Platform.OS === 'web' && (window.location.pathname !== '/' || hasLiveOverlay())) return;
     if (!requiresWalletUnlock || !funded) return;
+    // Shielding for someone else needs no sign-in: nothing to invite to.
+    if (hasShieldForIntent()) return;
     seedOpenedRef.current = true;
     if (typeof __DEV__ !== 'undefined' && __DEV__) console.log('[PP-LAND] opening sign-in on load (locked session with a balance or deposits)');
     openSeedDerivationModal();
@@ -344,6 +347,13 @@ export function ConnectBalanceLanding() {
       return;
     }
     lastArmBlockRef.current = null;
+    // Connected to shield for someone else: stay on that card. No balances
+    // landing and no sign-in invitation for the rest of this connection.
+    if (hasShieldForIntent()) {
+      landingDismissedRef.current = true;
+      send({ type: 'stop', reason: 'navigation' });
+      return;
+    }
 
     if (typeof __DEV__ !== 'undefined' && __DEV__) console.log('[PP-LAND] identity ready; arm landing', JSON.stringify({
       walletConnected: isConnected,

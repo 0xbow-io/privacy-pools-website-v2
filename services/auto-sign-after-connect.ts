@@ -8,6 +8,8 @@
  * most once, and only when `shouldAutoSignAfterConnect` says so.
  */
 
+import { hasShieldForIntent } from '@/services/shield-for-intent';
+
 /** An arm older than this is stale: the user wandered off, do not surprise them. */
 export const AUTO_SIGN_ARM_TTL_MS = 2 * 60_000;
 
@@ -25,6 +27,8 @@ function emit() {
 }
 
 export function armAutoSignAfterConnect(address: string | null | undefined, now = Date.now()): void {
+  // Shielding for someone else needs no sign-in, so this connect asks for none.
+  if (hasShieldForIntent()) { disarmAutoSignAfterConnect(); return; }
   current = { address: address ? address.toLowerCase() : null, armedAt: now };
   emit();
 }
