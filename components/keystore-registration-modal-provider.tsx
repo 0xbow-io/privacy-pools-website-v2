@@ -1106,7 +1106,7 @@ export function KeystoreRegistrationModalProvider({ children }: { children: Reac
         // A sent tx that may still land: Register stays off until its receipt
         // is seen (or the cap passes), across close and reopen.
         if (sentUnconfirmed && sentHash) watchSentRegistration(sentHash, sentLeg);
-        setErrorMessage(kind === 'pending' || kind === 'rejected' || !insufficient
+        setErrorMessage(kind === 'pending' || kind === 'rejected' || kind === 'wallet-busy' || !insufficient
           ? describeRegistrationError(message, sentUnconfirmed, chainName, { detail, nativeSymbol })
           : insufficient);
       }
