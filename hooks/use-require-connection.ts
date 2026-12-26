@@ -3,6 +3,7 @@ import { useAccount } from 'wagmi';
 
 import { useWalletConnectModal } from '@/components/wallet-connect-modal-provider';
 import { usePoolSession } from '@/hooks/use-pool-session';
+import { useViewOnlyGuard } from '@/hooks/use-view-only-guard';
 
 /**
  * Gate a money-modal open behind wallet connection.
@@ -19,6 +20,9 @@ import { usePoolSession } from '@/hooks/use-pool-session';
  * sufficient — pass true to let it through. Deposits and ragequits DO post
  * from the user's wallet, so they keep the default (wallet required).
  *
+ * A view-only account cannot move funds, so every gated flow refuses it, even
+ * with a wallet connected (that wallet is not the session's account).
+ *
  * Must be used under `WalletConnectModalProvider` (all the modal providers are).
  */
 export function useRequireConnection(options?: { allowAccountKey?: boolean }): () => boolean {
@@ -28,10 +32,13 @@ export function useRequireConnection(options?: { allowAccountKey?: boolean }): (
   const { open: openWalletPicker } = useWalletConnectModal();
   const allowAccountKey = options?.allowAccountKey ?? false;
 
+  const refuseViewOnly = useViewOnlyGuard();
+
   return useCallback((): boolean => {
+    if (refuseViewOnly()) return false;
     if (isConnected) return true;
     if (allowAccountKey && identityMode === 'key') return true;
     void openWalletPicker();
     return false;
-  }, [isConnected, allowAccountKey, identityMode, openWalletPicker]);
+  }, [refuseViewOnly, isConnected, allowAccountKey, identityMode, openWalletPicker]);
 }

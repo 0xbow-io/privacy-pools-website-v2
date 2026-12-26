@@ -60,7 +60,17 @@ import { isAddress } from 'viem';
 import type { PoolSession, INoteManager, IKeystoreManager, AccountExport, Address, Hash, Hex } from '@/services/sdk-types';
 import type { RpcNullifierProof } from '@/services/balance-crosscheck';
 import apiClient from '@/services/api-client';
-import { accountKeyFingerprint, decodeAccountKey, encodeAccountKey, type AccountKeyIdentity } from '@/services/account-key';
+import { encodeAccountKey } from '@/services/account-key';
+import {
+  decodeImportedKey,
+  encodeImportedKey,
+  importedKeyFingerprint,
+  isViewOnlyIdentity,
+  poolKeyText,
+  ViewOnlyAccountError,
+  type ImportedIdentity,
+  type PoolKeyKind,
+} from '@/services/view-only-key';
 import { registerDebugSnapshot } from '@/services/debug-snapshots';
 import { getPasskeyPrf, createPasskey, PasskeyCancelledError } from '@/services/passkey';
 import {
@@ -190,32 +200,29 @@ export class KeySourceChangedError extends Error {
   readonly transient = true;
 }
 
-function loadImportedIdentity(): AccountKeyIdentity | null {
+function loadImportedIdentity(): ImportedIdentity | null {
   if (Platform.OS !== 'web') return null;
   try {
     const raw = sessionStorage.getItem(IMPORTED_IDENTITY_STORAGE_KEY);
     if (!raw) return null;
-    return decodeAccountKey(raw);
+    return decodeImportedKey(raw);
   } catch {
     return null;
   }
 }
 
-function persistImportedIdentity(identity: AccountKeyIdentity | null): void {
+function persistImportedIdentity(identity: ImportedIdentity | null): void {
   if (Platform.OS !== 'web') return;
   try {
-    if (identity) sessionStorage.setItem(IMPORTED_IDENTITY_STORAGE_KEY, encodeAccountKey(identity));
+    if (identity) sessionStorage.setItem(IMPORTED_IDENTITY_STORAGE_KEY, encodeImportedKey(identity));
     else sessionStorage.removeItem(IMPORTED_IDENTITY_STORAGE_KEY);
   } catch {
     // Storage unavailable — the in-memory identity still works for this page.
   }
 }
 
-function sameAccountKeyIdentity(a: AccountKeyIdentity | null | undefined, b: AccountKeyIdentity | null | undefined): boolean {
-  if (!a || !b) return false;
-  return a.address.toLowerCase() === b.address.toLowerCase()
-    && a.signature.toLowerCase() === b.signature.toLowerCase()
-    && (a.legacySignature ?? '').toLowerCase() === (b.legacySignature ?? '').toLowerCase();
+function sameImportedIdentity(a: ImportedIdentity | null | undefined, b: ImportedIdentity | null | undefined): boolean {
+  return !!a && !!b && importedKeyFingerprint(a) === importedKeyFingerprint(b);
 }
 
 // ---------------------------------------------------------------------------
@@ -860,11 +867,15 @@ interface SdkContextValue {
   identityMode: 'wallet' | 'key' | null;
   /** The address owning the session's notes (wallet or imported key). */
   sessionAddress: string | null;
-  /** accountKeyFingerprint of the imported key in a 'key' session, else null. */
+  /** The imported key is a view-only key: balances and history, no spending. */
+  viewOnly: boolean;
+  /** importedKeyFingerprint of the imported key in a 'key' session, else null. */
   keyFingerprint: string | null;
   /** Encode the current identity as a portable account key (may prompt a signature in wallet mode). */
   exportAccountKey: () => Promise<string>;
-  /** Sign in from a pasted account key and build the session. */
+  /** One private key of the account, as text to copy (may prompt a signature in wallet mode). */
+  exportPoolKey: (kind: PoolKeyKind) => Promise<string>;
+  /** Sign in from a pasted account key or view-only key and build the session. */
   signInWithAccountKey: (encoded: string) => Promise<void>;
   /** Drop the imported account key and tear the session down. */
   signOutAccountKey: () => void;
@@ -954,7 +965,7 @@ export function SdkProvider({ children }: { children: React.ReactNode }) {
   // identity — a connected wallet then acts as the PAYER (it can fund
   // deposits into the key account) without ever becoming the session. With
   // no key, the wallet is the session as before.
-  const [importedIdentity, setImportedIdentity] = useState<AccountKeyIdentity | null>(() => loadImportedIdentity());
+  const [importedIdentity, setImportedIdentity] = useState<ImportedIdentity | null>(() => loadImportedIdentity());
   const walletActive = isConnected && !!address;
   const keyIdentity = importedIdentity;
   const effectiveAddress = keyIdentity?.address ?? (walletActive ? address : undefined);
@@ -967,7 +978,8 @@ export function SdkProvider({ children }: { children: React.ReactNode }) {
   // 3b6fea4).
   const [syncedHoldings, setSyncedHoldings] = useState<ReadonlySet<string>>(() => new Set());
   const identityMode: 'wallet' | 'key' | null = keyIdentity ? 'key' : walletActive ? 'wallet' : null;
-  const keyFingerprint = useMemo(() => (keyIdentity ? accountKeyFingerprint(keyIdentity) : null), [keyIdentity]);
+  const viewOnly = isViewOnlyIdentity(keyIdentity);
+  const keyFingerprint = useMemo(() => (keyIdentity ? importedKeyFingerprint(keyIdentity) : null), [keyIdentity]);
   // Signatures captured during wallet-mode derivation, so Export Account Key
   // doesn't have to re-prompt. In-memory only.
   const capturedSigsRef = useRef<{ address: string; signature?: `0x${string}`; legacySignature?: `0x${string}` } | null>(null);
@@ -1578,6 +1590,20 @@ export function SdkProvider({ children }: { children: React.ReactNode }) {
         // Canonical Signature-Based Derivation (SDK HKDF), matching
         // apps/sample-web. Replaces ppv2's old hand-rolled keccak derivation.
         const sdkSetup = await getSdkSetup();
+        if (isViewOnlyIdentity(keyIdentity)) {
+          // The keys were imported as they are: nothing to sign or derive.
+          const viewKm = sdkSetup.createViewOnlyKeystoreManager(keyIdentity);
+          const viewStatus = await resolveKeystoreIdentityStatus(sdkSetup, viewKm, derivationAddress as `0x${string}`, chainId, REGISTRY_WAIT_MS);
+          if (!stillCurrent()) throw new KeySourceChangedError('Key source or target changed during sign-in; retry.');
+          keystoreSourceRef.current = 'signature';
+          keystoreTargetRef.current = `${String(derivationAddress).toLowerCase()}:${chainId}`;
+          setKeystoreManager(viewKm);
+          setKeystoreIdentityStatus(viewStatus);
+          setReceiveSetup(derivationAddress, chainId, receiveSetupFromIdentity(viewStatus), 'onchain');
+          setKeysReady(true);
+          log('info', 'SDK', 'View-only keys loaded', { address: derivationAddress, identity: viewStatus });
+          return viewKm;
+        }
         const payload = sdkSetup.buildSecretDerivationPayload(derivationAddress as `0x${string}`);
         let signature: `0x${string}`;
         // The connector that produces the first signature; the determinism
@@ -4031,6 +4057,7 @@ export function SdkProvider({ children }: { children: React.ReactNode }) {
 
   const exportAccountKey = useCallback(async (): Promise<string> => {
     if (identityMode === 'key' && keyIdentity) {
+      if (isViewOnlyIdentity(keyIdentity)) throw new ViewOnlyAccountError();
       // Re-export the imported key verbatim.
       return encodeAccountKey(keyIdentity);
     }
@@ -4061,6 +4088,18 @@ export function SdkProvider({ children }: { children: React.ReactNode }) {
     });
   }, [identityMode, keyIdentity, walletActive, address, deriveKeystoreManager]);
 
+  const exportPoolKey = useCallback(async (kind: PoolKeyKind): Promise<string> => {
+    if (!effectiveAddress) throw new Error('Sign in first.');
+    const epoch = deriveEpochRef.current;
+    const manager = await deriveKeystoreManager();
+    // The derivation can wait on a wallet prompt: never label one account's
+    // keys with another's address.
+    if (deriveEpochRef.current !== epoch || liveIdentityRef.current.address?.toLowerCase() !== effectiveAddress.toLowerCase()) {
+      throw new Error('The account changed. Open this window again.');
+    }
+    return poolKeyText(kind, effectiveAddress as Address, manager);
+  }, [effectiveAddress, deriveKeystoreManager]);
+
   // Sign-in completion runs in an effect so ensureInitialized closes over the
   // committed identity state (no stale-closure race on the fresh import).
   const keySignInSeqRef = useRef(0);
@@ -4069,7 +4108,7 @@ export function SdkProvider({ children }: { children: React.ReactNode }) {
   const [keySignInCommits, setKeySignInCommits] = useState(0);
   const keySignInResolverRef = useRef<{
     requestId: number;
-    identity: AccountKeyIdentity;
+    identity: ImportedIdentity;
     started: boolean;
     resolve: () => void;
     reject: (e: unknown) => void;
@@ -4077,7 +4116,7 @@ export function SdkProvider({ children }: { children: React.ReactNode }) {
   const signInWithAccountKey = useCallback((encoded: string): Promise<void> => {
     return new Promise<void>((resolve, reject) => {
       try {
-        const identity = decodeAccountKey(encoded);
+        const identity = decodeImportedKey(encoded);
         persistImportedIdentity(null);
         keySignInResolverRef.current?.reject(new Error('A newer account-key sign-in was started.'));
         keySignInResolverRef.current = {
@@ -4096,7 +4135,7 @@ export function SdkProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     const pending = keySignInResolverRef.current;
-    if (!pending || pending.started || identityMode !== 'key' || !sameAccountKeyIdentity(importedIdentity, pending.identity)) {
+    if (!pending || pending.started || identityMode !== 'key' || !sameImportedIdentity(importedIdentity, pending.identity)) {
       return;
     }
     pending.started = true;
@@ -4150,7 +4189,7 @@ export function SdkProvider({ children }: { children: React.ReactNode }) {
     // A commit bumps keySignInCommits, a failure drops importedIdentity, and
     // either re-runs this.
     const pendingKey = keySignInResolverRef.current;
-    if (pendingKey && identityMode === 'key' && sameAccountKeyIdentity(importedIdentity, pendingKey.identity)) return;
+    if (pendingKey && identityMode === 'key' && sameImportedIdentity(importedIdentity, pendingKey.identity)) return;
     const { signedOut, owner } = signedOutOwner(signedInOwnerRef.current, effectiveAddress ?? null, accountStatus);
     signedInOwnerRef.current = owner;
     if (owner) allowPaymentRequestWrites(owner);
@@ -4263,6 +4302,7 @@ export function SdkProvider({ children }: { children: React.ReactNode }) {
   }, [effectiveAddress]);
 
   const assertCanDeposit = useCallback(async (writeChainId?: number) => {
+    if (viewOnly) throw new ViewOnlyAccountError();
     const committed = committedSessionRef.current;
     // FAIL CLOSED: the deposit flow only calls this after ensureInitialized,
     // so a missing commit means the session was torn down (or discarded for a
@@ -4295,7 +4335,7 @@ export function SdkProvider({ children }: { children: React.ReactNode }) {
     // unlock would strand the funds. The registry must be current to answer.
     if (status === 'unknown') throw new RegistrySyncingError();
     assertDepositUnlock(status);
-  }, [chainId, setKeystoreIdentityStatus]);
+  }, [chainId, viewOnly, setKeystoreIdentityStatus]);
 
 
   // DEV-439: the keys are ready at unlock, the session is committed seconds
@@ -4446,8 +4486,10 @@ export function SdkProvider({ children }: { children: React.ReactNode }) {
     retryAssociationSetLeaves,
     identityMode,
     sessionAddress: effectiveAddress ?? null,
+    viewOnly,
     keyFingerprint,
     exportAccountKey,
+    exportPoolKey,
     signInWithAccountKey,
     signOutAccountKey,
     passkeyPreviewEnabled: passkeyFeatureOn,
@@ -4476,8 +4518,9 @@ export function SdkProvider({ children }: { children: React.ReactNode }) {
     const cur = debugIdentityRef.current;
     const km = cur.keystoreManager;
     const captured = capturedSigsRef.current;
+    const curViewOnly = isViewOnlyIdentity(cur.keyIdentity);
     const accountKey = cur.identityMode === 'key' && cur.keyIdentity
-      ? encodeAccountKey(cur.keyIdentity)
+      ? encodeImportedKey(cur.keyIdentity)
       : cur.address && captured?.signature && captured.address === cur.address.toLowerCase()
         ? encodeAccountKey({
           address: cur.address as Address,
@@ -4497,7 +4540,7 @@ export function SdkProvider({ children }: { children: React.ReactNode }) {
         viewingPublicKey: viewing?.publicKey ?? null,
         viewingPrivateKey: viewing?.privateKey ?? null,
         privateNullifyingKey: km.getPrivateNullifyingKey(),
-        privateRevocableKey: km.getPrivateRevocableKey(),
+        privateRevocableKey: curViewOnly ? null : km.getPrivateRevocableKey(),
         revocableKeyIndex: km.getRevocableKeyIndex(),
       } : null,
     };

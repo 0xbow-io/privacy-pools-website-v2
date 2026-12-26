@@ -17,13 +17,15 @@ const COPY = {
   },
 };
 
-export function AccountUnlockNotice({ network }: { network: string }) {
+export function AccountUnlockNotice({ network, viewOnly = false }: { network: string; viewOnly?: boolean }) {
   return (
     <View className="gap-[8px] rounded-control border border-warning px-[16px] py-[12px]" testID="account-unlock-mismatch">
       <Text accessibilityRole="alert" className="font-pp-sans-medium text-[13px] leading-[18px] text-warning">
-        This unlock does not match your account on {network}.
+        {viewOnly
+          ? `This view-only key does not match the account on ${network}. Export a new one while on ${network}.`
+          : `This unlock does not match your account on ${network}.`}
       </Text>
-      <AccountUnlockHelp />
+      {viewOnly ? null : <AccountUnlockHelp />}
     </View>
   );
 }
