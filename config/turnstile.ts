@@ -19,11 +19,25 @@
 //   -> TURNSTILE_INTEGRITY = 'sha256-<that>'
 // Review the new file before shipping: it is code that runs on our origin.
 
+// The build path is NOT immutable: on 2026-12-21 /g/c787ce48cf6b/api.js served
+// the 17ee31ac63b7 bytes (etag "17ee31ac63b7-api"), the old hash no longer
+// matched, and the browser blocked the script, so no widget rendered. When that
+// happens, re-run the two commands above and update both values.
+
 /** The api.js build we pin (the id Cloudflare redirects /v0/api.js to). */
-export const TURNSTILE_BUILD = 'c787ce48cf6b';
+export const TURNSTILE_BUILD = '17ee31ac63b7';
 
 /** Subresource Integrity of that build; the browser blocks the script if the bytes differ. */
-export const TURNSTILE_INTEGRITY = 'sha256-xFW5iR8PBVLwdCDP/rbWsO2yQLnPgcBQtjPsx4G1S38=';
+export const TURNSTILE_INTEGRITY = 'sha256-CuwRyeqmhV0tuAYHvThq98esMdGQwu5LjemYnuKqjwo=';
+
+/**
+ * Public site key (safe to ship: it is in every page that renders the widget).
+ * It is the key paired with TURNSTILE_SECRET_KEY on Vercel and allowed on
+ * privacypools.com. Prod builds had no EXPO_PUBLIC_TURNSTILE_SITE_KEY, so the
+ * widget compiled out and the form asked for a captcha that never appeared.
+ */
+export const TURNSTILE_SITE_KEY =
+  process.env.EXPO_PUBLIC_TURNSTILE_SITE_KEY || '0x4AAAAAABx-7_TyMa60m3m-';
 
 /** The versioned URL, without the query. It matches the host and path the script itself requires. */
 export const TURNSTILE_SCRIPT_URL = `https://challenges.cloudflare.com/turnstile/v0/g/${TURNSTILE_BUILD}/api.js`;
