@@ -17,7 +17,7 @@
 // the note that withdraw and send then spend, which is also the journey a real
 // user takes.
 import {
-  account, openApp, signIn, tab, enterAmount, clickButton, submit, unlockIfPrompted, forceUnlock,
+  account, accountSignInButton, openApp, signIn, tab, enterAmount, clickButton, submit, unlockIfPrompted, forceUnlock,
   acknowledgeFullWithdrawal,
   waitForShieldedBalance, waitForDepositHash, waitForText, waitForSettledTransfer, fillRecipient,
   registerKeystoreIfPrompted, submitOrPast,
@@ -739,7 +739,7 @@ async function doRagequit(p: Page): Promise<boolean> {
   // A locked account whose balance is not known yet gets the pool page's own
   // "Sign in" row (pool-account-action), which hides the ledger's "Sign in to
   // sync" button. Click whichever of the two is on screen.
-  const sync = p.getByRole('button', { name: 'Sign in to sync', exact: true })
+  const sync = accountSignInButton(p)
     .or(p.getByTestId('pool-account-action').filter({ hasText: 'Sign in' }))
     .first();
   await sync.waitFor({ timeout: 60_000 });

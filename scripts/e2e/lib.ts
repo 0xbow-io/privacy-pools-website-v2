@@ -8,7 +8,7 @@
 // auto-connects it, and every signature and broadcast happens node-side with
 // viem. That makes a run frictionless: no wallet popups to drive, nothing to
 // click except the app's own UI.
-import { type Browser, type Page, type Request as PageRequest } from 'playwright';
+import { type Browser, type Locator, type Page, type Request as PageRequest } from 'playwright';
 import { relayerRateLimitedMessage } from '../../services/transfer-outcome';
 import { launchChrome } from '../lib/chrome.mjs';
 import type { CapturedRequest } from './network-privacy';
@@ -605,13 +605,21 @@ export async function waitForText(page: Page, re: RegExp, timeoutMs: number): Pr
   return null;
 }
 
+/** Text a connected but locked account shows on My Pools and on a pool page. */
+export const LOCKED_ACCOUNT_TEXT = /Sign in to (sync|view your)/i;
+
+/** The locked account's sign-in button: "Sign in" on the cards, "Sign in to sync" on the ledger. */
+export function accountSignInButton(scope: Page | Locator): Locator {
+  return scope.getByRole('button', { name: /^Sign in( to sync)?$/ }).filter({ visible: true }).first();
+}
+
 /** Unlock through balances without creating an extra deposit. */
 export async function forceUnlock(page: Page): Promise<boolean> {
   const url = new URL(page.url());
   if (url.pathname !== '/') await page.goto(`${BASE}/`, { waitUntil: 'domcontentloaded' });
   await page.getByTestId('my-privacy-pools-card').waitFor();
   if (await unlockIfPrompted(page)) return true;
-  const sync = page.getByTestId('private-balance-card').getByRole('button', { name: 'Sign in to sync', exact: true }).filter({ visible: true }).first();
+  const sync = accountSignInButton(page.getByTestId('private-balance-card'));
   if (await sync.isVisible()) {
     await sync.click();
     await sleep(1000);
@@ -815,7 +823,7 @@ export async function openTransactionDetail(page: Page, hash: string) {
   await page.goto(`${BASE}/chains/sepolia/eth`, { waitUntil: 'domcontentloaded' });
   await sleep(9000);
   await unlockIfPrompted(page);
-  const sync = page.getByRole('button', { name: 'Sign in to sync', exact: true });
+  const sync = accountSignInButton(page);
   if (await sync.isVisible()) {
     await sync.click();
     await unlockIfPrompted(page);
