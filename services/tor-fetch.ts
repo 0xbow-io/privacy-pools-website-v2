@@ -56,6 +56,9 @@ type Harness = typeof BrowserHarness | typeof NativeHarness;
 /** A ReplacingWorker, or a WorkerPool group: a fetch over one route at a time. */
 type TorClient = Pick<BrowserHarness.WorkerGroup, 'fetch' | 'close'>;
 
+/** A draft's or Test's client. `newCircuit` moves its later calls to a new key; one that takes no keys has none. */
+type DraftClient = TorClient & { newCircuit?: () => void };
+
 /** A fetch over Tor. */
 export type TorFetch = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
 
@@ -760,7 +763,7 @@ async function replacingClient(
   providerId: TorProviderId,
   signal: AbortSignal,
   onStep?: (step: TorProbeStep) => void,
-): Promise<TorClient> {
+): Promise<DraftClient> {
   const target = clientTarget(providerId, gatewayUrl);
   onStep?.('loading');
   const module = await importHarness(signal);
@@ -770,13 +773,15 @@ async function replacingClient(
     // ready, not the steps between.
     onStep?.('starting');
     const replacing = new (module as typeof NativeHarness).ReplacingWorker({ start: { tor: {} }, ...timeouts });
-    const send = keyedFetch(module, replacing, draftKey());
+    const key = draftKey();
+    const send = keyedFetch(module, replacing, key);
     return {
       fetch: async (url, init) => {
         const response = await send(url, init);
         onStep?.('checking');
         return response;
       },
+      newCircuit: () => leaveCircuit(key, isolationKeyFor(key)),
       close: () => replacing.close(),
     };
   }
@@ -797,8 +802,10 @@ async function replacingClient(
   });
   // The harness counts a keyed call toward no route, so a worker that doesn't
   // take keys carries none.
-  const send = web.knownWorker(target.provider.id).isolatesByKey ? keyedFetch(module, replacing, draftKey()) : replacing.fetch;
-  return { fetch: send, close: () => replacing.close() };
+  const close = () => replacing.close();
+  if (!web.knownWorker(target.provider.id).isolatesByKey) return { fetch: replacing.fetch, close };
+  const key = draftKey();
+  return { fetch: keyedFetch(module, replacing, key), newCircuit: () => leaveCircuit(key, isolationKeyFor(key)), close };
 }
 
 /**
@@ -814,7 +821,7 @@ async function draftClient(
   providerId: TorProviderId,
   signal: AbortSignal,
   onStep?: (step: TorProbeStep) => void,
-): Promise<TorClient> {
+): Promise<DraftClient> {
   const draft = validateTorGatewayFor(providerId, gatewayUrl);
   const active = validateTorGatewayFor(ACTIVE_TOR_SETTINGS.provider, ACTIVE_TOR_SETTINGS.gatewayUrl);
   const page = TOR_IN_FORCE && providerId === ACTIVE_TOR_SETTINGS.provider && draft.ok && active.ok
@@ -825,8 +832,9 @@ async function draftClient(
     // A pool gives each group a worker of its own: public reads share one.
     // The group is looked up on each call, since a pool can close it and
     // start another under the same key.
-    const key = group.keyed ? draftKey() : 'public:rpc';
-    return { fetch: (url, init) => group(key).fetch(url, init), close: () => {} };
+    if (!group.keyed) return { fetch: (url, init) => group('public:rpc').fetch(url, init), close: () => {} };
+    const key = draftKey();
+    return { fetch: (url, init) => group(key).fetch(url, init), newCircuit: () => leaveCircuit(key, isolationKeyFor(key)), close: () => {} };
   }
   return replacingClient(gatewayUrl, providerId, signal, onStep);
 }
@@ -879,7 +887,7 @@ export async function probeTorGateway(
   const { signal, release } = composeSignals([
     timeoutSignal(timeoutMs), ...(callerSignal ? [callerSignal] : []),
   ]);
-  let clients: TorClient | undefined;
+  let clients: DraftClient | undefined;
   try {
     clients = await draftClient(gatewayUrl, providerId, signal, onStep);
     if (providerId !== 'tor-js') return await probeMixnet(clients, signal);
@@ -913,7 +921,7 @@ export async function probeTorGateway(
  */
 export const MIXNET_PROBE_URL = 'https://ethereum-rpc.publicnode.com';
 
-async function probeMixnet(clients: TorClient, signal: AbortSignal): Promise<{ ok: true } | { ok: false; message: string }> {
+async function probeMixnet(clients: DraftClient, signal: AbortSignal): Promise<{ ok: true } | { ok: false; message: string }> {
   const body = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'eth_chainId', params: [] });
   const headers = { 'content-type': 'application/json' };
   assertEgressAllowed('rpc', { method: 'POST', url: MIXNET_PROBE_URL, headers, body });
@@ -931,13 +939,15 @@ async function probeMixnet(clients: TorClient, signal: AbortSignal): Promise<{ o
  * lasts; a client that fails to start ends the Test.
  *
  * A client that fails its first call is likely to fail every call, and
- * `clients` replaces it at that failure (see replacingClient), so the retry
+ * `clients` replaces it at that failure (see replacingClient). A client that
+ * takes keys is kept, and the Test moves to a new circuit, since an exit that
+ * check.torproject.org resets would reset every retry. Either way the retry
  * goes out on a new route. Reporting the first failure would call a working
  * network unreachable. An attempt unanswered TOR_ROUTE_DEADLINE_MS after its
  * client is ready has failed too, as it would in the app. An answer, valid or
  * not, is never retried, and its body is read under the Test's own deadline.
  */
-async function probeFetch(clients: TorClient, url: string, init: RequestInit, signal: AbortSignal): Promise<Response> {
+async function probeFetch(clients: DraftClient, url: string, init: RequestInit, signal: AbortSignal): Promise<Response> {
   for (let attempt = 1; ; attempt++) {
     try {
       return await clients.fetch(url, { ...init, signal });
@@ -947,6 +957,7 @@ async function probeFetch(clients: TorClient, url: string, init: RequestInit, si
       const refused = pinRefusalError(error);
       if (refused) throw refused;
       if (signal.aborted || attempt >= PROBE_ATTEMPTS || error instanceof TorUnavailableError) throw error;
+      clients.newCircuit?.();
     }
   }
 }

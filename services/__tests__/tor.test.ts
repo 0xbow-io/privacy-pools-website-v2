@@ -1359,6 +1359,23 @@ describe('isolation groups over the worker pool', () => {
     expect(calls.find((call) => call.url === rpc)?.key).toBe('public:rpc');
   });
 
+  test('a Test retries a reset connection on a new circuit, on the page\'s client and on one of its own', async () => {
+    // Some exits reset check.torproject.org at once. A reset is no exit
+    // failure by torKind, so the key moves only because the Test moves it.
+    for (const own of [false, true]) {
+      const { calls, loaded } = refusing((url, call) => {
+        if (call <= 2) throw new Error('TLS transport: the connection was reset');
+        return answer(url);
+      });
+      if (!own) await loaded.tor.torFetchFor('rpc', '')!('https://rpc.example/', { method: 'POST', body: rpcBody('eth_call'), redirect: 'error' }).catch(() => {});
+      const before = calls.length;
+      expect(await loaded.tor.probeTorGateway(own ? GATEWAY.replace('12298', '12299') : GATEWAY, 5_000, 'tor-js')).toEqual({ ok: true });
+      const keys = calls.slice(before).map((call) => call.key);
+      expect(keys).toHaveLength(3);
+      expect(new Set(keys).size).toBe(3);
+    }
+  });
+
   test('calls refused on one circuit move their group once, and every retry shares the new key', async () => {
     const CONCURRENT = 10;
     let release!: () => void;
