@@ -14,7 +14,7 @@ import {
   isPasskeyPrfLikelySupported,
   type BackupFlags,
 } from '@/services/passkey';
-import { derivePasskeyKeysFromHex } from '@/services/passkey-derivation';
+import { deriveKeysFromRootSecretHex, derivePasskeyKeysFromHex } from '@/services/passkey-derivation';
 import { decodePasskeyBackup, downloadPasskeyBackup, encodePasskeyBackup } from '@/services/passkey-backup';
 
 // SPIKE screen — reachable at /passkey-spike. Unlinked from navigation and NOT
@@ -142,6 +142,23 @@ function PasskeySpikeScreen() {
   // Restore: decode a pasted backup and rebuild the account WITHOUT a passkey —
   // proves the downloaded root is the real cross-device / domain-loss lifeboat.
   const runRestore = async () => {
+    // A bare 32-byte hex is a ROOT secret, as a smart-account wallet keeps it
+    // (a Safe has no ECDSA signature for the first pre-stage): the SDK's tree
+    // entered at its root, so it opens the account that wallet derived.
+    const root = restoreInput.trim();
+    if (/^0x[0-9a-fA-F]{64}$/.test(root)) {
+      append('Open from a root secret');
+      try {
+        const keys = deriveKeysFromRootSecretHex(root as `0x${string}`);
+        const { deriveRootSecretKeystoreManager } = await import('@/services/sdk-runtime');
+        const km = deriveRootSecretKeystoreManager(root as `0x${string}`);
+        append(`viewingPublicKey: ${keys.viewingPublicKey}`);
+        append(`keystore manager rebuilt ✓ (revocableKeyIndex ${km.getRevocableKeyIndex()})`);
+      } catch (e) {
+        append(`ERROR: ${e instanceof Error ? e.message : String(e)}`);
+      }
+      return;
+    }
     append('Restore from backup');
     const backup = decodePasskeyBackup(restoreInput);
     if (!backup) {
@@ -205,7 +222,7 @@ function PasskeySpikeScreen() {
         value={restoreInput}
         onChangeText={setRestoreInput}
         editable={!busy}
-        placeholder="Paste a backup payload to restore (no passkey needed)…"
+        placeholder="Paste a backup payload, or a 0x root secret, to restore (no passkey needed)…"
         // nw-keep(data-color): muted placeholder color into the TextInput sink (theme token, no className path)
         placeholderTextColor={colors.textMuted}
         className="min-h-[64px] rounded-control border border-control-border bg-background-secondary px-[12px] py-[10px] font-pp-regular text-[11px] text-text"

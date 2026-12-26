@@ -53,7 +53,7 @@ import { createPublicClient, fallback, isAddress, keccak256, toBytes, toHex, byt
 import { VIEM_CHAIN_BY_ID } from '@/config/wagmi-chain-map';
 import { policedHttp } from '@/services/egress-transport';
 import { x25519 } from '@noble/curves/ed25519.js';
-import { derivePasskeyKeysFromHex } from './passkey-derivation';
+import { deriveKeysFromRootSecretHex, derivePasskeyKeysFromHex } from './passkey-derivation';
 import { createOnChainNoteIndex, type OnChainNoteIndex } from '@/services/onchain-note-index';
 import { classifyPoolRead, routePoolRead } from '@/services/pool-read-router';
 import { isRelayedTxHash, recordRelayedHashes, relayedTxSentAt, waitForRelayedReceipt, type RawLogClient, type RelayHooks } from '@/services/relayed-receipt';
@@ -311,6 +311,21 @@ export function buildLegacyKeccakDerivationPayload(signerAddress: Address) {
 // account registers (write-once nullifying key) — gate real onboarding on that.
 export function derivePasskeyKeystoreManager(prfSecret: Hex, revocableKeyIndex: Hex = '0x0' as Hex): IKeystoreManager {
   const keys = derivePasskeyKeysFromHex(prfSecret, BigInt(revocableKeyIndex));
+  return createKeystoreManager({
+    privateNullifyingKey: keys.privateNullifyingKey,
+    privateRevocableKey: keys.privateRevocableKey,
+    viewingPrivateKey: keys.viewingPrivateKey,
+    viewingPublicKey: keys.viewingPublicKey,
+    revocableKeyIndex,
+  });
+}
+
+// Root-secret keystore manager: the signature path entered after its first
+// pre-stage, for smart-account wallets (a Safe has no ECDSA signature to give)
+// that keep the 32-byte root themselves. The same account the SDK derives
+// from that root, so a user can open it here as well as in their wallet.
+export function deriveRootSecretKeystoreManager(rootSecret: Hex, revocableKeyIndex: Hex = '0x0' as Hex): IKeystoreManager {
+  const keys = deriveKeysFromRootSecretHex(rootSecret, BigInt(revocableKeyIndex));
   return createKeystoreManager({
     privateNullifyingKey: keys.privateNullifyingKey,
     privateRevocableKey: keys.privateRevocableKey,
