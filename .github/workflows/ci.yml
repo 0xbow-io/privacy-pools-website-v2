@@ -5,6 +5,12 @@ on:
     branches: [main]
   pull_request:
 
+# A new push cancels the PR's older run. A push to main has a group of its own,
+# so it is never cancelled.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
   check:
     runs-on: ubuntu-latest

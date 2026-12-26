@@ -2,7 +2,8 @@
 //
 // Runs every no-deposit smoke in this directory (*.smoke.ts) against PROBE_URL,
 // SMOKE_CONCURRENCY at a time (default 3), and fails if any of them fails. Each
-// smoke has its own browser and wallet, so they share nothing but the server.
+// smoke has its own browser and wallet, so they share nothing but the server and
+// the API cache (../api-cache.ts).
 // A smoke's output is printed whole when it ends, so parallel logs stay readable.
 // A new smoke is picked up by being here: no workflow edit, so PRs that each add
 // one never collide.
@@ -11,6 +12,7 @@
 //   SMOKE_CONCURRENCY=1 runs them one at a time, as before.
 import { readdirSync } from 'node:fs';
 import { spawn } from 'node:child_process';
+import { startApiCache } from '../api-cache.ts';
 
 const DIR = new URL('.', import.meta.url).pathname;
 const filter = process.argv[2];
@@ -25,12 +27,13 @@ if (smokes.length === 0) {
 const runner = process.versions.bun ? process.execPath : 'node';
 const concurrency = Math.max(1, Math.floor(Number(process.env.SMOKE_CONCURRENCY ?? 3)) || 1);
 const TIMEOUT_MS = 15 * 60_000;
+const apiCache = await startApiCache();
 
 function run(file: string): Promise<[string, number]> {
   return new Promise((resolve) => {
     const started = Date.now();
     const out: Buffer[] = [];
-    const child = spawn(runner, [`${DIR}${file}`], { env: process.env, stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawn(runner, [`${DIR}${file}`], { env: { ...process.env, SMOKE_API_CACHE: apiCache.url }, stdio: ['ignore', 'pipe', 'pipe'] });
     child.stdout.on('data', (d) => out.push(d));
     child.stderr.on('data', (d) => out.push(d));
     // SIGTERM lets Playwright close the Chrome it launched. SIGKILL follows if the smoke is still running 10 s later.
@@ -61,5 +64,6 @@ await Promise.all(
   }),
 );
 const failed = results.filter(([, c]) => c !== 0);
+console.log(`\n${apiCache.report()}`);
 console.log(`\nsmokes: ${results.length - failed.length}/${results.length} passed${failed.length ? `; failed: ${failed.map(([f]) => f).join(', ')}` : ''}`);
 process.exit(failed.length ? 1 : 0);
