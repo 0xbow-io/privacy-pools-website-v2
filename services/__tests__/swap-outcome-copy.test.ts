@@ -127,11 +127,11 @@ describe('ownNoteValue', () => {
 
 describe('swap result guidance', () => {
   test('only while the far leg is pending', () => {
-    expect(swapStayGuidance({ status: 'pending' })).toEqual([SWAP_KEEP_OPEN, SWAP_IF_CLOSED]);
-    expect(swapStayGuidance({ status: 'pending' }, true)).toEqual([SWAP_KEEP_OPEN, SWAP_SEND_IF_CLOSED]);
-    expect(swapStayGuidance(null)).toEqual([]);
-    expect(swapStayGuidance({ status: 'done' })).toEqual([]);
-    expect(swapStayGuidance({ status: 'failed' })).toEqual([]);
+    expect(swapStayGuidance({ status: 'pending' })).toBe(`${SWAP_KEEP_OPEN} ${SWAP_IF_CLOSED}`);
+    expect(swapStayGuidance({ status: 'pending' }, true)).toBe(`${SWAP_KEEP_OPEN} ${SWAP_SEND_IF_CLOSED}`);
+    expect(swapStayGuidance(null)).toBeNull();
+    expect(swapStayGuidance({ status: 'done' })).toBeNull();
+    expect(swapStayGuidance({ status: 'failed' })).toBeNull();
   });
   test('next step names approval, and nothing once no note was made', () => {
     expect(swapResultNextStep({ crossChain: false, forOther: false, delivery: null })).toBe('You can spend it after pool approval.');
@@ -163,4 +163,14 @@ describe('the swap result screen', () => {
     expect(src.match(/getSwapStatus\(/g)?.length).toBe(1);
     expect(src).toContain('setBridgePhase(bridgePhaseOf(status));');
   });
+});
+
+test('a stopped delivery tracker never promises live updates', async () => {
+  const { swapTrackingNotice } = await import('../swap-outcome-copy');
+  const pending = { status: 'pending' as const };
+  expect(swapTrackingNotice(pending, true, false)).toBeNull();
+  expect(swapTrackingNotice(pending, false, false)).toContain('paused');
+  expect(swapTrackingNotice(pending, true, true)).toContain('stopped');
+  expect(swapTrackingNotice({ status: 'done' }, false, true)).toBeNull();
+  expect(swapTrackingNotice(null, false, false)).toBeNull();
 });

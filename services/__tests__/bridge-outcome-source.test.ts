@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { swapResultNextStep } from '../swap-outcome-copy';
 
 const ROOT = join(new URL('.', import.meta.url).pathname, '..', '..');
 const read = (path: string) => readFileSync(join(ROOT, path), 'utf8');
@@ -51,7 +52,15 @@ describe('a bridge verdict is never taken from the status alone', () => {
     const source = read('components/swap-modal-provider.tsx');
     expect(source).toContain("'recovered'");
     // And it must stop promising the note in that state.
-    expect(source).toMatch(/!\(delivery\?\.status === 'recovered' \|\| delivery\?\.status === 'failed'\)/);
+    // The "no claim link" line sits inside the same guard.
+    const guard = source.indexOf('{swapResultNextStep({ crossChain: reshieldCrossChain, forOther: reshieldForOther, delivery }) && (');
+    expect(guard).toBeGreaterThan(-1);
+    expect(source.indexOf('testID="swap-send-success-no-claim"')).toBeGreaterThan(guard);
+    for (const status of ['recovered', 'failed'] as const) {
+      for (const forOther of [true, false]) {
+        expect(swapResultNextStep({ crossChain: true, forOther, delivery: { status } })).toBeNull();
+      }
+    }
   });
 
 });

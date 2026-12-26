@@ -56,8 +56,8 @@ export function DepositSwapSummary({ quote }: { quote: {
 }
 
 /**
- * A submitted swap: what went in and on which chain, and what comes out and
- * where. The caller labels the output as estimated until it has settled, and
+ * A submitted swap in one compact panel: what went in and on which chain, and
+ * what comes out and where. The caller labels the output as estimated until it has settled, and
  * leaves it out when nothing arrived as a note.
  */
 export function SwapResultSummary({ inputLabel, inputText, inputWhere, outputLabel, outputText, outputWhere }: {
@@ -68,13 +68,19 @@ export function SwapResultSummary({ inputLabel, inputText, inputWhere, outputLab
   outputText?: string;
   outputWhere?: string;
 }) {
-  const where = (text?: string) => !!text && <Text className="font-pp-sans text-[14px] text-text-secondary">{text}</Text>;
+  const row = (label: string, text: string, where?: string) => (
+    <View className="w-full flex-row items-start justify-between gap-[12px]">
+      <Text className="shrink font-pp-sans text-[13px] leading-[22px] text-text-secondary">{label}</Text>
+      <View className="min-w-0 flex-1 items-end">
+        <Text selectable testID="operation-summary-amount" className="text-right font-pp-sans-medium text-[16px] leading-[22px] text-text">{text}</Text>
+        {!!where && <Text className="text-right font-pp-sans text-[13px] leading-[18px] text-text-secondary">{where}</Text>}
+      </View>
+    </View>
+  );
   return (
-    <View className="w-full" testID="swap-result-summary">
-      <OperationSummary input label={inputLabel} amount={inputText}>{where(inputWhere)}</OperationSummary>
-      {outputLabel && outputText && (
-        <PairOutput><OperationSummary label={outputLabel} amount={outputText}>{where(outputWhere)}</OperationSummary></PairOutput>
-      )}
+    <View className="w-full gap-[8px] rounded-inner bg-background-secondary px-[14px] py-[10px]" testID="swap-result-summary">
+      {row(inputLabel, inputText, inputWhere)}
+      {outputLabel && outputText && row(outputLabel, outputText, outputWhere)}
     </View>
   );
 }
