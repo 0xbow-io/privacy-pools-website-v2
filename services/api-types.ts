@@ -306,8 +306,8 @@ export interface EventSnapshotResponse {
   hasMore?: boolean;
   /**
    * asp-v2#150, optional and additive: the pool state the ASP derived from its
-   * own indexed rows at snapshotBlockNumber, checked against the chain by
-   * services/snapshot-pool-state.ts. Decimal strings.
+   * own indexed rows at snapshotBlockNumber. Decimal strings. Unused here: the
+   * app proves the same from the leaves (services/snapshot-leaf-proof.ts).
    */
   poolState?: SnapshotPoolStateWire;
 }

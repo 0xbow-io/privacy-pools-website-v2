@@ -125,3 +125,13 @@ test('the leaves feed pins its pool the same way', async () => {
   await source.loadPoolLeaves(CHAIN, { entrypoint: POOL });
   expect(requested).toEqual([POOL.toLowerCase()]);
 });
+
+test('a heldOnly leaves read never downloads when the grid does not own the feed', async () => {
+  let requests = 0;
+  const source = loadSource({
+    getEventSnapshotPayload: async () => { requests += 1; return {}; },
+    resolveConfiguredEntrypoint: async () => { requests += 1; return POOL; },
+  });
+  await expect(source.loadPoolLeaves(CHAIN, { heldOnly: true })).rejects.toThrow('not a feed');
+  expect(requests).toBe(0);
+});
