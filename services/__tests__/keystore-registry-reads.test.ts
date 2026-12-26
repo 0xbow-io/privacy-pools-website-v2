@@ -210,8 +210,22 @@ describe('a registration confirmed by a receipt lets register-then-deposit proce
   test('every receipt-confirming flow emits the event after the receipt, and the provider no longer records on a leg merely sent', () => {
     const src = (rel: string) => readFileSync(join(__dirname, '../..', rel), 'utf8');
     const modal = src('components/keystore-registration-modal-provider.tsx');
-    expect(modal.indexOf("vkReceipt.status !== 'success'")).toBeLessThan(modal.indexOf('confirmedRegistration(sessionAddress ?? address, chainId, true);'));
-    expect(src('hooks/use-publish-viewing-key.ts').indexOf("receipt.status !== 'success'")).toBeLessThan(src('hooks/use-publish-viewing-key.ts').indexOf('confirmedRegistration('));
+    expect(modal).toContain("if (vkReceipt !== 'success')");
+    expect(modal.indexOf("vkReceipt !== 'success'")).toBeLessThan(modal.indexOf('confirmedRegistration(sessionAddress ?? address, chainId, true);'));
+    for (const [file, hash] of [
+      ['hooks/use-publish-viewing-key.ts', 'hash'],
+      ['hooks/use-note-import.ts', 'registrationTxHash'],
+    ] as const) {
+      const flow = src(file);
+      const wait = flow.indexOf('await waitForRegistration(publicClient, ' + hash + ', 180_000)');
+      expect(wait).toBeGreaterThan(-1);
+      const guard = flow.indexOf("if (receipt !== 'success')", wait);
+      expect(guard).toBeGreaterThan(wait);
+      const fail = flow.indexOf('throw new Error(', guard);
+      expect(fail).toBeGreaterThan(guard);
+      expect(fail).toBeLessThan(flow.indexOf('confirmedRegistration(', wait));
+      expect(fail).toBeLessThan(flow.indexOf('setReceiveSetup(', wait));
+    }
     const gasless = src('hooks/use-gasless-registration.ts');
     expect(gasless.indexOf('could not be confirmed')).toBeLessThan(gasless.indexOf('confirmedRegistration('));
     const pay = src('components/payment-request-modal-provider.tsx');

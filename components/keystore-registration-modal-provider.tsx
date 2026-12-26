@@ -24,7 +24,7 @@ import { FlowProgress } from '@/components/ui/flow-progress';
 import { getChainConfig, isSupportedEvmChainId } from '@/config/chains';
 import { registrationTopUpEnabled } from '@/config/cold-start';
 import { describeInsufficientGas, classifyRegistrationError, collectErrorText, isAuthPolicyAlreadySetError, describeRegistrationError, REGISTRATION_TX_PENDING_MESSAGE, describeUnpayableWallet, registrationBlockedByGas, GASLESS_REGISTRATION_CONFIRM_BODY, GASLESS_REGISTRATION_CONFIRM_BODY_TOP_UP, GASLESS_REGISTRATION_CONFIRM_PRIMARY, GASLESS_REGISTRATION_CONFIRM_TITLE, GASLESS_REGISTRATION_NOTICE, GASLESS_REGISTRATION_NOTICE_TITLE, GASLESS_REGISTRATION_PRIMARY, HIGH_FEE_WARNING, isHighFeeShare, GASLESS_REGISTRATION_TOP_UP_NOTE, GASLESS_TOP_UP_CONFIRM_BODY, GASLESS_TOP_UP_CONFIRM_PRIMARY, GASLESS_TOP_UP_NOTICE, GASLESS_TOP_UP_NOTICE_TITLE, GASLESS_TOP_UP_PRIMARY, type GaslessRegistrationEligibility, type QuotedRegistrationPlan } from '@/services/gasless-registration';
-import { getPendingRegistration, subscribePendingRegistration, trackPendingRegistration } from '@/services/pending-registration-tx';
+import { getPendingRegistration, registrationReceiptError, subscribePendingRegistration, trackPendingRegistration, waitForRegistration } from '@/services/pending-registration-tx';
 import { formatGasTopUp } from '@/services/gas-top-up';
 import { describeFinishSetupGas, describePublishViewingKey, FINISH_SETUP_BODY, FINISH_SETUP_PRIMARY, FINISH_SETUP_TITLE, PUBLISH_VIEWING_KEY_PRIMARY, PUBLISH_VIEWING_KEY_TITLE, receiptKeysUnchanged, receiveSetupFromIdentity, setReceiveSetup, VIEWING_KEY_GAS_LIMIT } from '@/services/receive-setup';
 import { priceWalletTx, registrationOwnerUnchanged, walletTxFields, type FeeReadClient } from '@/services/wallet-tx-fees';
@@ -735,8 +735,7 @@ export function KeystoreRegistrationModalProvider({ children }: { children: Reac
       const client = publicClient;
       if (!client) return;
       void trackPendingRegistration(owner, chainId, hash, async (h, timeout) => {
-        const receipt = await client.waitForTransactionReceipt({ hash: h as Hex, timeout });
-        return receipt.status === 'success' ? 'success' : 'reverted';
+        return waitForRegistration(client, h as Hex, timeout);
       }).then(async (outcome) => {
         // Bound to the wallet + chain that sent it: if the user switched
         // meanwhile, nothing here may write into the new identity's state or
@@ -780,7 +779,7 @@ export function KeystoreRegistrationModalProvider({ children }: { children: Reac
         } else if (outcome === 'reverted') {
           setErrorMessage(describeRegistrationError('reverted on-chain', false, getChainConfig(chainId)?.displayName ?? 'this network'));
         } else {
-          setErrorMessage(null);
+          setErrorMessage(outcome === 'unknown' ? 'Registration could not be confirmed. Check your wallet before retrying.' : registrationReceiptError(outcome));
         }
       });
     };
@@ -1015,10 +1014,10 @@ export function KeystoreRegistrationModalProvider({ children }: { children: Reac
           sentUnconfirmed = true;
           sentHash = keystoreHash;
           sentLeg = 'keystore';
-          const keystoreReceipt = await publicClient.waitForTransactionReceipt({ hash: keystoreHash, timeout: 180_000 });
+          const keystoreReceipt = await waitForRegistration(publicClient, keystoreHash, 180_000);
           sentUnconfirmed = false;
-          if (keystoreReceipt.status !== 'success') {
-            throw new Error(`Keystore registration reverted on-chain (tx ${keystoreHash}).`);
+          if (keystoreReceipt !== 'success') {
+            throw new Error(registrationReceiptError(keystoreReceipt));
           }
         }
       }
@@ -1027,10 +1026,10 @@ export function KeystoreRegistrationModalProvider({ children }: { children: Reac
         sentUnconfirmed = true;
         sentHash = viewingKeyHash;
         sentLeg = 'viewing-key';
-        const vkReceipt = await publicClient.waitForTransactionReceipt({ hash: viewingKeyHash, timeout: 180_000 });
+        const vkReceipt = await waitForRegistration(publicClient, viewingKeyHash, 180_000);
         sentUnconfirmed = false;
-        if (vkReceipt.status !== 'success') {
-          throw new Error(`Viewing-key registration reverted on-chain (tx ${viewingKeyHash}).`);
+        if (vkReceipt !== 'success') {
+          throw new Error(registrationReceiptError(vkReceipt));
         }
       }
       // Recorded first: a registration that landed stays registered whatever
