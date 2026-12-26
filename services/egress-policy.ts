@@ -637,8 +637,8 @@ export const RELAYER_ROUTES: { method: 'GET' | 'POST'; path: RegExp; bodyKeys?: 
   // written against a different build that happened to be installed at the
   // time and was missing six of the ten relayer routes below.
   { method: 'POST', path: new RegExp(`^\\/v1\\/quote\\/${RELAYER_CHAIN}\\/transfer$`), bodyKeys: [...QUOTE_FIELDS, ...QUOTE_COUNT_FIELDS] },
-  { method: 'POST', path: new RegExp(`^\\/v1\\/quote\\/${RELAYER_CHAIN}\\/receive$`), bodyKeys: [...QUOTE_FIELDS, ...QUOTE_COUNT_FIELDS, 'recipient', 'extraGas'] },
-  { method: 'POST', path: new RegExp(`^\\/v1\\/quote\\/${RELAYER_CHAIN}\\/batch$`), bodyKeys: ['asset', 'commit', 'recipient', 'extraGas', 'amounts'] },
+  { method: 'POST', path: new RegExp(`^\\/v1\\/quote\\/${RELAYER_CHAIN}\\/receive$`), bodyKeys: [...QUOTE_FIELDS, ...QUOTE_COUNT_FIELDS, 'recipient', 'extraGas', 'registering'] },
+  { method: 'POST', path: new RegExp(`^\\/v1\\/quote\\/${RELAYER_CHAIN}\\/batch$`), bodyKeys: ['asset', 'commit', 'recipient', 'extraGas', 'amounts', 'transfers'] },
   {
     method: 'POST',
     path: new RegExp(`^\\/v1\\/quote\\/${RELAYER_CHAIN}\\/swap$`),
@@ -684,7 +684,19 @@ export function checkRelayerRequest(req: EgressRequest): EgressVerdict {
   if (params.size) return { allowed: false, reason: 'relayer route may not carry query parameters' };
   const headers = checkHeaders(req.headers);
   if (!headers.allowed) return headers;
-  return checkBody(req, route.bodyKeys);
+  const verdict = checkBody(req, route.bodyKeys);
+  if (!verdict.allowed || !req.body || !route.bodyKeys?.includes('transfers')) return verdict;
+  const body = JSON.parse(req.body);
+  if (!('transfers' in body)) return verdict;
+  // This alternative to a withdrawal quote names neither a payout nor a value.
+  const valid = path.startsWith('/v1/quote/evm/') && Object.keys(body).every(k => ['asset', 'commit', 'transfers'].includes(k))
+    && typeof body.asset === 'string' && /^0x[0-9a-f]{40}$/i.test(body.asset) && body.commit === true
+    && Array.isArray(body.transfers) && body.transfers.length >= 2 && body.transfers.length <= 10
+    && body.transfers.every((item: Record<string, unknown>) => item && typeof item === 'object'
+      && Object.keys(item).length === 2 && typeof item.inputs === 'number' && typeof item.outputs === 'number'
+      && Number.isInteger(item.inputs) && item.inputs >= 1 && item.inputs <= 5
+      && Number.isInteger(item.outputs) && item.outputs >= 2 && item.outputs <= 5);
+  return valid ? verdict : { allowed: false, reason: 'invalid private batch quote' };
 }
 
 // ---------------------------------------------------------------------------

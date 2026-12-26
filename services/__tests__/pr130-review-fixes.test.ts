@@ -34,7 +34,7 @@ describe('the gas top-up must cover what finishing setup costs (review of #130)'
   test('pricing refuses a short top-up for finish setup and falls back without it for a registration', () => {
     const src = read('hooks/use-gasless-registration.ts');
     expect(src).toContain('!topUpCovers(priced.gasTopUpWei, topUpShortfallWei)');
-    expect(src).toContain("priced = await priceCandidate(candidate, owner, false);");
+    expect(src).toContain("priced = await priceCandidate(candidate, owner, false, mode === 'register');");
     expect(src).toContain('extraGas: planExtraGas,');
   });
 });

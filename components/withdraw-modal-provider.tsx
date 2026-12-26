@@ -2398,6 +2398,9 @@ export function WithdrawModalProvider({ children }: { children: React.ReactNode 
     // guaranteed to be stale by the time the user finished signing
     // the registration tx. Run the registration first so the quote
     // we fetch right after is always fresh.
+    // Set when Confirm will register the keystore in the same relay. The quote
+    // has to say so, or Review shows a fee Confirm's own quote exceeds.
+    let registering = false;
     try {
       const session = sdkReady && poolSession ? poolSession : await ensureInitialized();
       if (!isCurrent()) return;
@@ -2432,6 +2435,7 @@ export function WithdrawModalProvider({ children }: { children: React.ReactNode 
           if (!isCurrent()) return;
           if (claimDecision) {
             setColdStartClaim(claimDecision);
+            registering = true;
           } else {
             log('info', 'Withdraw', 'Keystore not registered, prompting via modal');
             setIsOpen(false);
@@ -2804,6 +2808,7 @@ export function WithdrawModalProvider({ children }: { children: React.ReactNode 
         resolvedRecipient as `0x${string}`,
         gasTokenChecked || undefined,
         firstCounts,
+        registering,
       );
       const feeWei = BigInt(quote.feeAmount);
       const withFeeCounts = reviewCounts(feeWei + relayerFeeJitterAllowance(feeWei));
@@ -2815,6 +2820,7 @@ export function WithdrawModalProvider({ children }: { children: React.ReactNode 
           resolvedRecipient as `0x${string}`,
           gasTokenChecked || undefined,
           withFeeCounts,
+          registering,
         );
       }
       // Shared-guard stale check: discard the result if any quote-defining
@@ -4281,6 +4287,7 @@ export function WithdrawModalProvider({ children }: { children: React.ReactNode 
           resolvedRecipient as `0x${string}`,
           gasTokenChecked || undefined,
           withdrawQuoteCounts(inputNotes),
+          true,
         );
         const claimFeeWei = BigInt(claimQuote.feeAmount);
         // Same fund-safety rule as the plain path: the withdrawal must never

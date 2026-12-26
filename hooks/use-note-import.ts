@@ -1003,6 +1003,8 @@ export function useNoteImport() {
           tokenId as `0x${string}`,
           owner as `0x${string}`,
           extraGas,
+          undefined,
+          relayed.mode === 'register-and-withdraw',
         );
         // ONLY the first quote's rejection is an answer about this payment: the
         // relayer refuses what it cannot profitably relay with "Relay fee (…)

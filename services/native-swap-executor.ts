@@ -9,7 +9,7 @@
  * not export. services/__tests__/native-swap-executor.test.ts reads the table
  * out of the vendored build so this cannot drift silently.
  */
-export const NATIVE_SWAP_EXECUTOR_CHAIN_IDS: readonly number[] = [1, 10, 56, 8453];
+export const NATIVE_SWAP_EXECUTOR_CHAIN_IDS: readonly number[] = [1, 10, 56, 4663, 8453, 42161];
 
 export function nativeSwapDepositSupported(chainId: number): boolean {
   return NATIVE_SWAP_EXECUTOR_CHAIN_IDS.includes(chainId);
