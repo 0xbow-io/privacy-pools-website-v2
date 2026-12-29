@@ -13,6 +13,7 @@ All notable changes to the Privacy Pools v2 web app are documented in this file.
 - A reload asks the ASP for the same data as a first visit, so it does not show when you last opened the app (#204, #205).
 - The transaction of a recovered spend is found again when the pool data loads late (#206).
 - Shield and Register say so when the wallet already has a request open, instead of showing a raw error (#189).
+- Balances show sooner after a page load: fewer requests, and every chain syncs at the same time. The yield total no longer drops and climbs back on a reload (#207).
 - Dependency advisories fixed (#199, #203).
 
 ## [1.10.0] - 2026-12-25
