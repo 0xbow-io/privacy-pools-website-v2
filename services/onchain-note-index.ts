@@ -279,8 +279,6 @@ export class OnChainNoteIndex {
    */
   private unprovenGapFrom: bigint | null = null;
 
-  /** Chain rows this build read below its tail start (see applyLeafProof). */
-  private belowTail: ChainRows[] = [];
   /** The row check of this build, when the scan did not wait for the leaves. */
   private rowCheck: Promise<unknown> | null = null;
   /**
@@ -455,10 +453,11 @@ export class OnChainNoteIndex {
       unexplained: [],
     };
 
-    this.belowTail = [];
     this.rowCheck = null;
-    const snapshotBlock = await this.applySnapshot(next);
-    await this.applyChainTail(next, snapshotBlock);
+    // Chain rows read below the tail start (see applyLeafProof).
+    const belowTail: ChainRows[] = [];
+    const snapshotBlock = await this.applySnapshot(next, belowTail);
+    await this.applyChainTail(next, snapshotBlock, belowTail);
     // Leaf-verify only ASP-SOURCED timestamps. Chain-derived ones (tail scan:
     // getBlock of the event's block) are exempt — that timestamp is by
     // construction the leaf's own second operand, and subjecting it to a leaf
@@ -551,7 +550,7 @@ export class OnChainNoteIndex {
    * consumed row validated. Returns the snapshot block (tail start) on success,
    * `null` when there is no snapshot or it was rejected.
    */
-  private async applySnapshot(target: Built): Promise<bigint | null> {
+  private async applySnapshot(target: Built, belowTail: ChainRows[]): Promise<bigint | null> {
     if (!this.params.loadEventSnapshot) return null;
     let snapshot: EventSnapshotLike;
     let cursor: bigint | null;
@@ -659,12 +658,19 @@ export class OnChainNoteIndex {
     const held = await this.isLongScan(cursor, proven)
       ? await settleWithin(arriving, NOTE_INDEX_HELD_LEAVES_WAIT_MS)
       : null;
-    const through = held === null ? null : await this.applyLeafProof(target, snapshot, cursor, proven, held, true);
+    const through = held === null ? null : await this.applyLeafProof(target, snapshot, cursor, proven, held, true, belowTail);
     // The scan runs without the leaves here. They still show which rows the ASP
-    // lost, so check the rows whenever the leaves come in.
+    // lost, so check the rows whenever the leaves come in. The tail can be merged
+    // by then, or the whole build done, so this merges the rows it reads itself.
     if (held === null) {
-      this.rowCheck = arriving.then((late) =>
-        (late === null ? null : this.applyLeafProof(target, snapshot, cursor, proven, late, false)));
+      this.rowCheck = arriving.then(async (late) => {
+        if (late === null) return;
+        const rows: ChainRows[] = [];
+        await this.applyLeafProof(target, snapshot, cursor, proven, late, false, rows);
+        if (rows.length > 0) await this.mergeChainRows(target, rows, true);
+      }).catch((error) => {
+        console.warn('[note-index] late row check failed:', error instanceof Error ? error.message : String(error));
+      });
     }
     if (through !== null) {
       this.unprovenGapFrom = null;
@@ -727,6 +733,7 @@ export class OnChainNoteIndex {
     proven: bigint | null,
     raw: unknown,
     prove: boolean,
+    belowTail: ChainRows[],
   ): Promise<bigint | null> {
     const check = this.params.leafProof;
     if (!check) return null;
@@ -760,7 +767,7 @@ export class OnChainNoteIndex {
         // Read the lost rows from the chain on every path: a spent note is retired
         // only on a chain row. The root vouches for the leaves, not for the block
         // each one names, so a leaf its block does not produce means a scan.
-        const found = await this.readLostRows(target.unexplained, blocks);
+        const found = await this.readLostRows(target.unexplained, blocks, belowTail);
         if (isProven && !found) return null;
       }
       if (!isProven) return null;
@@ -772,7 +779,7 @@ export class OnChainNoteIndex {
         .sort((a, b) => (a < b ? -1 : 1));
       if (nearNewest.length > 0) {
         try {
-          this.belowTail.push(await this.readEvents(
+          belowTail.push(await this.readEvents(
             toHex(nearNewest[0]) as Hex,
             toHex(nearNewest[nearNewest.length - 1]) as Hex,
           ));
@@ -797,11 +804,11 @@ export class OnChainNoteIndex {
     ]);
   }
 
-  /** Reads the lost rows from their own blocks. False unless they produce every leaf in `lost`. */
-  private async readLostRows(lost: readonly StateLeaf[], blocks: readonly Hex[]): Promise<boolean> {
+  /** Reads the lost rows from their own blocks into `into`. False unless they produce every leaf in `lost`. */
+  private async readLostRows(lost: readonly StateLeaf[], blocks: readonly Hex[], into: ChainRows[]): Promise<boolean> {
     if (blocks.length > MAX_LOST_BLOCKS) return false;
     const rows = await Promise.all(blocks.map((b) => this.readEvents(b, b)));
-    this.belowTail.push(...rows);
+    into.push(...rows);
     const produced = new Map<bigint, [Hex, Hex][]>();
     const add = (block: Hex, tag: Hex, value: Hex) => {
       const at = BigInt(block);
@@ -831,14 +838,14 @@ export class OnChainNoteIndex {
     target.chainVerified.add(commitment);
   }
 
-  private async applyChainTail(target: Built, snapshotBlock: bigint | null): Promise<void> {
+  private async applyChainTail(target: Built, snapshotBlock: bigint | null, belowTail: readonly ChainRows[]): Promise<void> {
     // Inclusive of the snapshot block: re-delivering the boundary block's events
     // is harmless (everything here is set/map keyed); skipping them is not.
     const fromBlock = snapshotBlock === null ? undefined : (toHex(snapshotBlock) as Hex);
 
-    let deposits; let transacts; let ragequits;
+    let tail: ChainRows;
     try {
-      [deposits, transacts, ragequits] = await this.readEvents(fromBlock);
+      tail = await this.readEvents(fromBlock);
     } catch (error) {
       // The proved start can sit far below the advertised one in a pool that
       // has been quiet for a long time, and a pruning provider refuses that
@@ -857,14 +864,23 @@ export class OnChainNoteIndex {
       // (codex, 2026-09-15).
       if (!isRangeDepthRefusal(error)) throw error;
       console.warn(`[note-index] tail from proved block ${snapshotBlock} was refused; retrying from the advertised ${fallbackFrom}. Events below it are NOT covered by this build.`);
-      [deposits, transacts, ragequits] = await this.readEvents(
+      tail = await this.readEvents(
         toHex(fallbackFrom > 0n ? fallbackFrom : 0n) as Hex,
       );
     }
 
-    deposits = [...deposits, ...this.belowTail.flatMap((r) => r[0])];
-    transacts = [...transacts, ...this.belowTail.flatMap((r) => r[1])];
-    ragequits = [...ragequits, ...this.belowTail.flatMap((r) => r[2])];
+    await this.mergeChainRows(target, [tail, ...belowTail], false);
+  }
+
+  /**
+   * Adds chain events to the index. `chainTimesOnly` keeps ASP block times out:
+   * a commitment dated by one must still pass verifyAgainstChainLeaves, which
+   * rows merged after that check would skip.
+   */
+  private async mergeChainRows(target: Built, rows: readonly ChainRows[], chainTimesOnly: boolean): Promise<void> {
+    const deposits = rows.flatMap((r) => r[0]);
+    const transacts = rows.flatMap((r) => r[1]);
+    const ragequits = rows.flatMap((r) => r[2]);
 
     // Presence and spent state first, from every event, before any timestamp
     // work can fail.
@@ -907,7 +923,7 @@ export class OnChainNoteIndex {
     //
     // The window start comes from the ASP's own watermark, so every client sends
     // the same sinceBlock; it says nothing about when this client was last online.
-    if (blocks.length > 0) {
+    if (blocks.length > 0 && !chainTimesOnly) {
       // Ask from the LOWEST block we actually need, not from a window we assumed.
       // The first cut used snapshotBlock - SNAPSHOT_OVERLAP_BLOCKS and covered
       // only 18 of the 210 blocks the scan asked for: the vault interactor's
@@ -925,7 +941,7 @@ export class OnChainNoteIndex {
       }
       if (lowest !== null) await this.recordTailTimestampHints(lowest);
     }
-    const timestamps = await this.fetchBlockTimestamps(blocks);
+    const timestamps = await this.fetchBlockTimestamps(blocks, chainTimesOnly);
 
     for (const deposit of deposits) {
       const ts = timestamps.get(String(deposit.blockNumber));
