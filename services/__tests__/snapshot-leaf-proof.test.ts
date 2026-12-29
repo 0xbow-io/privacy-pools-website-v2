@@ -107,12 +107,12 @@ function makeIndex(opts: {
       },
     }),
   });
-  (index as unknown as { fetchBlockTimestamps: () => Promise<Map<string, Hex>> }).fetchBlockTimestamps =
-    async () => opts.chainTimes ?? new Map();
+  const fetchTimes = mock(async (_blocks: Hex[], _chainOnly?: boolean) => opts.chainTimes ?? new Map<string, Hex>());
+  (index as unknown as { fetchBlockTimestamps: typeof fetchTimes }).fetchBlockTimestamps = fetchTimes;
   // The open-ended tail scans only; a bounded call is a heal proof or a read below the tail.
   const tailFrom = () => vault.getDepositedEvents.mock.calls.filter((c) => c[1] === undefined).map((c) => c[0]);
   const bounded = () => vault.getRagequitEvents.mock.calls.filter((c) => c[1] !== undefined);
-  return { index, stateRootAt, tailFrom, bounded, hasher, p };
+  return { index, stateRootAt, tailFrom, bounded, fetchTimes, hasher, p };
 }
 
 const FROM_HEAD = hex(HEAD - 300n);
@@ -392,6 +392,79 @@ describe('leaf copies the build cannot trust to be there or in place', () => {
     expect(index.isNullifierSpent(pad(99n))).toBe(false);
     // Their blocks are read from the chain, which is what lets a spent note be retired.
     expect(bounded()).toEqual([ROW - 20n, ROW - 10n].map((b) => [hex(b), hex(b)]));
+  });
+
+  /** A lost transact far below the tail of a short scan, so that only a read of its own block can find it. */
+  const lostBelowTail = () => {
+    const newest = ROW + 5000n;
+    const { rows, leaves } = pool(newHasher());
+    const deposit = { outputCommitment: pad(8n), ...at(newest) };
+    const leaf = newHasher().hash([COMMITMENT_LEAF_TAG, pad(8n), secondsAt(newest)]);
+    return {
+      head: newest,
+      chainRows: true,
+      chainTimes: new Map([ROW - 20n, newest].map((b) => [hex(b), secondsAt(b)])),
+      rows: { deposits: [...rows.deposits, deposit], transacts: [rows.transacts[1]] },
+      leaves: [...leaves, { leaf: BigInt(leaf).toString(), leafIndex: String(leaves.length), ...at(newest) }],
+    };
+  };
+  const spend = { nullifiers: [pad(4n)], outputCommitments: [pad(2n), pad(3n)] };
+
+  test('a lost row that arrives after the tail is merged, on every build', async () => {
+    const lost = lostBelowTail();
+    let gate = Promise.withResolvers<void>();
+    const { index, tailFrom } = makeIndex({
+      ...lost,
+      loadLeaves: async () => { await gate.promise; return { snapshotBlockNumber: String(lost.head), leaves: lost.leaves }; },
+    });
+    for (const round of [1, 2]) {
+      gate = Promise.withResolvers<void>();
+      const build = index.refresh({ force: true });
+      await tick();
+      expect(tailFrom().length).toBe(round);
+      gate.resolve();
+      await build;
+      expect(index.isNullifierSpent(pad(4n))).toBe(true);
+      // The event itself: without it the note reads as spent but is never retired.
+      expect(index.findTransacted(spend)).toMatchObject({ txHash: TX, timestamp: secondsAt(ROW - 20n), outputsMatch: true });
+      expect(index.commitmentTimestamp(pad(2n))).toBe(secondsAt(ROW - 20n));
+      expect(index.mintingTxHash(pad(2n))).toBe(TX);
+    }
+  });
+
+  test('a lost row that arrives before the tail is merged once', async () => {
+    const lost = lostBelowTail();
+    const { index } = makeIndex(lost);
+    await index.refresh();
+    expect(index.findTransacted(spend)?.txHash).toBe(TX);
+    const { transacts } = (index as unknown as { state: { transacts: { nullifierHashes: string[] }[] } }).state;
+    expect(transacts.filter((t) => t.nullifierHashes.includes(pad(4n))).length).toBe(1);
+  });
+
+  test('a lost row that arrives after the build is still merged', async () => {
+    const real = globalThis.setTimeout;
+    globalThis.setTimeout = ((run: () => void, ms?: number) =>
+      real(run, ms === NOTE_INDEX_HELD_LEAVES_WAIT_MS ? 0 : ms)) as typeof setTimeout;
+    try {
+      const lost = lostBelowTail();
+      const gate = Promise.withResolvers<void>();
+      const { index, fetchTimes } = makeIndex({
+        ...lost,
+        loadLeaves: async () => { await gate.promise; return { snapshotBlockNumber: String(lost.head), leaves: lost.leaves }; },
+      });
+      await index.refresh();
+      expect(index.findTransacted(spend)).toBeNull();
+      const before = fetchTimes.mock.calls.length;
+      gate.resolve();
+      await tick();
+      expect(index.findTransacted(spend)?.txHash).toBe(TX);
+      // The leaf check is over, so an ASP block time could not be checked any more.
+      const late = fetchTimes.mock.calls.slice(before);
+      expect(late.length).toBeGreaterThan(0);
+      expect(late.every(([, chainOnly]) => chainOnly === true)).toBe(true);
+    } finally {
+      globalThis.setTimeout = real;
+    }
   });
 
   test('a long scan waits for the leaves', async () => {
