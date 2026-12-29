@@ -12,6 +12,7 @@
  * and the page omits the figures; it is not retried off the grid.
  */
 import { STELLAR_TESTNET_ID, STELLAR_TESTNET_CONTRACTS } from '@/config/stellar-deployment';
+import { chainEntries, createAllPoolRead } from '@/services/all-pool-asp-read';
 import apiClient from '@/services/api-client';
 import { getActionableTokens } from '@/config/tokens';
 import { resolveConfiguredEntrypoint } from '@/services/pool-entrypoint';
@@ -25,10 +26,18 @@ export function feedAssetStatistics(chainId: number | string): string {
   return `asset-statistics:${chainId}`;
 }
 
+/** Every chain's statistics in one request, shared by the chains' feeds. */
+const allChainsStatistics = createAllPoolRead(() => apiClient.getAllChainsAssetStatistics());
+
 const ASP_SOURCE: AssetStatisticsSource = {
   tokens: chainId => chainId === STELLAR_TESTNET_ID ? [{ address: STELLAR_TESTNET_CONTRACTS.nativeAssetContractId }] : getActionableTokens(chainId),
   entrypoint: (chainId) => resolveConfiguredEntrypoint(chainId).catch(() => undefined),
-  all: (chainId) => apiClient.getAllAssetStatistics(chainId),
+  // A chain the shared answer leaves out is asked for on its own.
+  all: async (chainId) => {
+    const shared = await allChainsStatistics();
+    const assets = chainEntries(shared?.assets ?? null, chainId);
+    return shared && assets.length > 0 ? { ...shared, assets } : apiClient.getAllAssetStatistics(chainId);
+  },
   one: (chainId, tokenAddress) => apiClient.getAssetStatistics(chainId, tokenAddress),
 };
 

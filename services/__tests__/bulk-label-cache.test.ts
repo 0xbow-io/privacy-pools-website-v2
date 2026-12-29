@@ -340,6 +340,19 @@ describe('createBulkLabelCache, owned by a refresher', () => {
 
   // Stale-root revert check (services/stale-asp-root.ts): what the grid holds
   // now, and what its next refresh brings, without a request of its own.
+  test('heldLeafList hands out the one held list, and nothing for another pool', async () => {
+    const h = harness({ owns: true });
+    const src = source(['0xAA', '0xBB']);
+    expect(h.cache.heldLeafList(CHAIN, POOL)).toBeNull();
+    await h.cache.refresh(src, CHAIN, POOL);
+    const held = h.cache.heldLeafList(CHAIN, POOL);
+    expect(held).toEqual(['0xaa', '0xbb']);
+    // The same array every read gets: services/shared-merkle-root.ts keys on it.
+    expect(await h.cache.leaves(src, CHAIN, POOL)).toBe(held!);
+    expect(h.cache.heldLeafList(CHAIN, `${CHAIN}:0xelse`)).toBeNull();
+    expect(src.calls).toBe(1);
+  });
+
   test('heldRoot is a pure read of what the owner brought', async () => {
     const h = owned();
     expect(h.cache.heldRoot(CHAIN, POOL)).toBeNull();

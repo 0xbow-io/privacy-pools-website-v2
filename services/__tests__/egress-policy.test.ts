@@ -78,6 +78,10 @@ describe('ASP route allowlist', () => {
     '/association-set/root?chainId=11155111',
     '/association-set/leaves?chainId=11155111',
     '/association-set/7/leaves',
+    '/all/public/asset-statistics/all',
+    '/global/public/ppusdc-vault-metrics?window=30d',
+    '/association-set/roots',
+    '/labels/decisions',
     '/labels/rejected?chainId=11155111',
     '/public-key',
     '/11155111/public/event-snapshot/latest',
@@ -104,6 +108,11 @@ describe('ASP route allowlist', () => {
     expect(checkAspRequest(get('/11155111/public/asset-statistics/all'))).toEqual({ allowed: true });
     expect(checkAspRequest(get('/11155111/public/asset-statistics/all', { 'X-Asset': ADDRESS })).allowed).toBe(false);
     expect(checkAspRequest(get(`/11155111/public/asset-statistics/all?entrypoint=${ADDRESS}`)).allowed).toBe(false);
+  });
+
+  test('the all-pool routes take no parameter that could name a pool', () => {
+    expect(checkAspRequest(get('/association-set/roots?chainId=11155111')).allowed).toBe(false);
+    expect(checkAspRequest(get(`/labels/decisions?entrypoint=${ADDRESS}`)).allowed).toBe(false);
   });
 
   test('refuses an undeclared query parameter on a declared route', () => {

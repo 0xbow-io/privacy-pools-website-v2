@@ -99,6 +99,9 @@ import { assertDepositUnlock, assertUnlockFor, type UnlockPurpose } from '@/serv
 // How long a sweep waits for a chain's held event snapshot before deferring that
 // chain to the feed grid (services/chain-sweep.ts waitForFeed).
 const SNAPSHOT_READY_WAIT_MS = 15_000;
+// The same wait while the first copy is still downloading: as long as one ASP request
+// may take (ASP_REQUEST_TIMEOUT_MS, services/api-client.ts).
+const SNAPSHOT_LOADING_WAIT_MS = 45_000;
 // Lazy-loaded to avoid pulling snarkjs/ffjavascript at page load
 const getPoolSessionService = () => import('@/services/sdk-runtime');
 const getSdkSetup = () => import('@/services/sdk-runtime');
@@ -3311,28 +3314,37 @@ export function SdkProvider({ children }: { children: React.ReactNode }) {
   // What a pass is about to scan, read from the held pool-wide snapshot (never
   // a request while the grid owns the chain). Recorded once the pass completes
   // so the grid's background pass skips a chain a sweep already covered.
+  // The rows are held here and hashed only once the pass is over: hashing
+  // Ethereum's takes about 0.3 s of the page's thread, and nothing in the pass
+  // needs the result.
   const heldScanFingerprint = async (cid: number) => {
     const { loadPoolEventSnapshot } = await import('@/services/snapshot-source');
     const held = await loadPoolEventSnapshot(cid).catch(() => null);
-    const fingerprint = snapshotActivityFingerprint(held, {
+    const decisions = {
       associationRoot: readableAssociationRoot(cid),
       labelDecisions: feedData(publicFeeds.read(feedLabelDecisions(cid))),
-    });
-    return { held, fingerprint };
+    };
+    return { held, fingerprint: () => snapshotActivityFingerprint(held, decisions) };
   };
   const markSnapshotScanned = (
     owner: object,
     cid: number,
-    scan: { held: unknown; fingerprint: string | null },
+    scan: { held: unknown; fingerprint: () => string | null },
     cursor: () => unknown,
   ) => {
-    if (scan.fingerprint === null || !snapshotScanComplete(scan.held, cursor())) return;
-    let seen = backgroundSnapshotsRef.current.get(owner);
-    if (!seen) {
-      seen = new Map();
-      backgroundSnapshotsRef.current.set(owner, seen);
-    }
-    seen.set(cid, scan.fingerprint);
+    if (!snapshotScanComplete(scan.held, cursor())) return;
+    // After the figures this pass found are drawn. A grid pass that starts
+    // before the hash is recorded only scans the chain once more.
+    setTimeout(() => {
+      const fingerprint = scan.fingerprint();
+      if (fingerprint === null) return;
+      let seen = backgroundSnapshotsRef.current.get(owner);
+      if (!seen) {
+        seen = new Map();
+        backgroundSnapshotsRef.current.set(owner, seen);
+      }
+      seen.set(cid, fingerprint);
+    }, 0);
   };
 
   const discoverSiblingChain = useCallback(async (
@@ -3358,7 +3370,7 @@ export function SdkProvider({ children }: { children: React.ReactNode }) {
       // Discovery reads the chain's Note events from the grid's held snapshot.
       // Without it the SDK walks the chain from the deployment block, so wait
       // for the data and otherwise leave the chain to the grid's next refresh.
-      if (!(await waitForFeed(publicFeeds, feedEventSnapshot(cid), SNAPSHOT_READY_WAIT_MS))) {
+      if (!(await waitForFeed(publicFeeds, feedEventSnapshot(cid), SNAPSHOT_READY_WAIT_MS, SNAPSHOT_LOADING_WAIT_MS))) {
         log('info', 'SDK', 'Discovery deferred until the event snapshot is held', { chainId: cid });
         return siblingWorldUnchanged(started) ? 'deferred' : 'stale';
       }
@@ -3413,9 +3425,9 @@ export function SdkProvider({ children }: { children: React.ReactNode }) {
    * stored export and the ASP feed for all chains — but discovery only ever ran
    * against the active session, so notes on the other chains (a cross-chain
    * shield's, most obviously) stayed as stale as whenever that chain was last
-   * active. The active chain goes first, through syncFromSnapshot, because it
-   * owns the cursor and export bookkeeping; the rest run through a
-   * per-chain session, side by side (services/chain-sweep.ts).
+   * active. The active chain goes through syncFromSnapshot, because it owns the
+   * cursor and export bookkeeping; the rest run through a per-chain session,
+   * all side by side (services/chain-sweep.ts).
    *
    * Every other chain is best-effort and isolated: one chain's RPC failing, or
    * being registered under a different unlock, must not abandon the others.
@@ -3462,17 +3474,12 @@ export function SdkProvider({ children }: { children: React.ReactNode }) {
         // "Syncing (N chains left)" on the balance: counts down as each chain
         // finishes, failed ones included. Local state only, no request.
         setSyncChainsLeft(others.length + (scanPrimary ? 1 : 0));
-        // Same data gate as the other chains. A deferred primary keeps its
-        // requested range for the grid-driven pass below.
-        const primaryReady = scanPrimary && (getChainConfig(chainId)?.chainType !== 'evm'
-          || await waitForFeed(publicFeeds, feedEventSnapshot(chainId), SNAPSHOT_READY_WAIT_MS));
-        if (!siblingWorldUnchanged(started)) return null;
-        const deferred = deferredPrimaryRef.current?.managers === owner ? deferredPrimaryRef.current : null;
-        const opts = earliestScanOptions(deferred?.opts, primaryOpts);
-        // Retain the requested range on either a missing feed or a failed scan.
-        const requested = scanPrimary ? { managers: owner, opts } : null;
-        if (requested) deferredPrimaryRef.current = requested;
+        const chainDone = () => { if (siblingWorldUnchanged(started)) setSyncChainsLeft((n) => Math.max(0, n - 1)); };
+        let primary: Awaited<ReturnType<typeof syncFromSnapshot>> = null;
+        let primaryReady = false;
+        let requested: typeof deferredPrimaryRef.current = null;
         const scanPrimaryNow = async () => {
+          const opts = requested?.opts;
           const primaryScan = getChainConfig(chainId)?.chainType === 'evm' ? await heldScanFingerprint(chainId) : null;
           if (!siblingWorldUnchanged(started)) return null;
           const result = await syncFromSnapshot(opts);
@@ -3482,13 +3489,31 @@ export function SdkProvider({ children }: { children: React.ReactNode }) {
           }
           return result;
         };
-        let primary = primaryReady ? await scanPrimaryNow() : null;
-        if (!effectiveAddress || !siblingWorldUnchanged(started)) return null;
-        if (scanPrimary) setSyncChainsLeft((n) => Math.max(0, n - 1));
-        // Side by side, not one after another: each chain added to the build used
-        // to add its whole discovery time to the sweep (services/chain-sweep.ts).
-        if (await sweepChains(others, (cid) => discoverSiblingChain(cid, started, sweepKeys),
-          undefined, () => { if (siblingWorldUnchanged(started)) setSyncChainsLeft((n) => Math.max(0, n - 1)); }) === 'stale') return null;
+        const runPrimary = async () => {
+          if (!scanPrimary) return;
+          // Same data gate as the other chains. A deferred primary keeps its
+          // requested range for the grid-driven pass below.
+          primaryReady = getChainConfig(chainId)?.chainType !== 'evm'
+            || await waitForFeed(publicFeeds, feedEventSnapshot(chainId), SNAPSHOT_READY_WAIT_MS, SNAPSHOT_LOADING_WAIT_MS);
+          if (!siblingWorldUnchanged(started)) return;
+          const deferred = deferredPrimaryRef.current?.managers === owner ? deferredPrimaryRef.current : null;
+          // Retain the requested range on either a missing feed or a failed scan.
+          requested = { managers: owner, opts: earliestScanOptions(deferred?.opts, primaryOpts) };
+          deferredPrimaryRef.current = requested;
+          if (primaryReady) primary = await scanPrimaryNow();
+          chainDone();
+        };
+        // Every chain at once, the active one included. The others used to wait
+        // for it, so the slowest feed (Ethereum's) held back every balance, and
+        // the order of the RPC reads showed which chain was selected. The steps
+        // are independent (services/chain-sweep.ts).
+        const [swept] = await Promise.all([
+          effectiveAddress
+            ? sweepChains(others, (cid) => discoverSiblingChain(cid, started, sweepKeys), undefined, chainDone)
+            : 'stale' as const,
+          runPrimary(),
+        ]);
+        if (swept === 'stale') return null;
         if (!siblingWorldUnchanged(started)) return null;
         // The active chain's snapshot can land while the other chains scan.
         // The grid's pass skips a chain while this sweep runs, so without this

@@ -132,6 +132,7 @@ Concretely, on any path a user can reach:
 | `publicClient.waitForTransactionReceipt({ hash })` / `getBlock` for a **relayed** transaction | `confirmRelayedSpend()` (match the Transacted event by our nullifiers + outputs in bulk data) |
 | `GET /labels/{label}/status` per label | bulk `association-set/leaves` (approved) + `GET /labels/rejected` (declined); neither means pending. Pending in the SDK tarball until it is rebuilt; see `SDK_PATCHES.md` |
 | raw sync cursor as `fromBlock` / `?since=` | `alignLogScanStart()` (`services/log-scan-alignment.ts`): snapped DOWN onto a 10 000-block grid |
+| choosing which queued ASP request leaves next from the active chain, tab, notes or last visit | `aspRequestRank()` (`services/egress-fetch.ts`): the rank comes from the request path alone, and requests of equal rank leave in the order the feeds asked for them, which is fixed |
 | a cursor saved by an earlier page load (`?sinceId=`) | keep the cursor in memory: the first sync of each page load sends `sinceId=0`, later ones the delta (`services/nullifying-key-hash-cache.ts`) |
 | an ETag stored by an earlier page load (`If-None-Match`) | `services/egress-fetch.ts`: the first read of a URL in each page load ignores the device's HTTP cache, later ones revalidate |
 | ENS lookup of a counterparty over the pool RPC | off by default (`EXPO_PUBLIC_ENS_RESOLUTION`), separate `EXPO_PUBLIC_ENS_RPC_URL` when on |

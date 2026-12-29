@@ -189,11 +189,21 @@ export interface AssociationSetRootResponse {
   root: string;
 }
 
+/** Every enabled pool's root. A pool whose root failed is left out: unknown, never empty. */
+export interface AssociationSetRootsResponse {
+  roots: { chainId: string; entrypoint: string; root: string }[];
+}
+
 export interface AssociationSetLeavesResponse {
   leaves: string[];
 }
 
 // ── Labels ───────────────────────────────────────────────────
+
+/** Every enabled pool's rejected and poi-required labels. A pool whose lists failed is left out: unknown, never none. */
+export interface LabelDecisionsResponse {
+  pools: { chainId: string; entrypoint: string; rejected: string[]; poiRequired: string[] }[];
+}
 
 export interface LabelStatusResponse {
   status: 'pending' | 'approved' | 'rejected' | 'unknown';
@@ -376,6 +386,15 @@ export interface AssetStatisticsResponse {
 export interface AllAssetStatisticsResponse {
   assets: (AssetStatistics & { entrypoint: string })[];
   cacheTimestamp: string;
+}
+
+/**
+ * GET /global/public/ppusdc-vault-metrics (asp-v2): the per-chain answer for
+ * every chain with a yield token. A chain without one, or whose metrics failed
+ * this time, is left out, so absence does not say which.
+ */
+export interface AllChainsPpUsdcVaultMetricsResponse {
+  chains: PpUsdcVaultMetricsResponse[];
 }
 
 // Mirrors asp-v2 PR #90 (issue #89), branch feat/yield-portfolio-data:

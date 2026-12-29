@@ -58,60 +58,85 @@ export const ASP_BACKOFF_PROBE_MS = 15_000;
  * every feed of every chain lands on the same grid instant, so with 7 chains a
  * 10-minute instant (or the page-load bootstrap) put ~80 requests on the wire
  * at once. Spacing them keeps the grid (the set and the instants are
- * unchanged, a tick just drains over a few seconds) and caps the burst at 20 a
+ * unchanged, a tick just drains over a few seconds) and caps the rate at 20 a
  * second, a third of the limit, so three tabs or people behind one address (a
  * VPN or Tor exit) stay under it. One queue for every chain and every feed, so
  * a feed added per chain shares this budget instead of adding its own burst.
  * Recovery probes share it too.
  */
 export const ASP_PACE_MS = 50;
+/** The most requests this client sends in any one second, with or without the first group. */
+export const ASP_MAX_PER_SECOND = 1_000 / ASP_PACE_MS;
+/**
+ * The first requests of a page load skip the spacing, up to one second's worth, when their rank is
+ * at most ASP_FIRST_GROUP_RANK. The requests after them wait until the spacing has caught up, so
+ * none leaves later than it would have and the one-second cap is the same. It applies once per page
+ * load: polls keep the spacing, because every tab polls at the same instants.
+ *
+ * Only rank 0 qualifies. With the state leaves in the group too, about 700 kB started downloading at
+ * once, and on a slow connection the small reads behind the token amounts and rates waited for it.
+ */
+export const ASP_FIRST_GROUP = ASP_MAX_PER_SECOND;
+export const ASP_FIRST_GROUP_RANK = 0;
+/** The rank of a request that nothing on the first screen waits for. */
+export const ASP_DEFAULT_RANK = 5;
 /** A stalled/background tab must not retain an unlimited promise chain. */
 export const ASP_MAX_PENDING = 128;
 
 /**
- * A paced queue: each caller is released at least `paceMs` after the previous
- * ACTUAL release, and its send runs inside that slot. Bounded and abortable.
+ * A paced queue. The waiter with the lowest rank goes first, in arrival order within a rank, and its
+ * send runs inside its slot. Slots are at least `paceMs` apart, except for the first group (see
+ * ASP_FIRST_GROUP). Bounded and abortable.
+ *
+ * Every release moves `nextSlot` to at least one slot after its own time. So once m of the first
+ * group are out, the spacing leaves room for only ASP_MAX_PER_SECOND - m more in the same second.
  */
 export function createAspPacer(opts: {
   now?: () => number;
   paceMs?: number;
   maxPending?: number;
+  firstGroup?: number;
   setTimeout?: (fn: () => void, ms: number) => unknown;
   clearTimeout?: (handle: unknown) => void;
 } = {}) {
   // Monotonic time: changing the wall clock cannot shorten the release gap.
   const now = opts.now ?? (() => performance.now());
   const paceMs = opts.paceMs ?? ASP_PACE_MS;
+  const firstGroup = opts.firstGroup ?? ASP_FIRST_GROUP;
   const setTimer = opts.setTimeout ?? ((fn, ms) => setTimeout(fn, ms));
   const clearTimer = opts.clearTimeout ?? ((h) => clearTimeout(h as ReturnType<typeof setTimeout>));
-  type Waiter = { priority: 'ordinary' | 'history' | 'basis'; release: () => void; reject: (error: unknown) => void; cleanup: () => void };
+  type Waiter = { rank: number; release: () => void; reject: (error: unknown) => void; cleanup: () => void };
   const queue: Waiter[] = [];
   let timer: unknown;
-  let lastReleased = -Infinity;
-  let lastWasPriority = false;
+  let released = 0;
+  let nextSlot = -Infinity;
   const cancelTimer = () => {
     if (timer !== undefined) clearTimer(timer);
     timer = undefined;
   };
+  const takeNext = () => {
+    let best = 0;
+    for (let i = 1; i < queue.length; i++) if (queue[i].rank < queue[best].rank) best = i;
+    return best;
+  };
   const drain = () => {
     cancelTimer();
-    if (!queue.length) return;
-    const delay = lastReleased + paceMs - now();
-    if (delay > 0) {
-      timer = setTimer(drain, delay);
-      return;
+    while (queue.length) {
+      const index = takeNext();
+      const at = now();
+      const inFirstGroup = released < firstGroup && queue[index].rank <= ASP_FIRST_GROUP_RANK;
+      if (!inFirstGroup && nextSlot > at) {
+        cancelTimer();
+        timer = setTimer(drain, nextSlot - at);
+        return;
+      }
+      const [next] = queue.splice(index, 1);
+      next.cleanup();
+      released += 1;
+      // Counted from now when the slot is overdue, so a late timer releases just one request.
+      nextSlot = Math.max(nextSlot, at) + paceMs;
+      next.release();
     }
-    // Interleave scheduled accounting inputs with normal traffic. Deposit and pool events unlock
-    // note matching for every share, so serve them before additional history pages.
-    let preferred = lastWasPriority ? -1 : queue.findIndex(waiter => waiter.priority === 'basis');
-    if (preferred < 0) preferred = queue.findIndex(waiter => (waiter.priority !== 'ordinary') !== lastWasPriority);
-    const [next] = queue.splice(Math.max(0, preferred), 1);
-    lastWasPriority = next.priority !== 'ordinary';
-    next.cleanup();
-    lastReleased = now();
-    next.release();
-    // A late timer releases just one request. No reserved slots can bunch up.
-    if (queue.length) timer = setTimer(drain, paceMs);
   };
   const cancelPending = (error: unknown = new Error('ASP requests stopped')) => {
     cancelTimer();
@@ -120,7 +145,7 @@ export function createAspPacer(opts: {
       waiter.reject(error);
     }
   };
-  function run<T>(send: () => T | Promise<T>, signal?: AbortSignal | null, priority: Waiter['priority'] = 'ordinary'): Promise<T> {
+  function run<T>(send: () => T | Promise<T>, signal?: AbortSignal | null, rank = ASP_DEFAULT_RANK): Promise<T> {
     if (signal?.aborted) return Promise.reject(abortReason(signal));
     if (queue.length >= (opts.maxPending ?? ASP_MAX_PENDING)) {
       return Promise.reject(new Error('ASP request queue is full; waiting for the next feed tick'));
@@ -135,14 +160,15 @@ export function createAspPacer(opts: {
         if (!queue.length) cancelTimer();
       };
       const waiter: Waiter = {
-        priority,
+        rank,
         release: () => { try { resolve(send()); } catch (error) { reject(error); } },
         reject,
         cleanup: () => signal?.removeEventListener('abort', abort),
       };
       signal?.addEventListener('abort', abort, { once: true });
       queue.push(waiter);
-      if (timer === undefined) drain();
+      // A timer may be waiting on the spacing that a first-group request skips.
+      drain();
     });
   }
   return {
@@ -151,7 +177,7 @@ export function createAspPacer(opts: {
     run,
     wait: (signal?: AbortSignal | null) => run(() => undefined, signal),
     cancelPending,
-    reset: () => { cancelPending(); lastReleased = -Infinity; lastWasPriority = false; },
+    reset: () => { cancelPending(); released = 0; nextSlot = -Infinity; },
   };
 }
 
