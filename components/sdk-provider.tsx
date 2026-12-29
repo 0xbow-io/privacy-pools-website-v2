@@ -25,10 +25,10 @@ import { useToast } from '@/components/toast-provider';
 import { isRateLimitError } from '@/services/rpc-log-chunking';
 import { feedData, publicFeeds } from '@/services/public-feed-scheduler';
 import { feedEventSnapshot } from '@/services/snapshot-source';
-import { feedAssociationSet } from '@/services/public-asp-cache';
+import { feedAssociationSet, onSavedAssociationSet, readableAssociationRoot } from '@/services/public-asp-cache';
 import { useLabelDecisionsReady } from '@/hooks/use-label-decisions-ready';
 import { usePublicFeed } from '@/hooks/use-public-feed';
-import React, { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { staleBundleMessage } from '@/services/stale-bundle';
 import { withSessionInitTimeout } from '@/services/session-init-timeout';
 import { describeErrorFrames, describeRpcError } from '@/services/rpc-error-text';
@@ -1285,7 +1285,12 @@ export function SdkProvider({ children }: { children: React.ReactNode }) {
   // selected chain, so switching chains, and the poll's own phase, decided
   // when the ASP heard from this client.
   const associationSetFeed = usePublicFeed<string | null>(feedAssociationSet(chainId));
-  const associationSetRoot = feedData(associationSetFeed) ?? undefined;
+  // A saved copy the root probe confirmed counts at once, before the page's own download ends.
+  const associationSetRoot = useSyncExternalStore(
+    onSavedAssociationSet,
+    () => readableAssociationRoot(chainId),
+    () => readableAssociationRoot(chainId),
+  );
   // The grid answered without a root: its probe failed, or the refresh did.
   const associationSetRootFailed = associationSetFeed.status !== 'empty' && associationSetRoot === undefined;
 
@@ -3310,7 +3315,7 @@ export function SdkProvider({ children }: { children: React.ReactNode }) {
     const { loadPoolEventSnapshot } = await import('@/services/snapshot-source');
     const held = await loadPoolEventSnapshot(cid).catch(() => null);
     const fingerprint = snapshotActivityFingerprint(held, {
-      associationRoot: feedData(publicFeeds.read(feedAssociationSet(cid))),
+      associationRoot: readableAssociationRoot(cid),
       labelDecisions: feedData(publicFeeds.read(feedLabelDecisions(cid))),
     });
     return { held, fingerprint };
@@ -3669,7 +3674,7 @@ export function SdkProvider({ children }: { children: React.ReactNode }) {
           if (cid === chainId ? discoveriesRef.current.has(noteManager)
             : siblingFlightsRef.current.get(owner)?.has(cid)) return;
           const fingerprint = snapshotActivityFingerprint(held, {
-            associationRoot: feedData(publicFeeds.read(feedAssociationSet(cid))),
+            associationRoot: readableAssociationRoot(cid),
             labelDecisions: feedData(publicFeeds.read(feedLabelDecisions(cid))),
           });
           const deferred = cid === chainId && deferredPrimaryRef.current?.managers === owner

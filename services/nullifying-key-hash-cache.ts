@@ -13,6 +13,11 @@ import { readBulkRegistry } from '@/services/keystore-bulk-fallback';
 // (services/public-feeds.ts), never by a sign-in or a deposit, so the request
 // time says nothing about when this user acted.
 //
+// Cursor: held in memory only. The first sync of every page load starts at
+// sinceId=0, whatever this device saved, because a saved cursor would tell the
+// ASP when this device last synced. Later syncs in the same page send the delta.
+// The saved copy still answers local lookups while that first sync runs.
+//
 // Trust: the hash is write-once on-chain, so a HIT is always correct, however
 // old. A MISS only means "unregistered" while the last successful sync is
 // recent (`isNullifyingKeyRegistryFresh`); otherwise callers report 'unknown'.
@@ -24,7 +29,7 @@ import { REGISTRATION_INCOMPATIBLE_MESSAGE, REGISTRATION_UNCONFIRMED_MESSAGE, ty
 import { notifyRegistrySynced, onRegistrySynced } from '@/services/keystore-registry-events';
 import { getCachedViewingKey, isOtherKeystore, isViewingKeyRegistryFresh, registryEntrypointParam } from '@/services/viewing-key-cache';
 
-/** Grid cadence of the delta pull. */
+/** Grid cadence of the pull: the whole registry once per page load, then deltas. */
 export const NULLIFYING_KEY_HASH_INTERVAL_MS = 5 * 60_000;
 /** Retry cadence after a failed pull (divides the interval, as the scheduler requires). */
 export const NULLIFYING_KEY_HASH_RETRY_MS = 30_000;
@@ -50,6 +55,7 @@ interface NullifyingKeyHashesResponse {
 interface CachedRegistry {
   /** Lowercased account → lowercased 0x + 64 hex hash. */
   byAccount: Record<string, string>;
+  /** Where this page load's next sync starts. Never read from, or written to, storage. */
   lastSyncedId: string;
   /** ms epoch of the last successful sync. Persisted, so a reload within the window is current at once. */
   lastSyncedAt: number;
@@ -106,10 +112,11 @@ function readRegistry(chainId: number, keystoreAddress?: string): CachedRegistry
   if (raw) {
     try {
       const parsed = JSON.parse(raw) as Partial<CachedRegistry>;
-      if (parsed && typeof parsed.byAccount === 'object' && parsed.byAccount && typeof parsed.lastSyncedId === 'string') {
+      if (parsed && typeof parsed.byAccount === 'object' && parsed.byAccount) {
         registry = {
           byAccount: parsed.byAccount,
-          lastSyncedId: parsed.lastSyncedId,
+          // Copies saved by an older build carry a cursor. It must not be sent.
+          lastSyncedId: '0',
           lastSyncedAt: typeof parsed.lastSyncedAt === 'number' ? parsed.lastSyncedAt : 0,
         };
       }
@@ -119,6 +126,11 @@ function readRegistry(chainId: number, keystoreAddress?: string): CachedRegistry
   }
   memory.set(scope, registry);
   return registry;
+}
+
+function saveRegistry(chainId: number, registry: CachedRegistry, keystoreAddress?: string): void {
+  const { byAccount, lastSyncedAt } = registry;
+  storageSet(storageKey(chainId, keystoreAddress), JSON.stringify({ byAccount, lastSyncedAt }));
 }
 
 function normalizeHash(value: unknown): string | null {
@@ -133,9 +145,10 @@ function normalizeHash(value: unknown): string | null {
 }
 
 /**
- * Pull everything past the stored cursor. Called ONLY from the background feed
- * grid. The request carries nothing but the server's own cursor and the
- * configured pool's entrypoint.
+ * Pull the whole registry on the first sync of a page load, then everything past
+ * this page's own cursor. Called ONLY from the background feed grid. The request
+ * carries nothing but the server's own cursor and the configured pool's
+ * entrypoint, and no part of it depends on what an earlier page load saved.
  */
 export async function syncNullifyingKeyHashes(
   chainId: number,
@@ -192,11 +205,11 @@ export async function syncNullifyingKeyHashes(
     // Keep each page's progress, so a registry longer than one tick's page
     // budget still advances; only the final page marks the copy current.
     memory.set(scope, next);
-    storageSet(storageKey(chainId, keystoreAddress), JSON.stringify(next));
+    saveRegistry(chainId, next, keystoreAddress);
     if (!payload.hasMore) {
       next.lastSyncedAt = Date.now();
       memory.set(scope, next);
-      storageSet(storageKey(chainId, keystoreAddress), JSON.stringify(next));
+      saveRegistry(chainId, next, keystoreAddress);
       lastSyncOk.set(scope, next.lastSyncedAt);
       notifyRegistrySynced();
       return { ok: true, appliedEntries: applied, lastSyncedId: next.lastSyncedId };

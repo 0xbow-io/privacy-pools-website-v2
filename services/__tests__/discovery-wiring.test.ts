@@ -654,7 +654,7 @@ function gridHarness() {
     backgroundSnapshotsRef: { current: new WeakMap() }, feedHasData, snapshotActivityFingerprint, snapshotScanComplete, feedData,
     loadStoredAccountExport: () => ({ syncCursor: '0x100' }),
     isSupportedEvmChainId: () => true,
-    feedAssociationSet: (cid: number) => `association-set:${cid}`,
+    readableAssociationRoot: (cid: number) => feedData(env.publicFeeds.read(`association-set:${cid}`) as never),
     feedLabelDecisions: (cid: number) => `label-decisions:${cid}`,
     loadHeldSnapshot: async (_cid: number) => state.data,
     publicFeeds: { read: (key: string) => key.startsWith('event-snapshot:')
