@@ -37,6 +37,36 @@ function accountingPriority(path: string) {
   return 'ordinary';
 }
 
+/** Forgetting the URLs this page has read costs one full answer each, so the set stays small. */
+const MAX_READ_URLS = 2_000;
+
+/**
+ * How the HTTP cache on the device treats an ASP read. That cache outlives the
+ * page, and the ASP's feeds carry an ETag built from their last row id. Left to
+ * the default, the first read after a reload sends the ETag of the previous
+ * visit as `If-None-Match`, which tells the ASP when this device last synced.
+ *
+ * So the first read of a URL in each page load ignores the cache, and its answer
+ * replaces the cached one. Later reads ask the server each time and may send
+ * the ETag of that answer, so an unchanged feed costs a 304. They never reuse
+ * an answer unasked: the feeds allow `stale-while-revalidate=300`, which would
+ * serve each poll the previous poll's body.
+ *
+ * Native fetch ignores `cache`, but iOS and Android keep a cache on disk and read
+ * the request's headers. iOS sends its stored ETag even with `no-cache`, unless
+ * the request carries an If-None-Match, so the first read sends a constant that
+ * matches no answer. A browser must not get these headers: they would add a CORS
+ * preflight.
+ */
+function aspCacheInit(firstRead: boolean, headers: Headers): { cache?: RequestCache; headers: Headers } {
+  const native = typeof navigator !== 'undefined' && (navigator as { product?: string }).product === 'ReactNative';
+  if (!native) return { cache: firstRead ? 'reload' : 'no-cache', headers };
+  const withCache = new Headers(headers);
+  withCache.set('Cache-Control', firstRead ? 'no-cache' : 'max-age=0');
+  if (firstRead) withCache.set('If-None-Match', '"0"');
+  return { headers: withCache };
+}
+
 /** The same transport is used in production and tests; clocks can be injected. */
 export function createEgressFetch(
   backoff = createAspBackoff(),
@@ -45,6 +75,8 @@ export function createEgressFetch(
   let stopped = false;
   let generation = 0;
   let probeAbort: AbortController | undefined;
+  // URLs answered in this page load, so the device's cache holds this page's copy.
+  const readUrls = new Set<string>();
   backoff.onWindowStart(() => pacer.cancelPending(new AspBackoffError(backoff.blockedForMs())));
 
   async function send(
@@ -77,9 +109,12 @@ export function createEgressFetch(
     // relayer calls and targeted ASP queries, or the public one
     // (services/tor-groups.ts). Chosen now, when the request is made: the ASP
     // pacer may send it after the operation that made it has ended.
-    const send = torFetchFor(party, `${url}\n${typeof init.body === 'string' ? init.body : ''}`, {
+    const torSend = torFetchFor(party, `${url}\n${typeof init.body === 'string' ? init.body : ''}`, {
       identifying: intent !== undefined,
-    }) ?? fetch;
+    });
+    const send = torSend ?? fetch;
+    // Tor requests never pass through the device's cache.
+    const cached = party === 'asp' && !torSend;
     const dispatch = () => {
       if (party === 'asp') {
         if (stopped || generation !== requestGeneration) throw new Error('ASP feeds stopped');
@@ -91,12 +126,17 @@ export function createEgressFetch(
       sentAt = backoff.now();
       // Redirects would send another request without consulting the policy.
       // These APIs use neither cookies nor the page URL as authentication.
-      return send(url, { ...init, headers, redirect: 'error', credentials: 'omit', referrerPolicy: 'no-referrer' });
+      const cacheInit = cached ? aspCacheInit(!readUrls.has(url), headers) : { headers };
+      return send(url, { ...init, ...cacheInit, redirect: 'error', credentials: 'omit', referrerPolicy: 'no-referrer' });
     };
     // Policy first, backoff before queueing, and again at the actual send.
     const response = await (party === 'asp'
       ? pacer.run(dispatch, init.signal, intent ? 'ordinary' : accountingPriority(path))
       : dispatch());
+    if (cached && response.ok) {
+      if (readUrls.size >= MAX_READ_URLS) readUrls.clear();
+      readUrls.add(url);
+    }
     if (party === 'asp' && !probe) {
       if (await responseIsRateLimit(response)) backoff.recordRateLimited(sentAt);
       else if (response.ok) backoff.recordSuccess(sentAt);
