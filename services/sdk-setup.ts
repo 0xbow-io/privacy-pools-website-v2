@@ -74,6 +74,7 @@ import { getRelayerSignerAddress, getTransferProcessorAddress } from '@/config/r
 import type { AspLeafRow } from '@/services/api-client';
 import { noteEventsFromSnapshot, SNAPSHOT_NOTE_OVERLAP_BLOCKS, snapshotCursor } from '@/services/asp-event-snapshot';
 import { loadPoolEventSnapshot, loadPoolLeaves } from '@/services/snapshot-source';
+import { withSharedRoot } from '@/services/shared-merkle-root';
 import { KEYSTORE_HELD_LEAVES_WAIT_MS, settleWithin } from '@/services/held-copy-wait';
 import { createRangeWindow, sweepLogRange, type RangeWindow } from '@/services/rpc-log-chunking';
 import { createLogCoalescer, type LogCoalescer } from '@/services/log-coalescer';
@@ -668,7 +669,7 @@ export async function createASPClient(
   const publicKey = /^0x[0-9a-fA-F]{64}$/.test(env) ? (env as PublicKey) : undefined;
   const client = new ASPClient({
     providers: [provider],
-    merkleService,
+    merkleService: withSharedRoot(merkleService),
     aspRegistryInteractor: createASPRegistryInteractorFor(chainId, merkleService, provider),
     ...(publicKey ? { publicKey } : {}),
   });

@@ -381,6 +381,13 @@ export function createBulkLabelCache(deps: BulkLabelCacheDeps) {
       return entry.root;
     },
 
+    /** The leaves the owner holds for this pool, or null. A pure read, never a request. */
+    heldLeafList(chainId: number, poolKey: string): readonly string[] | null {
+      const owner = owners.get(chainId);
+      if (!deps.owns?.(chainId) || !owner?.held || owner.poolKey !== poolKey) return null;
+      return entries.get(poolKey)?.list ?? null;
+    },
+
     /** The root of whatever an owned chain's readers get now, saved or downloaded. A pure read. */
     readableRoot(chainId: number): string | null {
       const owner = owners.get(chainId);
