@@ -430,6 +430,92 @@ describe('createBulkLabelCache, owned by a refresher', () => {
   });
 });
 
+// The ASP sees whether the leaves are asked for. A saved set that skipped the
+// download told it the device had visited since the root last moved.
+describe('a saved set never changes what an owned chain requests', () => {
+  function page(store: FakeStore) {
+    const log: string[] = [];
+    let root = 'root-a';
+    let leaves: () => Promise<readonly string[]> = async () => ['0xA', '0xB'];
+    const cache = createBulkLabelCache({
+      fetchRoot: async () => { log.push('root'); return root; },
+      mapLeaf: (l) => l.toLowerCase(),
+      ttlMs: 5_000,
+      store,
+      owns: () => true,
+    });
+    const src = { getLeaves: () => { log.push('leaves'); return leaves(); } };
+    return {
+      cache, src, log,
+      refresh: () => cache.refresh(src, CHAIN, POOL),
+      setRoot: (r: string) => { root = r; },
+      setLeaves: (l: () => Promise<readonly string[]>) => { leaves = l; },
+    };
+  }
+  const returning = () => {
+    const store = fakeStore();
+    store.write(POOL, 'root-a', ['0xa', '0xb']);
+    return store;
+  };
+
+  test('a new and a returning device send the same requests, refresh by refresh', async () => {
+    const logs = await Promise.all([fakeStore(), returning()].map(async (store) => {
+      const p = page(store);
+      await p.refresh();
+      await p.refresh();
+      p.setRoot('root-b');
+      await p.refresh();
+      return p.log;
+    }));
+    expect(logs[0]).toEqual(['root', 'leaves', 'root', 'root', 'leaves']);
+    expect(logs[1]).toEqual(logs[0]);
+  });
+
+  test('and the same requests, with the same outcome for the grid, when the download fails', async () => {
+    const outcomes = await Promise.all([fakeStore(), returning()].map(async (store) => {
+      const p = page(store);
+      p.setLeaves(async () => { throw new Error('leaf fetch failed'); });
+      const failed = await p.refresh().then(() => 'ok', () => 'failed');
+      p.setLeaves(async () => ['0xA']);
+      const retried = await p.refresh().then(() => 'ok', () => 'failed');
+      return { failed, retried, log: p.log };
+    }));
+    expect(outcomes[0]).toEqual({ failed: 'failed', retried: 'ok', log: ['root', 'leaves', 'root', 'leaves'] });
+    expect(outcomes[1]).toEqual(outcomes[0]);
+  });
+
+  test('readers get the saved set as soon as the root confirms it, then the downloaded one', async () => {
+    const p = page(returning());
+    let finish!: (leaves: string[]) => void;
+    p.setLeaves(() => new Promise((resolve) => { finish = resolve; }));
+    let served = 0;
+    p.cache.onSavedServed(() => { served += 1; });
+    const early = p.cache.leaves(p.src, CHAIN, POOL);
+    const refreshing = p.refresh();
+    expect(await early).toEqual(['0xa', '0xb']);
+    expect(p.cache.readableRoot(CHAIN)).toBe('root-a');
+    expect(served).toBe(1);
+    finish(['0xA', '0xB', '0xC']);
+    await refreshing;
+    expect(await p.cache.leaves(p.src, CHAIN, POOL)).toEqual(['0xa', '0xb', '0xc']);
+  });
+
+  test('a saved set for another root is never served', async () => {
+    const p = page(returning());
+    p.setRoot('root-b');
+    let finish!: (leaves: string[]) => void;
+    p.setLeaves(() => new Promise((resolve) => { finish = resolve; }));
+    let read: readonly string[] | undefined;
+    const pending = p.cache.leaves(p.src, CHAIN, POOL).then((l) => { read = l; });
+    const refreshing = p.refresh();
+    await new Promise((r) => setTimeout(r, 10));
+    expect(read).toBeUndefined();
+    finish(['0xNEW']);
+    await Promise.all([refreshing, pending]);
+    expect(read).toEqual(['0xnew']);
+  });
+});
+
 describe('createRejectedLabelCache', () => {
   test('a proof-boundary lookup bypasses a fresh cached rejection set', async () => {
     let calls = 0;

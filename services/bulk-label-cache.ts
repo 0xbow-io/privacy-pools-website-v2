@@ -37,7 +37,8 @@ export type BulkLabelCacheDeps = {
    * which holds plaintext note secrets and must never leave sessionStorage.
    *
    * Reads are keyed by pool AND root, so a changed root can never serve a
-   * stale set - there is no expiry to get wrong.
+   * stale set - there is no expiry to get wrong. On an owned chain it only
+   * answers readers while the page load's own download runs.
    */
   store?: {
     read: (poolKey: string, root: string) => readonly string[] | null;
@@ -120,6 +121,8 @@ type Entry = {
    *  association-set tree from this list, so leaf index must not shift. */
   list: readonly string[];
   set: Set<string>;
+  /** Whether this page load downloaded the list, rather than reading it from the durable store. */
+  downloaded: boolean;
   inFlight: Promise<readonly string[]> | null;
 };
 
@@ -156,6 +159,7 @@ export function createBulkLabelCache(deps: BulkLabelCacheDeps) {
   const entries = new Map<string, Entry>();
   const rootProbes = new Map<number, RootProbe>();
   const owners = new Map<number, Owner>();
+  const savedListeners = new Set<() => void>();
   // The last on-chain root read per chain, and the chains with a re-sync
   // waiting (a count: two spends can re-sync at once). See chainRoot().
   const chainRoots = new Map<number, unknown>();
@@ -198,9 +202,25 @@ export function createBulkLabelCache(deps: BulkLabelCacheDeps) {
       root: next.root === undefined ? (cur?.root ?? null) : next.root,
       list: next.list ?? cur?.list ?? [],
       set: next.set ?? cur?.set ?? new Set<string>(),
+      downloaded: next.downloaded ?? cur?.downloaded ?? false,
       inFlight: null,
     });
     return true;
+  }
+
+  /** Hand an owned chain's readers the saved list for the current root while `flight` downloads it. */
+  function serveSaved(
+    chainId: number,
+    poolKey: string,
+    saved: Pick<Entry, 'at' | 'root' | 'list' | 'set'>,
+    flight: Promise<readonly string[]>,
+  ): void {
+    const owner = ownerOf(chainId);
+    if (entries.get(poolKey)?.inFlight !== flight || owner.poolKey !== poolKey) return;
+    entries.set(poolKey, { ...saved, downloaded: false, inFlight: flight });
+    owner.held = true;
+    for (const wake of [...owner.waiters]) wake();
+    for (const listener of [...savedListeners]) listener();
   }
 
   function invalidate(chainId: number, poolKey: string): void {
@@ -254,7 +274,8 @@ export function createBulkLabelCache(deps: BulkLabelCacheDeps) {
       try {
         const root = await currentRoot(chainId, freshRoot);
         const cur = entries.get(poolKey);
-        const stillValid = cur !== undefined && cur.list.length > 0
+        const owned = deps.owns?.(chainId) === true;
+        const stillValid = cur !== undefined && cur.list.length > 0 && (cur.downloaded || !owned)
           && (root !== null ? cur.root === root : now() - cur.at < deps.ttlMs);
         if (stillValid) {
           settle(poolKey, { at: cur.at, root: cur.root, list: cur.list, set: cur.set }, inFlight);
@@ -265,13 +286,19 @@ export function createBulkLabelCache(deps: BulkLabelCacheDeps) {
         if (root !== null && deps.store) {
           const persisted = deps.store.read(poolKey, root);
           if (persisted && persisted.length > 0) {
-            settle(poolKey, { at: now(), root, list: persisted, set: new Set(persisted) }, inFlight);
-            return persisted;
+            if (!owned) {
+              settle(poolKey, { at: now(), root, list: persisted, set: new Set(persisted) }, inFlight);
+              return persisted;
+            }
+            // An owned chain still downloads the leaves once per page load.
+            // Skipping it would tell the ASP that this device has visited since
+            // the root last moved. Readers get the saved list meanwhile.
+            serveSaved(chainId, poolKey, { at: now(), root, list: persisted, set: new Set(persisted) }, inFlight);
           }
         }
         const raw = await source.getLeaves();
         const list = raw.map(deps.mapLeaf);
-        if (settle(poolKey, { at: now(), root, list, set: new Set(list) }, inFlight) && root !== null) {
+        if (settle(poolKey, { at: now(), root, list, set: new Set(list), downloaded: true }, inFlight) && root !== null) {
           deps.store?.write(poolKey, root, list);
         }
         return list;
@@ -288,6 +315,7 @@ export function createBulkLabelCache(deps: BulkLabelCacheDeps) {
       root: entry?.root ?? null,
       list: entry?.list ?? [],
       set: entry?.set ?? new Set<string>(),
+      downloaded: entry?.downloaded ?? false,
       inFlight,
     });
     return inFlight;
@@ -314,9 +342,11 @@ export function createBulkLabelCache(deps: BulkLabelCacheDeps) {
     },
 
     /**
-     * The owner's refresh: a fresh root probe, and the leaves only when that
-     * root is not the one held (memory, then the durable store). The only path
-     * that sends a request on an owned chain.
+     * The owner's refresh: a fresh root probe, and the leaves when this page
+     * load has not downloaded them for that root. The durable store answers
+     * readers sooner but never skips the download, so the requests are the same
+     * on a device that has visited before. The only path that sends a request on
+     * an owned chain.
      */
     async refresh(source: LeafSource, chainId: number, poolKey: string): Promise<{ root: string | null; size: number }> {
       const owner = ownerOf(chainId);
@@ -349,6 +379,18 @@ export function createBulkLabelCache(deps: BulkLabelCacheDeps) {
       const entry = entries.get(poolKey);
       if (!deps.owns?.(chainId) || !owner?.held || owner.poolKey !== poolKey || !entry) return null;
       return entry.root;
+    },
+
+    /** The root of whatever an owned chain's readers get now, saved or downloaded. A pure read. */
+    readableRoot(chainId: number): string | null {
+      const owner = owners.get(chainId);
+      return owner?.held && owner.poolKey !== undefined ? (entries.get(owner.poolKey)?.root ?? null) : null;
+    },
+
+    /** Runs `listener` when a saved set becomes readable, ahead of the owner's refresh. */
+    onSavedServed(listener: () => void): () => void {
+      savedListeners.add(listener);
+      return () => { savedListeners.delete(listener); };
     },
 
     /**

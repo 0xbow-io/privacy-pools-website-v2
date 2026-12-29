@@ -126,6 +126,19 @@ export const approvedLabelCache = ((): ReturnType<typeof createBulkLabelCache> =
   return created;
 })();
 
+/**
+ * The root of the set this chain's readers get now. On a device with a saved
+ * copy it is known as soon as the root probe confirms that copy, while the
+ * page's own download still runs. The feed's state is unchanged until then, so
+ * the grid retries a failed download at the same instants on every device.
+ */
+export function readableAssociationRoot(chainId: number): string | undefined {
+  return approvedLabelCache.readableRoot(chainId)
+    ?? feedData(publicFeeds.read<string | null>(feedAssociationSet(chainId))) ?? undefined;
+}
+
+export const onSavedAssociationSet = approvedLabelCache.onSavedServed;
+
 function associationSetLeafSource(chainId: number, entrypoint: string | undefined) {
   return {
     getLeaves: async () => {
