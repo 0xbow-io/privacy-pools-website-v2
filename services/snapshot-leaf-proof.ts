@@ -22,6 +22,8 @@
  * The one chain read is the pool-wide root at a block every client shares; it
  * names no note.
  */
+import { LeanIMT } from '@zk-kit/lean-imt';
+
 import type { Hex } from '@/services/sdk-types';
 
 /** Must match `Constants.COMMITMENT_LEAF_TAG` in PoolVault. */
@@ -92,11 +94,11 @@ export function parseStateLeaves(raw: unknown): StateLeaf[] | null {
 
 /**
  * Work kept per hasher, so a rebuild (one every 30 s) hashes only what is new:
- * leaves by preimage, and each pool's tree levels. Held in memory only, because
+ * leaves by preimage, and each pool's tree. Held in memory only, because
  * findLeaf adds the notes it is asked about. The size follows the pool, not the
  * length of the session.
  */
-type Kept = { leaves: Map<string, string>; trees: Map<string, string[][]> };
+type Kept = { leaves: Map<string, string>; trees: Map<string, LeanIMT<string>> };
 const keptByHasher = new WeakMap<Hasher, Kept>();
 function kept(hasher: Hasher): Kept {
   let held = keptByHasher.get(hasher);
@@ -115,29 +117,25 @@ export function stateLeafHash(hasher: Hasher, tag: Hex, value: string, timestamp
   return leaf;
 }
 
-/** LeanIMT root of `leaves` (a node without a right sibling moves up unhashed), or null when empty. */
+/** Leaves added between two pauses. */
+const LEAVES_PER_SLICE = 64;
+
+/** LeanIMT root of `leaves`, or null when empty. New leaves extend the kept tree; any other change rebuilds it. */
 export async function leanImtRoot(poolKey: string, leaves: readonly string[], hasher: Hasher): Promise<string | null> {
   const pause = slicer();
   const { trees } = kept(hasher);
-  const held = trees.get(poolKey) ?? [];
-  const levels: string[][] = [[...leaves]];
-  let from = 0;
-  while (from < leaves.length && held[0]?.[from] === leaves[from]) from += 1;
-  if (from === leaves.length && from === held[0]?.length) return held[held.length - 1][0] ?? null;
-  for (let depth = 0; levels[depth].length > 1; depth += 1) {
-    const below = levels[depth];
-    // Every parent left of the first changed node still has both its children.
-    const next = (held[depth + 1] ?? []).slice(0, Math.floor(from / 2));
-    from = next.length;
-    for (let i = from; i < Math.ceil(below.length / 2); i += 1) {
-      const right = below[2 * i + 1];
-      next.push(right === undefined ? below[2 * i] : word(hasher.hash([below[2 * i] as Hex, right as Hex])));
-      await pause();
-    }
-    levels.push(next);
+  let tree = trees.get(poolKey);
+  // Out of the map while it grows, so two builds at once never share one.
+  trees.delete(poolKey);
+  if (!tree || tree.size > leaves.length || tree.leaves.some((leaf, i) => leaf !== leaves[i])) {
+    tree = new LeanIMT<string>((left, right) => word(hasher.hash([left as Hex, right as Hex])));
   }
-  trees.set(poolKey, levels);
-  return levels[levels.length - 1][0] ?? null;
+  while (tree.size < leaves.length) {
+    tree.insertMany(leaves.slice(tree.size, tree.size + LEAVES_PER_SLICE));
+    await pause();
+  }
+  trees.set(poolKey, tree);
+  return tree.size === 0 ? null : tree.root;
 }
 
 /** Roots already matched on chain, so a block is read once a session. */
