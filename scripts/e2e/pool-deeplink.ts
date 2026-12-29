@@ -8,9 +8,11 @@
 //   3. Asset statistics come from the feed grid (services/asset-statistics-feed.ts),
 //      which asks about every catalogued asset of every chain THIS BUILD
 //      serves, whichever page is open, so the request no longer says which
-//      pool page was opened. The page must still never ask about a chain the
-//      build does not serve (the original bug: /1/public/asset-statistics from
-//      a staging page pinned to Sepolia), and Sepolia must be among them.
+//      pool page was opened. One request covers every chain, and a chain that
+//      its answer leaves out asks its own route. The page must still never ask
+//      about a chain the build does not serve (the original bug:
+//      /1/public/asset-statistics from a staging page pinned to Sepolia), and
+//      Sepolia must be covered.
 // Signed in as A. Exits 1 on any failed check.
 import { accountFromKey, bodyText, openApp, sleep, unlockIfPrompted } from './lib';
 import { envValue } from './funding';
@@ -23,6 +25,8 @@ import { ENVIRONMENTS } from '../../config/environments';
 // process's config even though the app serves it, so it is always allowed.
 const SERVED_CHAIN_IDS = new Set(['11155111', ...ENVIRONMENTS.staging.deployments.map((d) => String(d.chainId))]);
 if (ENVIRONMENTS.staging.includesStellar) SERVED_CHAIN_IDS.add(String(STELLAR_TESTNET_ID));
+// Names no chain, so every client sends the same request.
+const isAllChainsStat = (u: string) => new URL(u).pathname.endsWith('/all/public/asset-statistics/all') && !new URL(u).search;
 const statChain = (u: string) => /\/(\d+)\/public\/asset-statistics/.exec(u)?.[1] ?? null;
 
 const aKey = envValue('E2E_ACCOUNT_A_PK') ?? envValue('DEV_PK');
@@ -78,11 +82,12 @@ try {
   // Statistics wait in the paced ASP queue with the rest of the page load, so they can leave after 8 s.
   const statsDeadline = Date.now() + 30_000;
   await sleep(8000);
-  while (!statRequests.some((u) => statChain(u) === '11155111') && Date.now() < statsDeadline) await sleep(500);
+  const coversSepolia = (u: string) => isAllChainsStat(u) || statChain(u) === '11155111';
+  while (!statRequests.some(coversSepolia) && Date.now() < statsDeadline) await sleep(500);
   await unlockIfPrompted(page);
-  const sepoliaStats = statRequests.filter((u) => statChain(u) === '11155111');
-  const foreign = statRequests.filter((u) => !SERVED_CHAIN_IDS.has(statChain(u) ?? ''));
-  check(sepoliaStats.length > 0 && foreign.length === 0, 'usdc pool page: statistics requested only for chains this build serves, Sepolia included', foreign.length ? `unserved: ${foreign.join(', ')}` : `${sepoliaStats.length} Sepolia request(s), chains ${[...new Set(statRequests.map(statChain))].join(',')}`);
+  const sepoliaStats = statRequests.filter(coversSepolia);
+  const foreign = statRequests.filter((u) => !isAllChainsStat(u) && !SERVED_CHAIN_IDS.has(statChain(u) ?? ''));
+  check(sepoliaStats.length > 0 && foreign.length === 0, 'usdc pool page: statistics requested only for chains this build serves, Sepolia included', foreign.length ? `unserved: ${foreign.join(', ')}` : `${sepoliaStats.length} Sepolia request(s), chains ${[...new Set(statRequests.map((u) => (isAllChainsStat(u) ? 'all' : statChain(u))))].join(',')}`);
   const poolIdentity = await page.getByTestId('pool-header-title-group').innerText();
   check(/\bUSDC\b/.test(poolIdentity) && /Sepolia/i.test(poolIdentity), 'pool header identifies USDC on Sepolia');
 
