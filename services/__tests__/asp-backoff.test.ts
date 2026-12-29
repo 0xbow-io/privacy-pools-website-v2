@@ -389,14 +389,16 @@ describe('production ASP pacing and fixed-grid recovery', () => {
   });
 
   test('the first group leaves at once, and the next request waits a full second', async () => {
-    const times = await releaseTimes(Array.from({ length: 30 }, () => ({ at: 0, rank: 1 })));
+    const times = await releaseTimes(Array.from({ length: 30 }, () => ({ at: 0, rank: 0 })));
     expect(times.slice(0, 20)).toEqual(Array(20).fill(0));
     expect(times.slice(20, 23)).toEqual([1_000, 1_050, 1_100]);
   });
 
-  test('a request nothing on the first screen waits for never skips the spacing', async () => {
-    const times = await releaseTimes(Array.from({ length: 5 }, () => ({ at: 0, rank: 5 })));
-    expect(times).toEqual([0, 50, 100, 150, 200]);
+  test('the large downloads and everything after them never skip the spacing', async () => {
+    for (const rank of [1, 2, 5]) {
+      const times = await releaseTimes(Array.from({ length: 5 }, () => ({ at: 0, rank })));
+      expect(times).toEqual([0, 50, 100, 150, 200]);
+    }
   });
 
   test('no one-second window exceeds the cap, whatever arrives when, for one tab or several on one address', async () => {
@@ -416,8 +418,8 @@ describe('production ASP pacing and fixed-grid recovery', () => {
   });
 
   test('polls keep the spacing: tabs that fire at the same grid instant send 20 a second each', async () => {
-    const load = Array.from({ length: 40 }, () => ({ at: 0, rank: 1 }));
-    const poll = Array.from({ length: 40 }, () => ({ at: 120_000, rank: 1 }));
+    const load = Array.from({ length: 40 }, () => ({ at: 0, rank: 0 }));
+    const poll = Array.from({ length: 40 }, () => ({ at: 120_000, rank: 0 }));
     const times = (await releaseTimes([...load, ...poll])).slice(40);
     expect(times.slice(0, 3)).toEqual([120_000, 120_050, 120_100]);
     expect(mostInOneSecond([...times, ...times, ...times])).toBeLessThanOrEqual(60);
@@ -443,10 +445,11 @@ describe('production ASP pacing and fixed-grid recovery', () => {
       `/${id}/public/ppusdc-rate-history?${share}&sinceId=1000&limit=5000`,
     ];
     for (const id of [1, 10, 56, 8453, 42161, 4114, 4663]) {
-      expect(perChain(id).map(aspRequestRank)).toEqual([0, 1, 2, 2, 2, 2, 3, 3, 3, 4, 4, 4, 5, 6]);
+      expect(perChain(id).map(aspRequestRank)).toEqual([1, 1, 2, 2, 2, 2, 3, 3, 3, 4, 4, 2, 5, 6]);
     }
-    expect(['/global/public/entrypoints', '/global/public/token-prices', '/association-set/roots', '/labels/decisions', '/public-key']
-      .map(aspRequestRank)).toEqual([0, 0, 2, 2, 4]);
+    expect(['/global/public/entrypoints', '/global/public/token-prices', '/global/public/events?page=1&perPage=100',
+      '/1/public/points/cohorts?limit=200', '/association-set/roots', '/labels/decisions', '/public-key']
+      .map(aspRequestRank)).toEqual([0, 0, 0, 1, 2, 2, 4]);
   });
 
   test('the second page of the state leaves goes ahead of work queued before it', async () => {

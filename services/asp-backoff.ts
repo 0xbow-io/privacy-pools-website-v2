@@ -72,9 +72,12 @@ export const ASP_MAX_PER_SECOND = 1_000 / ASP_PACE_MS;
  * at most ASP_FIRST_GROUP_RANK. The requests after them wait until the spacing has caught up, so
  * none leaves later than it would have and the one-second cap is the same. It applies once per page
  * load: polls keep the spacing, because every tab polls at the same instants.
+ *
+ * Only rank 0 qualifies. With the state leaves in the group too, about 700 kB started downloading at
+ * once, and on a slow connection the small reads behind the token amounts and rates waited for it.
  */
 export const ASP_FIRST_GROUP = ASP_MAX_PER_SECOND;
-export const ASP_FIRST_GROUP_RANK = 2;
+export const ASP_FIRST_GROUP_RANK = 0;
 /** The rank of a request that nothing on the first screen waits for. */
 export const ASP_DEFAULT_RANK = 5;
 /** A stalled/background tab must not retain an unlimited promise chain. */

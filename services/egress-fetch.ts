@@ -29,11 +29,13 @@ export function configuredEgressPath(party: EgressParty, baseUrl: string, url: s
 export function aspRequestRank(path: string): number {
   const [pathname, query] = path.split('?');
   const params = new URLSearchParams(query);
-  // Every pool request waits for the entrypoints. The rest of this rank is small and shown at once.
+  // Every pool request waits for the entrypoints. The rest of this rank is shown at once. These leave
+  // together (ASP_FIRST_GROUP_RANK), so keep this rank to a few answers and the large ones out of it.
   if (pathname === '/global/public/entrypoints' || pathname === '/global/public/token-prices'
-    || pathname === '/global/public/statistics' || pathname === '/all/public/assets-stats'
-    || pathname.endsWith('/public/points/cohorts')) return 0;
-  if (pathname === '/global/public/events') return params.get('page') === '1' ? 0 : 4;
+    || pathname === '/global/public/statistics' || pathname === '/all/public/assets-stats') return 0;
+  if (pathname.endsWith('/public/points/cohorts')) return 1;
+  // A chain's later pages are asked for one after another, and the transaction count waits for the last.
+  if (pathname === '/global/public/events') return params.get('page') !== '1' ? 2 : params.has('chainId') ? 1 : 0;
   if (pathname.endsWith('/public/event-snapshot/payload')) return params.get('include') === 'leaves,keystoreLeaves' ? 2 : 1;
   if (pathname === '/association-set/roots' || pathname === '/association-set/root'
     || pathname === '/labels/decisions' || pathname === '/labels/rejected' || pathname === '/labels/poi-required') return 2;
