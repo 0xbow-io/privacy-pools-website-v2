@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import { ALL_POOL_REUSE_MS, ALL_POOL_UNSUPPORTED_MS, chainEntries, createAllPoolRead, findPool } from '../all-pool-asp-read';
+import { ALL_POOL_REUSE_MS, ALL_POOL_UNSUPPORTED_MS, chainEntries, createAllPoolRead, findPool, findPoolRoot } from '../all-pool-asp-read';
 
 const notFound = () => Object.assign(new Error('API request failed: 404'), { statusCode: 404 });
 
@@ -68,6 +68,19 @@ describe('findPool', () => {
     expect(findPool(wrong, 1, '0xabc')).toBeUndefined();
     expect(chainEntries(wrong, 1)).toEqual([]);
   });
+});
+
+test('findPoolRoot answers only with a root the pool has, so a missing one is asked for again', () => {
+  const entries = [
+    { chainId: '1', entrypoint: '0xabc', root: '5' },
+    { chainId: '10', entrypoint: '0xabc', root: null },
+    { chainId: '56', entrypoint: '0xabc' },
+  ];
+  expect(findPoolRoot(entries, 1, '0xABC')).toBe('5');
+  expect(findPoolRoot(entries, 10, '0xabc')).toBeNull();
+  expect(findPoolRoot(entries, 56, '0xabc')).toBeNull();
+  expect(findPoolRoot(entries, 8453, '0xabc')).toBeNull();
+  expect(findPoolRoot(null, 1, '0xabc')).toBeNull();
 });
 
 test("chainEntries keeps one chain's entries, and none when the read failed", () => {

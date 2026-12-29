@@ -57,3 +57,9 @@ export function findPool<E extends PoolScoped>(entries: readonly E[] | null, cha
   if (!Array.isArray(entries)) return undefined;
   return entries.find((e: E) => String(e.chainId) === String(chainId) && String(e.entrypoint).toLowerCase() === ep);
 }
+
+/** One pool's root, or null when the answer has none for it, so the caller asks for that pool itself. */
+export function findPoolRoot(entries: readonly (PoolScoped & { root?: unknown })[] | null, chainId: number, entrypoint: string): string | null {
+  const root = findPool(entries, chainId, entrypoint)?.root;
+  return root === undefined || root === null ? null : String(root);
+}

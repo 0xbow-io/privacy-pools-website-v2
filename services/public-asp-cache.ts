@@ -1,7 +1,7 @@
 import { Platform } from 'react-native';
 import type { Hash } from '@privacy-pools-v2/sdk';
 import { LEGACY_CONFIG } from '@/config/env';
-import { createAllPoolRead, findPool } from '@/services/all-pool-asp-read';
+import { createAllPoolRead, findPool, findPoolRoot } from '@/services/all-pool-asp-read';
 import { createBulkLabelCache } from '@/services/bulk-label-cache';
 import {
   feedLabelDecisions,
@@ -124,8 +124,8 @@ export const approvedLabelCache = ((): ReturnType<typeof createBulkLabelCache> =
   const created = createBulkLabelCache({
     fetchRoot: async (chainId: number) => {
       const entrypoint = await resolveConfiguredEntrypoint(chainId).catch(() => undefined);
-      const shared = entrypoint ? findPool(await allPoolRoots(), chainId, entrypoint) : undefined;
-      if (shared) return String(shared.root);
+      const shared = entrypoint ? findPoolRoot(await allPoolRoots(), chainId, entrypoint) : null;
+      if (shared !== null) return shared;
       const { default: apiClient } = await import('@/services/api-client');
       const res = await apiClient.getAssociationSetRoot(String(chainId), entrypoint);
       return res?.root !== undefined && res.root !== null ? String(res.root) : null;
