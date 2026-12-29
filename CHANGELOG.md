@@ -8,6 +8,7 @@ All notable changes to the Privacy Pools v2 web app are documented in this file.
 - Send clears the estimated recipient amount when the amount is empty, and says why an amount was lowered to the one-transfer limit (#175).
 - The registration and fee notice before a claim or a note import follows the current wallet and import, not an earlier one (#181).
 - Cancelling a registration transaction in the wallet no longer marks the wallet as ready for payments (#182).
+- A spent note no longer shows as unspent when the ASP is missing its withdrawal, and notes load much faster on quiet networks such as Citrea (#197).
 
 ## [1.10.0] - 2026-12-25
 
