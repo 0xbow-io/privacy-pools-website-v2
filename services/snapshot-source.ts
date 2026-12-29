@@ -184,7 +184,7 @@ function gridOwnedPayload(opts: {
       return record(chainId, await shared.store.refresh(await gridKey.key));
     },
 
-    async load(chainId: number, readOpts?: { entrypoint?: string }): Promise<SnapshotPayload> {
+    async load(chainId: number, readOpts?: { entrypoint?: string; heldOnly?: boolean }): Promise<SnapshotPayload> {
       if (gridOwns(chainId)) {
         // The grid starts with the app and bootstraps every feed at once, so a
         // reader that arrives first waits only for that (or, in a tab loaded in
@@ -195,6 +195,7 @@ function gridOwnedPayload(opts: {
         }
         return record(chainId, await shared.store.read(key, { mayBootstrap: false }));
       }
+      if (readOpts?.heldOnly) throw new Error(`${opts.label} is not a feed on chain ${chainId}`);
       // Nothing owns the chain (tests, a build without the grid): the first read
       // is the page's one download, and the copy is not refreshed after it.
       const entrypoint = readOpts?.entrypoint ?? await resolveConfiguredEntrypoint(chainId).catch(() => undefined);
@@ -282,9 +283,10 @@ export async function refreshPoolLeaves(chainId: number): Promise<SnapshotPayloa
 /**
  * The chain's state and keystore leaves as last refreshed, with the block they
  * cover through. Same contract as loadPoolEventSnapshot: never a request while
- * the grid owns the chain.
+ * the grid owns the chain. `heldOnly` rejects instead of downloading when it
+ * does not (a legacy build registers no leaves feed).
  */
-export function loadPoolLeaves(chainId: number, opts?: { entrypoint?: string }): Promise<SnapshotPayload> {
+export function loadPoolLeaves(chainId: number, opts?: { entrypoint?: string; heldOnly?: boolean }): Promise<SnapshotPayload> {
   return poolLeaves.load(chainId, opts);
 }
 
