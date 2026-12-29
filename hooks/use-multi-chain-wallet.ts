@@ -28,6 +28,8 @@ import {
 export interface MultiChainWallet {
   /** Whether any wallet is connected */
   isConnected: boolean;
+  /** Wagmi can report a saved address as connected before the wallet confirms it. */
+  isReconnecting?: boolean;
   /** The connected address (EVM hex or Sui base58) */
   address: string | undefined;
   /** Which chain type is active */
@@ -120,6 +122,7 @@ export function useMultiChainWallet(): MultiChainWallet {
     const chainConfig = getChainConfig(walletChainId);
     return {
       isConnected: true,
+      isReconnecting: evmAccount.isReconnecting,
       address: evmAccount.address,
       chainType: chainConfig?.chainType ?? 'evm',
       chainId: walletChainId,
