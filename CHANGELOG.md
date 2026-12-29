@@ -10,6 +10,8 @@ All notable changes to the Privacy Pools v2 web app are documented in this file.
 - Cancelling a registration transaction in the wallet no longer marks the wallet as ready for payments (#182).
 - A spent note no longer shows as unspent when the ASP is missing its withdrawal, and notes load much faster on quiet networks such as Citrea (#197).
 - Opening the site without a wallet shows the landing page straight away, with no flash of an empty My Pools, and it loads about 440 KB less JavaScript (#188).
+- A reload asks the ASP for the same data as a first visit, so it does not show when you last opened the app (#204, #205).
+- The transaction of a recovered spend is found again when the pool data loads late (#206).
 - Dependency advisories fixed (#199, #203).
 
 ## [1.10.0] - 2026-12-25
