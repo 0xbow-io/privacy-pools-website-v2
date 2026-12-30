@@ -7,6 +7,7 @@ import { getAccount } from 'wagmi/actions';
 import { registrationOwnerUnchanged } from '@/services/wallet-tx-fees';
 import { clearRegistrationBatch } from '@/services/registration-batch';
 import { submitWalletRegistrationBatch } from '@/services/wallet-registration-batch';
+import { registrationReceiptError, waitForRegistration } from '@/services/pending-registration-tx';
 import { usePoolSession } from '@/hooks/use-pool-session';
 import { useRelayerQuote } from '@/hooks/use-relayer';
 import { useDebug } from '@/components/debug-provider';
@@ -69,7 +70,7 @@ import {
 import { expectTransferRelay } from '@/services/transfer-relay-outputs';
 import { ownRegistrationResultRefusal } from '@/services/keystore-scope';
 import { confirmedRegistration } from '@/services/keystore-registry-events';
-import { claimSetupLegMessage } from '@/services/claim-setup-steps';
+import { claimSetupLegMessage, currentClaimFunding } from '@/services/claim-setup-steps';
 
 export type NoteImportStatus =
   | 'idle'
@@ -274,7 +275,8 @@ export function useNoteImport() {
   // now. `null` = not probed yet. The submit re-probes from the live balance, so
   // this value never decides anything — it only lets the page promise the right
   // thing before the user commits.
-  const [claimFunding, setClaimFunding] = useState<ClaimFunding | null>(null);
+  const [fundingRecord, setFundingRecord] = useState<{ owner: string; chainId: number; funding: ClaimFunding } | null>(null);
+  const claimFunding = currentClaimFunding(fundingRecord, identityMode === 'wallet' ? address : undefined, chainId);
   // Native gas the relayed claim forwarded to the wallet; null if none.
   const [claimGasTopUpWei, setClaimGasTopUpWei] = useState<bigint | null>(null);
   // DEV-482: how the confirmed relayed claim split the payment (fee, public
@@ -295,6 +297,8 @@ export function useNoteImport() {
 
   const reset = useCallback(() => {
     runIdRef.current += 1;
+    probedFundingRef.current = null;
+    setFundingRecord(null);
     setStatus('idle');
     setStatusMessage('');
     setErrMessage(null);
@@ -631,7 +635,7 @@ export function useNoteImport() {
   const probeClaimFunding = useCallback(async () => {
     if (identityMode !== 'wallet' || !address) {
       probedFundingRef.current = null;
-      setClaimFunding(null);
+      setFundingRecord(null);
       return;
     }
     // Idempotent per (chain, account). Callers drive this from an effect, and
@@ -642,18 +646,23 @@ export function useNoteImport() {
     const key = `${chainId}:${address.toLowerCase()}`;
     if (probedFundingRef.current === key) return;
     probedFundingRef.current = key;
+    const generation = runIdRef.current;
+    const current = () => generation === runIdRef.current && probedFundingRef.current === key;
     try {
       const session = await ensureInitialized();
-      setClaimFunding(await resolveClaimFunding(address as SdkAddress, session));
+      if (!current()) return;
+      const funding = await resolveClaimFunding(address as SdkAddress, session);
+      if (current()) setFundingRecord({ owner: address, chainId, funding });
     } catch (err) {
+      if (!current()) return;
       // Clear the latch so a transient failure does not silence the advisory —
       // including the "this wallet has no gas" warning — for the whole session.
-      // Safe against a render loop: `setClaimFunding(null)` when it is already
+      // Safe against a render loop: `setFundingRecord(null)` when it is already
       // null is a no-op React bails out of, so a caller-driven effect cannot
       // spin on the failure path the way it could on the success path.
       probedFundingRef.current = null;
       log('debug', 'ImportNote', 'Claim-funding probe skipped', err);
-      setClaimFunding(null);
+      setFundingRecord(null);
     }
   }, [identityMode, address, chainId, ensureInitialized, resolveClaimFunding, log]);
 
@@ -703,9 +712,9 @@ export function useNoteImport() {
           account: address, chainId, to: call.to, data: call.data, value: BigInt(call.value),
         });
         onLeg?.(index + 1, calls.length, 'confirming');
-        const receipt = await publicClient.waitForTransactionReceipt({ hash: registrationTxHash, timeout: 180_000 });
-        if (receipt.status !== 'success') {
-          throw new Error('Inbox setup failed on-chain. Your funds are still saved on this device. Retry.');
+        const receipt = await waitForRegistration(publicClient, registrationTxHash, 180_000);
+        if (receipt !== 'success') {
+          throw new Error(registrationReceiptError(receipt) + ' Your funds are still saved on this device.');
         }
       }
     }
@@ -915,7 +924,7 @@ export function useNoteImport() {
       // Decided HERE, from the wallet's live balance, not from anything the page
       // cached: this is the last moment before money moves.
       const funding = await resolveClaimFunding(owner, session);
-      setClaimFunding(funding);
+      if (live()) setFundingRecord({ owner, chainId, funding });
       const relayed = funding.kind === 'relayed' ? funding : null;
 
       // True only when EVERY leg's receipt positively confirmed. Declared across

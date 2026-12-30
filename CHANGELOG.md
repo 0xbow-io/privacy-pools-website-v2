@@ -2,6 +2,61 @@
 
 All notable changes to the Privacy Pools v2 web app are documented in this file.
 
+## [1.10.0] - 2026-12-25
+
+### Added
+- Points: Portfolio shows a compact Points card, with the breakdown behind Details. Points are estimated on your device from your own notes, can't be claimed yet, and may change (#173, #195).
+- The swap screens show what went in, the new note, and a step list for cross-chain swaps (#179).
+- Before a claim or a note import that registers the wallet, a notice explains the registration and what it costs (#177).
+
+### Changed
+- Send warns about a recipient without an account as the address is typed, instead of on an extra screen (#176).
+- The unlock dialog shows a spinner once the wallet signature is received (#174).
+
+### Fixed
+- The chain registration card clears once setup completes, without a reload (#178).
+- A damaged payment link says it is damaged instead of opening (#186).
+- Dependency advisories fixed (#186, #192).
+
+## [1.9.2] - 2026-12-21
+
+### Fixed
+- The newsletter sign-up shows its captcha again, so people can subscribe: the build carries the Turnstile site key and the pinned script hash matches what Cloudflare serves (#190).
+
+## [1.9.1] - 2026-12-15
+
+### Fixed
+- Nym in the anon-rpc setting starts again: the app pins anon-rpc-worker 0.1.6, the bundle Nym's specifier now names, instead of 0.1.3 (#165, #172).
+- A cross-chain swap that sends to someone else asks for a public fallback address, kept separate from the private recipient and shown in a callout (#163).
+- The keep-a-copy warning is back on payment requests, with backup actions on the success screen and a shared asset picker in the request modal (#167).
+- The network filter stays inside the card padding on phones, and the Explore network picker stays inline with the Pools title (#168).
+- Column filters show a filter icon instead of a sort chevron (#169).
+- Yield earned is priced the same way as the balance header, and rounds down like the badge (#170).
+
+## [1.9.0] - 2026-12-08
+
+### Added
+- An empty account's My Pools shows an onboarding layout: a "Shield your first" button, a three-step "How Privacy Pools work" strip, and Start shielding focuses the Shield amount (#154).
+- The activity list says when a fee-only spend did not run, and Send refuses a plain send to your own address (#157). Incomplete receipts explain that funds stayed shielded, and the Send dialog is tidier (#162).
+
+### Changed
+- Suggested amounts on yield pools are round numbers, with a hint explaining why (#158).
+- Balances and other figures are grouped and drawn in the browser's number format, for example 12,368.19 in the US and 12.368,19 in Germany. Inputs keep the canonical format (#152).
+- anon-rpc 0.4.0-beta.3 with the Nym 0.1.3 and Nox 0.5.0 bundles its specifiers name, so Nym and Nox start again on the web (#149).
+- A cold load sends fewer ASP requests, paced 50 ms apart instead of 150 ms, with association-set leaves in the priority lane: Ethereum's leaves go out at 2.5 s instead of 24 s (#151).
+- Dependency advisories fixed, Node 22.23.5 and Bun 1.4.5, unused AI packages removed (#148).
+
+### Fixed
+- Mobile WalletConnect sends proper app metadata, shows a hint inside Telegram, and offers Try again only when pairing failed (#155).
+- A pending swap deposit shows on the yield pool instead of the legacy row (#156).
+- The All transactions card on Explore: the status filter only offers statuses a row can match, Completed no longer includes exits, private transfers no longer sit in "< $100", withdrawals show the payee the feed names, and the header count matches the list (#147).
+- Earned yield no longer shows a doubled "+", and no longer reads "Unavailable" right after a withdrawal (#150).
+
+## [1.8.1] - 2026-12-05
+
+### Fixed
+- A declined claim link can be exited by its owner from the claim page, back to the owner address, instead of being stuck on "Can't be claimed" (#159).
+
 ## [1.8.0] - 2026-12-01
 
 ### Added

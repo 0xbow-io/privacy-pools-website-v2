@@ -25,10 +25,10 @@ import { useToast } from '@/components/toast-provider';
 import { isRateLimitError } from '@/services/rpc-log-chunking';
 import { feedData, publicFeeds } from '@/services/public-feed-scheduler';
 import { feedEventSnapshot } from '@/services/snapshot-source';
-import { feedAssociationSet } from '@/services/public-asp-cache';
+import { feedAssociationSet, onSavedAssociationSet, readableAssociationRoot } from '@/services/public-asp-cache';
 import { useLabelDecisionsReady } from '@/hooks/use-label-decisions-ready';
 import { usePublicFeed } from '@/hooks/use-public-feed';
-import React, { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { staleBundleMessage } from '@/services/stale-bundle';
 import { withSessionInitTimeout } from '@/services/session-init-timeout';
 import { describeErrorFrames, describeRpcError } from '@/services/rpc-error-text';
@@ -60,7 +60,17 @@ import { isAddress } from 'viem';
 import type { PoolSession, INoteManager, IKeystoreManager, AccountExport, Address, Hash, Hex } from '@/services/sdk-types';
 import type { RpcNullifierProof } from '@/services/balance-crosscheck';
 import apiClient from '@/services/api-client';
-import { accountKeyFingerprint, decodeAccountKey, encodeAccountKey, type AccountKeyIdentity } from '@/services/account-key';
+import { encodeAccountKey } from '@/services/account-key';
+import {
+  decodeImportedKey,
+  encodeImportedKey,
+  importedKeyFingerprint,
+  isViewOnlyIdentity,
+  poolKeyText,
+  ViewOnlyAccountError,
+  type ImportedIdentity,
+  type PoolKeyKind,
+} from '@/services/view-only-key';
 import { registerDebugSnapshot } from '@/services/debug-snapshots';
 import { getPasskeyPrf, createPasskey, PasskeyCancelledError } from '@/services/passkey';
 import {
@@ -100,9 +110,20 @@ import { assertDepositUnlock, assertUnlockFor, type UnlockPurpose } from '@/serv
 // How long a sweep waits for a chain's held event snapshot before deferring that
 // chain to the feed grid (services/chain-sweep.ts waitForFeed).
 const SNAPSHOT_READY_WAIT_MS = 15_000;
+// The same wait while the first copy is still downloading: as long as one ASP request
+// may take (ASP_REQUEST_TIMEOUT_MS, services/api-client.ts).
+const SNAPSHOT_LOADING_WAIT_MS = 45_000;
 // Lazy-loaded to avoid pulling snarkjs/ffjavascript at page load
 const getPoolSessionService = () => import('@/services/sdk-runtime');
 const getSdkSetup = () => import('@/services/sdk-runtime');
+/** Where a cross-chain shield is paid from: the wallet's chain, while the pool is on another one. */
+type SwapSourceChain = {
+  chainId: number;
+  relaySwapsAddress: Address;
+  walletInteractor: unknown;
+  deploymentBlock?: number;
+};
+
 // Every keyless payer-only session (createPayerDepositSession). exportAccount
 // refuses them: exporting one would write its empty note set over the stored
 // notes of the wallet that paid.
@@ -195,32 +216,29 @@ export class KeySourceChangedError extends Error {
   readonly transient = true;
 }
 
-function loadImportedIdentity(): AccountKeyIdentity | null {
+function loadImportedIdentity(): ImportedIdentity | null {
   if (Platform.OS !== 'web') return null;
   try {
     const raw = sessionStorage.getItem(IMPORTED_IDENTITY_STORAGE_KEY);
     if (!raw) return null;
-    return decodeAccountKey(raw);
+    return decodeImportedKey(raw);
   } catch {
     return null;
   }
 }
 
-function persistImportedIdentity(identity: AccountKeyIdentity | null): void {
+function persistImportedIdentity(identity: ImportedIdentity | null): void {
   if (Platform.OS !== 'web') return;
   try {
-    if (identity) sessionStorage.setItem(IMPORTED_IDENTITY_STORAGE_KEY, encodeAccountKey(identity));
+    if (identity) sessionStorage.setItem(IMPORTED_IDENTITY_STORAGE_KEY, encodeImportedKey(identity));
     else sessionStorage.removeItem(IMPORTED_IDENTITY_STORAGE_KEY);
   } catch {
     // Storage unavailable — the in-memory identity still works for this page.
   }
 }
 
-function sameAccountKeyIdentity(a: AccountKeyIdentity | null | undefined, b: AccountKeyIdentity | null | undefined): boolean {
-  if (!a || !b) return false;
-  return a.address.toLowerCase() === b.address.toLowerCase()
-    && a.signature.toLowerCase() === b.signature.toLowerCase()
-    && (a.legacySignature ?? '').toLowerCase() === (b.legacySignature ?? '').toLowerCase();
+function sameImportedIdentity(a: ImportedIdentity | null | undefined, b: ImportedIdentity | null | undefined): boolean {
+  return !!a && !!b && importedKeyFingerprint(a) === importedKeyFingerprint(b);
 }
 
 // ---------------------------------------------------------------------------
@@ -816,6 +834,9 @@ interface SdkContextValue {
     poolChainId: number;
     sourceChainId: number;
     walletInteractor: unknown;
+    /** Set for a wallet that has not signed in, shielding for someone else: the
+     *  session is keyless, as in createPayerDepositSession. */
+    payerAddress?: string;
   }) => Promise<PoolSession | null>;
   /**
    * A session for the CONNECTED WALLET with no keys at all, for a wallet that
@@ -872,11 +893,15 @@ interface SdkContextValue {
   identityMode: 'wallet' | 'key' | null;
   /** The address owning the session's notes (wallet or imported key). */
   sessionAddress: string | null;
-  /** accountKeyFingerprint of the imported key in a 'key' session, else null. */
+  /** The imported key is a view-only key: balances and history, no spending. */
+  viewOnly: boolean;
+  /** importedKeyFingerprint of the imported key in a 'key' session, else null. */
   keyFingerprint: string | null;
   /** Encode the current identity as a portable account key (may prompt a signature in wallet mode). */
   exportAccountKey: () => Promise<string>;
-  /** Sign in from a pasted account key and build the session. */
+  /** One private key of the account, as text to copy (may prompt a signature in wallet mode). */
+  exportPoolKey: (kind: PoolKeyKind) => Promise<string>;
+  /** Sign in from a pasted account key or view-only key and build the session. */
   signInWithAccountKey: (encoded: string) => Promise<void>;
   /** Drop the imported account key and tear the session down. */
   signOutAccountKey: () => void;
@@ -966,7 +991,7 @@ export function SdkProvider({ children }: { children: React.ReactNode }) {
   // identity — a connected wallet then acts as the PAYER (it can fund
   // deposits into the key account) without ever becoming the session. With
   // no key, the wallet is the session as before.
-  const [importedIdentity, setImportedIdentity] = useState<AccountKeyIdentity | null>(() => loadImportedIdentity());
+  const [importedIdentity, setImportedIdentity] = useState<ImportedIdentity | null>(() => loadImportedIdentity());
   const walletActive = isConnected && !!address;
   const keyIdentity = importedIdentity;
   const effectiveAddress = keyIdentity?.address ?? (walletActive ? address : undefined);
@@ -979,7 +1004,8 @@ export function SdkProvider({ children }: { children: React.ReactNode }) {
   // 3b6fea4).
   const [syncedHoldings, setSyncedHoldings] = useState<ReadonlySet<string>>(() => new Set());
   const identityMode: 'wallet' | 'key' | null = keyIdentity ? 'key' : walletActive ? 'wallet' : null;
-  const keyFingerprint = useMemo(() => (keyIdentity ? accountKeyFingerprint(keyIdentity) : null), [keyIdentity]);
+  const viewOnly = isViewOnlyIdentity(keyIdentity);
+  const keyFingerprint = useMemo(() => (keyIdentity ? importedKeyFingerprint(keyIdentity) : null), [keyIdentity]);
   // Signatures captured during wallet-mode derivation, so Export Account Key
   // doesn't have to re-prompt. In-memory only.
   const capturedSigsRef = useRef<{ address: string; signature?: `0x${string}`; legacySignature?: `0x${string}` } | null>(null);
@@ -1238,6 +1264,7 @@ export function SdkProvider({ children }: { children: React.ReactNode }) {
     setIsInitialized(false);
   }, [effectiveAddress, setIsInitializing, setIsSyncing, setIsSyncingAll, setSyncChainsLeft, setKeysReady, setKeystoreManager, setKeystoreIdentityStatus, setPoolSession, setSessionTarget, setNoteManager, setUnconfirmedExitCommitments, setIsInitialized, setWalletSignPhase]);
 
+  const previousKeyFingerprint = useRef(keyFingerprint);
   useEffect(() => {
     // Passkey is the unlock for a smart-contract wallet and for nothing else
     // (services/passkey-policy.ts). Does NOT auto-assert (no gesture); the
@@ -1250,6 +1277,15 @@ export function SdkProvider({ children }: { children: React.ReactNode }) {
       hasAddress: !!address,
       signerRefusedDerivation: passkeyChosenForSigner,
     });
+    // A wallet, full key and view-only key can share an address and chain.
+    // Drop the old authority before the pending sign-in effect can reuse it,
+    // even if its derivation is still in flight. The target reset below owns
+    // address/chain changes and snapshots the outgoing notes.
+    const importedKeyChanged = previousKeyFingerprint.current !== keyFingerprint;
+    previousKeyFingerprint.current = keyFingerprint;
+    if (importedKeyChanged && effectiveAddress && initTargetRef.current === `${effectiveAddress}:${chainId}`) {
+      teardownSourceSwitch();
+    }
     if (passkeyModeRef.current === enabled) return;
     // Nothing committed yet (first unlock still deriving, or never unlocked):
     // there is no stale source to tear down, and bumping the epoch here would
@@ -1257,7 +1293,7 @@ export function SdkProvider({ children }: { children: React.ReactNode }) {
     if (keystoreSourceRef.current !== null) teardownSourceSwitch(); // source switch → full teardown
     passkeyModeRef.current = enabled;
     setPasskeyActive(enabled);
-  }, [address, keyIdentity, chainId, isSmartWallet, passkeyFeatureOn, passkeyChosenForSigner, teardownSourceSwitch]);
+  }, [address, effectiveAddress, keyIdentity, keyFingerprint, chainId, isSmartWallet, passkeyFeatureOn, passkeyChosenForSigner, teardownSourceSwitch]);
 
   const refreshNotes = useCallback(() => {
     setNotesRevision((revision) => revision + 1);
@@ -1297,7 +1333,12 @@ export function SdkProvider({ children }: { children: React.ReactNode }) {
   // selected chain, so switching chains, and the poll's own phase, decided
   // when the ASP heard from this client.
   const associationSetFeed = usePublicFeed<string | null>(feedAssociationSet(chainId));
-  const associationSetRoot = feedData(associationSetFeed) ?? undefined;
+  // A saved copy the root probe confirmed counts at once, before the page's own download ends.
+  const associationSetRoot = useSyncExternalStore(
+    onSavedAssociationSet,
+    () => readableAssociationRoot(chainId),
+    () => readableAssociationRoot(chainId),
+  );
   // The grid answered without a root: its probe failed, or the refresh did.
   const associationSetRootFailed = associationSetFeed.status !== 'empty' && associationSetRoot === undefined;
 
@@ -1590,6 +1631,20 @@ export function SdkProvider({ children }: { children: React.ReactNode }) {
         // Canonical Signature-Based Derivation (SDK HKDF), matching
         // apps/sample-web. Replaces ppv2's old hand-rolled keccak derivation.
         const sdkSetup = await getSdkSetup();
+        if (isViewOnlyIdentity(keyIdentity)) {
+          // The keys were imported as they are: nothing to sign or derive.
+          const viewKm = sdkSetup.createViewOnlyKeystoreManager(keyIdentity);
+          const viewStatus = await resolveKeystoreIdentityStatus(sdkSetup, viewKm, derivationAddress as `0x${string}`, chainId, REGISTRY_WAIT_MS);
+          if (!stillCurrent()) throw new KeySourceChangedError('Key source or target changed during sign-in; retry.');
+          keystoreSourceRef.current = 'signature';
+          keystoreTargetRef.current = `${String(derivationAddress).toLowerCase()}:${chainId}`;
+          setKeystoreManager(viewKm);
+          setKeystoreIdentityStatus(viewStatus);
+          setReceiveSetup(derivationAddress, chainId, receiveSetupFromIdentity(viewStatus), 'onchain');
+          setKeysReady(true);
+          log('info', 'SDK', 'View-only keys loaded', { address: derivationAddress, identity: viewStatus });
+          return viewKm;
+        }
         const payload = sdkSetup.buildSecretDerivationPayload(derivationAddress as `0x${string}`);
         let signature: `0x${string}`;
         // The connector that produces the first signature; the determinism
@@ -2703,6 +2758,8 @@ export function SdkProvider({ children }: { children: React.ReactNode }) {
       log('info', 'SDK', 'PoolSession created', { address: currentAddress, chainId: currentChainId });
       return session as unknown as PoolSession;
     } catch (err) {
+      // A superseded build must not clear its replacement on late failure.
+      if (initTargetRef.current !== key || deriveEpochRef.current !== sessionEpoch) throw err;
       const message = err instanceof Error ? err.message : String(err);
       setPoolSession(null);
       setSessionTarget(null);
@@ -2988,12 +3045,7 @@ export function SdkProvider({ children }: { children: React.ReactNode }) {
        * it as unknown for that chain. A confirmed mismatch always blocks.
        */
       purpose?: UnlockPurpose;
-      swapSourceChain?: {
-        chainId: number;
-        relaySwapsAddress: Address;
-        walletInteractor: unknown;
-        deploymentBlock?: number;
-      };
+      swapSourceChain?: SwapSourceChain;
       /**
        * Attach a DESTINATION pool for a cross-chain reshield (flow 4). The SDK
        * builds its `reshieldCrosschain` delegate only when it gets both a chain
@@ -3322,28 +3374,37 @@ export function SdkProvider({ children }: { children: React.ReactNode }) {
   // What a pass is about to scan, read from the held pool-wide snapshot (never
   // a request while the grid owns the chain). Recorded once the pass completes
   // so the grid's background pass skips a chain a sweep already covered.
+  // The rows are held here and hashed only once the pass is over: hashing
+  // Ethereum's takes about 0.3 s of the page's thread, and nothing in the pass
+  // needs the result.
   const heldScanFingerprint = async (cid: number) => {
     const { loadPoolEventSnapshot } = await import('@/services/snapshot-source');
     const held = await loadPoolEventSnapshot(cid).catch(() => null);
-    const fingerprint = snapshotActivityFingerprint(held, {
-      associationRoot: feedData(publicFeeds.read(feedAssociationSet(cid))),
+    const decisions = {
+      associationRoot: readableAssociationRoot(cid),
       labelDecisions: feedData(publicFeeds.read(feedLabelDecisions(cid))),
-    });
-    return { held, fingerprint };
+    };
+    return { held, fingerprint: () => snapshotActivityFingerprint(held, decisions) };
   };
   const markSnapshotScanned = (
     owner: object,
     cid: number,
-    scan: { held: unknown; fingerprint: string | null },
+    scan: { held: unknown; fingerprint: () => string | null },
     cursor: () => unknown,
   ) => {
-    if (scan.fingerprint === null || !snapshotScanComplete(scan.held, cursor())) return;
-    let seen = backgroundSnapshotsRef.current.get(owner);
-    if (!seen) {
-      seen = new Map();
-      backgroundSnapshotsRef.current.set(owner, seen);
-    }
-    seen.set(cid, scan.fingerprint);
+    if (!snapshotScanComplete(scan.held, cursor())) return;
+    // After the figures this pass found are drawn. A grid pass that starts
+    // before the hash is recorded only scans the chain once more.
+    setTimeout(() => {
+      const fingerprint = scan.fingerprint();
+      if (fingerprint === null) return;
+      let seen = backgroundSnapshotsRef.current.get(owner);
+      if (!seen) {
+        seen = new Map();
+        backgroundSnapshotsRef.current.set(owner, seen);
+      }
+      seen.set(cid, fingerprint);
+    }, 0);
   };
 
   const discoverSiblingChain = useCallback(async (
@@ -3369,7 +3430,7 @@ export function SdkProvider({ children }: { children: React.ReactNode }) {
       // Discovery reads the chain's Note events from the grid's held snapshot.
       // Without it the SDK walks the chain from the deployment block, so wait
       // for the data and otherwise leave the chain to the grid's next refresh.
-      if (!(await waitForFeed(publicFeeds, feedEventSnapshot(cid), SNAPSHOT_READY_WAIT_MS))) {
+      if (!(await waitForFeed(publicFeeds, feedEventSnapshot(cid), SNAPSHOT_READY_WAIT_MS, SNAPSHOT_LOADING_WAIT_MS))) {
         log('info', 'SDK', 'Discovery deferred until the event snapshot is held', { chainId: cid });
         return siblingWorldUnchanged(started) ? 'deferred' : 'stale';
       }
@@ -3424,9 +3485,9 @@ export function SdkProvider({ children }: { children: React.ReactNode }) {
    * stored export and the ASP feed for all chains — but discovery only ever ran
    * against the active session, so notes on the other chains (a cross-chain
    * shield's, most obviously) stayed as stale as whenever that chain was last
-   * active. The active chain goes first, through syncFromSnapshot, because it
-   * owns the cursor and export bookkeeping; the rest run through a
-   * per-chain session, side by side (services/chain-sweep.ts).
+   * active. The active chain goes through syncFromSnapshot, because it owns the
+   * cursor and export bookkeeping; the rest run through a per-chain session,
+   * all side by side (services/chain-sweep.ts).
    *
    * Every other chain is best-effort and isolated: one chain's RPC failing, or
    * being registered under a different unlock, must not abandon the others.
@@ -3473,17 +3534,12 @@ export function SdkProvider({ children }: { children: React.ReactNode }) {
         // "Syncing (N chains left)" on the balance: counts down as each chain
         // finishes, failed ones included. Local state only, no request.
         setSyncChainsLeft(others.length + (scanPrimary ? 1 : 0));
-        // Same data gate as the other chains. A deferred primary keeps its
-        // requested range for the grid-driven pass below.
-        const primaryReady = scanPrimary && (getChainConfig(chainId)?.chainType !== 'evm'
-          || await waitForFeed(publicFeeds, feedEventSnapshot(chainId), SNAPSHOT_READY_WAIT_MS));
-        if (!siblingWorldUnchanged(started)) return null;
-        const deferred = deferredPrimaryRef.current?.managers === owner ? deferredPrimaryRef.current : null;
-        const opts = earliestScanOptions(deferred?.opts, primaryOpts);
-        // Retain the requested range on either a missing feed or a failed scan.
-        const requested = scanPrimary ? { managers: owner, opts } : null;
-        if (requested) deferredPrimaryRef.current = requested;
+        const chainDone = () => { if (siblingWorldUnchanged(started)) setSyncChainsLeft((n) => Math.max(0, n - 1)); };
+        let primary: Awaited<ReturnType<typeof syncFromSnapshot>> = null;
+        let primaryReady = false;
+        let requested: typeof deferredPrimaryRef.current = null;
         const scanPrimaryNow = async () => {
+          const opts = requested?.opts;
           const primaryScan = getChainConfig(chainId)?.chainType === 'evm' ? await heldScanFingerprint(chainId) : null;
           if (!siblingWorldUnchanged(started)) return null;
           const result = await syncFromSnapshot(opts);
@@ -3493,13 +3549,31 @@ export function SdkProvider({ children }: { children: React.ReactNode }) {
           }
           return result;
         };
-        let primary = primaryReady ? await scanPrimaryNow() : null;
-        if (!effectiveAddress || !siblingWorldUnchanged(started)) return null;
-        if (scanPrimary) setSyncChainsLeft((n) => Math.max(0, n - 1));
-        // Side by side, not one after another: each chain added to the build used
-        // to add its whole discovery time to the sweep (services/chain-sweep.ts).
-        if (await sweepChains(others, (cid) => discoverSiblingChain(cid, started, sweepKeys),
-          undefined, () => { if (siblingWorldUnchanged(started)) setSyncChainsLeft((n) => Math.max(0, n - 1)); }) === 'stale') return null;
+        const runPrimary = async () => {
+          if (!scanPrimary) return;
+          // Same data gate as the other chains. A deferred primary keeps its
+          // requested range for the grid-driven pass below.
+          primaryReady = getChainConfig(chainId)?.chainType !== 'evm'
+            || await waitForFeed(publicFeeds, feedEventSnapshot(chainId), SNAPSHOT_READY_WAIT_MS, SNAPSHOT_LOADING_WAIT_MS);
+          if (!siblingWorldUnchanged(started)) return;
+          const deferred = deferredPrimaryRef.current?.managers === owner ? deferredPrimaryRef.current : null;
+          // Retain the requested range on either a missing feed or a failed scan.
+          requested = { managers: owner, opts: earliestScanOptions(deferred?.opts, primaryOpts) };
+          deferredPrimaryRef.current = requested;
+          if (primaryReady) primary = await scanPrimaryNow();
+          chainDone();
+        };
+        // Every chain at once, the active one included. The others used to wait
+        // for it, so the slowest feed (Ethereum's) held back every balance, and
+        // the order of the RPC reads showed which chain was selected. The steps
+        // are independent (services/chain-sweep.ts).
+        const [swept] = await Promise.all([
+          effectiveAddress
+            ? sweepChains(others, (cid) => discoverSiblingChain(cid, started, sweepKeys), undefined, chainDone)
+            : 'stale' as const,
+          runPrimary(),
+        ]);
+        if (swept === 'stale') return null;
         if (!siblingWorldUnchanged(started)) return null;
         // The active chain's snapshot can land while the other chains scan.
         // The grid's pass skips a chain while this sweep runs, so without this
@@ -3685,7 +3759,7 @@ export function SdkProvider({ children }: { children: React.ReactNode }) {
           if (cid === chainId ? discoveriesRef.current.has(noteManager)
             : siblingFlightsRef.current.get(owner)?.has(cid)) return;
           const fingerprint = snapshotActivityFingerprint(held, {
-            associationRoot: feedData(publicFeeds.read(feedAssociationSet(cid))),
+            associationRoot: readableAssociationRoot(cid),
             labelDecisions: feedData(publicFeeds.read(feedLabelDecisions(cid))),
           });
           const deferred = cid === chainId && deferredPrimaryRef.current?.managers === owner
@@ -3981,27 +4055,12 @@ export function SdkProvider({ children }: { children: React.ReactNode }) {
    */
 
 
-  const createCrossChainShieldSession = useCallback(async (args: {
-    poolChainId: number;
-    sourceChainId: number;
-    walletInteractor: unknown;
-  }): Promise<PoolSession | null> => {
-    const { crossChainSwapDepositSupported, getSwapProcessorAddress } = await import('@/config/intent-swaps');
-    if (!crossChainSwapDepositSupported(args.sourceChainId, args.poolChainId)) return null;
-    const sourceRelaySwaps = getSwapProcessorAddress(args.sourceChainId);
-    if (!sourceRelaySwaps) return null;
-    return buildSessionForChain(args.poolChainId, {
-      swapSourceChain: {
-        chainId: args.sourceChainId,
-        relaySwapsAddress: sourceRelaySwaps,
-        walletInteractor: args.walletInteractor,
-        deploymentBlock: Number(getChainConfig(args.sourceChainId)?.contracts?.fromBlock ?? 0) || undefined,
-      },
-    });
-  }, [buildSessionForChain]);
-
   /** See the context type: a keyless session to shield for someone else. */
-  const createPayerDepositSession = useCallback(async (targetChainId: number, payerAddress: string): Promise<PoolSession | null> => {
+  const createPayerDepositSession = useCallback(async (
+    targetChainId: number,
+    payerAddress: string,
+    swapSourceChain?: SwapSourceChain,
+  ): Promise<PoolSession | null> => {
     if (!address || !isSupportedEvmChainId(targetChainId)) return null;
     // One source for the payer: the caller keys its cache on the wallet it saw,
     // and the session must be built for that same wallet, never a newer one.
@@ -4050,11 +4109,35 @@ export function SdkProvider({ children }: { children: React.ReactNode }) {
       circuitArtifacts: createCircuitArtifacts(CIRCUIT_ARTIFACTS_BASE_URL),
       ...(fromBlock !== undefined ? { deploymentBlock: Number(fromBlock) } : {}),
       payerOnly: true,
+      ...(swapSourceChain
+        ? { swapSourceChain: { ...swapSourceChain, walletInteractor: swapSourceChain.walletInteractor as never } }
+        : {}),
     })) as unknown as PoolSession;
     PAYER_ONLY_SESSIONS.add(session as unknown as object);
     log('info', 'SDK', 'Payer-only session created for a deposit to another address', { chainId: targetChainId });
     return session;
   }, [address, log]);
+
+  const createCrossChainShieldSession = useCallback(async (args: {
+    poolChainId: number;
+    sourceChainId: number;
+    walletInteractor: unknown;
+    payerAddress?: string;
+  }): Promise<PoolSession | null> => {
+    const { crossChainSwapDepositSupported, getSwapProcessorAddress } = await import('@/config/intent-swaps');
+    if (!crossChainSwapDepositSupported(args.sourceChainId, args.poolChainId)) return null;
+    const sourceRelaySwaps = getSwapProcessorAddress(args.sourceChainId);
+    if (!sourceRelaySwaps) return null;
+    const swapSourceChain: SwapSourceChain = {
+      chainId: args.sourceChainId,
+      relaySwapsAddress: sourceRelaySwaps,
+      walletInteractor: args.walletInteractor,
+      deploymentBlock: Number(getChainConfig(args.sourceChainId)?.contracts?.fromBlock ?? 0) || undefined,
+    };
+    return args.payerAddress
+      ? createPayerDepositSession(args.poolChainId, args.payerAddress, swapSourceChain)
+      : buildSessionForChain(args.poolChainId, { swapSourceChain });
+  }, [buildSessionForChain, createPayerDepositSession]);
 
   /**
    * Flow 4's two sessions. Refused unless config/intent-swaps says this exact
@@ -4103,6 +4186,7 @@ export function SdkProvider({ children }: { children: React.ReactNode }) {
 
   const exportAccountKey = useCallback(async (): Promise<string> => {
     if (identityMode === 'key' && keyIdentity) {
+      if (isViewOnlyIdentity(keyIdentity)) throw new ViewOnlyAccountError();
       // Re-export the imported key verbatim.
       return encodeAccountKey(keyIdentity);
     }
@@ -4133,6 +4217,18 @@ export function SdkProvider({ children }: { children: React.ReactNode }) {
     });
   }, [identityMode, keyIdentity, walletActive, address, deriveKeystoreManager]);
 
+  const exportPoolKey = useCallback(async (kind: PoolKeyKind): Promise<string> => {
+    if (!effectiveAddress) throw new Error('Sign in first.');
+    const epoch = deriveEpochRef.current;
+    const manager = await deriveKeystoreManager();
+    // The derivation can wait on a wallet prompt: never label one account's
+    // keys with another's address.
+    if (deriveEpochRef.current !== epoch || liveIdentityRef.current.address?.toLowerCase() !== effectiveAddress.toLowerCase()) {
+      throw new Error('The account changed. Open this window again.');
+    }
+    return poolKeyText(kind, effectiveAddress as Address, manager);
+  }, [effectiveAddress, deriveKeystoreManager]);
+
   // Sign-in completion runs in an effect so ensureInitialized closes over the
   // committed identity state (no stale-closure race on the fresh import).
   const keySignInSeqRef = useRef(0);
@@ -4141,7 +4237,7 @@ export function SdkProvider({ children }: { children: React.ReactNode }) {
   const [keySignInCommits, setKeySignInCommits] = useState(0);
   const keySignInResolverRef = useRef<{
     requestId: number;
-    identity: AccountKeyIdentity;
+    identity: ImportedIdentity;
     started: boolean;
     resolve: () => void;
     reject: (e: unknown) => void;
@@ -4149,7 +4245,7 @@ export function SdkProvider({ children }: { children: React.ReactNode }) {
   const signInWithAccountKey = useCallback((encoded: string): Promise<void> => {
     return new Promise<void>((resolve, reject) => {
       try {
-        const identity = decodeAccountKey(encoded);
+        const identity = decodeImportedKey(encoded);
         persistImportedIdentity(null);
         keySignInResolverRef.current?.reject(new Error('A newer account-key sign-in was started.'));
         keySignInResolverRef.current = {
@@ -4168,7 +4264,7 @@ export function SdkProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     const pending = keySignInResolverRef.current;
-    if (!pending || pending.started || identityMode !== 'key' || !sameAccountKeyIdentity(importedIdentity, pending.identity)) {
+    if (!pending || pending.started || identityMode !== 'key' || !sameImportedIdentity(importedIdentity, pending.identity)) {
       return;
     }
     pending.started = true;
@@ -4222,7 +4318,7 @@ export function SdkProvider({ children }: { children: React.ReactNode }) {
     // A commit bumps keySignInCommits, a failure drops importedIdentity, and
     // either re-runs this.
     const pendingKey = keySignInResolverRef.current;
-    if (pendingKey && identityMode === 'key' && sameAccountKeyIdentity(importedIdentity, pendingKey.identity)) return;
+    if (pendingKey && identityMode === 'key' && sameImportedIdentity(importedIdentity, pendingKey.identity)) return;
     const { signedOut, owner } = signedOutOwner(signedInOwnerRef.current, effectiveAddress ?? null, accountStatus);
     signedInOwnerRef.current = owner;
     if (owner) allowPaymentRequestWrites(owner);
@@ -4303,6 +4399,8 @@ export function SdkProvider({ children }: { children: React.ReactNode }) {
   }, [effectiveAddress]);
 
   const signOutAccountKey = useCallback(() => {
+    keySignInResolverRef.current?.reject(new Error('Signed out.'));
+    keySignInResolverRef.current = null;
     persistImportedIdentity(null);
     setImportedIdentity(null);
     // Signing out is the one moment the user says "not this identity any more",
@@ -4335,6 +4433,7 @@ export function SdkProvider({ children }: { children: React.ReactNode }) {
   }, [effectiveAddress]);
 
   const assertCanDeposit = useCallback(async (writeChainId?: number) => {
+    if (viewOnly) throw new ViewOnlyAccountError();
     const committed = committedSessionRef.current;
     // FAIL CLOSED: the deposit flow only calls this after ensureInitialized,
     // so a missing commit means the session was torn down (or discarded for a
@@ -4367,7 +4466,7 @@ export function SdkProvider({ children }: { children: React.ReactNode }) {
     // unlock would strand the funds. The registry must be current to answer.
     if (status === 'unknown') throw new RegistrySyncingError();
     assertDepositUnlock(status);
-  }, [chainId, setKeystoreIdentityStatus]);
+  }, [chainId, viewOnly, setKeystoreIdentityStatus]);
 
 
   // DEV-439: the keys are ready at unlock, the session is committed seconds
@@ -4519,8 +4618,10 @@ export function SdkProvider({ children }: { children: React.ReactNode }) {
     retryAssociationSetLeaves,
     identityMode,
     sessionAddress: effectiveAddress ?? null,
+    viewOnly,
     keyFingerprint,
     exportAccountKey,
+    exportPoolKey,
     signInWithAccountKey,
     signOutAccountKey,
     passkeyPreviewEnabled: passkeyFeatureOn,
@@ -4549,8 +4650,9 @@ export function SdkProvider({ children }: { children: React.ReactNode }) {
     const cur = debugIdentityRef.current;
     const km = cur.keystoreManager;
     const captured = capturedSigsRef.current;
+    const curViewOnly = isViewOnlyIdentity(cur.keyIdentity);
     const accountKey = cur.identityMode === 'key' && cur.keyIdentity
-      ? encodeAccountKey(cur.keyIdentity)
+      ? encodeImportedKey(cur.keyIdentity)
       : cur.address && captured?.signature && captured.address === cur.address.toLowerCase()
         ? encodeAccountKey({
           address: cur.address as Address,
@@ -4570,7 +4672,7 @@ export function SdkProvider({ children }: { children: React.ReactNode }) {
         viewingPublicKey: viewing?.publicKey ?? null,
         viewingPrivateKey: viewing?.privateKey ?? null,
         privateNullifyingKey: km.getPrivateNullifyingKey(),
-        privateRevocableKey: km.getPrivateRevocableKey(),
+        privateRevocableKey: curViewOnly ? null : km.getPrivateRevocableKey(),
         revocableKeyIndex: km.getRevocableKeyIndex(),
       } : null,
     };

@@ -1,9 +1,14 @@
 import type { Hash } from '@privacy-pools-v2/sdk';
 
-export async function computePublicMerkleRoot(leaves: readonly Hash[]): Promise<bigint> {
+/** The root as the SDK's MerkleService formats it. */
+export async function computePublicMerkleRootHash(leaves: readonly Hash[]): Promise<Hash> {
   const { createHashService, createMerkleService } = await import('./sdk-runtime');
   const merkle = createMerkleService(await createHashService());
-  return BigInt(await merkle.computeRoot([...leaves]));
+  return merkle.computeRoot([...leaves]);
+}
+
+export async function computePublicMerkleRoot(leaves: readonly Hash[]): Promise<bigint> {
+  return BigInt(await computePublicMerkleRootHash(leaves));
 }
 
 export async function getVerifiedPoolAssociationSetLeaves(chainId: number) {

@@ -21,12 +21,10 @@ const base = {
   identityMode: 'wallet' as const,
   recipientAddress: RECIPIENT,
   payerAddress: PAYER,
-  convertsPayToken: false,
-  crossChain: false,
 };
 
 describe('canShieldWithoutSignIn', () => {
-  test('a deposit for someone else in the pool token needs no sign-in', () => {
+  test('a deposit for someone else needs no sign-in', () => {
     expect(canShieldWithoutSignIn(base)).toBe(true);
   });
 
@@ -39,11 +37,6 @@ describe('canShieldWithoutSignIn', () => {
   test('a malformed or zero recipient is not a deposit for someone else', () => {
     expect(canShieldWithoutSignIn({ ...base, recipientAddress: '0x1234' })).toBe(false);
     expect(canShieldWithoutSignIn({ ...base, recipientAddress: '0x0000000000000000000000000000000000000000' })).toBe(false);
-  });
-
-  test('paying with another token or from another network still asks for the sign-in', () => {
-    expect(canShieldWithoutSignIn({ ...base, convertsPayToken: true })).toBe(false);
-    expect(canShieldWithoutSignIn({ ...base, crossChain: true })).toBe(false);
   });
 
   test('signed in, account key, Sui/Stellar or no wallet: not this path', () => {
@@ -191,8 +184,18 @@ describe('wiring (source)', () => {
     expect(factory).not.toContain('apiClient.getEntrypoints');
     expect(factory).toContain('ACTIVE_DEPLOYMENTS_BY_CHAIN[targetChainId]');
     expect(service).toContain('const configuredYields = payerOnly ? [] : getConfiguredYieldDeployments(chainId);');
-    expect(provider).toContain('payerRoute && !yieldVaultUsable(chainId, payerRoute.ppUSDC)');
+    expect(provider).toContain('const payerPoolChainId = crossChainPoolIdRef.current ?? chainId;');
+    expect(provider).toContain('payerRoute && !yieldVaultUsable(payerPoolChainId, payerRoute.ppUSDC)');
     expect(provider).toContain('payerRoute && !liveDeployment');
+  });
+
+  test('the background grid verifies the vaults of every network, so no sign-in is needed for it', () => {
+    const feeds = readFileSync(new URL('../public-feeds.ts', import.meta.url), 'utf8');
+    const loop = feeds.slice(feeds.indexOf('for (const chainId of supportedEvmChainIds)'), feeds.indexOf('const poolDataChains'));
+    expect(loop).toContain('fetch: () => refreshYieldVaultChecks(chainId)');
+    const check = readFileSync(new URL('../yield-vault-check.ts', import.meta.url), 'utf8');
+    expect(check).toContain('.filter((d) => !yieldVaultUsable(chainId, d.ppUSDC))');
+    expect(check).toContain("if (verdicts.includes('unreachable')) throw");
   });
 
   test('edits to either side of the quote or the exact share target cancel a pending launch', () => {
@@ -220,6 +223,14 @@ describe('wiring (source)', () => {
     const exports = provider.match(/await exportAccount\(session\);/g) ?? [];
     expect(exports.length).toBe(2);
     expect(provider.match(/if \(!payerOnly\) \{\s*const (prepared|confirmed)Account = await session\.exportAccount\(\);/g)?.length).toBe(2);
+  });
+
+  test('paying with another token or from another network runs on the keyless session too', () => {
+    expect(provider).not.toContain('if (payerOnly && (swapDepositActive');
+    expect(provider).toContain('...(payerOnly ? { payerAddress: connectedAddress } : {}),');
+    expect(provider).toMatch(/if \(!payerOnly\) try \{[^}]*await exportAccount\(depositSession, \{ chainId: depositChainId \}\);/);
+    const sdk = readFileSync(new URL('../../components/sdk-provider.tsx', import.meta.url), 'utf8');
+    expect(sdk).toContain('? createPayerDepositSession(args.poolChainId, args.payerAddress, swapSourceChain)');
   });
 
   test('both launches go through the one unlock gate', () => {
@@ -300,7 +311,7 @@ describe('passUnlockGate (production callback)', () => {
     }).outputText)(...Object.values(env));
     const gate = compile(gateSource) as (l: object, r: () => void) => boolean;
     const cancel = compile(cancelSource) as () => void;
-    const press = () => gate({ recipientAddress: RECIPIENT, convertsPayToken: false, crossChain: false }, () => { state.relaunches += 1; });
+    const press = () => gate({ recipientAddress: RECIPIENT }, () => { state.relaunches += 1; });
     return { env, state, gate, cancel, press, resolve: () => resolveBuild(), reject: (e: unknown) => rejectBuild(e) };
   }
   const settle = () => new Promise((r) => setTimeout(r, 0));
@@ -356,11 +367,10 @@ describe('passUnlockGate (production callback)', () => {
     expect(h.state.errors).toEqual([]);
   });
 
-  test('self shield and conversions still ask for the sign-in', () => {
+  test('a self shield still asks for the sign-in', () => {
     const h = harness();
-    expect(h.gate({ recipientAddress: undefined, convertsPayToken: false, crossChain: false }, () => {})).toBe(false);
-    expect(h.gate({ recipientAddress: RECIPIENT, convertsPayToken: true, crossChain: false }, () => {})).toBe(false);
-    expect(h.state.seedPrompts).toBe(2);
+    expect(h.gate({ recipientAddress: undefined }, () => {})).toBe(false);
+    expect(h.state.seedPrompts).toBe(1);
     expect(h.state.builds).toBe(0);
   });
 });

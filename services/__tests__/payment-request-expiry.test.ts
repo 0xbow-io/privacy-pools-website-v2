@@ -15,6 +15,7 @@ import {
   parsePaymentRequestPayload,
   PAYMENT_REQUEST_EXPIRED_MESSAGE,
   PAYMENT_REQUEST_SIGNING_TYPES,
+  paymentRequestTag,
   paymentRequestRefusalMessage,
   SHARED_NOTE_SECRET_PLACEHOLDER,
   type PaymentRequestPayloadV3,
@@ -26,6 +27,7 @@ import type { Hash, Hex, PublicKey, Secret } from '@/services/sdk-types';
 const account = privateKeyToAccount(`0x${'11'.repeat(32)}` as Hex);
 const CHAIN = 11155111;
 const h = (byte: string) => `0x${byte.repeat(32)}` as Hex;
+const TAG = paymentRequestTag(h('12'));
 
 // 2026-10-09T00:00:00.000Z, what generatePaymentRequest stamps 7 days after
 // a request made on 2026-10-02.
@@ -40,7 +42,7 @@ const shareable = (slots = 2): PaymentRequestPayloadV3 => ({
   version: 1,
   chainId: CHAIN,
   paymentId: h('12'),
-  tag: h('34'),
+  tag: TAG,
   paymentPubKey: h('ab') as unknown as PublicKey,
   tokenId: '0x1c7d4b196cb0c7b01d743fbc6116a902379c7238' as Hex,
   amount: '0x4c4b40' as Hex,
@@ -149,7 +151,7 @@ describe('expiresAt round-trips', () => {
       paymentId: h('12'),
       amount: '0x4c4b40',
       tokenId: '0x1c7d4b196cb0c7b01d743fbc6116a902379c7238',
-      tag: h('34'),
+      tag: TAG,
       paymentPubKey: h('ab'),
       recipientAddress: account.address,
       status: 'OPEN',
@@ -169,7 +171,7 @@ describe('expiresAt round-trips', () => {
         noteAddressHashes: [h('01')],
         amount: '0x4c4b40',
         tokenId: '0x1c7d4b196cb0c7b01d743fbc6116a902379c7238',
-        tag: h('34'),
+        tag: TAG,
         paymentPubKey: h('ab'),
         expiresAt: EXPIRES_AT,
         noteSecretsMap: [[h('01'), h('99')]],

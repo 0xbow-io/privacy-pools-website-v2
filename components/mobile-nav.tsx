@@ -67,7 +67,7 @@ export function MobileNav() {
 
       if (tab === 'shield') {
         // Return to the existing workspace and its remembered panel.
-        navigateTo('/');
+        navigateTo('/', 'pools');
         return;
       }
 

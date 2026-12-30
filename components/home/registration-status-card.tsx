@@ -54,7 +54,7 @@ export function RegistrationStatusCard() {
 }
 
 function EvmRegistrationStatusCard() {
-  const { keysReady, identityMode, sessionAddress, keystoreStatusForChain } = usePoolSession();
+  const { keysReady, identityMode, sessionAddress, keystoreStatusForChain, viewOnly } = usePoolSession();
   const { openKeystoreRegistrationModal, openFinishSetup } = useKeystoreRegistrationModal();
   const activeChainId = useActiveEvmChain().id;
   const { state: activeReceive, partial: activePartial } = useReceiveSetup();
@@ -199,7 +199,7 @@ function EvmRegistrationStatusCard() {
       partialCount={partialCount}
       partial={partialCount > 0 || activePartial}
       warning={partialCount > 0 || activePartial || activeMismatch}
-      notice={activeMismatch ? <AccountUnlockNotice network={getChainConfig(activeChainId)?.displayName ?? 'this network'} /> : null}
+      notice={activeMismatch ? <AccountUnlockNotice network={getChainConfig(activeChainId)?.displayName ?? 'this network'} viewOnly={viewOnly} /> : null}
     >
       {!keysReady ? (
         <Text className="py-[8px] font-pp-sans text-[13px] text-text-muted">
@@ -222,8 +222,8 @@ function EvmRegistrationStatusCard() {
       {keysReady && !canRegister ? (
         <Text className="pt-[6px] font-pp-sans text-[12px] leading-[17px] text-text-muted">
           {partialCount > 0
-            ? 'To finish setup, sign out of the account key and connect the owner wallet. Publishing a viewing key needs a wallet transaction.'
-            : 'To register, sign out of the account key and connect the owner wallet.'}
+            ? 'To finish setup, sign out of this key and connect the owner wallet. Publishing a viewing key needs a wallet transaction.'
+            : 'To register, sign out of this key and connect the owner wallet.'}
         </Text>
       ) : null}
     </RegistrationCardFrame>

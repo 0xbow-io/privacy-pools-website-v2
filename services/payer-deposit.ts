@@ -12,9 +12,9 @@ import type { IKeystoreManager } from '@privacy-pools-v2/sdk';
 // What still needs the payer's keys, and therefore still asks to sign in:
 //   - shielding to yourself (the note is yours),
 //   - an unregistered recipient (the blind claim is backed up to the payer's
-//     own viewing key, services/blind-deposit-backup.ts),
-//   - paying with another token or from another network (the swap and bridge
-//     flows build their sessions from the committed unlock).
+//     own viewing key, services/blind-deposit-backup.ts).
+// Paying with another token or from another network is the same deposit inside a
+// swap: the SDK embeds the recipient's depositFor proof in the swap's call.
 
 /** Thrown by any key read on a payer-only session. A deposit for someone else never reads one. */
 export class PayerOnlyKeysError extends Error {
@@ -58,8 +58,7 @@ export function payerDepositRecipient(raw: string | null | undefined, payer: str
 /**
  * Can this shield go ahead with just a connected wallet, no sign-in?
  * Only when the keys are NOT ready (otherwise the normal session serves it),
- * on EVM with a wallet identity, for another address, paying the pool's own
- * token on this network.
+ * on EVM with a wallet identity, for another address.
  */
 export function canShieldWithoutSignIn(c: {
   keysReady: boolean;
@@ -70,14 +69,9 @@ export function canShieldWithoutSignIn(c: {
   identityMode: 'wallet' | 'key' | string | null | undefined;
   recipientAddress: string | null | undefined;
   payerAddress: string | null | undefined;
-  /** Pay with another token: a swap-and-deposit. */
-  convertsPayToken: boolean;
-  /** Pool on another network: a bridge. */
-  crossChain: boolean;
 }): boolean {
   if (c.keysReady || c.isSui || c.isStellar || c.identityMode === 'key') return false;
   if (!c.payerAddress) return false;
-  if (c.convertsPayToken || c.crossChain) return false;
   return payerDepositRecipient(c.recipientAddress, c.payerAddress) !== null;
 }
 

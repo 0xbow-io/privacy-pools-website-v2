@@ -46,7 +46,7 @@ function guardHarness(readStatus: () => Promise<string>) {
   visit(providerSource);
   const committedSessionRef: { current: any } = { current: { address: 'owner', chainId: 8453, keystoreManager: {} } };
   const env = {
-    committedSessionRef, chainId: 8453, getSdkSetup: async () => ({}),
+    committedSessionRef, viewOnly: false, chainId: 8453, getSdkSetup: async () => ({}),
     resolveKeystoreIdentityStatus: readStatus, setKeystoreIdentityStatus() {}, assertDepositUnlock,
     REGISTRY_WAIT_MS: 15_000, RegistrySyncingError: class extends Error { constructor() { super('Still syncing account registrations. Try again in a moment.'); } },
   };

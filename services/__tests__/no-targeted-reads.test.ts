@@ -81,7 +81,7 @@ const FORBIDDEN = new RegExp(
   ].join('|'),
 );
 
-const RECEIPT_OR_BLOCK_READS = /\b(getTransactionReceipt|waitForTransactionReceipt|getBlock)\s*\(/;
+const RECEIPT_OR_BLOCK_READS = /\b(getTransactionReceipt|waitForTransactionReceipt|waitForRegistration|getBlock)\s*\(/;
 
 function walk(dir: string, out: string[] = []): string[] {
   let entries: string[];
@@ -223,7 +223,7 @@ describe('privacy: no targeted commitment/nullifier reads on user-reachable path
           // Prose may name the removed calls to explain why they are gone.
           if (trimmed.startsWith('//') || trimmed.startsWith('*')) return;
           if (!RECEIPT_OR_BLOCK_READS.test(line)) return;
-          if (rel === 'hooks/use-note-import.ts' && /\bwaitForTransactionReceipt\(\{\s*hash:\s*registrationTxHash\s*,/.test(line)) {
+          if (rel === 'hooks/use-note-import.ts' && /\bwaitForRegistration\(publicClient,\s*registrationTxHash\s*,/.test(line)) {
             allowed += 1;
             return;
           }

@@ -17,6 +17,8 @@ Do not use `bun audit fix --latest` or an override that crosses a major without 
 still works. In a 0.x package a minor is a breaking change, so `^0.2.2` does not allow 0.3.
 `decode-uri-component` 0.3 and later are ESM-only and `query-string` 7 loads it with `require`, so its
 override to 0.5.1 comes with `patches/query-string@7.1.3.patch`, which reads the default export.
+`plist` 5 is ESM-only too, but `simple-plist` 1.3.1 calls only `parse` and `build`, and Node 22 loads it
+through `require`, so its override to 5.0.1 needs no patch. Only `expo prebuild` uses it.
 
 `bun audit fix` ignores the 7-day `minimumReleaseAge` for a patched release. Read the release's published
 diff before you keep a version it picked that is younger than that. To move one package past the age
@@ -30,4 +32,6 @@ ignored while every patched release is younger than the 7-day `minimumReleaseAge
 until the oldest one passes it. Its GHSA id goes in `.bun-audit-ignore`, one per line. The ignore is by
 advisory id, so it hides that advisory on every path.
 
-There are none.
+- `domutils` (GHSA-42h4-gpjh-8xhf and GHSA-67qx-9g9r-35qr). The fix is in 4.1, a major that `css-select` 5
+  does not accept, and `react-native-svg` needs `css-select` 5. Only the `react-native-svg/css` entry loads it, and
+  the app does not import that entry. Remove both when `react-native-svg` moves to `css-select` 7.

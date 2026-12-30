@@ -9,7 +9,6 @@ import {
   InMemoryStorageService,
 } from '@privacy-pools-v2/sdk';
 import { createPayerOnlyKeystoreManager } from '@/services/payer-deposit';
-import { ACTIVE_DEPLOYMENTS_BY_CHAIN } from '@/config/environments';
 import type {
   Address,
   IKeystoreManager,
@@ -40,10 +39,8 @@ import { routeOwnKeystoreReads } from '@/services/keystore-registry-reads';
 import { keystoreScopeAddress } from '@/services/keystore-scope';
 import { createSdkConsoleLogger } from '@/services/sdk-logger';
 import { buildReshieldDestinationKeys } from '@/services/reshield-destination';
-import { createPublicClient, fallback } from 'viem';
-import { policedHttp } from '@/services/egress-transport';
 import { getConfiguredYieldDeployments, getYieldDeploymentsForChain } from '@/config/yield';
-import { probeYieldVault } from '@/services/yield-vault-probe';
+import { checkYieldVault } from '@/services/yield-vault-check';
 import { getSwapProcessorAddress, INTENT_SWAPS_ENABLED, LIFI_API_KEY } from '@/config/intent-swaps';
 import { getSdkStorageService, migratePaymentRequestStateToOwner, migratePaymentRequestStateToV2Shape } from '@/services/sdk-storage';
 import { swapDepositSlippage } from '@/services/swap-flows';
@@ -287,55 +284,11 @@ export async function createPoolSession(params: CreatePoolSessionParams) {
   // the deposit falls back to a plain shield. An RPC failure records
   // 'unreachable', which is also treated as unusable: a vault we cannot verify
   // is a vault we do not route money into, and session creation carries on.
-  // The keyless session starts on a Shield press. It may attach the verified
-  // deployments below, but must never trigger a new round of vault RPCs.
+  // The keyless session starts on a Shield press. It may attach the deployments
+  // the background grid verified, but must never trigger a round of vault RPCs.
   const configuredYields = payerOnly ? [] : getConfiguredYieldDeployments(chainId);
   for (const configuredYield of configuredYields) {
-    const chainCfg = getChainConfig(chainId);
-    const rpcUrls = (chainCfg?.rpcUrls ?? (chainCfg?.rpcUrl ? [chainCfg.rpcUrl] : [])).filter(Boolean);
-    // Bounded on purpose (kimi review of 7483ea3): with viem's defaults a hung
-    // endpoint costs 10s, a TimeoutError carries no numeric code so the WHOLE
-    // fallback walk is retried 3 more times, and Sepolia lists 4 URLs, which is
-    // ~160s added to session init in the worst case. 5s per URL, no retries:
-    // ~20s worst case, and 'unreachable' is the (closed) answer either way.
-    const probeClient = rpcUrls.length > 0
-      ? createPublicClient({
-        transport: fallback(rpcUrls.map((url) => policedHttp(url, { timeout: 5_000 })), { retryCount: 0 }),
-      })
-      : null;
-    const expectedPool = ACTIVE_DEPLOYMENTS_BY_CHAIN[chainId];
-    const verdict = await probeYieldVault(
-      chainId,
-      configuredYield,
-      async (address) => (probeClient ? probeClient.getCode({ address: address as `0x${string}` }) : undefined),
-      // Structural check: the router must wrap this share and deposit into
-      // this chain's Entrypoint + PoolVault. Without a client or a known pool
-      // there is nothing to compare against, and the probe reads unreachable.
-      probeClient && expectedPool
-        ? {
-            expected: { entrypoint: expectedPool.entrypoint, poolVault: expectedPool.pool },
-            readRouter: async (router) => {
-              const [vault, entrypoint, poolVault] = await Promise.all((['VAULT', 'ENTRYPOINT', 'POOL_VAULT'] as const).map((fn) =>
-                probeClient.readContract({
-                  address: router as `0x${string}`,
-                  abi: [{ type: 'function', name: fn, stateMutability: 'view', inputs: [], outputs: [{ type: 'address' }] }] as const,
-                  functionName: fn,
-                }) as Promise<string>));
-              // NATIVE_MODE is read on its own and tolerated when it reverts: a
-              // router deployed before that getter existed is an ERC-20 router,
-              // and routerMatches reads an absent value as exactly that. A
-              // native-mode deployment needs `true` here, so an unreadable
-              // answer fails that config closed while leaving ppUSDC alone.
-              const nativeMode = await probeClient.readContract({
-                address: router as `0x${string}`,
-                abi: [{ type: 'function', name: 'NATIVE_MODE', stateMutability: 'view', inputs: [], outputs: [{ type: 'bool' }] }] as const,
-                functionName: 'NATIVE_MODE',
-              }).then((v) => v as boolean).catch(() => undefined);
-              return { vault, entrypoint, poolVault, nativeMode };
-            },
-          }
-        : undefined,
-    );
+    const verdict = await checkYieldVault(chainId, configuredYield);
     if (verdict !== 'ok') {
       console.warn(
         `[PoolSession] Yield disabled for chain ${chainId}: vault probe returned '${verdict}'`

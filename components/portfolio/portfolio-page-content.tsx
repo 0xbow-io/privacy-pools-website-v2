@@ -21,6 +21,7 @@ import { useTabBarClearance } from '@/hooks/use-tab-bar-clearance';
 import { LooseShareUnwrap } from '@/components/yield/loose-share-unwrap';
 import { poolDisplayLabel } from '@/config/pool-paths';
 import { displayTokenSymbol, tokenAmountLabel } from '@/services/share-display';
+import { yieldEarnedTotalText } from '@/services/yield-earned';
 import { useMemo } from 'react';
 import { View } from 'react-native';
 import { Redirect } from 'expo-router';
@@ -180,6 +181,7 @@ function PortfolioBody({ signedOut, retry, onUnlock }: { onUnlock: () => void; s
       ? { total: yieldEarnedTile.text, rows: earnedRows } : null);
   const previous = signedOut || !settled ? saved : null;
   const priorEarned = (signedOut || yieldEarnedTile?.loading || portfolioLoading) ? savedEarned?.total ?? previous?.earned : null;
+  const earnedTotal = yieldEarnedTotalText(yieldEarnedTile, priorEarned);
   const displayPositions = savedEarned && (signedOut || refreshingHoldings || yieldEarnedTile?.loading)
     ? mappedPositions.map(row => {
       const prior = savedEarned.rows[row.id];
@@ -226,7 +228,7 @@ function PortfolioBody({ signedOut, retry, onUnlock }: { onUnlock: () => void; s
             netValueLoading={portfolioLoading && !previous?.balance}
             pending={signedOut || pendingDisplay.loading || !pendingDisplay.text ? previous?.pending ?? pendingDisplay.text : pendingDisplay.text}
             pendingLoading={pendingDisplay.loading && !previous?.pending}
-            yieldEarnedUsd={firstDeposit ? '$0.00' : yieldEarnedTile?.text ?? priorEarned ?? null}
+            yieldEarnedUsd={firstDeposit ? '$0.00' : earnedTotal}
             yieldEarnedLoading={yieldEarnedTile?.loading === true && !priorEarned}
             breakdownLoading={allocationLoading && !assets.length}
             assetsLabel={hasPositions ? 'Allocation unavailable' : 'No assets yet'}

@@ -63,6 +63,7 @@ import { useChainPrices } from '@/hooks/use-all-chains-price-map';
 import { resolveConfiguredEntrypoint } from '@/services/pool-entrypoint';
 import { useOpenWalletPicker, useWalletPicker, WalletPickerBody, walletPickerTitle } from '@/components/wallet-connect-modal-provider';
 import { usePoolSession } from '@/hooks/use-pool-session';
+import { useViewOnlyGuard } from '@/hooks/use-view-only-guard';
 import { useSeedDerivationModal } from '@/components/seed-derivation-modal-provider';
 import { useWithdrawModal } from '@/components/withdraw-modal-provider';
 import { useTransferModal } from '@/components/transfer-modal-provider';
@@ -118,6 +119,8 @@ import { useTxActivity } from '@/components/tx-activity-provider';
 import { InlineOpHost } from '@/components/inline-op-portal';
 import { requestAssetPicker } from '@/services/request-asset-picker';
 import { requestTokenSheet } from '@/services/token-sheet-host';
+import { onRegistrySynced } from '@/services/keystore-registry-events';
+import { registerShieldForOpener, setShieldForIntent, statesShieldForIntent } from '@/services/shield-for-intent';
 import { registerSwapTabHandoff, clearSwapSendDraft, type SwapTabHandoffRequest } from '@/services/swap-handoff';
 import { swapTabRecipientRoute } from '@/services/swap-tab-recipient';
 import { inlineWithdrawTokenToPush } from '@/services/inline-withdraw-token-sync';
@@ -142,6 +145,7 @@ import { buildFeeBreakdown, gasCostUsd, type FeeGasReading } from '@/services/fe
 import { AddressAutocomplete } from '@/components/contacts/address-autocomplete';
 import { shieldElsewhere } from '@/services/shield-elsewhere';
 import { pagerResyncTarget } from '@/services/hub-pager-sync';
+import { shouldReleaseInlineSendAmount } from '@/services/send-estimate-display';
 import { onShieldFocusRequest } from '@/services/shield-focus';
 
 // Shared content-zone floor = the tallest tab's natural height, so every tab
@@ -334,6 +338,7 @@ function ActionCardFrame({ surface, isFocused, onTargetHeight, children }: {
 }
 
 export function ActionHub({
+  compactLanding = false,
   onEngage,
   onInputFocus,
   onInputBlur,
@@ -345,6 +350,7 @@ export function ActionHub({
    * instead of the chain's first token (a USDC pool page used to open on ETH).
    */
   pool?: { symbol: string; chainId: number };
+  compactLanding?: boolean;
   onEngage?: () => void;
   /**
    * The amount field's own focus/blur pair. Kept separate from onEngage, which
@@ -369,7 +375,7 @@ export function ActionHub({
   // button lands above the fold at 360x740 and up (Ameen, 2026-10-15).
   // Desktop and native keep their spacing.
   const tight = compactPhoneLayout(winWidth);
-  const shortPhone = useWindowLayout(size => compactPhoneLayout(size.width) && size.height <= 600, isFocused);
+  const shortPhone = useWindowLayout(size => compactPhoneLayout(size.width) && (compactLanding || size.height <= 600), isFocused);
   const { openWithdrawModal, closeWithdrawModal, inlineActive: withdrawInline, isOpen: withdrawIsOpen, inlineStep: withdrawStep, syncInlineAmount: syncWithdrawAmount, inlineAmount: withdrawAmount, inlineToken: withdrawToken, syncInlineToken: syncWithdrawToken, spendabilityLoading: withdrawSpendabilityLoading, spendabilityError: withdrawSpendabilityError, retrySpendability, getSpendableBalanceWei: getWithdrawSpendableBalanceWei, getWithdrawMaxWei } = useWithdrawModal();
   const { openTransferModal, closeTransferModal, inlineActive: transferInline, isOpen: transferIsOpen, syncInlineAmount: syncTransferAmount, getTransferMaxWei, inlineStep: transferStep, inlineAmount: transferAmount, inlineToken: transferToken, syncInlineToken: syncTransferToken } = useTransferModal();
   const { openSwapModal, closeSwapModal, isOpen: swapIsOpen, inlineActive: swapInline, inlineStep: swapStep, inlineIsQuoting: swapIsQuoting, inlineSend: swapInlineSend, inlineRecipientRegistration: swapRecipientRegistration, syncInlineForm: syncSwapForm, inlineQuotedNet: swapQuotedNetRaw, inlineSlippage: swapSlippage } = useSwapModal();
@@ -456,7 +462,8 @@ export function ActionHub({
   // stable while the resolved action/setter live later in the component.
   const actionRef = useRef<Action>('shield');
   const setActionRef = useRef<(a: Action) => void>(() => {});
-  const { identityMode, keysReady, sessionAddress } = usePoolSession();
+  const { identityMode, keysReady, sessionAddress, viewOnly: viewOnlySession } = usePoolSession();
+  const refuseViewOnly = useViewOnlyGuard();
   // Per-tab amounts (QA 2026-08-18): each action keeps its own entry — 0.1
   // typed on Shield must not prefill Withdraw. One map, keyed by the live
   // action (via actionRef so functional updates hit the tab that's showing).
@@ -763,6 +770,27 @@ export function ActionHub({
     setAmounts((m) => (m.send === transferAmount ? m : { ...m, send: transferAmount }));
   }, [transferInline, transferStep, transferAmount]);
 
+  // And the reverse for a clear: a path that empties the hub's Send amount
+  // without pushing it (an asset handed over from another screen, a settled
+  // flow) left the form quoting its old figure under a field reading 0 (QA,
+  // 2026-12-16: 0 ETH sent, 111.01 USDC estimated). Only an emptied field is
+  // handed down, so this releases the old quote and never starts a new one.
+  // Only the focused hub writes: the provider is shared with retained hubs.
+  const hubSendAmount = amounts.send ?? '';
+  const previousHubSendAmountRef = useRef(hubSendAmount);
+  useEffect(() => {
+    const previousHubAmount = previousHubSendAmountRef.current;
+    previousHubSendAmountRef.current = hubSendAmount;
+    if (!isFocused) return;
+    if (!shouldReleaseInlineSendAmount({
+      previousHubAmount,
+      hubAmount: hubSendAmount,
+      formAmount: transferAmount,
+      formEditing: transferInline && transferStep === 'select-notes',
+    })) return;
+    pushTransferAmount('');
+  }, [hubSendAmount, isFocused, transferAmount, transferInline, transferStep, pushTransferAmount]);
+
   // Withdraw is the same card with the same two copies of the amount, so it
   // settles and adopts the same way. Its form step is called 'withdraw'.
   useEffect(() => {
@@ -997,37 +1025,6 @@ export function ActionHub({
     return true;
   }, [chainId, pathname, action, router]);
   const shareText = useShareNameText(chainId);
-  // Registration state of the typed recipient, checked while typing so the
-  // form says what is about to happen BEFORE Shield is pressed: a deposit to
-  // an unregistered address works, but it ends in a one-time claim link the
-  // sender must deliver, which is a different experience from the
-  // announce-and-forget deposit to a registered one (Mike, 2026-09-22). Same
-  // tri-state precheck the deposit modal runs at submit; 'unknown' stays
-  // quiet here and the modal still refuses. The answer is keyed on the exact
-  // text + chain and the state is DERIVED from that key, so a stale answer
-  // never paints and nothing is set synchronously inside the effect.
-  // Not on Stellar: there the SDK's own keystore read inside the deposit is
-  // the check (an unregistered account gets a blind deposit and a claim link), the same
-  // as a Stellar Send, so typing never makes a request naming the address.
-  const shieldRecipientKey = shieldRecipientEnabled && !isStellar && isCheckableRecipient(shieldRecipient)
-    ? `${chainId}:${shieldRecipient.trim().toLowerCase()}`
-    : null;
-  const [shieldRecipientCheck, setShieldRecipientCheck] = useState<{ key: string; result: 'registered' | 'unregistered' | 'unknown' } | null>(null);
-  useEffect(() => {
-    if (!shieldRecipientKey) return;
-    let cancelled = false;
-    const recipient = shieldRecipientKey.slice(shieldRecipientKey.indexOf(':') + 1) as `0x${string}`;
-    // Debounced past the last keystroke.
-    const timer = setTimeout(() => {
-      void checkRecipientRegistration(chainId, recipient).then((result) => {
-        if (!cancelled) setShieldRecipientCheck({ key: shieldRecipientKey, result });
-      });
-    }, 350);
-    return () => { cancelled = true; clearTimeout(timer); };
-  }, [shieldRecipientKey, chainId]);
-  const shieldRecipientRegistration: RecipientRegistrationState = !shieldRecipientKey
-    ? 'idle'
-    : shieldRecipientCheck?.key === shieldRecipientKey ? shieldRecipientCheck.result : 'checking';
   // Keep the root-level token sheet in sync with local state. Rendering it here
   // would trap its fixed-position scrim inside the hero's transform (see the
   // note at the end of this component), so the host paints it instead.
@@ -1629,6 +1626,8 @@ export function ActionHub({
   // initializes itself, so it is never "locked" in this sense.
   // EVM session lock only: Sui and Stellar unlock inside their own flows.
   const sessionLocked = !isSui && identityMode === 'wallet' && !keysReady;
+  // A view-only account draws no operation form: nothing here can be sent.
+  const viewOnly = viewOnlySession && !isSui && !isStellar;
   // Stellar: Varial connected but the account not unlocked yet, so the
   // shielded figures are not known. Say so instead of showing 0.
   const { stellarLocked, unlockStellar } = useWalletUnlockGate();
@@ -1641,6 +1640,45 @@ export function ActionHub({
     && identityMode !== 'key'
     && shieldPool.chainId !== chainId
     && crossChainSwapDepositSupported(chainId, shieldPool.chainId);
+  // Registration state of the typed recipient, checked while typing so the
+  // form says what is about to happen BEFORE Shield is pressed: a deposit to
+  // an unregistered address works, but it ends in a one-time claim link the
+  // sender must deliver, which is a different experience from the
+  // announce-and-forget deposit to a registered one (Mike, 2026-09-22). Same
+  // tri-state precheck the deposit modal runs at submit; 'unknown' stays
+  // quiet here and the modal still refuses. The answer is keyed on the exact
+  // text + chain and the state is DERIVED from that key, so a stale answer
+  // never paints and nothing is set synchronously inside the effect.
+  // Not on Stellar: there the SDK's own keystore read inside the deposit is
+  // the check (an unregistered account gets a blind deposit and a claim link), the same
+  // as a Stellar Send, so typing never makes a request naming the address.
+  // Registration is per network, and the note lands on the pool's: that is the
+  // one to check when the deposit is paid from another network.
+  const shieldRecipientChainId = crossChainShield && shieldPool ? shieldPool.chainId : chainId;
+  const shieldRecipientKey = shieldRecipientEnabled && !isStellar && isCheckableRecipient(shieldRecipient)
+    ? `${shieldRecipientChainId}:${shieldRecipient.trim().toLowerCase()}`
+    : null;
+  const [shieldRecipientCheck, setShieldRecipientCheck] = useState<{ key: string; result: 'registered' | 'unregistered' | 'unknown' } | null>(null);
+  // The check reads the local registry, which the background grid fills. An
+  // address typed before it arrived answered 'unknown' and kept that answer;
+  // read it again when a sync lands (still local, no request).
+  const [registrySyncs, setRegistrySyncs] = useState(0);
+  useEffect(() => onRegistrySynced(() => setRegistrySyncs((n) => n + 1)), []);
+  useEffect(() => {
+    if (!shieldRecipientKey) return;
+    let cancelled = false;
+    const recipient = shieldRecipientKey.slice(shieldRecipientKey.indexOf(':') + 1) as `0x${string}`;
+    // Debounced past the last keystroke.
+    const timer = setTimeout(() => {
+      void checkRecipientRegistration(shieldRecipientChainId, recipient).then((result) => {
+        if (!cancelled) setShieldRecipientCheck({ key: shieldRecipientKey, result });
+      });
+    }, 350);
+    return () => { cancelled = true; clearTimeout(timer); };
+  }, [shieldRecipientKey, shieldRecipientChainId, registrySyncs]);
+  const shieldRecipientRegistration: RecipientRegistrationState = !shieldRecipientKey
+    ? 'idle'
+    : shieldRecipientCheck?.key === shieldRecipientKey ? shieldRecipientCheck.result : 'checking';
   // Pay ≠ pool asset, OR the pool is on another chain ⇒ the deposit routes
   // through LiFi instead of depositing 1:1. The chain clause matters even for
   // the SAME symbol: bridging ETH into the OP ETH pool is still a route, and
@@ -1671,6 +1709,25 @@ export function ActionHub({
     : payMeta.symbol === shieldPool?.symbol);
   const crossPayShield = action === 'shield' && !isSui && !!shieldPool
     && (!payIsPoolAsset || crossChainShield);
+  const shieldForIntent = isFocused && statesShieldForIntent({
+    onShieldTab: action === 'shield',
+    recipientOpen: shieldRecipientOpen,
+    recipientUnregistered: shieldRecipientRegistration === 'unregistered',
+    nonEvmChain: isSui,
+  });
+  // Layout effect: the wallet picker reads it in the event that connects.
+  useLayoutEffect(() => {
+    setShieldForIntent(shieldForIntent);
+    return () => setShieldForIntent(false);
+  }, [shieldForIntent]);
+  // The sign-in dialog's way out: this card, Shield tab, recipient field open.
+  useEffect(() => {
+    if (!isFocused || isSui) return;
+    return registerShieldForOpener(() => {
+      setShieldRecipientOpen(true);
+      setActionRef.current('shield');
+    });
+  }, [isFocused, isSui]);
   // A conversion (other pay token, or another chain) ends in ONE deposit call on
   // the pool's chain: the Entrypoint for a plain pool, the PPRouter for a share.
   // When the asset is withdraw-only (prod USDC, deposits closed; it goes in only
@@ -2476,13 +2533,14 @@ export function ActionHub({
     : isStellar
       ? { text: 'No private account yet? You get a claim link to send them.', learnMore: false, tone: 'muted' as const }
       // A vault without a held verification requires the ordinary unlock.
-      : shieldRecipientRegistration === 'registered' && !keysReady && payWrapsIntoPool
-        && shieldPool && !yieldVaultUsable(chainId, shieldPool.address)
+      : shieldRecipientRegistration === 'registered' && !keysReady && !isSui && identityMode !== 'key'
+        && shieldPool && getConfiguredYieldDeploymentForAsset(shieldPool.chainId, shieldPool.address)
+        && !yieldVaultUsable(shieldPool.chainId, shieldPool.address)
         ? { text: 'Sign in to verify this vault before shielding.', learnMore: false, tone: 'muted' as const }
       : recipientRegistrationHint(
         shieldRecipientRegistration,
-        getChainConfig(chainId)?.displayName,
-        isSui || identityMode !== 'wallet' || keysReady,
+        getChainConfig(shieldRecipientChainId)?.displayName,
+        isSui || identityMode === 'key' || keysReady,
       );
   // The quote key already binds wallet, chain, pay asset, amount and pool.
   // Compare against the last committed form even on the first busy render.
@@ -2984,6 +3042,7 @@ export function ActionHub({
   useBackHandler(pickerOpen, closePicker);
 
   const launch = () => {
+    if (viewOnly && refuseViewOnly()) return;
     // An account-key session covers the relayed EVM actions (withdraw / send /
     // request); shield still needs a wallet and falls through to its own
     // connect gate inside the deposit modal. `walletConnected` is the unified
@@ -3243,6 +3302,7 @@ export function ActionHub({
     // An executing swap is NOT txPending (the swap flow has no beginTx), so
     // gate on it here too: a URL-driven tab change during its proving must
     // not mount a second inline flow next to it (two hosts, one id; Kimi bug 1).
+    if (viewOnly) return;
     if (!inlineOps || txPending || pickerOpen || swapExecuting) return;
     // The editable form can mount before a wallet connects. The visitor face
     // owns the connect action until the selected chain has a usable session.
@@ -3303,7 +3363,7 @@ export function ActionHub({
     return () => clearInterval(watchdog);
     // Deliberately NOT keyed on `amount`/token: those sync live below without
     // reopening (which would reset the flow while the user types).
-  }, [action, inlineOps, txPending, pickerOpen, walletConnected, isSui, identityMode, withdrawInline, withdrawIsOpen, transferInline, transferIsOpen, requestInline, requestIsOpen, swapInline, swapIsOpen, swapAvailable, swapInlineSend, swapStep, swapExecuting, isFocused, navigation]);
+  }, [action, inlineOps, txPending, pickerOpen, walletConnected, isSui, identityMode, viewOnly, withdrawInline, withdrawIsOpen, transferInline, transferIsOpen, requestInline, requestIsOpen, swapInline, swapIsOpen, swapAvailable, swapInlineSend, swapStep, swapExecuting, isFocused, navigation]);
 
   // Signing out returns the card to its visitor face, as the page does with its
   // panels: a settled flow (a success or error panel, a form) no longer belongs
@@ -3418,7 +3478,7 @@ export function ActionHub({
     // Still pricing the conversion: a press could only answer "one moment",
     // so the CTA is dead until the quote lands.
     const shieldPricing = !zeroInput && crossPayShield && crossPayAllowed && shieldQuote.status === 'loading';
-    const ctaDisabled = ((a === 'withdraw' || a === 'send') && !!amountField.error)
+    const ctaDisabled = viewOnly || ((a === 'withdraw' || a === 'send') && !!amountField.error)
       || (a === 'swap' && (!swapOutToken || swapRecipientBlocks))
       || (a === 'shield' && (payerPreparing || shieldRecipientInvalid || shieldPricing || shieldDepositsPaused || directVaultDisabled
         || (walletConnected && ((!crossPayShield && walletBalanceLoading) || !Number.isFinite(Number(pageAmount)) || Number(pageAmount) <= 0))));
@@ -4277,7 +4337,7 @@ export function ActionHub({
           of the form (sign intent, Create Request, the pay link) draws here.
           This branch also REPLACES the hub CTA, which is what keeps the
           provider's own "Create Request" the only one on screen. */}
-      {((a === 'withdraw' && withdrawInline) || (a === 'send' && (transferInline || swapInlineSend)) || (a === 'swap' && swapInline && !swapInlineSend) || (a === 'request' && requestInline)) ? (
+      {!viewOnly && ((a === 'withdraw' && withdrawInline) || (a === 'send' && (transferInline || swapInlineSend)) || (a === 'swap' && swapInline && !swapInlineSend) || (a === 'request' && requestInline)) ? (
         /* The operation's extra inputs/info (recipient, receive-as, fees,
            anonymity set, review) draw here, right under the amount card,
            absorbing the zone's remaining height.
@@ -4393,7 +4453,7 @@ export function ActionHub({
               A-f, Matthew). Name the requirement instead. EVM only: on Sui a
               key session has no relayed bypass, so the press connects a Sui
               wallet and the onboarding wording is still the true one. */}
-          {!walletConnected && active.key === 'shield' && identityMode === 'key' && !isSui
+          {viewOnly ? 'View-only account' : !walletConnected && active.key === 'shield' && identityMode === 'key' && !isSui
             ? `Connect a wallet to shield ${displayTokenSymbol(pageTargetSymbol)}`
             : !walletConnected && active.key === 'shield'
               ? `Get Started Shielding ${displayTokenSymbol(pageTargetSymbol)}`

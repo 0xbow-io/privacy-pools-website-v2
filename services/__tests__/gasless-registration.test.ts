@@ -368,8 +368,8 @@ describe('isRawWalletError', () => {
   test('a sent but unconfirmed registration tx says pending and blocks a resend', () => {
     const src = readFileSync(join(__dirname, '../../components/keystore-registration-modal-provider.tsx'), 'utf8');
     // Flag set between each send and its receipt, cleared once the receipt lands.
-    expect(src).toMatch(/if \(keystoreHash\) \{\n\s+sentUnconfirmed = true;\n\s+sentHash = keystoreHash;\n\s+sentLeg = 'keystore';\n\s+const keystoreReceipt = await publicClient\.waitForTransactionReceipt[^\n]*\n\s+sentUnconfirmed = false;/);
-    expect(src).toMatch(/sendRegistrationLeg\(viewingKeyCalldata\);\n\s+sentUnconfirmed = true;\n\s+sentHash = viewingKeyHash;\n\s+sentLeg = 'viewing-key';\n\s+const vkReceipt = await publicClient\.waitForTransactionReceipt[^\n]*\n\s+sentUnconfirmed = false;/);
+    expect(src).toMatch(/if \(keystoreHash\) \{\n\s+sentUnconfirmed = true;\n\s+sentHash = keystoreHash;\n\s+sentLeg = 'keystore';\n\s+const keystoreReceipt = await waitForRegistration\(publicClient, [^\n]*\n\s+sentUnconfirmed = false;/);
+    expect(src).toMatch(/sendRegistrationLeg\(viewingKeyCalldata\);\n\s+sentUnconfirmed = true;\n\s+sentHash = viewingKeyHash;\n\s+sentLeg = 'viewing-key';\n\s+const vkReceipt = await waitForRegistration\(publicClient, [^\n]*\n\s+sentUnconfirmed = false;/);
     // The modal routes every failure through the classifier and locks the
     // button on a pending one.
     expect(src).toContain('classifyRegistrationError(message, sentUnconfirmed, detail)');

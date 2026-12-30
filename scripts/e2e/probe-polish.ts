@@ -4,7 +4,7 @@
 // signed in as A, and reports: page/console errors, suspicious figures
 // (NaN / undefined / [object), em dashes in copy (house rule: none), and
 // whether the ?action deep links open the right panel. Screenshots per page.
-import { accountFromKey, bodyText, clickButton, openApp, signIn, sleep, unlockIfPrompted, waitForText } from './lib';
+import { LOCKED_ACCOUNT_TEXT, accountFromKey, bodyText, clickButton, openApp, signIn, sleep, unlockIfPrompted, waitForText } from './lib';
 import { envValue } from './funding';
 
 const aKey = envValue('E2E_ACCOUNT_A_PK') ?? envValue('DEV_PK');
@@ -68,7 +68,7 @@ try {
   await signIn(app.page);
   await clickButton(app.page, 'My balances');
   await sleep(1500);
-  if (/Sign in to sync/i.test(await bodyText(app.page))) { await clickButton(app.page, 'Sign in'); await sleep(1500); }
+  if (LOCKED_ACCOUNT_TEXT.test(await bodyText(app.page))) { await clickButton(app.page, 'Sign in'); await sleep(1500); }
   await unlockIfPrompted(app.page);
   await waitForText(app.page, /My private balance/i, 60_000);
   await sweep('desktop', { width: 1440, height: 1200 });
