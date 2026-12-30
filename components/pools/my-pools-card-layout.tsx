@@ -243,13 +243,13 @@ export function MyPoolsSwapAmounts({ from, to, width }: { from: LedgerLeg; to: L
   const compact = summary || cellWidth < 328;
   const phone = useCompactPhoneLayout();
   const leg = (value: LedgerLeg) => {
-    const mark = <TokenNetworkIcon symbol={value.asset} chainId={value.chainId} size={phone ? 18 : compact ? 18 : 32} />;
+    const mark = <TokenNetworkIcon symbol={value.asset} chainId={value.chainId} size={phone ? 18 : undefined} />;
     const icon = summary ? mark : <PoolAssetLink asset={value.asset} chainId={value.chainId} walletTokenAddress={value.walletTokenAddress}>{mark}</PoolAssetLink>;
-    return <LedgerAmount swapLeg={phone} summaryColumn={phone} intrinsic compact={compact} icon={icon} amount={value.amount} usd={value.usd} />;
+    return <LedgerAmount swapLeg={phone} summaryColumn={summary} intrinsic compact={phone} icon={icon} amount={value.amount} usd={value.usd} />;
   };
   if (phone) return <View className="w-full gap-[4px]">
     <View testID="swap-input" accessibilityLabel={`Swap input: ${from.amount}`}>{leg(from)}</View>
     <View testID="swap-output" accessibilityLabel={`Swap output: ${to.amount}`}>{leg(to)}</View>
   </View>;
-  return <View className={summary ? 'w-full max-w-[244px] max-[540px]:max-w-full' : compact ? 'w-full max-w-[256px]' : 'w-full max-w-[360px]'}><LedgerSwapPair compact={compact} from={leg(from)} to={leg(to)} /></View>;
+  return <View className="w-full max-w-[360px]"><LedgerSwapPair compact={compact} from={leg(from)} to={leg(to)} /></View>;
 }
