@@ -6,6 +6,7 @@ All notable changes to the Privacy Pools v2 web app are documented in this file.
 
 ### Added
 - Export Keys: pick any key of the account to export. A new view-only key signs in to a read-only account that sees balances and history but cannot spend (#198).
+- Explore: filter all transactions on phones too, filter by asset, and sort by amount (#210).
 
 ### Fixed
 - Send clears the estimated recipient amount when the amount is empty, and says why an amount was lowered to the one-transfer limit (#175).
