@@ -299,6 +299,8 @@ export const ASP_ROUTES: AspRoute[] = [
   // Every pool's root, and every pool's decisions below: no parameters, so the
   // request names no chain or pool and is the same from every client.
   { path: /^\/association-set\/roots$/ },
+  { path: /^\/association-set\/all$/ },
+  { path: /^\/global\/public\/keystore-registries$/ },
   // Legacy pool: /association-set/{mtId}/leaves. The id is a small integer
   // naming a pool, not a user.
   { path: /^\/association-set\/\d+\/leaves$/ },
