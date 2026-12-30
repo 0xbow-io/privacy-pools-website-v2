@@ -72,7 +72,7 @@ import { FUNDS_REASON_COPY, STATUS_FILTER_HINTS, STATUS_FILTER_OPTIONS, isLiveNo
 import { fullySpentDepositTxHashesByChain, type SpendableNoteLike } from '@/services/fully-spent';
 import { rowTypeLabel } from '@/services/row-type-label';
 import { swapRouteLabel, withPublicSwapRows } from '@/services/swap-route-evidence';
-import { assetFilterOptions, matchesAssetFilter, multiFilterGroup, phoneFilterColumns, type FilterColumn } from '@/services/ledger-filters';
+import { AMOUNT_SORTS, sortByAmount, type AmountSort, assetFilterOptions, matchesAssetFilter, multiFilterGroup, phoneFilterColumns, type FilterColumn } from '@/services/ledger-filters';
 import { anyLeg, debugSafeRow, fundedBySwap, hexKey, isSwapRow, rowLegs, swapLegTexts, swapOutputDepositView, viaSwapRoute, type RowLeg, type SwapLeg } from '@/services/swap-rows';
 import { lifiScanUrl } from '@/services/lifi-scan';
 import { showMoreLabel } from '@/services/explore-pools';
@@ -1104,7 +1104,9 @@ export function Transactions({
   // Chain filter (Mike): empty set = All chains. Only shown with 2+ chains.
   const [chainFilter, setChainFilter] = useState<Set<number>>(new Set());
   const [assetChoice, setAssetChoice] = useState<ReadonlySet<string>>(new Set());
+  const [amountSort, setAmountSort] = useState<AmountSort>('Newest first');
   const clearFilters = () => {
+    setAmountSort('Newest first');
     setDetailsSearch(''); setDateFilter('All'); setTypeFilter('All'); setStatusFilter('All'); setAmountFilter('All');
     setChainFilter(new Set()); setAssetChoice(new Set());
   };
@@ -1295,14 +1297,18 @@ export function Transactions({
     const price = priceFromMap(data.priceMap ?? {}, { chainId: tx.chainId, address: tx.tokenAddress, symbol: tx.asset }) ?? 0;
     return { direction, tokenAmount, usd: tokenAmount !== null && price > 0 ? tokenAmount * price : null };
   };
-  // The dollar figure the Amount filter buckets. A transfer that shows no amount matches no bucket.
+  // The dollar figure the row shows, for the Amount filter and sort. A row that shows none matches no bucket.
   const amountUsd = (tx: Transaction): number | null => {
-    if (tx.type !== 'Transfer' || isFeeAmountRow(tx)) return tx.usdValue;
-    const { tokenAmount, usd } = decodeTransfer(tx);
+    if (isFeeAmountRow(tx)) return tx.usdValue;
+    const transfer = tx.type === 'Transfer' ? decodeTransfer(tx) : null;
+    const tokenAmount = transfer ? transfer.tokenAmount : tx.tokenAmount;
     if (tokenAmount === null) return null;
     const rate = isShareSymbol(tx.asset) ? rateFor(tx.chainId, tx.tokenAddress) : undefined;
     const underlying = rate ? underlyingPriceFor(rate, data.priceMap) : 0;
-    return rate && underlying > 0 ? shareNumberAsUnderlying(tokenAmount, rate) * underlying : usd;
+    if (rate && underlying > 0) return shareNumberAsUnderlying(tokenAmount, rate) * underlying;
+    if (transfer) return transfer.usd;
+    // Priced at $0 means no price feed: the row leaves its dollar line empty.
+    return tx.usdValue === 0 && tokenAmount > 0 ? null : tx.usdValue;
   };
 
   const searchQuery = myPoolsLayout ? detailsSearch.trim().toLowerCase() : '';
@@ -1310,7 +1316,7 @@ export function Transactions({
   const rowPayee = createRecordedTransferPayeeLookup();
   const provisionalPayee = createProvisionalPayeeLookup();
   const payouts = scopeTab === 'mine' ? readAllWithdrawRecipients() : [];
-  const filteredTransactions = scopedTransactions.filter((tx) => {
+  const filteredTransactions = sortByAmount(scopedTransactions.filter((tx) => {
     if (searchQuery) {
       const searchable = scopeTab === 'all' && tx.type === 'Transfer' ? 'private'
         : [tx.address, tx.fullAddress, tx.recipient, tx.type === 'Transfer' ? rowPayee(tx.txHash) : null].join(' ').toLowerCase();
@@ -1348,13 +1354,13 @@ export function Transactions({
       }
     }
     return true;
-  });
+  }), amountSort, amountUsd);
 
   // The row budget and the page are stored WITH the view they belong to, so a
   // new scope tab or filter falls back to the first short page by derivation.
   // A carried-over expansion contradicted the short-by-default contract, and
   // in pager mode could leave the page past the end of a shorter result set.
-  const viewKey = `${ownAddress ?? ''}|${chainScope ?? ''}|${scopeTab}|${typeFilter}|${statusFilter}|${amountFilter}|${dateFilter}|${[...chainFilter].sort().join(',')}|${[...assetChoice].sort().join(',')}|${assetFilter ?? ''}|${myPoolsLayout ? detailsSearch : ''}`;
+  const viewKey = `${ownAddress ?? ''}|${chainScope ?? ''}|${scopeTab}|${typeFilter}|${statusFilter}|${amountFilter}|${amountSort}|${dateFilter}|${[...chainFilter].sort().join(',')}|${[...assetChoice].sort().join(',')}|${assetFilter ?? ''}|${myPoolsLayout ? detailsSearch : ''}`;
   const rowBudget = initialRows ?? TRANSACTIONS_PAGE_SIZE;
   const onCurrentView = pager.viewKey === viewKey;
   // Commit a new view's reset, so clearing filters cannot resurrect the
@@ -1453,7 +1459,7 @@ export function Transactions({
   // On phones only the public list has filters: it runs to thousands of rows.
   const phoneFilters = phone && fixedScope === 'all';
   const showFilterControls = !phone || phoneFilters;
-  const filtersActive = !!detailsSearch || chainFilter.size > 0 || assetChoice.size > 0
+  const filtersActive = !!detailsSearch || amountSort !== 'Newest first' || chainFilter.size > 0 || assetChoice.size > 0
     || [dateFilter, typeFilter, statusFilter, amountFilter].some((value) => value !== 'All');
   const compactFilters = myPoolsLayout && width < MY_POOLS_SUMMARY_WIDTH;
   const ledgerFilters: FilterColumn[] = [
@@ -1462,8 +1468,9 @@ export function Transactions({
     { label: 'Transaction', active: typeFilter !== 'All', groups: [
       { label: 'Type', value: typeFilter, options: ['All', 'Deposit', 'Withdrawal', 'Transfer', 'Swap', 'Exit'], onChange: setTypeFilter },
     ] },
-    { label: 'Amount', active: amountFilter !== 'All' || assetChoice.size > 0, groups: [
-      ...(assetOptions.length > 1 ? [multiFilterGroup('Asset', assetOptions, assetChoice, setAssetChoice)] : []),
+    ...(assetOptions.length > 1 ? [{ label: 'Asset', active: assetChoice.size > 0, groups: [multiFilterGroup('Asset', assetOptions, assetChoice, setAssetChoice)] }] : []),
+    { label: 'Amount', active: amountFilter !== 'All' || amountSort !== 'Newest first', groups: [
+      { label: 'Sort', value: amountSort, options: AMOUNT_SORTS, onChange: (value) => setAmountSort(value as AmountSort) },
       { label: 'Value in USD', value: amountFilter, options: ['All', '< $100', '$100 - $1K', '$1K - $10K', '> $10K'], onChange: setAmountFilter },
     ] },
     { label: 'Details', active: chainFilter.size > 0 || !!detailsSearch.trim(), groups: [multiFilterGroup('Network',
@@ -1473,7 +1480,7 @@ export function Transactions({
   ];
   const emptyPersonalHeader = !!mineBody || personalLedger && scopedTransactions.length === 0 && (lockedEmpty || !emptyFeedLoading);
   const filterButton = showFilterControls && !emptyPersonalHeader && !lockedEmpty && compactFilters && <LedgerFilterButton label="Transaction filters" expanded={filtersExpanded}
-    activeCount={[dateFilter !== 'All', statusFilter !== 'All', typeFilter !== 'All', amountFilter !== 'All', assetChoice.size > 0, chainFilter.size > 0 || !!detailsSearch.trim()].filter(Boolean).length}
+    activeCount={[dateFilter !== 'All', statusFilter !== 'All', typeFilter !== 'All', amountFilter !== 'All' || amountSort !== 'Newest first', assetChoice.size > 0, chainFilter.size > 0 || !!detailsSearch.trim()].filter(Boolean).length}
     onPress={() => setFiltersExpanded(value => !value)} />;
   const Frame = embedded ? View : Card;
   return (<>

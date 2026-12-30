@@ -193,12 +193,15 @@ export function MyPoolsColumnFilters({ width, groups, search, onSearch }: {
     ] : [column];
   });
   useBackHandler(open !== null, () => onOpen(null));
-  return <TransactionHeader width={width} labels={visibleGroups.map(column => column.label)} open={open}
-    renderLabel={(_, index, iconOnly) => {
-      const column = visibleGroups[index];
-      return <LedgerColumnFilter column={column} open={open === column.label} onOpen={onOpen}
-        iconOnly={iconOnly} alignEnd={column.label === 'Details'} width={width} search={search} onSearch={onSearch} />;
-    }} />;
+  // The table has no asset column: that filter shares the amount's heading.
+  const asset = width < MY_POOLS_SUMMARY_WIDTH ? undefined : visibleGroups.find(column => column.label === 'Asset');
+  const headings = visibleGroups.filter(column => column !== asset);
+  const filter = (column: FilterColumn, iconOnly = false) => <LedgerColumnFilter column={column} open={open === column.label} onOpen={onOpen}
+    iconOnly={iconOnly} alignEnd={column.label === 'Details'} width={width} search={search} onSearch={onSearch} />;
+  return <TransactionHeader width={width} labels={headings.map(column => column.label)} open={open === 'Asset' && asset ? 'Amount' : open}
+    renderLabel={(label, index, iconOnly) => label === 'Amount' && asset
+      ? <View className="flex-row items-center gap-[16px]">{filter(asset)}{filter(headings[index])}</View>
+      : filter(headings[index], iconOnly)} />;
 }
 
 export function EmptyTransactionHeader({ width, outset = false }: { width: number; outset?: boolean }) {

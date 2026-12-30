@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { Transaction } from '@/components/pools-provider';
-import { assetFilterOptions, matchesAssetFilter, multiFilterGroup, phoneFilterColumns, type FilterColumn } from '../ledger-filters';
+import { AMOUNT_SORTS, sortByAmount, assetFilterOptions, matchesAssetFilter, multiFilterGroup, phoneFilterColumns, type FilterColumn } from '../ledger-filters';
 
 const row = (asset: string, type = 'Deposit') => ({ type, asset, chainId: 1, tokenAddress: '0x1' }) as unknown as Transaction;
 const swap = (from: string, to: string) => ({ ...row(from, 'Swap'), swapOut: { asset: to, chainId: 1, tokenAddress: '0x2' } }) as unknown as Transaction;
@@ -36,13 +36,22 @@ test('a multiple choice adds, removes and clears', () => {
   expect(chosen.size).toBe(0);
 });
 
+test('sorts by value, with rows that show none last, and keeps the feed order by default', () => {
+  const rows = [5, null, 20, 1, 20.5];
+  const sorted = (sort: (typeof AMOUNT_SORTS)[number]) => sortByAmount(rows, sort, (usd) => usd);
+  expect(sorted('Newest first')).toEqual(rows);
+  expect(sorted('Highest first')).toEqual([20.5, 20, 5, 1, null]);
+  expect(sorted('Lowest first')).toEqual([1, 5, 20, 20.5, null]);
+});
+
 test('phones get one button per filter, and none for a filter the list does not offer', () => {
   const group = (label: string, value = 'All') => ({ label, value, options: ['All'], onChange: () => {} });
   const columns: FilterColumn[] = [
     { label: 'Transaction', active: true, groups: [group('Type', 'Deposit')] },
-    { label: 'Amount', active: false, groups: [group('Asset'), group('Value in USD')] },
+    { label: 'Asset', active: false, groups: [group('Asset')] },
+    { label: 'Amount', active: true, groups: [{ label: 'Sort', value: 'Highest first', options: AMOUNT_SORTS, onChange: () => {} }, group('Value in USD')] },
     { label: 'Details', active: false, groups: [group('Network')] },
   ];
   expect(phoneFilterColumns(columns).map(({ label, active }) => [label, active]))
-    .toEqual([['Type', true], ['Asset', false], ['Network', false], ['Amount', false]]);
+    .toEqual([['Type', true], ['Asset', false], ['Network', false], ['Amount', true]]);
 });
