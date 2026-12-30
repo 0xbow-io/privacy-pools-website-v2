@@ -130,6 +130,7 @@ import { useNoteImport } from '@/hooks/use-note-import';
 import { useSeedDerivationModal } from '@/components/seed-derivation-modal-provider';
 import { useToast } from '@/components/toast-provider';
 import { useRequireConnection } from '@/hooks/use-require-connection';
+import { useViewOnlyGuard } from '@/hooks/use-view-only-guard';
 import { useTabCloseGuard } from '@/hooks/use-tab-close-guard';
 import { useDebug } from '@/components/debug-provider';
 import { useTxActivity } from '@/components/tx-activity-provider';
@@ -528,6 +529,7 @@ export function PaymentRequestModalProvider({ children }: { children: React.Reac
   const { address: walletAddress, chainId: walletChainId } = useAccount();
   // Relayed flow: an account-key session is enough — no wallet tx is posted.
   const ensureConnected = useRequireConnection({ allowAccountKey: true });
+  const refuseViewOnly = useViewOnlyGuard();
   // Key gate: actions that need the derived keys prompt for the one-time
   // signature on demand (the modal no longer auto-opens on connect). Read
   // through a ref so the onSigned continuation re-enters with fresh state.
@@ -1273,6 +1275,7 @@ export function PaymentRequestModalProvider({ children }: { children: React.Reac
       inline: opts?.inline,
       hasPayload: !!payload,
     });
+    if (refuseViewOnly()) return;
     if (address && !keysReadyRef.current && identityMode !== 'key') {
       openSeedDerivationModal({ onSigned: () => openPayViaTransferModal(payload, opts) });
       return;
@@ -1288,7 +1291,7 @@ export function PaymentRequestModalProvider({ children }: { children: React.Reac
     }
     setInlinePreferred(!!opts?.inline);
     setIsOpen(true);
-  }, [resetState, address, identityMode, openSeedDerivationModal, alignChainForPayload, resolvePayloadTarget, refuseOnStellar, log]);
+  }, [resetState, address, identityMode, openSeedDerivationModal, alignChainForPayload, resolvePayloadTarget, refuseOnStellar, refuseViewOnly, log]);
 
   const openReceivePaymentModal = useCallback(function openReceivePaymentModal(payload?: string) {
     if (address && !keysReadyRef.current && identityMode !== 'key') {

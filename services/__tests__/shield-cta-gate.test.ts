@@ -8,6 +8,7 @@ const SOURCE = readFileSync(
 
 function ctaDisabled(env: {
   previewWallet: boolean;
+  viewOnly: boolean;
   a: string;
   walletConnected: boolean;
   walletBalanceLoading: boolean;
@@ -30,6 +31,7 @@ function ctaDisabled(env: {
 
 const BASE = {
   previewWallet: false,
+  viewOnly: false,
   a: 'shield',
   walletConnected: true,
   walletBalanceLoading: false,
@@ -104,4 +106,8 @@ test('a direct Shield waits for the connected wallet balance', () => {
   expect(ctaDisabled({ ...BASE, walletBalanceLoading: true, crossPayShield: true })).toBe(false);
   expect(ctaDisabled({ ...BASE, walletBalanceLoading: true, walletConnected: false })).toBe(false);
   expect(ctaDisabled({ ...BASE, walletBalanceLoading: true, a: 'send' })).toBe(false);
+});
+
+test('a view-only account disables every action', () => {
+  for (const a of ['shield', 'withdraw', 'send', 'swap', 'request']) expect(ctaDisabled({ ...BASE, a, viewOnly: true })).toBe(true);
 });

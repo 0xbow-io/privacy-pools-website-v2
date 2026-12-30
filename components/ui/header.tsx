@@ -56,7 +56,6 @@ import { ContactsModal } from '@/components/contacts/contacts-modal';
 import { activeCustomRpcUrl } from '@/config/custom-rpc';
 import { TOR_IN_FORCE, TOR_ON_DEVICE } from '@/config/tor';
 import { NotificationCenter } from '@/components/ui/notification-center';
-import { AccountKeyExportModal } from '@/components/account-key-export-modal';
 import { ErrorReportsModal, useErrorReportsEnabled } from '@/components/error-reports-modal';
 import { errorReportsMenuLabel } from '@/services/error-reports-setting';
 import { AccountKeyToMobileModal } from '@/components/account-key-to-mobile-modal';
@@ -175,11 +174,11 @@ export function Header({ overlay = false }: { overlay?: boolean }) {
     (c) => isChainSelectable(c.id, isDebugEnabled) || activeChainId === c.id,
   );
   const { openAccounting } = useAccounting();
-  const { openViewingKey } = useViewingKeyModal();
+  const { openViewingKey, openExportKeys } = useViewingKeyModal();
   const connectActiveWallet = useConnectActiveWallet();
   const {
     keysReady, identityMode, sessionAddress, signOutAccountKey,
-    passkeyActive,
+    passkeyActive, viewOnly,
   } = usePoolSession();
   // Wallet-less session via imported account key: drives the same actions
   // button/dropdown as a wallet connection (with a reduced item set).
@@ -238,7 +237,6 @@ export function Header({ overlay = false }: { overlay?: boolean }) {
   const displayAddress = connectedIsNonEvm && isConnected ? address : (sessionAddress ?? address);
   const [ensResult, setEnsResult] = useState<{ address: typeof displayAddress; name: string | null } | null>(null);
   const ensName = !connectedIsNonEvm && ensResult !== null && ensResult.address === displayAddress ? ensResult.name : null;
-  const [exportKeyOpen, setExportKeyOpen] = useState(false);
   const [errorReportsOpen, setErrorReportsOpen] = useState(false);
   const errorReportsEnabled = useErrorReportsEnabled();
   const [exportToMobileOpen, setExportToMobileOpen] = useState(false);
@@ -465,7 +463,7 @@ export function Header({ overlay = false }: { overlay?: boolean }) {
 
   const tightHeader = width < 400 || (menuActive && width < 480);
   const accountLabel = displayAddress
-    ? `${ensName ?? truncateAddress(displayAddress)}${keySession ? ' · key' : ''}`
+    ? `${ensName ?? truncateAddress(displayAddress)}${viewOnly ? ' · view' : keySession ? ' · key' : ''}`
     : '';
 
   return (
@@ -763,16 +761,15 @@ export function Header({ overlay = false }: { overlay?: boolean }) {
                           </Text>
                         </MenuOption>
                       )}
-                      {/* A passkey session has no wallet signature to export as an account key,
-                          and neither has a Varial session (the EVM account key
-                          it would export does not exist). */}
-                      {!passkeyActive && !(connectedIsStellar && !keySession) && (
+                      {/* EVM keys only: a Sui or Varial session derives its own. */}
+                      {!(connectedIsNonEvm && !keySession) && (
                       <MenuOption
-                        onPress={() => { setActionsDropdownOpen(false); setExportKeyOpen(true); }}
+                        onPress={() => { setActionsDropdownOpen(false); openExportKeys(); }}
+                        testID="menu-export-keys"
                       >
                         <AppIcon name="key" size={16} color={colors.text} />
                         <Text className="font-pp-sans text-[14px] text-text">
-                          Export Account Key
+                          Export Keys
                         </Text>
                       </MenuOption>
                       )}
@@ -793,7 +790,7 @@ export function Header({ overlay = false }: { overlay?: boolean }) {
                       {/* Web only: the phone makes the code, this shows the QR.
                           exportAccountKey needs an EVM wallet or an imported key,
                           so a Sui or Varial wallet session gets no row. */}
-                      {Platform.OS === 'web' && !passkeyActive && !(connectedIsNonEvm && !keySession) && (
+                      {Platform.OS === 'web' && !passkeyActive && !viewOnly && !(connectedIsNonEvm && !keySession) && (
                       <MenuOption
                         onPress={() => { setActionsDropdownOpen(false); setExportToMobileOpen(true); }}
                         testID="menu-export-key-to-mobile"
@@ -816,6 +813,7 @@ export function Header({ overlay = false }: { overlay?: boolean }) {
                         </Text>
                       </MenuOption>
                       )}
+                      {!viewOnly && (
                       <MenuOption
                         accessibilityRole="button" testID="wallet-consolidate-notes"
                         onPress={() => { setActionsDropdownOpen(false); openConsolidation(); }}
@@ -823,6 +821,7 @@ export function Header({ overlay = false }: { overlay?: boolean }) {
                         <AppIcon name="layers-intersect" size={16} color={colors.text} />
                         <Text className="font-pp-sans text-[14px] text-text">Consolidate notes</Text>
                       </MenuOption>
+                      )}
                       {/* Notes backup: export/import the local note store —
                           the recovery path for a browser or device change.
                           EVM wallet sessions bind to the wagmi address, so a
@@ -1048,7 +1047,6 @@ export function Header({ overlay = false }: { overlay?: boolean }) {
         </View>
       </View>
 
-      <AccountKeyExportModal visible={exportKeyOpen} onClose={() => setExportKeyOpen(false)} />
       <ErrorReportsModal visible={errorReportsOpen} onClose={() => setErrorReportsOpen(false)} />
       {contactsOpen ? <ContactsModal visible onClose={() => setContactsOpen(false)} /> : null}
       {/* Mounted only while open: closing unmounts it, so the code, key and QR go with it. */}

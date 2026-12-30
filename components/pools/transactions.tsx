@@ -1071,7 +1071,8 @@ export function Transactions({
     });
   }, [selectedChainId, sessionChainId, openRowAction, selectChain, tryPendingRowAction, toast]);
 
-  const { getCommittedManagers, keysReady, keyFingerprint, isSyncing } = usePoolSession();
+  const { getCommittedManagers, keysReady, keyFingerprint, isSyncing, viewOnly } = usePoolSession();
+  const evmViewOnly = viewOnly && !onSui && !onStellar;
   // Ownership of a row (notes on every chain by tx hash or label, deposits by
   // the identity's address, deposits made FOR someone else excluded) comes
   // from the hook every mine-scoped surface shares, so the home preview and
@@ -1680,7 +1681,7 @@ export function Transactions({
             which is what removes the wrapping problem a dense grid created. */}
 
         {/* Activity feeds down (DEV-808): exit still works from chain data. */}
-        {scopeTab === 'mine' && activityUnavailable && hasExitableNote && (
+        {scopeTab === 'mine' && activityUnavailable && hasExitableNote && !evmViewOnly && (
           <View className="flex-row items-center gap-[8px] border-b border-b-border-light px-[8px] py-[10px]">
             <Text className="flex-1 font-pp-regular text-[12px] text-text-secondary">
               Activity is unavailable right now. You can still exit your notes to this wallet.
@@ -1890,7 +1891,7 @@ export function Transactions({
             const canExit = (incomingInScope && incoming.canExit) || (depositTx.status === 'completed' || depositTx.status === 'pending' || depositTx.fundsState === 'at_risk') && !isFullySpent && isMine;
             // The note backup is the EVM account export; a Stellar note is not in it.
             const canExportNote = isMine && depositTx.type === 'Deposit' && depositTx.chainId !== STELLAR_TESTNET_ID;
-            return buildMenuItems(tx, { canWithdraw, canExit, canExportNote }, depositTx, rowKey);
+            return buildMenuItems(tx, { canWithdraw: canWithdraw && !evmViewOnly, canExit: canExit && !evmViewOnly, canExportNote }, depositTx, rowKey);
           };
           if (phoneRows) {
             const detailActions = () => rowMenuItems().filter((item) => item.key !== 'view' && item.key !== 'explorer' && !(myPoolsLayout && item.key === 'origin'));
