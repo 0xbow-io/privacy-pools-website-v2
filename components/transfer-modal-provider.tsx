@@ -58,6 +58,7 @@ import { STELLAR_TESTNET_CONTRACTS } from '@/config/stellar-deployment';
 import { recordOwnAction } from '@/services/own-actions-store';
 import { recordWithdrawFee } from '@/services/withdraw-fees-store';
 import { useRequireConnection } from '@/hooks/use-require-connection';
+import { useViewOnlyGuard } from '@/hooks/use-view-only-guard';
 import { useTabCloseGuard } from '@/hooks/use-tab-close-guard';
 import { LinkLeaveConfirm } from '@/components/ui/link-leave-confirm';
 import { needsLeaveConfirm, receiptLeaveCopy, SUI_RECEIPT_LEAVE } from '@/services/link-leave-guard';
@@ -139,9 +140,10 @@ import { PendingRelayNotice } from '@/components/pending-relay-notice';
 import { requestSwap, requestSwapTab, saveSwapSendDraft, takeSwapSendDraft, clearSwapSendDraft } from '@/services/swap-handoff';
 import { useSwapPreview } from '@/hooks/use-swap-preview';
 import { formatSwapExitEstimate } from '@/services/swap-exit-estimate';
+import { swapSendEstimateFigure } from '@/services/send-estimate-display';
 import { resolveEffectiveReceiveExact } from '@/services/withdraw-quotes';
 import { formatShortfallAmount } from '@/services/relayed-payment-shortfall';
-import { feeMovedUp, overCapReason, sendFeeMode, stableSendMax } from '@/services/send-amount-rules';
+import { feeMovedUp, noteCapsBind, overCapReason, sendFeeMode, stableSendMax } from '@/services/send-amount-rules';
 import { previewNoteReceiptUrl } from '@/services/note-receipt-preview';
 import { TokenSelectSheet } from '@/components/ui/token-select-sheet';
 import { TokenMark } from '@/components/ui/token-network-icon';
@@ -460,6 +462,7 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
   const { sendTransactionAsync } = useSendTransaction();
   // Relayed flow: an account-key session is enough — no wallet tx is posted.
   const ensureConnected = useRequireConnection({ allowAccountKey: true });
+  const refuseViewOnly = useViewOnlyGuard();
   // Key gate: actions that need the derived keys prompt for the one-time
   // signature on demand (the modal no longer auto-opens on connect). Read
   // through a ref so the onSigned continuation re-enters with fresh state.
@@ -1416,6 +1419,8 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
     () => activeNotes.reduce((sum, n) => { try { return sum + BigInt(n.value); } catch { return sum; } }, 0n),
     [activeNotes],
   );
+  // The Send field sits at (or over) a cap the note caps set below the balance.
+  const noteCapNotice = !!connectedAddress && noteCapsBind(enteredAmountWei, maxSpendableWei, eligibleTotalWei);
 
   // The relayer fee estimated from the gas-price and price feeds. Reading it
   // cannot trigger a request when a token, amount or modal changes; the binding
@@ -3696,11 +3701,12 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
   }, [reportTransferError]);
   const openConsolidation = useCallback(() => {
     if ((isOpen && isConsolidating)) return;
+    if (!isSui && !isStellar && refuseViewOnly()) return;
     opEpochRef.current += 1;
     setInlinePreferred(false);
     showConsolidationAssets();
     setIsOpen(true);
-  }, [isOpen, isConsolidating, showConsolidationAssets]);
+  }, [isOpen, isConsolidating, showConsolidationAssets, isSui, isStellar, refuseViewOnly]);
 
   const closeTransferModal = useCallback(() => {
     setReceiveAsset(null);
@@ -3951,7 +3957,7 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
                     nothing to show, the wrapper itself must not render: an
                     empty View still occupies a gap slot, which pushed the
                     pair chip ~16px below its seam. */}
-                {(!inlineHubActive || !!amountError || (enteredAmount > 0 && enteredAmountWei > maxSpendableWei)) && (
+                {(!inlineHubActive || !!amountError || (enteredAmount > 0 && enteredAmountWei > maxSpendableWei) || noteCapNotice) && (
                 <View className="w-full gap-[4px]">
                   {!inlineHubActive && (
                   <AmountPanel compact={isMobile} className="w-full" invalid={!!amountError} focusWithin>
@@ -4049,12 +4055,12 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
                       <Text className="text-[12px] text-tint font-pp-sans-medium underline">Use max</Text>
                     </Pressable>
                   )}
-                  {!!connectedAddress && enteredAmount > 0 && enteredAmountWei > maxSpendableWei && (
-                    // Only when the note caps are what binds (DEV-437).
-                    overCapReason(eligibleTotalWei, maxSpendableWei) === 'note-caps' &&
-                    <Text className="text-[12px] mt-[4px] text-text-secondary font-pp-regular">
+                  {noteCapNotice && (
+                    // Only when the note caps are what binds (DEV-437), and at
+                    // the cap too: the hub clamps a typed figure to it.
+                    <Text className="text-[12px] mt-[4px] text-text-secondary font-pp-regular" testID="transfer-note-cap-notice">
                       One transfer combines up to {TRANSFER_MAX_INPUTS} notes from{' '}
-                      {TRANSFER_MAX_LABELS} deposits; the most you can send at once is{' '}
+                      {TRANSFER_MAX_LABELS} deposits. The most you can send at once is{' '}
                       {noteFigure(maxSpendableWei, { enteredWei: enteredAmountWei })}.
                     </Text>
                   )}
@@ -4079,7 +4085,7 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
                     // Send-exact: this card is the recipient's side, so it shows
                     // the NET, not the figure typed into the amount card above.
                     figure={enteredAmount === 0 ? '0' : isSwapSend && receiveAsset
-                      ? (swapSendPreview.status === 'loading' ? '…' : swapSendPreview.status === 'none' ? 'Unavailable' : swapSendPreviewText)
+                      ? swapSendEstimateFigure({ amountWei: enteredAmountWei, status: swapSendPreview.status, text: swapSendPreviewText })
                       : sendExactActive
                         ? (relayFeeCeiled == null ? null : isShareSymbol(selectedSymbol) ? coinFigure(recipientAmountWei) : formatUnits(recipientAmountWei, selectedDecimals))
                         : isShareSymbol(selectedSymbol) ? coinFigure(enteredAmountWei) : amount}

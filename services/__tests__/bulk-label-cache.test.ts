@@ -340,6 +340,19 @@ describe('createBulkLabelCache, owned by a refresher', () => {
 
   // Stale-root revert check (services/stale-asp-root.ts): what the grid holds
   // now, and what its next refresh brings, without a request of its own.
+  test('heldLeafList hands out the one held list, and nothing for another pool', async () => {
+    const h = harness({ owns: true });
+    const src = source(['0xAA', '0xBB']);
+    expect(h.cache.heldLeafList(CHAIN, POOL)).toBeNull();
+    await h.cache.refresh(src, CHAIN, POOL);
+    const held = h.cache.heldLeafList(CHAIN, POOL);
+    expect(held).toEqual(['0xaa', '0xbb']);
+    // The same array every read gets: services/shared-merkle-root.ts keys on it.
+    expect(await h.cache.leaves(src, CHAIN, POOL)).toBe(held!);
+    expect(h.cache.heldLeafList(CHAIN, `${CHAIN}:0xelse`)).toBeNull();
+    expect(src.calls).toBe(1);
+  });
+
   test('heldRoot is a pure read of what the owner brought', async () => {
     const h = owned();
     expect(h.cache.heldRoot(CHAIN, POOL)).toBeNull();
@@ -347,6 +360,18 @@ describe('createBulkLabelCache, owned by a refresher', () => {
     expect(h.cache.heldRoot(CHAIN, POOL)).toBe('root-a');
     expect(h.cache.heldRoot(CHAIN, `${CHAIN}:0xelse`)).toBeNull();
     expect(h.rootCalls).toBe(1);
+  });
+
+  test('heldLeaves is a pure read of what the owner brought', async () => {
+    const h = owned();
+    expect(h.cache.heldLeaves(CHAIN, POOL)).toBeNull();
+    expect(h.rootCalls).toBe(0);
+    await h.cache.refresh(source(['0xA']), CHAIN, POOL);
+    const [leaf] = await h.cache.leaves(source([]), CHAIN, POOL);
+    expect([...h.cache.heldLeaves(CHAIN, POOL)!]).toEqual([leaf]);
+    expect(h.cache.heldLeaves(CHAIN, `${CHAIN}:0xelse`)).toBeNull();
+    expect(h.rootCalls).toBe(1);
+    expect(harness().cache.heldLeaves(CHAIN, POOL)).toBeNull();
   });
 
   test('nextRefresh resolves with the root of a refresh started after it, and sends nothing', async () => {
@@ -415,6 +440,92 @@ describe('createBulkLabelCache, owned by a refresher', () => {
     const reader = source(['0xR']);
     expect(await h.cache.leaves(reader, 1, '1:0xentry')).toEqual(['0xr']);
     expect(reader.calls).toBe(1);
+  });
+});
+
+// The ASP sees whether the leaves are asked for. A saved set that skipped the
+// download told it the device had visited since the root last moved.
+describe('a saved set never changes what an owned chain requests', () => {
+  function page(store: FakeStore) {
+    const log: string[] = [];
+    let root = 'root-a';
+    let leaves: () => Promise<readonly string[]> = async () => ['0xA', '0xB'];
+    const cache = createBulkLabelCache({
+      fetchRoot: async () => { log.push('root'); return root; },
+      mapLeaf: (l) => l.toLowerCase(),
+      ttlMs: 5_000,
+      store,
+      owns: () => true,
+    });
+    const src = { getLeaves: () => { log.push('leaves'); return leaves(); } };
+    return {
+      cache, src, log,
+      refresh: () => cache.refresh(src, CHAIN, POOL),
+      setRoot: (r: string) => { root = r; },
+      setLeaves: (l: () => Promise<readonly string[]>) => { leaves = l; },
+    };
+  }
+  const returning = () => {
+    const store = fakeStore();
+    store.write(POOL, 'root-a', ['0xa', '0xb']);
+    return store;
+  };
+
+  test('a new and a returning device send the same requests, refresh by refresh', async () => {
+    const logs = await Promise.all([fakeStore(), returning()].map(async (store) => {
+      const p = page(store);
+      await p.refresh();
+      await p.refresh();
+      p.setRoot('root-b');
+      await p.refresh();
+      return p.log;
+    }));
+    expect(logs[0]).toEqual(['root', 'leaves', 'root', 'root', 'leaves']);
+    expect(logs[1]).toEqual(logs[0]);
+  });
+
+  test('and the same requests, with the same outcome for the grid, when the download fails', async () => {
+    const outcomes = await Promise.all([fakeStore(), returning()].map(async (store) => {
+      const p = page(store);
+      p.setLeaves(async () => { throw new Error('leaf fetch failed'); });
+      const failed = await p.refresh().then(() => 'ok', () => 'failed');
+      p.setLeaves(async () => ['0xA']);
+      const retried = await p.refresh().then(() => 'ok', () => 'failed');
+      return { failed, retried, log: p.log };
+    }));
+    expect(outcomes[0]).toEqual({ failed: 'failed', retried: 'ok', log: ['root', 'leaves', 'root', 'leaves'] });
+    expect(outcomes[1]).toEqual(outcomes[0]);
+  });
+
+  test('readers get the saved set as soon as the root confirms it, then the downloaded one', async () => {
+    const p = page(returning());
+    let finish!: (leaves: string[]) => void;
+    p.setLeaves(() => new Promise((resolve) => { finish = resolve; }));
+    let served = 0;
+    p.cache.onSavedServed(() => { served += 1; });
+    const early = p.cache.leaves(p.src, CHAIN, POOL);
+    const refreshing = p.refresh();
+    expect(await early).toEqual(['0xa', '0xb']);
+    expect(p.cache.readableRoot(CHAIN)).toBe('root-a');
+    expect(served).toBe(1);
+    finish(['0xA', '0xB', '0xC']);
+    await refreshing;
+    expect(await p.cache.leaves(p.src, CHAIN, POOL)).toEqual(['0xa', '0xb', '0xc']);
+  });
+
+  test('a saved set for another root is never served', async () => {
+    const p = page(returning());
+    p.setRoot('root-b');
+    let finish!: (leaves: string[]) => void;
+    p.setLeaves(() => new Promise((resolve) => { finish = resolve; }));
+    let read: readonly string[] | undefined;
+    const pending = p.cache.leaves(p.src, CHAIN, POOL).then((l) => { read = l; });
+    const refreshing = p.refresh();
+    await new Promise((r) => setTimeout(r, 10));
+    expect(read).toBeUndefined();
+    finish(['0xNEW']);
+    await Promise.all([refreshing, pending]);
+    expect(read).toEqual(['0xnew']);
   });
 });
 

@@ -1,5 +1,6 @@
 import { readBulkRegistry } from '@/services/keystore-bulk-fallback';
 import { policedFetch } from '@/services/egress-fetch';
+import type { ReadKeystoreRegistries } from '@/services/keystore-registries-read';
 // Local cache of the on-chain Keystore's (account → viewing key)
 // registry, kept in sync with the ASP's /viewing-keys delta endpoint.
 //
@@ -196,13 +197,17 @@ function dueForFullResync(chainId: number, keystoreAddress?: string): boolean {
  * until a pull actually lands, rather than silently carrying on as if the
  * registry were complete.
  */
-export async function refreshViewingKeyRegistry(chainId: number, keystoreAddress?: string): Promise<SyncOutcome> {
+export async function refreshViewingKeyRegistry(
+  chainId: number,
+  keystoreAddress?: string,
+  readAll?: ReadKeystoreRegistries,
+): Promise<SyncOutcome> {
   const scope = cacheScope(chainId, keystoreAddress);
   if (!dueForFullResync(chainId, keystoreAddress)) {
     const registry = readRegistry(chainId, keystoreAddress);
     return { ok: true, appliedDeltas: 0, lastSyncedId: registry.lastSyncedId };
   }
-  const outcome = await syncViewingKeys(chainId, keystoreAddress, true);
+  const outcome = await syncViewingKeys(chainId, keystoreAddress, true, readAll);
   if (outcome.ok) {
     lastFullResyncOk.set(scope, Date.now());
     const synced = readRegistry(chainId, keystoreAddress);
@@ -234,35 +239,42 @@ export async function syncViewingKeys(
   keystoreAddress?: string,
   /** Re-pull the whole registry (sinceId=0) instead of the delta. */
   fromStart = false,
+  /** Every keystore's registries in one shared request, tried before this chain's own. */
+  readAll?: ReadKeystoreRegistries,
 ): Promise<SyncOutcome> {
   const scope = cacheScope(chainId, keystoreAddress);
   if (aspUnavailable.get(scope)) {
     return { ok: false, reason: 'not-deployed' };
   }
   const registry = readRegistry(chainId, keystoreAddress);
-  const sinceId = fromStart ? '0' : registry.lastSyncedId;
-  const url = `${ASP_URL}/${chainId}/public/viewing-keys?sinceId=${sinceId}${await registryEntrypointParam(chainId)}`;
-  let response: Response;
-  try {
-    response = await policedFetch('asp', ASP_URL, url, {
-      headers: { Accept: 'application/json' },
-    });
-  } catch (error) {
-    return { ok: false, reason: 'network', error };
-  }
-  if (response.status === 404) {
-    aspUnavailable.set(scope, true);
-    return { ok: false, reason: 'not-deployed' };
-  }
-  if (!response.ok) {
-    return { ok: false, reason: 'network', error: `HTTP ${response.status}` };
-  }
-
   let payload: ViewingKeysResponse;
-  try {
-    payload = (await response.json()) as ViewingKeysResponse;
-  } catch (error) {
-    return { ok: false, reason: 'parse', error };
+  const all = fromStart ? await readAll?.(chainId, keystoreAddress) : null;
+  if (all) {
+    payload = { ...all.viewingKeys, keystore: all.keystore };
+  } else {
+    const sinceId = fromStart ? '0' : registry.lastSyncedId;
+    const url = `${ASP_URL}/${chainId}/public/viewing-keys?sinceId=${sinceId}${await registryEntrypointParam(chainId)}`;
+    let response: Response;
+    try {
+      response = await policedFetch('asp', ASP_URL, url, {
+        headers: { Accept: 'application/json' },
+      });
+    } catch (error) {
+      return { ok: false, reason: 'network', error };
+    }
+    if (response.status === 404) {
+      aspUnavailable.set(scope, true);
+      return { ok: false, reason: 'not-deployed' };
+    }
+    if (!response.ok) {
+      return { ok: false, reason: 'network', error: `HTTP ${response.status}` };
+    }
+
+    try {
+      payload = (await response.json()) as ViewingKeysResponse;
+    } catch (error) {
+      return { ok: false, reason: 'parse', error };
+    }
   }
   if (!payload || !Array.isArray(payload.keys) || typeof payload.lastSyncedId !== 'string') {
     return { ok: false, reason: 'parse' };

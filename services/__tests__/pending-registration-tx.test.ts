@@ -56,3 +56,18 @@ describe('pending registration tx', () => {
     expect(getPendingRegistration(OWNER, 1, 1_000 + PENDING_REGISTRATION_CAP_MS)).toBeNull();
   });
 });
+
+test('a successful cancellation cannot confirm a late registration, but a speed-up can', async () => {
+  const { waitForRegistration } = await import('../pending-registration-tx');
+  for (const reason of ['cancelled', 'replaced', 'repriced'] as const) {
+    const result = await waitForRegistration({
+      async waitForTransactionReceipt({ hash, timeout, onReplaced }) {
+        expect(hash).toBe('0xaaa');
+        expect(timeout).toBe(42);
+        onReplaced?.({ reason, transaction: { hash: '0xbbb' } });
+        return { transactionHash: '0xbbb', status: 'success' };
+      },
+    }, '0xaaa', 42);
+    expect(result).toBe(reason === 'repriced' ? 'success' : reason === 'cancelled' ? 'cancelled' : 'unknown');
+  }
+});

@@ -17,6 +17,7 @@ import type { Browser, BrowserContext, Page } from 'playwright';
 import { expect } from 'playwright/test';
 import { launchChrome } from '../../lib/chrome.mjs';
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
+import { cacheApiReads } from '../api-cache.ts';
 import { installShareNameGuard, type ShareNameGuard } from '../share-name-guard.ts';
 
 export const ROOT = new URL('../../..', import.meta.url).pathname.replace(/\/$/, '');
@@ -94,6 +95,7 @@ export async function launch(tag: string, opts: {
   // Metro compiles the bundle on the first request: minutes on a cold runner.
   context.setDefaultNavigationTimeout(240_000);
   context.setDefaultTimeout(60_000);
+  await cacheApiReads(context);
 
   const key = generatePrivateKey();
   const account = privateKeyToAccount(key);

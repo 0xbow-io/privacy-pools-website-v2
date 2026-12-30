@@ -45,6 +45,8 @@
  * APP-ONLY MODULE: reaches the api client. Bun tests import
  * services/yield-feed-accumulator.ts instead, which is pure.
  */
+import { getPinnedYieldDeployments } from '@/config/yield';
+import { chainEntries, createAllPoolRead } from '@/services/all-pool-asp-read';
 import apiClient from '@/services/api-client';
 import type {
   PpUsdcApyWindow,
@@ -239,9 +241,24 @@ export async function fetchYieldDepositsFeed(
   });
 }
 
-/** Current vault metrics for a chain. A snapshot, so no accumulation. */
+/** Every chain's vault metrics in one request, shared by the chains' feeds. */
+const allChainsVaultMetrics = createAllPoolRead(
+  async () => (await apiClient.getAllChainsPpUsdcVaultMetrics(GRID_APY_WINDOW)).chains,
+);
+
+/**
+ * Current vault metrics for a chain. A snapshot, so no accumulation. The shared
+ * answer leaves out a chain with no yield token, and one that failed this time.
+ * A chain this build configures no yield on is the first kind; any other asks its
+ * own route, which tells the two apart (404 or an error). Build config only, so
+ * every client of this build sends the same requests.
+ */
 export async function fetchPpUsdcVaultMetricsFeed(
   chainId: number,
 ): Promise<YieldFeedResult<PpUsdcVaultMetricsResponse>> {
+  const shared = await allChainsVaultMetrics();
+  const [value] = chainEntries(shared, chainId);
+  if (value) return { status: 'ok', value };
+  if (shared && getPinnedYieldDeployments(chainId).length === 0) return { status: 'unavailable' };
   return loadYieldFeed(() => apiClient.getPpUsdcVaultMetrics(chainId, GRID_APY_WINDOW));
 }

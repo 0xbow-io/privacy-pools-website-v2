@@ -31,7 +31,7 @@ describe('QA 2026-09-24 UI', () => {
     const src = read('components/transfer-modal-provider.tsx');
     const memo = src.slice(src.indexOf('const amountError ='), src.indexOf("const recipientError"));
     expect(memo).toContain('if (!connectedAddress) return null;');
-    expect(src).toContain('{!!connectedAddress && enteredAmount > 0 && enteredAmountWei > maxSpendableWei && (');
+    expect(src).toContain('const noteCapNotice = !!connectedAddress && noteCapsBind(');
   });
 });
 

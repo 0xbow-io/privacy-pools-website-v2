@@ -15,6 +15,7 @@ import { buildViewingKeyOverview } from '@/services/viewing-key-overview';
 import { getCachedViewingKey, isViewingKeyRegistryFresh } from '@/services/viewing-key-cache';
 import { onRegistrySynced } from '@/services/keystore-registry-events';
 import { useAccounting } from '@/components/accounting-modal-provider';
+import { ExportKeysModal } from '@/components/export-keys-modal';
 
 /**
  * The account viewing key, in a modal of its own (Privacy & keys -> Viewing
@@ -28,12 +29,15 @@ import { useAccounting } from '@/components/accounting-modal-provider';
 type ViewingKeyModalContextType = {
   openViewingKey: () => void;
   closeViewingKey: () => void;
+  /** The window that hands out the account's private keys, one at a time. */
+  openExportKeys: () => void;
   isOpen: boolean;
 };
 
 const ViewingKeyModalContext = createContext<ViewingKeyModalContextType>({
   openViewingKey: () => {},
   closeViewingKey: () => {},
+  openExportKeys: () => {},
   isOpen: false,
 });
 
@@ -73,6 +77,9 @@ export function ViewingKeyModalProvider({ children }: { children: React.ReactNod
     setIsOpen(true);
   }, []);
   const closeViewingKey = useCallback(() => setIsOpen(false), []);
+  const [exportOpen, setExportOpen] = useState(false);
+  const openExportKeys = useCallback(() => setExportOpen(true), []);
+  const closeExportKeys = useCallback(() => setExportOpen(false), []);
 
   // Read only the bulk registry cache. Account/chain changes select a new
   // snapshot immediately, so a previous account's status never paints first.
@@ -103,12 +110,18 @@ export function ViewingKeyModalProvider({ children }: { children: React.ReactNod
     } catch { /* noop */ }
   }, []);
 
-  const value = useMemo(() => ({ openViewingKey, closeViewingKey, isOpen }), [openViewingKey, closeViewingKey, isOpen]);
+  const value = useMemo(() => ({ openViewingKey, closeViewingKey, openExportKeys, isOpen }), [openViewingKey, closeViewingKey, openExportKeys, isOpen]);
 
   return (
     <ViewingKeyModalContext.Provider value={value}>
       {children}
-      <UtilityDialog footer={<DialogButton onPress={() => { closeViewingKey(); openAccounting(); }} testID="viewing-key-open-accounting">Export for accounting</DialogButton>}
+      <ExportKeysModal visible={exportOpen} onClose={closeExportKeys} />
+      <UtilityDialog footer={<>
+        <DialogButton onPress={() => { closeViewingKey(); openAccounting(); }} testID="viewing-key-open-accounting">Export for accounting</DialogButton>
+        {!isStellar && signedIn ? (
+          <DialogButton variant="primary" onPress={() => { closeViewingKey(); openExportKeys(); }} testID="viewing-key-open-export">Export keys</DialogButton>
+        ) : null}
+      </>}
         visible={isOpen} onClose={closeViewingKey} size="standard" title="Viewing key" bodyTestID="viewing-key-overview">
             <View className="gap-[12px]">
               <DialogText >
@@ -116,7 +129,7 @@ export function ViewingKeyModalProvider({ children }: { children: React.ReactNod
               </DialogText>
 
               {/* The PUBLIC key: what senders encrypt to. Safe to show and copy.
-                  The private key is never rendered anywhere. */}
+                  The private key is only shown by the Export keys window. */}
               {signedIn ? (
                 <View className="gap-[6px]">
                   <View className="flex-row flex-wrap items-center justify-between gap-[8px] rounded-control border border-border-light bg-card-background px-[12px] py-[9px]">
@@ -154,7 +167,7 @@ export function ViewingKeyModalProvider({ children }: { children: React.ReactNod
               )}
 
               <DialogNotice tone="warning" title="Keep the private key secret">
-                <DialogText>The private viewing key reads all past and future notes. It cannot be rotated here, so sharing it cannot be undone. Account keys and passkey backups can recreate it and allow spending.</DialogText>
+                <DialogText>The private viewing key reads all past and future notes. It cannot be rotated here, so sharing it cannot be undone. To let someone follow this account without spending, export a view-only key.</DialogText>
               </DialogNotice>
               <DialogText>To share selected transactions, use Export for accounting.</DialogText>
 

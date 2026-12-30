@@ -1,6 +1,7 @@
 import { useMeasuredWidth } from '@/hooks/use-measured-width';
 import { Skeleton, SkeletonGroup } from '@/components/ui/skeleton';
-import { LedgerColumnFilter, type FilterColumn } from '@/components/ui/ledger-column-filter';
+import { LedgerColumnFilter } from '@/components/ui/ledger-column-filter';
+import type { FilterColumn } from '@/services/ledger-filters';
 import { ClearFiltersButton } from '@/components/ui/clear-filters-button';
 import { getYieldShareToken } from '@/services/share-yield';
 import { PAGE_CONTENT_MAX_WIDTH } from '@/services/page-layout';

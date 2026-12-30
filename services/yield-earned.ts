@@ -530,3 +530,12 @@ export function pendingValueDisplay(params: {
   if (accountSyncing && value === 0) return FIGURE_LOADING;
   return { text: formatUsd(value), loading: false };
 }
+
+/**
+ * The header's yield total. While rows are still computing, their sum is only a
+ * part, so a saved total stays until the sum is complete. The rows keep their
+ * saved figures the same way (components/portfolio/portfolio-page-content.tsx).
+ */
+export function yieldEarnedTotalText(tile: FigureDisplay | null, saved: string | null | undefined): string | null {
+  return (tile?.loading ? saved ?? tile.text : tile?.text ?? saved) ?? null;
+}

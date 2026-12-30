@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseUnits } from 'viem';
 
-import { capText, feeMovedUp, feeOverflowsCap, overCapReason, sendFeeMode, stableSendMax } from '../send-amount-rules';
+import { capText, feeMovedUp, feeOverflowsCap, noteCapsBind, overCapReason, sendFeeMode, stableSendMax } from '../send-amount-rules';
 import { resolveEffectiveReceiveExact } from '../withdraw-quotes';
 
 const ROOT = join(new URL('.', import.meta.url).pathname, '..', '..');
@@ -48,6 +48,16 @@ describe('DEV-437: the cap beside a rejected amount reads smaller than it', () =
   test('the note caps are named only when they bind', () => {
     expect(overCapReason(u('50'), u('36.5'))).toBe('note-caps');
     expect(overCapReason(u('36.5'), u('36.5'))).toBe('balance');
+  });
+  test('a figure clamped to the note cap still says why (QA 2026-12-16)', () => {
+    const e = (v: string) => parseUnits(v, 18);
+    // 0.27639 ETH held, one transfer covers 0.08216: the hub clamps to the cap.
+    expect(noteCapsBind(e('0.08216'), e('0.08216'), e('0.27639'))).toBe(true);
+    expect(noteCapsBind(e('0.1'), e('0.08216'), e('0.27639'))).toBe(true);
+    expect(noteCapsBind(e('0.05'), e('0.08216'), e('0.27639'))).toBe(false);
+    // The whole balance fits one transfer: nothing to explain.
+    expect(noteCapsBind(e('0.27639'), e('0.27639'), e('0.27639'))).toBe(false);
+    expect(noteCapsBind(0n, 0n, e('0.27639'))).toBe(false);
   });
 });
 

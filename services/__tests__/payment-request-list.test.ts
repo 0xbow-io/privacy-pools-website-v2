@@ -10,6 +10,7 @@ import {
 } from '@/services/payment-request-list';
 import {
   decodePaymentRequestPayloadFromUrl,
+  paymentRequestTag,
   sanitizePaymentRequestPayloadForSharing,
   SHARED_NOTE_SECRET_PLACEHOLDER,
 } from '@/services/payment-request-codec';
@@ -37,7 +38,7 @@ function record(overrides: Partial<StoredRequestRecordLike> = {}): StoredRequest
     paymentId: hash(1),
     amount: '0xde0b6b3a7640000', // 1 ETH
     tokenId: ETH,
-    tag: hash(2),
+    tag: paymentRequestTag(hash(1) as `0x${string}`),
     paymentPubKey: hash(3),
     recipientAddress: OWNER,
     status: 'OPEN',
@@ -135,7 +136,7 @@ describe('buildShareLinkForRecord', () => {
       chainId: SEPOLIA,
       recipientAddress: OWNER as never,
       paymentId: hash(1) as never,
-      tag: hash(2) as never,
+      tag: paymentRequestTag(hash(1) as `0x${string}`) as never,
       paymentPubKey: hash(3) as never,
       paymentPrivKey: hash(8) as never,
       tokenId: ETH as never,

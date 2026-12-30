@@ -9,7 +9,27 @@
  * receive from this client (docs/privacy-request-discipline.md).
  */
 
-export type PendingRegistrationOutcome = 'success' | 'reverted' | 'unknown';
+import { waitForPaymentTx, type ReceiptWaiterClient } from './tx-finality';
+import type { Hex } from './sdk-types';
+
+export type PendingRegistrationOutcome = 'success' | 'reverted' | 'cancelled' | 'unknown';
+
+/** A mined cancellation also has a successful receipt. Only the original
+ * call or a verified speed-up can advance the registration. */
+export async function waitForRegistration(
+  client: ReceiptWaiterClient, hash: Hex, timeout: number,
+): Promise<PendingRegistrationOutcome> {
+  const result = await waitForPaymentTx(client, hash, { timeout });
+  if (result.kind === 'not-sent') return 'cancelled';
+  if (result.kind === 'indeterminate') return 'unknown';
+  return result.kind;
+}
+
+export function registrationReceiptError(outcome: Exclude<PendingRegistrationOutcome, 'success'>): string {
+  if (outcome === 'cancelled') return 'Registration transaction cancelled in your wallet.';
+  if (outcome === 'unknown') return 'Your wallet replaced the registration transaction. Check its result in your wallet before retrying.';
+  return 'Registration transaction reverted on-chain.';
+}
 
 type Entry = { hash: string; startedAt: number };
 
@@ -52,7 +72,7 @@ export async function trackPendingRegistration(
   owner: string | null | undefined,
   chainId: number | null | undefined,
   hash: string,
-  waitForReceipt: (hash: string, timeoutMs: number) => Promise<'success' | 'reverted'>,
+  waitForReceipt: (hash: string, timeoutMs: number) => Promise<PendingRegistrationOutcome>,
   now = Date.now(),
 ): Promise<PendingRegistrationOutcome> {
   const key = keyOf(owner, chainId);

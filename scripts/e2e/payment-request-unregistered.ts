@@ -25,7 +25,7 @@
 // hand (restore storage, register, withdraw). Without the export, closing
 // the context would strand the payment permanently.
 import {
-  accountFromKey, bodyText, clickButton, clickWhenReady, openApp,
+  accountFromKey, accountSignInButton, bodyText, clickButton, clickWhenReady, openApp,
   signIn, sleep, tab, unlockIfPrompted, enterAmount,
   waitForText,
   requestPillSymbol,
@@ -195,8 +195,9 @@ try {
     await payer.page.waitForFunction(() => (document.body?.innerText || '').length > 200, null, { timeout: 120_000 });
     await unlockIfPrompted(payer.page);
     await sleep(6000);
-    if (/Sign in to sync/i.test(await bodyText(payer.page))) {
-      await payer.page.getByRole('button', { name: 'Sign in to sync', exact: true }).click();
+    const signInAgain = accountSignInButton(payer.page);
+    if (await signInAgain.isVisible()) {
+      await signInAgain.click();
       await sleep(2000);
       await unlockIfPrompted(payer.page);
     }
@@ -295,7 +296,7 @@ try {
   await payee.page.getByTestId('my-privacy-pools-card').waitFor({ state: 'visible' });
   await sleep(6000);
   await unlockIfPrompted(payee.page);
-  const syncBalances = payee.page.getByTestId('private-balance-card').getByRole('button', { name: 'Sign in to sync', exact: true }).filter({ visible: true }).first();
+  const syncBalances = accountSignInButton(payee.page.getByTestId('private-balance-card'));
   if (await syncBalances.isVisible()) await syncBalances.click();
   await unlockIfPrompted(payee.page);
   let fulfilled = false;
@@ -328,7 +329,7 @@ try {
       await sleep(5000);
     }
     if (claimSeen) {
-      await payee.page.getByTestId('balance-pending-summary').getByRole('button', { name: 'Register to spend', exact: true }).click();
+      await payee.page.getByTestId('claim-callout').filter({ visible: true }).first().click();
       claimModal = !!(await waitForText(payee.page, /Register your account/i, 20_000));
       await payee.shot('unreg-payee-claim');
       await payee.page.keyboard.press('Escape').catch(() => {});

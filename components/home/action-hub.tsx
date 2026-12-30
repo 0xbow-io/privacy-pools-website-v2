@@ -63,6 +63,7 @@ import { useChainPrices } from '@/hooks/use-all-chains-price-map';
 import { resolveConfiguredEntrypoint } from '@/services/pool-entrypoint';
 import { useOpenWalletPicker, useWalletPicker, WalletPickerBody, walletPickerTitle } from '@/components/wallet-connect-modal-provider';
 import { usePoolSession } from '@/hooks/use-pool-session';
+import { useViewOnlyGuard } from '@/hooks/use-view-only-guard';
 import { useSeedDerivationModal } from '@/components/seed-derivation-modal-provider';
 import { useWithdrawModal } from '@/components/withdraw-modal-provider';
 import { useTransferModal } from '@/components/transfer-modal-provider';
@@ -143,6 +144,7 @@ import { buildFeeBreakdown, gasCostUsd, type FeeGasReading } from '@/services/fe
 import { AddressAutocomplete } from '@/components/contacts/address-autocomplete';
 import { shieldElsewhere } from '@/services/shield-elsewhere';
 import { pagerResyncTarget } from '@/services/hub-pager-sync';
+import { shouldReleaseInlineSendAmount } from '@/services/send-estimate-display';
 import { onShieldFocusRequest } from '@/services/shield-focus';
 
 // Shared content-zone floor = the tallest tab's natural height, so every tab
@@ -335,6 +337,7 @@ function ActionCardFrame({ surface, isFocused, onTargetHeight, children }: {
 }
 
 export function ActionHub({
+  compactLanding = false,
   onEngage,
   onInputFocus,
   onInputBlur,
@@ -346,6 +349,7 @@ export function ActionHub({
    * instead of the chain's first token (a USDC pool page used to open on ETH).
    */
   pool?: { symbol: string; chainId: number };
+  compactLanding?: boolean;
   onEngage?: () => void;
   /**
    * The amount field's own focus/blur pair. Kept separate from onEngage, which
@@ -370,7 +374,7 @@ export function ActionHub({
   // button lands above the fold at 360x740 and up (Ameen, 2026-10-15).
   // Desktop and native keep their spacing.
   const tight = compactPhoneLayout(winWidth);
-  const shortPhone = useWindowLayout(size => compactPhoneLayout(size.width) && size.height <= 600, isFocused);
+  const shortPhone = useWindowLayout(size => compactPhoneLayout(size.width) && (compactLanding || size.height <= 600), isFocused);
   const { openWithdrawModal, closeWithdrawModal, inlineActive: withdrawInline, isOpen: withdrawIsOpen, inlineStep: withdrawStep, syncInlineAmount: syncWithdrawAmount, inlineAmount: withdrawAmount, inlineToken: withdrawToken, syncInlineToken: syncWithdrawToken, spendabilityLoading: withdrawSpendabilityLoading, spendabilityError: withdrawSpendabilityError, retrySpendability, getSpendableBalanceWei: getWithdrawSpendableBalanceWei, getWithdrawMaxWei } = useWithdrawModal();
   const { openTransferModal, closeTransferModal, inlineActive: transferInline, isOpen: transferIsOpen, syncInlineAmount: syncTransferAmount, getTransferMaxWei, inlineStep: transferStep, inlineAmount: transferAmount, inlineToken: transferToken, syncInlineToken: syncTransferToken } = useTransferModal();
   const { openSwapModal, closeSwapModal, isOpen: swapIsOpen, inlineActive: swapInline, inlineStep: swapStep, inlineIsQuoting: swapIsQuoting, inlineSend: swapInlineSend, inlineRecipientRegistration: swapRecipientRegistration, syncInlineForm: syncSwapForm, inlineQuotedNet: swapQuotedNetRaw, inlineSlippage: swapSlippage } = useSwapModal();
@@ -457,7 +461,8 @@ export function ActionHub({
   // stable while the resolved action/setter live later in the component.
   const actionRef = useRef<Action>('shield');
   const setActionRef = useRef<(a: Action) => void>(() => {});
-  const { identityMode, keysReady, sessionAddress } = usePoolSession();
+  const { identityMode, keysReady, sessionAddress, viewOnly: viewOnlySession } = usePoolSession();
+  const refuseViewOnly = useViewOnlyGuard();
   // Per-tab amounts (QA 2026-08-18): each action keeps its own entry — 0.1
   // typed on Shield must not prefill Withdraw. One map, keyed by the live
   // action (via actionRef so functional updates hit the tab that's showing).
@@ -763,6 +768,27 @@ export function ActionHub({
     if (transferAmount === transferEcho) return; // our own echo, consumed
     setAmounts((m) => (m.send === transferAmount ? m : { ...m, send: transferAmount }));
   }, [transferInline, transferStep, transferAmount]);
+
+  // And the reverse for a clear: a path that empties the hub's Send amount
+  // without pushing it (an asset handed over from another screen, a settled
+  // flow) left the form quoting its old figure under a field reading 0 (QA,
+  // 2026-12-16: 0 ETH sent, 111.01 USDC estimated). Only an emptied field is
+  // handed down, so this releases the old quote and never starts a new one.
+  // Only the focused hub writes: the provider is shared with retained hubs.
+  const hubSendAmount = amounts.send ?? '';
+  const previousHubSendAmountRef = useRef(hubSendAmount);
+  useEffect(() => {
+    const previousHubAmount = previousHubSendAmountRef.current;
+    previousHubSendAmountRef.current = hubSendAmount;
+    if (!isFocused) return;
+    if (!shouldReleaseInlineSendAmount({
+      previousHubAmount,
+      hubAmount: hubSendAmount,
+      formAmount: transferAmount,
+      formEditing: transferInline && transferStep === 'select-notes',
+    })) return;
+    pushTransferAmount('');
+  }, [hubSendAmount, isFocused, transferAmount, transferInline, transferStep, pushTransferAmount]);
 
   // Withdraw is the same card with the same two copies of the amount, so it
   // settles and adopts the same way. Its form step is called 'withdraw'.
@@ -1657,6 +1683,8 @@ export function ActionHub({
   // initializes itself, so it is never "locked" in this sense.
   // EVM session lock only: Sui and Stellar unlock inside their own flows.
   const sessionLocked = !isSui && identityMode === 'wallet' && !keysReady;
+  // A view-only account draws no operation form: nothing here can be sent.
+  const viewOnly = viewOnlySession && !isSui && !isStellar;
   // Stellar: Varial connected but the account not unlocked yet, so the
   // shielded figures are not known. Say so instead of showing 0.
   const { stellarLocked, unlockStellar } = useWalletUnlockGate();
@@ -3008,6 +3036,7 @@ export function ActionHub({
   useBackHandler(pickerOpen, closePicker);
 
   const launch = () => {
+    if (viewOnly && refuseViewOnly()) return;
     // An account-key session covers the relayed EVM actions (withdraw / send /
     // request); shield still needs a wallet and falls through to its own
     // connect gate inside the deposit modal. `walletConnected` is the unified
@@ -3267,6 +3296,7 @@ export function ActionHub({
     // An executing swap is NOT txPending (the swap flow has no beginTx), so
     // gate on it here too: a URL-driven tab change during its proving must
     // not mount a second inline flow next to it (two hosts, one id; Kimi bug 1).
+    if (viewOnly) return;
     if (!inlineOps || txPending || pickerOpen || swapExecuting) return;
     // The editable form can mount before a wallet connects. The visitor face
     // owns the connect action until the selected chain has a usable session.
@@ -3327,7 +3357,7 @@ export function ActionHub({
     return () => clearInterval(watchdog);
     // Deliberately NOT keyed on `amount`/token: those sync live below without
     // reopening (which would reset the flow while the user types).
-  }, [action, inlineOps, txPending, pickerOpen, walletConnected, isSui, identityMode, withdrawInline, withdrawIsOpen, transferInline, transferIsOpen, requestInline, requestIsOpen, swapInline, swapIsOpen, swapAvailable, swapInlineSend, swapStep, swapExecuting, isFocused, navigation]);
+  }, [action, inlineOps, txPending, pickerOpen, walletConnected, isSui, identityMode, viewOnly, withdrawInline, withdrawIsOpen, transferInline, transferIsOpen, requestInline, requestIsOpen, swapInline, swapIsOpen, swapAvailable, swapInlineSend, swapStep, swapExecuting, isFocused, navigation]);
 
   // Signing out returns the card to its visitor face, as the page does with its
   // panels: a settled flow (a success or error panel, a form) no longer belongs
@@ -3442,7 +3472,7 @@ export function ActionHub({
     // Still pricing the conversion: a press could only answer "one moment",
     // so the CTA is dead until the quote lands.
     const shieldPricing = !zeroInput && crossPayShield && crossPayAllowed && shieldQuote.status === 'loading';
-    const ctaDisabled = ((a === 'withdraw' || a === 'send') && !!amountField.error)
+    const ctaDisabled = viewOnly || ((a === 'withdraw' || a === 'send') && !!amountField.error)
       || (a === 'swap' && (!swapOutToken || swapRecipientBlocks))
       || (a === 'shield' && (payerPreparing || shieldRecipientInvalid || shieldPricing || shieldDepositsPaused || directVaultDisabled
         || (walletConnected && ((!crossPayShield && walletBalanceLoading) || !Number.isFinite(Number(pageAmount)) || Number(pageAmount) <= 0))));
@@ -4301,7 +4331,7 @@ export function ActionHub({
           of the form (sign intent, Create Request, the pay link) draws here.
           This branch also REPLACES the hub CTA, which is what keeps the
           provider's own "Create Request" the only one on screen. */}
-      {((a === 'withdraw' && withdrawInline) || (a === 'send' && (transferInline || swapInlineSend)) || (a === 'swap' && swapInline && !swapInlineSend) || (a === 'request' && requestInline)) ? (
+      {!viewOnly && ((a === 'withdraw' && withdrawInline) || (a === 'send' && (transferInline || swapInlineSend)) || (a === 'swap' && swapInline && !swapInlineSend) || (a === 'request' && requestInline)) ? (
         /* The operation's extra inputs/info (recipient, receive-as, fees,
            anonymity set, review) draw here, right under the amount card,
            absorbing the zone's remaining height.
@@ -4417,7 +4447,7 @@ export function ActionHub({
               A-f, Matthew). Name the requirement instead. EVM only: on Sui a
               key session has no relayed bypass, so the press connects a Sui
               wallet and the onboarding wording is still the true one. */}
-          {!walletConnected && active.key === 'shield' && identityMode === 'key' && !isSui
+          {viewOnly ? 'View-only account' : !walletConnected && active.key === 'shield' && identityMode === 'key' && !isSui
             ? `Connect a wallet to shield ${displayTokenSymbol(pageTargetSymbol)}`
             : !walletConnected && active.key === 'shield'
               ? `Get Started Shielding ${displayTokenSymbol(pageTargetSymbol)}`

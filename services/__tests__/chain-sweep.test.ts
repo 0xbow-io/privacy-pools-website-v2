@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { createChainLimiter, feedHasData, snapshotActivityFingerprint, sweepChains, waitForFeed } from '../chain-sweep';
+import { DEFAULT_CHAIN_SWEEP_CONCURRENCY, createChainLimiter, feedHasData, snapshotActivityFingerprint, sweepChains, waitForFeed } from '../chain-sweep';
 
 
 describe('sweepChains', () => {
@@ -134,7 +134,7 @@ test('approval or rejection changes invalidate discovery even without a new chai
 });
 
 
-test('grid discoveries and a foreground sweep share the four-sibling limit', async () => {
+test('grid discoveries and a foreground sweep share one limit', async () => {
   const limited = createChainLimiter();
   const gates: (() => void)[] = [];
   let running = 0;
@@ -149,12 +149,57 @@ test('grid discoveries and a foreground sweep share the four-sibling limit', asy
     return 'synced';
   };
   const grid = [limited(step), limited(step), limited(step)];
-  const foreground = sweepChains([1, 2, 3, 4, 5], () => limited(step));
-  expect(running).toBe(4);
-  while (finished < 8) {
+  const chains = Array.from({ length: DEFAULT_CHAIN_SWEEP_CONCURRENCY }, (_, i) => i + 1);
+  const foreground = sweepChains(chains, () => limited(step));
+  expect(running).toBe(DEFAULT_CHAIN_SWEEP_CONCURRENCY);
+  while (finished < grid.length + chains.length) {
     gates.shift()!();
     await new Promise<void>(resolve => setImmediate(resolve));
   }
   await Promise.all([...grid, foreground]);
-  expect(peak).toBe(4);
+  expect(peak).toBe(DEFAULT_CHAIN_SWEEP_CONCURRENCY);
+});
+
+test('every production chain starts at once, whichever one is selected', () => {
+  const production = [1, 10, 56, 8453, 42161, 4114, 4663];
+  for (const active of production) {
+    const started: number[] = [];
+    const siblings = production.filter((id) => id !== active);
+    void sweepChains(siblings, (id) => { started.push(id); return new Promise<never>(() => {}); });
+    expect(started).toEqual(siblings);
+  }
+});
+
+test('waitForFeed: a copy still downloading gets the longer limit, a failed refresh does not', async () => {
+  const feed = (initial: { status: string; data?: unknown }) => {
+    let state = initial;
+    const listeners = new Set<() => void>();
+    return {
+      read: () => state,
+      subscribe: (_key: string, listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
+      set: (next: typeof state) => { state = next; for (const listener of [...listeners]) listener(); },
+      listeners,
+    };
+  };
+  const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+  const late = feed({ status: 'empty' });
+  const landed = waitForFeed(late, 'k', 5, 5_000);
+  await sleep(20);
+  late.set({ status: 'ready', data: 1 });
+  expect(await landed).toBe(true);
+  expect(late.listeners.size).toBe(0);
+
+  // The refresh had already failed at the shorter limit.
+  expect(await waitForFeed(feed({ status: 'error' }), 'k', 5, 5_000)).toBe(false);
+
+  // It fails later, while the wait is on its longer limit.
+  const failing = feed({ status: 'empty' });
+  const failed = waitForFeed(failing, 'k', 5, 5_000);
+  await sleep(20);
+  failing.set({ status: 'error' });
+  expect(await failed).toBe(false);
+
+  // Nothing arrives at all.
+  expect(await waitForFeed(feed({ status: 'empty' }), 'k', 5, 10)).toBe(false);
 });
