@@ -92,12 +92,20 @@ export function ExportKeysModal({ visible, onClose }: { visible: boolean; onClos
 /** Mounted per key and only while open, so closing drops the key from memory. */
 function PoolKeyDialog({ kind, onClose, onBack }: { kind: PoolKeyKind; onClose: () => void; onBack: () => void }) {
   const { exportPoolKey } = usePoolSession();
-  // Tied to the exporter it came from: an account change shows no stale key.
-  const [result, setResult] = useState<{ source: typeof exportPoolKey; key?: string; error?: string } | null>(null);
+  // Reveal and copy belong to this export, including a clipboard write that
+  // finishes after the user has switched accounts.
+  const [result, setResult] = useState<{
+    source: typeof exportPoolKey;
+    key?: string;
+    error?: string;
+    revealed?: boolean;
+    copied?: boolean;
+  } | null>(null);
   const current = result?.source === exportPoolKey ? result : null;
   const key = current?.key ?? null;
-  const [revealed, setRevealed] = useState(false);
-  const [copied, setCopied] = useState(false);
+  const setCopied = (copied: boolean) => {
+    setResult((prev) => prev?.source === exportPoolKey ? { ...prev, copied } : prev);
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -122,7 +130,7 @@ function PoolKeyDialog({ kind, onClose, onBack }: { kind: PoolKeyKind; onClose: 
   const { title, name, intro, warning } = POOL_KEYS[kind];
   return (
     <AccountKeyExportDialog visible onClose={onClose} onBack={onBack} title={title} name={name} intro={intro} warning={warning}
-      accountKey={key} error={current?.error ?? null} copied={copied} revealed={revealed && !!key}
-      onReveal={() => setRevealed((v) => !v)} onCopy={() => { void copy(); }} />
+      accountKey={key} error={current?.error ?? null} copied={!!current?.copied} revealed={!!current?.revealed && !!key}
+      onReveal={() => setResult((prev) => prev ? { ...prev, revealed: !prev.revealed } : prev)} onCopy={() => { void copy(); }} />
   );
 }
