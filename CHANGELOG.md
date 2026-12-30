@@ -7,6 +7,7 @@ All notable changes to the Privacy Pools v2 web app are documented in this file.
 ### Added
 - Export Keys: pick any key of the account to export. A new view-only key signs in to a read-only account that sees balances and history but cannot spend (#198).
 - Explore: filter all transactions on phones too, filter by asset, and sort by amount (#210).
+- Shield for another address without signing in: connect any wallet, pick a registered recipient, and sign only the deposit (#180, #184).
 
 ### Fixed
 - Send clears the estimated recipient amount when the amount is empty, and says why an amount was lowered to the one-transfer limit (#175).
@@ -20,6 +21,7 @@ All notable changes to the Privacy Pools v2 web app are documented in this file.
 - Balances show sooner after a page load: fewer requests, and every chain syncs at the same time. The yield total no longer drops and climbs back on a reload (#207).
 - Signing in is faster, most of all on a slow connection: the key registries of every chain come in one request, ahead of the larger downloads (#209).
 - Transactions: asset logos keep one size on desktop, and swap amounts stay on one line in narrow cards (#211).
+- Changing the form while a deposit is being prepared cancels it, so old details are never submitted (#184).
 - Dependency advisories fixed (#199, #203).
 
 ## [1.10.0] - 2026-12-25
