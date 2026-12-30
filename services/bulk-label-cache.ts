@@ -19,7 +19,8 @@
  *     serving one set forever.
  */
 
-export type LeafSource = { getLeaves: () => Promise<readonly string[]> };
+/** `root` is the root just probed for the pool, null when the probe failed. */
+export type LeafSource = { getLeaves: (root: string | null) => Promise<readonly string[]> };
 
 export type BulkLabelCacheDeps = {
   /** Cheap change token for the set; null when unavailable. */
@@ -296,7 +297,7 @@ export function createBulkLabelCache(deps: BulkLabelCacheDeps) {
             serveSaved(chainId, poolKey, { at: now(), root, list: persisted, set: new Set(persisted) }, inFlight);
           }
         }
-        const raw = await source.getLeaves();
+        const raw = await source.getLeaves(root);
         const list = raw.map(deps.mapLeaf);
         if (settle(poolKey, { at: now(), root, list, set: new Set(list), downloaded: true }, inFlight) && root !== null) {
           deps.store?.write(poolKey, root, list);

@@ -461,7 +461,7 @@ describe('the registry cursor never outlives the page', () => {
 
   test('the viewing-key registry, the other saved cursor, is always pulled whole', () => {
     const viewing = readFileSync(join(__dirname, '../viewing-key-cache.ts'), 'utf8');
-    expect(viewing).toContain('await syncViewingKeys(chainId, keystoreAddress, true)');
+    expect(viewing).toContain('await syncViewingKeys(chainId, keystoreAddress, true, readAll)');
     // Only a caller that omits `fromStart` would send the saved cursor. There is none.
     const root = join(__dirname, '../..');
     const callers: string[] = [];
@@ -472,6 +472,6 @@ describe('the registry cursor never outlives the page', () => {
         for (const call of code.matchAll(/(?<!function )\bsyncViewingKeys\(([^)]*)\)/g)) callers.push(call[1]);
       }
     }
-    expect(callers).toEqual(['chainId, keystoreAddress, true']);
+    expect(callers).toEqual(['chainId, keystoreAddress, true, readAll']);
   });
 });

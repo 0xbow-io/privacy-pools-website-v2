@@ -445,11 +445,12 @@ describe('production ASP pacing and fixed-grid recovery', () => {
       `/${id}/public/ppusdc-rate-history?${share}&sinceId=1000&limit=5000`,
     ];
     for (const id of [1, 10, 56, 8453, 42161, 4114, 4663]) {
-      expect(perChain(id).map(aspRequestRank)).toEqual([1, 1, 2, 2, 2, 2, 3, 3, 3, 4, 4, 2, 5, 6]);
+      expect(perChain(id).map(aspRequestRank)).toEqual([1, 2, 3, 3, 3, 3, 4, 4, 4, 5, 5, 3, 6, 7]);
     }
     expect(['/global/public/entrypoints', '/global/public/token-prices', '/global/public/events?page=1&perPage=100',
-      '/1/public/points/cohorts?limit=200', '/association-set/roots', '/labels/decisions', '/public-key']
-      .map(aspRequestRank)).toEqual([0, 0, 0, 1, 2, 2, 4]);
+      '/1/public/points/cohorts?limit=200', '/association-set/roots', '/association-set/all',
+      '/global/public/keystore-registries', '/labels/decisions', '/public-key']
+      .map(aspRequestRank)).toEqual([0, 0, 0, 2, 3, 3, 0, 3, 5]);
   });
 
   test('the second page of the state leaves goes ahead of work queued before it', async () => {
@@ -477,6 +478,50 @@ describe('production ASP pacing and fixed-grid recovery', () => {
     } finally {
       transport.stopAspRequests(); b.reset(); globalThis.fetch = original;
     }
+  });
+
+  test('a hold keeps back the large downloads until the answer settles', async () => {
+    for (const settleAnswer of ['resolve', 'reject'] as const) {
+      const clock = fakeClock();
+      const pacer = createAspPacer({ ...clock, firstGroup: 2 });
+      const released: [string, number][] = [];
+      const send = (name: string, rank: number) => pacer.run(() => { released.push([name, clock.now()]); }, undefined, rank);
+      let end = { resolve: () => {}, reject: () => {} };
+      pacer.holdUntil(new Promise<void>((resolve, reject) => { end = { resolve, reject: () => reject(new Error('404')) }; }), 5_000);
+      const runs = [send('registries', 0), send('prices', 0), send('events', 1), send('snapshot', 2), send('history', 7)];
+      await clock.advance(1_500);
+      expect(released).toEqual([['registries', 0], ['prices', 0], ['events', 2 * ASP_PACE_MS]]);
+      // A user's own request never waits for the hold.
+      runs.push(send('user', 0));
+      await clock.advance(ASP_PACE_MS);
+      expect(released.map(([name]) => name)).toEqual(['registries', 'prices', 'events', 'user']);
+      end[settleAnswer]();
+      await settle();
+      await clock.advance(2 * ASP_PACE_MS);
+      await Promise.all(runs);
+      expect(released.slice(4).map(([name]) => name)).toEqual(['snapshot', 'history']);
+      expect(released[5][1] - released[4][1]).toBeGreaterThanOrEqual(ASP_PACE_MS);
+      expect(clock.pending()).toBe(0);
+    }
+  });
+
+  test('a hold ends after its limit, and a reset ends it at once', async () => {
+    const clock = fakeClock();
+    const pacer = createAspPacer({ ...clock, firstGroup: 0 });
+    const never = new Promise<void>(() => {});
+    const released: number[] = [];
+    pacer.holdUntil(never, 5_000);
+    const held = pacer.run(() => { released.push(clock.now()); }, undefined, 2);
+    await clock.advance(4_999);
+    expect(released).toEqual([]);
+    await clock.advance(1);
+    await held;
+    expect(released).toEqual([5_000]);
+    pacer.holdUntil(never, 5_000);
+    pacer.reset();
+    await pacer.run(() => { released.push(clock.now()); }, undefined, 2);
+    expect(released).toEqual([5_000, 5_000]);
+    expect(clock.pending()).toBe(0);
   });
 
   test('63 concurrent releases are FIFO; late timers cannot create a burst', async () => {

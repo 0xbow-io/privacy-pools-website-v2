@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import { ALL_POOL_REUSE_MS, ALL_POOL_UNSUPPORTED_MS, chainEntries, createAllPoolRead, findPool, findPoolRoot } from '../all-pool-asp-read';
+import { ALL_POOL_REUSE_MS, ALL_POOL_UNSUPPORTED_MS, chainEntries, createAllPoolRead, createFirstAssociationSets, findPool, findPoolRoot } from '../all-pool-asp-read';
 
 const notFound = () => Object.assign(new Error('API request failed: 404'), { statusCode: 404 });
 
@@ -88,4 +88,39 @@ test("chainEntries keeps one chain's entries, and none when the read failed", ()
   expect(chainEntries(entries, 1).map((e) => e.asset)).toEqual(['a', 'c']);
   expect(chainEntries(entries, 56)).toEqual([]);
   expect(chainEntries(null, 1)).toEqual([]);
+});
+
+describe('createFirstAssociationSets', () => {
+  const A = '0xAAAA';
+  const pool = (chainId: string, root: string, leaves: string[]) => ({ chainId, entrypoint: A.toLowerCase(), root, leaves });
+
+  test('one request serves every pool the leaves under the root just probed', async () => {
+    let calls = 0;
+    const sets = createFirstAssociationSets(async () => { calls += 1; return [pool('1', '7', ['a']), pool('10', '8', [])]; });
+    sets.start();
+    expect(await Promise.all([sets.leaves(1, A, '7'), sets.leaves(10, A, '8')])).toEqual([['a'], []]);
+    expect(calls).toBe(1);
+  });
+
+  test('leaves under any other root are refused, so the pool reads its own', async () => {
+    const sets = createFirstAssociationSets(async () => [pool('1', '7', ['a'])]);
+    expect(await sets.leaves(1, A, '9')).toBeNull();
+  });
+
+  test('a later refresh gets nothing from it', async () => {
+    let calls = 0;
+    const sets = createFirstAssociationSets(async () => { calls += 1; return [pool('1', '7', ['a'])]; });
+    expect(await sets.leaves(1, A, '7')).toEqual(['a']);
+    expect(await sets.leaves(1, A, '7')).toBeNull();
+    expect(calls).toBe(1);
+  });
+
+  test('a missing pool or a failed request leaves the pool to its own requests, and is not repeated', async () => {
+    let calls = 0;
+    const failing = createFirstAssociationSets(async () => { calls += 1; throw notFound(); });
+    expect([await failing.leaves(1, A, '7'), await failing.leaves(10, A, '8')]).toEqual([null, null]);
+    expect(calls).toBe(1);
+    const partial = createFirstAssociationSets(async () => [pool('10', '8', [])]);
+    expect(await partial.leaves(1, A, '7')).toBeNull();
+  });
 });

@@ -63,3 +63,34 @@ export function findPoolRoot(entries: readonly (PoolScoped & { root?: unknown })
   const root = findPool(entries, chainId, entrypoint)?.root;
   return root === undefined || root === null ? null : String(root);
 }
+
+export type PoolAssociationSet = PoolScoped & { root: string; leaves: string[] };
+
+/**
+ * Every pool's association set in one request, sent once per page load by every
+ * client. The root still comes from the root probe, so a saved copy answers
+ * readers without waiting for this download, and a pool takes its leaves from
+ * here only under the root just probed. A pool the answer leaves out, one whose
+ * root moved in between, or a gateway without the route reads that pool's own
+ * leaves.
+ */
+export function createFirstAssociationSets(fetchAll: () => Promise<readonly PoolAssociationSet[]>) {
+  let sets: Promise<Map<string, PoolAssociationSet>> | null = null;
+  const keyOf = (chainId: number | string, entrypoint: string) => `${chainId}:${entrypoint.toLowerCase()}`;
+  const start = () => (sets ??= fetchAll().then(
+    (pools) => new Map(pools.map((pool) => [keyOf(pool.chainId, pool.entrypoint), pool])),
+    () => new Map<string, PoolAssociationSet>(),
+  ));
+  return {
+    /** Sends the request if this page load has not. */
+    start: () => { void start(); },
+    /** The pool's leaves under `root`, on its first call. Null afterwards, or when the answer holds another root. */
+    async leaves(chainId: number, entrypoint: string, root: string): Promise<string[] | null> {
+      const held = await start();
+      const key = keyOf(chainId, entrypoint);
+      const set = held.get(key);
+      held.delete(key);
+      return set && Array.isArray(set.leaves) && String(set.root) === root ? set.leaves : null;
+    },
+  };
+}
