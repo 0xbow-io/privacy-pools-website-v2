@@ -40,7 +40,13 @@ export function useFilterPopoverFocus(open: boolean, triggerRef: RefObject<View 
     const pressAway = (event: Event) => {
       const target = event.target;
       if (!(target instanceof Element) || panel.contains(target) || target.closest('.my-pools-filter-control')) return;
-      const swallow = (click: Event) => { click.preventDefault(); click.stopPropagation(); onClose(); };
+      const swallow = (click: MouseEvent) => {
+        // A keyboard click (detail 0) is never the end of this press.
+        if (click.detail === 0) return;
+        click.preventDefault();
+        click.stopPropagation();
+        onClose();
+      };
       document.addEventListener('click', swallow, { capture: true, once: true });
       // A scroll or long press has no click: do not hold on to the next one.
       document.addEventListener('pointerdown', () => document.removeEventListener('click', swallow, true), { capture: true, once: true });
