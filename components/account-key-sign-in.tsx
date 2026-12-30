@@ -54,9 +54,9 @@ export function AccountKeySignIn({
   return (
     <View className="gap-[10px]">
       <DialogText >
-        Paste the account key you exported earlier. It rebuilds your balance
-        without connecting a wallet. Withdrawals and transfers go through the
-        relayer.
+        Paste a key you exported earlier to sign in without a wallet. An
+        account key can withdraw and transfer. A view-only key only shows
+        balances and history.
       </DialogText>
       {/* The border sits on the wrapper so the blur only touches the text,
           and the eye can be pinned to the field's corner. */}
@@ -64,7 +64,7 @@ export function AccountKeySignIn({
         <TextField comfortable embedded
           value={value}
           onChangeText={(text) => { setValue(text); setError(null); }}
-          placeholder="Paste account key…"
+          placeholder="Paste account key or view-only key…"
           // nw-keep(data-color): placeholder color is a TextInput sink (theme token, no className path)
           placeholderTextColor={colors.textMuted}
           multiline

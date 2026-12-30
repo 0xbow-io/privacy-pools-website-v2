@@ -4,6 +4,9 @@ All notable changes to the Privacy Pools v2 web app are documented in this file.
 
 ## [1.10.1] - 2026-12-29
 
+### Added
+- Export Keys: pick any key of the account to export. A new view-only key signs in to a read-only account that sees balances and history but cannot spend (#198).
+
 ### Fixed
 - Send clears the estimated recipient amount when the amount is empty, and says why an amount was lowered to the one-transfer limit (#175).
 - The registration and fee notice before a claim or a note import follows the current wallet and import, not an earlier one (#181).

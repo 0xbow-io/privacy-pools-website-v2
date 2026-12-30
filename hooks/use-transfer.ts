@@ -2,6 +2,7 @@ import { useCallback, useState } from 'react';
 import type { Hash, Hex, Address, Note } from '@/services/sdk-types';
 import { buildRecipientReceipts, plannedRecipientReceipts, receiptsTotal, recipientDisclosuresOf, type RecipientDisclosure, type RecipientReceipt } from '@/services/transfer-receipts';
 import { usePoolSession } from '@/hooks/use-pool-session';
+import { ViewOnlyAccountError } from '@/services/view-only-key';
 import { useDebug } from '@/components/debug-provider';
 import { consolidationOutputsMatch, planConsolidation, type ConsolidatableNote } from '@/services/consolidate-notes';
 import { getChainConfig } from '@/config/chains';
@@ -99,7 +100,12 @@ interface UseTransferResult {
 const ZERO_HEX = '0x0' as Hex;
 
 export function useTransfer(): UseTransferResult {
-  const { ensureInitialized, getSelfSubmitTransferSession } = usePoolSession();
+  const { ensureInitialized: buildSession, getSelfSubmitTransferSession, viewOnly } = usePoolSession();
+  // Payroll and other direct callers have no opener to refuse a view-only account.
+  const ensureInitialized = useCallback(async () => {
+    if (viewOnly) throw new ViewOnlyAccountError();
+    return buildSession();
+  }, [viewOnly, buildSession]);
   const { log } = useDebug();
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
