@@ -72,6 +72,7 @@ import { FUNDS_REASON_COPY, STATUS_FILTER_HINTS, STATUS_FILTER_OPTIONS, isLiveNo
 import { fullySpentDepositTxHashesByChain, type SpendableNoteLike } from '@/services/fully-spent';
 import { rowTypeLabel } from '@/services/row-type-label';
 import { swapRouteLabel, withPublicSwapRows } from '@/services/swap-route-evidence';
+import { assetFilterOptions, matchesAssetFilter, multiFilterGroup, phoneFilterColumns, type FilterColumn } from '@/services/ledger-filters';
 import { anyLeg, debugSafeRow, fundedBySwap, hexKey, isSwapRow, rowLegs, swapLegTexts, swapOutputDepositView, viaSwapRoute, type RowLeg, type SwapLeg } from '@/services/swap-rows';
 import { lifiScanUrl } from '@/services/lifi-scan';
 import { showMoreLabel } from '@/services/explore-pools';
@@ -1102,6 +1103,11 @@ export function Transactions({
   const [typeFilter, setTypeFilter] = useState('All');
   // Chain filter (Mike): empty set = All chains. Only shown with 2+ chains.
   const [chainFilter, setChainFilter] = useState<Set<number>>(new Set());
+  const [assetChoice, setAssetChoice] = useState<ReadonlySet<string>>(new Set());
+  const clearFilters = () => {
+    setDetailsSearch(''); setDateFilter('All'); setTypeFilter('All'); setStatusFilter('All'); setAmountFilter('All');
+    setChainFilter(new Set()); setAssetChoice(new Set());
+  };
   // Follow the available history until the user chooses a scope for this account and pool.
   const scopeKey = JSON.stringify([ownAddress, chainScope, assetFilterUpper, sessionLocked, hideScopeToggle]);
   const [choice, setChoice] = useState<{ key: string; scope: 'mine' | 'all' } | null>(null);
@@ -1259,6 +1265,13 @@ export function Transactions({
     if (next.size !== chainFilter.size) setChainFilter(next);
   }
 
+  // The assets of the listed rows, under the name each row prints.
+  const assetOptions = useMemo(() => assetFilterOptions(scopedTransactions), [scopedTransactions]);
+  // As for chains: a choice that left the list must not keep hiding rows.
+  if ([...assetChoice].some((asset) => !assetOptions.includes(asset))) {
+    setAssetChoice(new Set([...assetChoice].filter((asset) => assetOptions.includes(asset))));
+  }
+
   const statusOptions = useTransactionStatusOptions(scopedTransactions, statusFilter, isDepositFullySpent);
 
   // My own transfer's amount, decoded from local notes (recipient: their note
@@ -1305,6 +1318,7 @@ export function Transactions({
     }
     // Chain filter (empty = all chains)
     if (chainFilter.size > 0 && !anyLeg(tx, (leg) => chainFilter.has(leg.chainId))) return false;
+    if (!matchesAssetFilter(tx, assetChoice)) return false;
     // Type filter (Deposit / Withdrawal / Transfer / Exit)
     if (typeFilter !== 'All' && tx.type !== typeFilter) return false;
     // Status filters distinguish confirmed exits from other spent funds.
@@ -1340,7 +1354,7 @@ export function Transactions({
   // new scope tab or filter falls back to the first short page by derivation.
   // A carried-over expansion contradicted the short-by-default contract, and
   // in pager mode could leave the page past the end of a shorter result set.
-  const viewKey = `${ownAddress ?? ''}|${chainScope ?? ''}|${scopeTab}|${typeFilter}|${statusFilter}|${amountFilter}|${dateFilter}|${[...chainFilter].sort().join(',')}|${assetFilter ?? ''}|${myPoolsLayout ? detailsSearch : ''}`;
+  const viewKey = `${ownAddress ?? ''}|${chainScope ?? ''}|${scopeTab}|${typeFilter}|${statusFilter}|${amountFilter}|${dateFilter}|${[...chainFilter].sort().join(',')}|${[...assetChoice].sort().join(',')}|${assetFilter ?? ''}|${myPoolsLayout ? detailsSearch : ''}`;
   const rowBudget = initialRows ?? TRANSACTIONS_PAGE_SIZE;
   const onCurrentView = pager.viewKey === viewKey;
   // Commit a new view's reset, so clearing filters cannot resurrect the
@@ -1394,7 +1408,7 @@ export function Transactions({
     : heading ? myTransactions.length : filteredTransactions.length;
 
   const cachePersonalCount = personalCount && !chainScope && !assetFilter && (heading || (!detailsSearch.trim()
-    && !chainFilter.size && [typeFilter, statusFilter, dateFilter, amountFilter].every(filter => filter === 'All')));
+    && !chainFilter.size && !assetChoice.size && [typeFilter, statusFilter, dateFilter, amountFilter].every(filter => filter === 'All')));
   const savedCount = useTabSummary(cachePersonalCount ? ownAddress : null, 'my-transactions', headerCount);
 
   // No clamp effect needed: `currentPage` resets with the view (derived
@@ -1435,11 +1449,31 @@ export function Transactions({
   const lockedEmpty = scopeTab === 'mine' && sessionLocked && scopedTransactions.length === 0;
   const countBadge = mineBody ? null : <TransactionCount key={`${viewKey}|${personalCount ? keyFingerprint ?? '' : ''}`}
     count={protocolWithoutRows ? (publicHistoryStatus === 'empty' ? 0 : null) : headerCount ?? savedCount} unavailable={(publicFeedUnavailable || activityUnavailable || (personalCount && sessionLocked))} />;
-  const showFilterControls = !compactPhoneLayout(windowWidth);
+  const phone = compactPhoneLayout(windowWidth);
+  // On phones only the public list has filters: it runs to thousands of rows.
+  const phoneFilters = phone && fixedScope === 'all';
+  const showFilterControls = !phone || phoneFilters;
+  const filtersActive = !!detailsSearch || chainFilter.size > 0 || assetChoice.size > 0
+    || [dateFilter, typeFilter, statusFilter, amountFilter].some((value) => value !== 'All');
   const compactFilters = myPoolsLayout && width < MY_POOLS_SUMMARY_WIDTH;
+  const ledgerFilters: FilterColumn[] = [
+    { label: 'Time', active: dateFilter !== 'All', groups: [{ label: 'Period', value: dateFilter, options: ['All', 'Today', 'Last 7 days', 'This Month', 'This Year'], onChange: setDateFilter }] },
+    { label: 'Status', active: statusFilter !== 'All', groups: [{ label: 'Status', value: statusFilter, options: statusOptions, onChange: setStatusFilter }] },
+    { label: 'Transaction', active: typeFilter !== 'All', groups: [
+      { label: 'Type', value: typeFilter, options: ['All', 'Deposit', 'Withdrawal', 'Transfer', 'Swap', 'Exit'], onChange: setTypeFilter },
+    ] },
+    { label: 'Amount', active: amountFilter !== 'All' || assetChoice.size > 0, groups: [
+      ...(assetOptions.length > 1 ? [multiFilterGroup('Asset', assetOptions, assetChoice, setAssetChoice)] : []),
+      { label: 'Value in USD', value: amountFilter, options: ['All', '< $100', '$100 - $1K', '$1K - $10K', '> $10K'], onChange: setAmountFilter },
+    ] },
+    { label: 'Details', active: chainFilter.size > 0 || !!detailsSearch.trim(), groups: [multiFilterGroup('Network',
+      chainFilterOptions.map((option) => option.label),
+      new Set(chainFilterOptions.filter((option) => chainFilter.has(option.id)).map((option) => option.label)),
+      (labels) => setChainFilter(new Set(chainFilterOptions.filter((option) => labels.has(option.label)).map((option) => option.id))))] },
+  ];
   const emptyPersonalHeader = !!mineBody || personalLedger && scopedTransactions.length === 0 && (lockedEmpty || !emptyFeedLoading);
   const filterButton = showFilterControls && !emptyPersonalHeader && !lockedEmpty && compactFilters && <LedgerFilterButton label="Transaction filters" expanded={filtersExpanded}
-    activeCount={[dateFilter !== 'All', statusFilter !== 'All', typeFilter !== 'All', amountFilter !== 'All', chainFilter.size > 0 || !!detailsSearch.trim()].filter(Boolean).length}
+    activeCount={[dateFilter !== 'All', statusFilter !== 'All', typeFilter !== 'All', amountFilter !== 'All', assetChoice.size > 0, chainFilter.size > 0 || !!detailsSearch.trim()].filter(Boolean).length}
     onPress={() => setFiltersExpanded(value => !value)} />;
   const Frame = embedded ? View : Card;
   return (<>
@@ -1471,8 +1505,8 @@ export function Transactions({
           )}
           <View className="ml-auto max-w-full flex-row flex-wrap items-center justify-end gap-[8px]">
           {ledgerCard && filterButton}
-          {ledgerCard && (detailsSearch || dateFilter !== 'All' || typeFilter !== 'All' || statusFilter !== 'All' || amountFilter !== 'All' || chainFilter.size > 0) &&
-            <View><ClearFiltersButton testID="my-pools-clear-filters" onPress={() => { setDetailsSearch(''); setDateFilter('All'); setTypeFilter('All'); setStatusFilter('All'); setAmountFilter('All'); setChainFilter(new Set()); }} /></View>}
+          {ledgerCard && filtersActive &&
+            <View><ClearFiltersButton testID="my-pools-clear-filters" onPress={clearFilters} /></View>}
           {showScopeToggle && (
             <SegmentedTabGroup accessibilityLabel="Transaction scope" className="gap-[4px]">
               {(['mine', 'all'] as const).map(scope => <ActionTabButton key={scope} staticThumb dense compact={compactScope} narrow={compactScope} roomy={!compactScope} selected={scopeTab === scope}
@@ -1489,32 +1523,14 @@ export function Transactions({
           {heading && <View className="flex-row items-center gap-[8px]">{heading}{countBadge}</View>}
           <View className="ml-auto flex-row items-center gap-[6px]">
           {filterButton}
-          {(detailsSearch || dateFilter !== 'All' || typeFilter !== 'All' || statusFilter !== 'All' || amountFilter !== 'All' || chainFilter.size > 0) &&
-            <ClearFiltersButton testID="my-pools-clear-filters" onPress={() => { setDetailsSearch(''); setDateFilter('All'); setTypeFilter('All'); setStatusFilter('All'); setAmountFilter('All'); setChainFilter(new Set()); }} />}
+          {filtersActive &&
+            <ClearFiltersButton testID="my-pools-clear-filters" onPress={clearFilters} />}
           {embedded && signInAction}
           </View>
         </LedgerHeadingRow>}
         {emptyPersonalHeader && <EmptyTransactionHeader width={width} outset={outsetEmptyHeader} />}
         {showFilterControls && !emptyPersonalHeader && myPoolsLayout && !lockedEmpty && (!compactFilters || filtersExpanded) && <MyPoolsColumnFilters width={width} search={detailsSearch} onSearch={setDetailsSearch}
-          groups={[
-            { label: 'Time', active: dateFilter !== 'All', groups: [{ label: 'Period', value: dateFilter, options: ['All', 'Today', 'Last 7 days', 'This Month', 'This Year'], onChange: setDateFilter }] },
-            { label: 'Status', active: statusFilter !== 'All', groups: [{ label: 'Status', value: statusFilter, options: statusOptions, onChange: setStatusFilter }] },
-            { label: 'Transaction', active: typeFilter !== 'All', groups: [
-              { label: 'Type', value: typeFilter, options: ['All', 'Deposit', 'Withdrawal', 'Transfer', 'Swap', 'Exit'], onChange: setTypeFilter },
-            ] },
-            { label: 'Amount', active: amountFilter !== 'All', groups: [{ label: 'Value in USD', value: amountFilter, options: ['All', '< $100', '$100 - $1K', '$1K - $10K', '> $10K'], onChange: setAmountFilter }] },
-            { label: 'Details', active: chainFilter.size > 0 || !!detailsSearch.trim(), groups: [{ label: 'Network',
-              value: chainFilterOptions.find(option => chainFilter.has(option.id))?.label ?? 'All',
-              options: ['All', ...chainFilterOptions.map(option => option.label)],
-              selected: chainFilter.size ? chainFilterOptions.filter(option => chainFilter.has(option.id)).map(option => option.label) : ['All'],
-              onChange: label => {
-                if (label === 'All') { setChainFilter(new Set()); return; }
-                const id = chainFilterOptions.find(option => option.label === label)?.id;
-                if (id === undefined) return;
-                setChainFilter(previous => { const next = new Set(previous); if (next.has(id)) next.delete(id); else next.add(id); return next; });
-              },
-            }] },
-          ]} />}
+          groups={phoneFilters ? phoneFilterColumns(ledgerFilters) : ledgerFilters} />}
         {!myPoolsLayout && showFilters && !collapsed && (
           /* The filter GROUP owns the row's slack and wraps inside itself, so a
               fifth filter (Chain) or a long selected label ("Chain: Ethereum,
@@ -1664,7 +1680,7 @@ export function Transactions({
                 />
               )}
             </View>
-            <Pressable className="h-[20px] shrink-0 justify-center" onPress={() => { setDetailsSearch(''); setStatusFilter('All'); setAmountFilter('All'); setDateFilter('All'); setTypeFilter('All'); setChainFilter(new Set()); }}>
+            <Pressable className="h-[20px] shrink-0 justify-center" onPress={clearFilters}>
               <Text className="font-pp-regular text-[14px] text-text-muted underline">
                 Reset filters
               </Text>
@@ -1724,7 +1740,7 @@ export function Transactions({
                 <Text className="font-pp-regular text-[13px] text-text-muted">
                   {EMPTY_STATE_COPY.filteredTransactions}
                 </Text>
-                <Pressable onPress={() => { setDetailsSearch(''); setStatusFilter('All'); setAmountFilter('All'); setDateFilter('All'); setTypeFilter('All'); setChainFilter(new Set()); }}>
+                <Pressable onPress={clearFilters}>
                   <Text className="font-pp-medium text-[13px] text-text underline">
                     Reset filters
                   </Text>

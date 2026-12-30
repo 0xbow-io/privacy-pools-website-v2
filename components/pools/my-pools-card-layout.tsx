@@ -1,5 +1,6 @@
 import { useCompactPhoneLayout } from '@/hooks/use-window-layout';
-import { LedgerColumnFilter, LedgerColumnLabel, type FilterColumn } from '@/components/ui/ledger-column-filter';
+import { LedgerColumnFilter, LedgerColumnLabel } from '@/components/ui/ledger-column-filter';
+import type { FilterColumn } from '@/services/ledger-filters';
 import { Pill } from '@/components/ui/pill';
 import { LedgerHeader, LedgerHeadingCell } from '@/components/ui/ledger-header';
 import { LedgerPlaceholder, LedgerFigure, AssetIdentity, AssetValue, LedgerAmount, LedgerSwapPair, LedgerTimestamp, MetricLabel } from '@/components/ui/asset-ledger';
@@ -217,7 +218,7 @@ function TransactionHeader({ width, labels, open, outset = false, renderLabel }:
     {labels.map((label, index) => <View key={label}
       style={/* nw-keep(measured-or-inset): Shared card grid or measured available space determines this layout. */ summary ? { flexShrink: 0 } : label === 'Time' ? { width: columns.time } : label === 'Status' ? { width: columns.status } : label === 'Transaction' ? { width: columns.transaction - columns.status - columns.gap } : label === 'Network' ? { width: columns.network } : label === 'Details' ? { width: columns.details + columns.actions + columns.gap } : { flex: 1 }}
       className={`relative overflow-visible ${open === label ? 'z-[99999]' : 'z-[1]'}`}>
-      {renderLabel(label, index, label === 'Status' && !columns.network)}
+      {renderLabel(label, index, !summary && label === 'Status' && !columns.network)}
     </View>)}
   </LedgerHeader>;
 }

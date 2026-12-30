@@ -7,13 +7,11 @@ import { UtilityDialog } from './utility-dialog';
 import { SearchField } from './form-controls';
 import { InfoHint } from './info-hint';
 import { MenuOption, MenuSurface } from './menu-controls';
-import { WEB_FIXED_POSITION } from './web-style-shims';
 import { useTabBarClearance } from '@/hooks/use-tab-bar-clearance';
 import { useFilterPopoverFocus } from '@/hooks/use-filter-popover-focus';
 import { myPoolsMenuPlacement } from '@/services/my-pools-layout';
+import type { FilterColumn } from '@/services/ledger-filters';
 
-type FilterGroup = { label: string; value: string; options: readonly string[]; selected?: readonly string[]; onChange: (value: string) => void };
-export type FilterColumn = { label: string; hint?: string; active: boolean; groups: FilterGroup[] };
 export function LedgerColumnLabel({ label, iconOnly = false }: { label: string; iconOnly?: boolean }) {
   const { colorScheme } = useTheme();
   if (iconOnly) return <View accessible accessibilityRole="image" accessibilityLabel={label}>
@@ -81,8 +79,7 @@ export function LedgerColumnFilter({ column, open, onOpen, alignEnd, width, sear
         {options}
       </UtilityDialog>
     )}
-    {open && Platform.OS === 'web' && <>
-      <Pressable accessible={false} tabIndex={-1} className="absolute inset-0 z-[9998]" style={WEB_FIXED_POSITION} onPress={() => onOpen(null)} />
+    {open && Platform.OS === 'web' && (
       <MenuSurface ref={panel} nativeID={panelId} testID="my-pools-filter-menu" className="absolute z-[99999]  p-[12px] gap-[12px]"
         // nw-keep(measured-or-inset): measured anchor, viewport edges and navigation clearance constrain the menu.
         style={[{ width: placement.width, left: placement.left, maxHeight: placement.maxHeight,
@@ -92,6 +89,6 @@ export function LedgerColumnFilter({ column, open, onOpen, alignEnd, width, sear
           {options}
         </ScrollView>
       </MenuSurface>
-    </>}
+    )}
   </View>;
 }

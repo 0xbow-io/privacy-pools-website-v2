@@ -35,9 +35,21 @@ export function useFilterPopoverFocus(open: boolean, triggerRef: RefObject<View 
       options[index].focus({ preventScroll: true });
       options[index].click();
     };
+    // A tap away closes the panel and does nothing else, so it cannot open the
+    // row under it. Another filter's button still switches to that filter.
+    const pressAway = (event: Event) => {
+      const target = event.target;
+      if (!(target instanceof Element) || panel.contains(target) || target.closest('.my-pools-filter-control')) return;
+      const swallow = (click: Event) => { click.preventDefault(); click.stopPropagation(); onClose(); };
+      document.addEventListener('click', swallow, { capture: true, once: true });
+      // A scroll or long press has no click: do not hold on to the next one.
+      document.addEventListener('pointerdown', () => document.removeEventListener('click', swallow, true), { capture: true, once: true });
+    };
+    document.addEventListener('pointerdown', pressAway, true);
     document.addEventListener('focusin', leave);
     panel.addEventListener('keydown', keydown);
     return () => {
+      document.removeEventListener('pointerdown', pressAway, true);
       document.removeEventListener('focusin', leave);
       panel.removeEventListener('keydown', keydown);
       // Selection/Escape may remove the focused node. Do not steal focus when
