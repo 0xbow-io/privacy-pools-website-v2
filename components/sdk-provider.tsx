@@ -115,6 +115,14 @@ const SNAPSHOT_LOADING_WAIT_MS = 45_000;
 // Lazy-loaded to avoid pulling snarkjs/ffjavascript at page load
 const getPoolSessionService = () => import('@/services/sdk-runtime');
 const getSdkSetup = () => import('@/services/sdk-runtime');
+/** Where a cross-chain shield is paid from: the wallet's chain, while the pool is on another one. */
+type SwapSourceChain = {
+  chainId: number;
+  relaySwapsAddress: Address;
+  walletInteractor: unknown;
+  deploymentBlock?: number;
+};
+
 // Every keyless payer-only session (createPayerDepositSession). exportAccount
 // refuses them: exporting one would write its empty note set over the stored
 // notes of the wallet that paid.
@@ -825,6 +833,9 @@ interface SdkContextValue {
     poolChainId: number;
     sourceChainId: number;
     walletInteractor: unknown;
+    /** Set for a wallet that has not signed in, shielding for someone else: the
+     *  session is keyless, as in createPayerDepositSession. */
+    payerAddress?: string;
   }) => Promise<PoolSession | null>;
   /**
    * A session for the CONNECTED WALLET with no keys at all, for a wallet that
@@ -3033,12 +3044,7 @@ export function SdkProvider({ children }: { children: React.ReactNode }) {
        * it as unknown for that chain. A confirmed mismatch always blocks.
        */
       purpose?: UnlockPurpose;
-      swapSourceChain?: {
-        chainId: number;
-        relaySwapsAddress: Address;
-        walletInteractor: unknown;
-        deploymentBlock?: number;
-      };
+      swapSourceChain?: SwapSourceChain;
       /**
        * Attach a DESTINATION pool for a cross-chain reshield (flow 4). The SDK
        * builds its `reshieldCrosschain` delegate only when it gets both a chain
@@ -4048,27 +4054,12 @@ export function SdkProvider({ children }: { children: React.ReactNode }) {
    */
 
 
-  const createCrossChainShieldSession = useCallback(async (args: {
-    poolChainId: number;
-    sourceChainId: number;
-    walletInteractor: unknown;
-  }): Promise<PoolSession | null> => {
-    const { crossChainSwapDepositSupported, getSwapProcessorAddress } = await import('@/config/intent-swaps');
-    if (!crossChainSwapDepositSupported(args.sourceChainId, args.poolChainId)) return null;
-    const sourceRelaySwaps = getSwapProcessorAddress(args.sourceChainId);
-    if (!sourceRelaySwaps) return null;
-    return buildSessionForChain(args.poolChainId, {
-      swapSourceChain: {
-        chainId: args.sourceChainId,
-        relaySwapsAddress: sourceRelaySwaps,
-        walletInteractor: args.walletInteractor,
-        deploymentBlock: Number(getChainConfig(args.sourceChainId)?.contracts?.fromBlock ?? 0) || undefined,
-      },
-    });
-  }, [buildSessionForChain]);
-
   /** See the context type: a keyless session to shield for someone else. */
-  const createPayerDepositSession = useCallback(async (targetChainId: number, payerAddress: string): Promise<PoolSession | null> => {
+  const createPayerDepositSession = useCallback(async (
+    targetChainId: number,
+    payerAddress: string,
+    swapSourceChain?: SwapSourceChain,
+  ): Promise<PoolSession | null> => {
     if (!address || !isSupportedEvmChainId(targetChainId)) return null;
     // One source for the payer: the caller keys its cache on the wallet it saw,
     // and the session must be built for that same wallet, never a newer one.
@@ -4116,11 +4107,35 @@ export function SdkProvider({ children }: { children: React.ReactNode }) {
       circuitArtifacts: createCircuitArtifacts(CIRCUIT_ARTIFACTS_BASE_URL),
       ...(fromBlock !== undefined ? { deploymentBlock: Number(fromBlock) } : {}),
       payerOnly: true,
+      ...(swapSourceChain
+        ? { swapSourceChain: { ...swapSourceChain, walletInteractor: swapSourceChain.walletInteractor as never } }
+        : {}),
     })) as unknown as PoolSession;
     PAYER_ONLY_SESSIONS.add(session as unknown as object);
     log('info', 'SDK', 'Payer-only session created for a deposit to another address', { chainId: targetChainId });
     return session;
   }, [address, log]);
+
+  const createCrossChainShieldSession = useCallback(async (args: {
+    poolChainId: number;
+    sourceChainId: number;
+    walletInteractor: unknown;
+    payerAddress?: string;
+  }): Promise<PoolSession | null> => {
+    const { crossChainSwapDepositSupported, getSwapProcessorAddress } = await import('@/config/intent-swaps');
+    if (!crossChainSwapDepositSupported(args.sourceChainId, args.poolChainId)) return null;
+    const sourceRelaySwaps = getSwapProcessorAddress(args.sourceChainId);
+    if (!sourceRelaySwaps) return null;
+    const swapSourceChain: SwapSourceChain = {
+      chainId: args.sourceChainId,
+      relaySwapsAddress: sourceRelaySwaps,
+      walletInteractor: args.walletInteractor,
+      deploymentBlock: Number(getChainConfig(args.sourceChainId)?.contracts?.fromBlock ?? 0) || undefined,
+    };
+    return args.payerAddress
+      ? createPayerDepositSession(args.poolChainId, args.payerAddress, swapSourceChain)
+      : buildSessionForChain(args.poolChainId, { swapSourceChain });
+  }, [buildSessionForChain, createPayerDepositSession]);
 
   /**
    * Flow 4's two sessions. Refused unless config/intent-swaps says this exact

@@ -1760,13 +1760,8 @@ export function DepositModalProvider({ children }: { children: React.ReactNode }
     }
     // Not signed in and depositing for someone else: the keyless payer session
     // serves it and nothing here reads or writes this wallet's own account
-    // (services/payer-deposit.ts). Converting another token or bridging still
-    // builds on the unlock, so those ask for the sign-in now and run again.
+    // (services/payer-deposit.ts).
     const payerOnly = !keysReadyRef.current && !keyOwnedDeposit && depositRecipientRef.current !== null;
-    if (payerOnly && (swapDepositActive || (crossChainPoolIdRef.current !== null && crossChainPoolIdRef.current !== chainId))) {
-      openSeedDerivationModal({ onSigned: () => { void handleConfirmRef.current(); } });
-      return;
-    }
 
     setStep('loading');
     reportDepositError(null);
@@ -1840,7 +1835,7 @@ export function DepositModalProvider({ children }: { children: React.ReactNode }
       let depositSession = session;
       let depositChainId = chainId;
       const requestedPoolChainId = crossChainPoolIdRef.current;
-      const crossChainThisRun = !isSui && !keyOwnedDeposit && !payerOnly
+      const crossChainThisRun = !isSui && !keyOwnedDeposit
         && requestedPoolChainId !== null
         && requestedPoolChainId !== chainId
         && crossChainSwapDepositSupported(chainId, requestedPoolChainId)
@@ -1851,6 +1846,7 @@ export function DepositModalProvider({ children }: { children: React.ReactNode }
         const crossSession = await createCrossChainShieldSession({
           poolChainId: requestedPoolChainId,
           sourceChainId: chainId,
+          ...(payerOnly ? { payerAddress: connectedAddress } : {}),
           walletInteractor: createWagmiWalletInteractor({
             chainId,
             address: connectedAddress as ViemAddress,
@@ -2581,8 +2577,9 @@ export function DepositModalProvider({ children }: { children: React.ReactNode }
             }
           }
           // Then persist the session. Without this the pending note is lost on
-          // reload and only discovery would recover it.
-          try {
+          // reload and only discovery would recover it. A payer-only session
+          // holds no account: there is nothing to persist.
+          if (!payerOnly) try {
             // depositChainId, not chainId: a cross-chain note belongs to the
             // destination chain's bucket, which is the only place the balance
             // and activity views read it from.
@@ -3740,15 +3737,13 @@ export function DepositModalProvider({ children }: { children: React.ReactNode }
 
   /**
    * The EVM unlock gate of a launch; true when the launch may go on now.
-   * Keys ready: go. Not signed in and shielding for someone else, paying the
-   * pool's own token here: no unlock at all, the keyless payer session is
-   * built first and the launch runs again (services/payer-deposit.ts).
+   * Keys ready: go. Not signed in and shielding for someone else: no unlock at
+   * all, the keyless payer session is built first and the launch runs again
+   * (services/payer-deposit.ts).
    * Anything else: the one-time signature, then the launch runs again.
    */
   const passUnlockGate = useCallback((launch: {
     recipientAddress?: string;
-    convertsPayToken: boolean;
-    crossChain: boolean;
   }, relaunch: () => void): boolean => {
     if (keysReadyRef.current) return true;
     const payerOnly = canShieldWithoutSignIn({
@@ -3758,8 +3753,6 @@ export function DepositModalProvider({ children }: { children: React.ReactNode }
       identityMode,
       recipientAddress: launch.recipientAddress,
       payerAddress: connectedAddress,
-      convertsPayToken: launch.convertsPayToken,
-      crossChain: launch.crossChain,
     });
     if (!payerOnly) {
       openSeedDerivationModal({ onSigned: relaunch });
@@ -3801,10 +3794,8 @@ export function DepositModalProvider({ children }: { children: React.ReactNode }
       if (!ensureConnected()) return;
       // Keys not derived yet → one-time signature first, then continue here,
       // unless this is a deposit for someone else, which needs no sign-in.
-      // The modal opens on the pool's own token; a pay token picked inside it
-      // asks for the sign-in at confirm.
       if (!passUnlockGate(
-        { recipientAddress: options?.recipientAddress, convertsPayToken: false, crossChain: false },
+        { recipientAddress: options?.recipientAddress },
         () => openDepositModal(options),
       )) return;
     }
@@ -3912,14 +3903,9 @@ export function DepositModalProvider({ children }: { children: React.ReactNode }
     cancelPendingRelaunch();
     if (!isSui) {
       if (!ensureConnected()) return;
-      // A deposit for someone else, in the pool's own token on this network,
-      // needs no sign-in (services/payer-deposit.ts).
+      // A deposit for someone else needs no sign-in (services/payer-deposit.ts).
       if (!passUnlockGate(
-        {
-          recipientAddress: options.recipientAddress,
-          convertsPayToken: !!options.payTokenAddress || !!options.payTokenExternal,
-          crossChain: options.poolChainId !== undefined && options.poolChainId !== chainId,
-        },
+        { recipientAddress: options.recipientAddress },
         () => startInlineDeposit(options),
       )) return;
     }

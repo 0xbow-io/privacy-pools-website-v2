@@ -3,7 +3,7 @@ import { armAutoSignAfterConnect, disarmAutoSignAfterConnect, peekAutoSignArm } 
 import { canOpenShieldFor, hasShieldForIntent, openShieldFor, registerShieldForOpener, setShieldForIntent, statesShieldForIntent } from '../shield-for-intent';
 
 const ADDR = '0xabcdef0000000000000000000000000000000001';
-const card = { onShieldTab: true, recipientOpen: true, recipientUnregistered: false, converts: false, nonEvmChain: false };
+const card = { onShieldTab: true, recipientOpen: true, recipientUnregistered: false, nonEvmChain: false };
 
 afterEach(() => { setShieldForIntent(false); disarmAutoSignAfterConnect(); });
 
@@ -27,7 +27,6 @@ describe('shield for someone else: connecting asks for no sign-in', () => {
     expect(statesShieldForIntent({ ...card, onShieldTab: false })).toBe(false);
     expect(statesShieldForIntent({ ...card, recipientOpen: false })).toBe(false);
     expect(statesShieldForIntent({ ...card, recipientUnregistered: true })).toBe(false);
-    expect(statesShieldForIntent({ ...card, converts: true })).toBe(false);
     expect(statesShieldForIntent({ ...card, nonEvmChain: true })).toBe(false);
   });
 

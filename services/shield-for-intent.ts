@@ -29,11 +29,9 @@ export function statesShieldForIntent(c: {
   recipientOpen: boolean;
   /** Checked while typing. An unregistered recipient still needs the sign-in. */
   recipientUnregistered: boolean;
-  /** Another pay token or network: those flows are built on the sign-in. */
-  converts: boolean;
   nonEvmChain: boolean;
 }): boolean {
-  return c.onShieldTab && c.recipientOpen && !c.recipientUnregistered && !c.converts && !c.nonEvmChain;
+  return c.onShieldTab && c.recipientOpen && !c.recipientUnregistered && !c.nonEvmChain;
 }
 
 let opener: (() => void) | null = null;

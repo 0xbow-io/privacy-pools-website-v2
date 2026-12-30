@@ -1024,64 +1024,6 @@ export function ActionHub({
     return true;
   }, [chainId, pathname, action, router]);
   const shareText = useShareNameText(chainId);
-  // Registration state of the typed recipient, checked while typing so the
-  // form says what is about to happen BEFORE Shield is pressed: a deposit to
-  // an unregistered address works, but it ends in a one-time claim link the
-  // sender must deliver, which is a different experience from the
-  // announce-and-forget deposit to a registered one (Mike, 2026-09-22). Same
-  // tri-state precheck the deposit modal runs at submit; 'unknown' stays
-  // quiet here and the modal still refuses. The answer is keyed on the exact
-  // text + chain and the state is DERIVED from that key, so a stale answer
-  // never paints and nothing is set synchronously inside the effect.
-  // Not on Stellar: there the SDK's own keystore read inside the deposit is
-  // the check (an unregistered account gets a blind deposit and a claim link), the same
-  // as a Stellar Send, so typing never makes a request naming the address.
-  const shieldRecipientKey = shieldRecipientEnabled && !isStellar && isCheckableRecipient(shieldRecipient)
-    ? `${chainId}:${shieldRecipient.trim().toLowerCase()}`
-    : null;
-  const [shieldRecipientCheck, setShieldRecipientCheck] = useState<{ key: string; result: 'registered' | 'unregistered' | 'unknown' } | null>(null);
-  // The check reads the local registry, which the background grid fills. An
-  // address typed before it arrived answered 'unknown' and kept that answer;
-  // read it again when a sync lands (still local, no request).
-  const [registrySyncs, setRegistrySyncs] = useState(0);
-  useEffect(() => onRegistrySynced(() => setRegistrySyncs((n) => n + 1)), []);
-  useEffect(() => {
-    if (!shieldRecipientKey) return;
-    let cancelled = false;
-    const recipient = shieldRecipientKey.slice(shieldRecipientKey.indexOf(':') + 1) as `0x${string}`;
-    // Debounced past the last keystroke.
-    const timer = setTimeout(() => {
-      void checkRecipientRegistration(chainId, recipient).then((result) => {
-        if (!cancelled) setShieldRecipientCheck({ key: shieldRecipientKey, result });
-      });
-    }, 350);
-    return () => { cancelled = true; clearTimeout(timer); };
-  }, [shieldRecipientKey, chainId, registrySyncs]);
-  const shieldRecipientRegistration: RecipientRegistrationState = !shieldRecipientKey
-    ? 'idle'
-    : shieldRecipientCheck?.key === shieldRecipientKey ? shieldRecipientCheck.result : 'checking';
-  const shieldRecipientHint = !shieldRecipientEnabled
-    ? null
-    : isStellar
-      ? { text: 'No private account yet? You get a claim link to send them.', learnMore: false, tone: 'muted' as const }
-      // Not signed in (EVM, no wallet yet or keys not derived): a registered
-      // recipient needs no sign-in, an unregistered one does.
-      : recipientRegistrationHint(
-        shieldRecipientRegistration,
-        getChainConfig(chainId)?.displayName,
-        isSui || identityMode === 'key' || keysReady,
-      );
-  // A not-signed-in shield for someone else builds its keyless session before
-  // it runs (services/payer-deposit.ts). Editing what was pressed for (tab,
-  // network, recipient, amount) while that builds drops the launch, so the
-  // wallet is never asked to sign a deposit the card no longer shows.
-  const payerIntent = `${action}|${chainId}|${shieldRecipientOpen ? shieldRecipient.trim().toLowerCase() : ''}|${amount}`;
-  const payerIntentAtPressRef = useRef<string | null>(null);
-  useEffect(() => {
-    if (!payerPreparing) { payerIntentAtPressRef.current = null; return; }
-    if (payerIntentAtPressRef.current === null) { payerIntentAtPressRef.current = payerIntent; return; }
-    if (payerIntentAtPressRef.current !== payerIntent) cancelPayerLaunch();
-  }, [payerPreparing, payerIntent, cancelPayerLaunch]);
   // Keep the root-level token sheet in sync with local state. Rendering it here
   // would trap its fixed-position scrim inside the hero's transform (see the
   // note at the end of this component), so the host paints it instead.
@@ -1697,6 +1639,67 @@ export function ActionHub({
     && identityMode !== 'key'
     && shieldPool.chainId !== chainId
     && crossChainSwapDepositSupported(chainId, shieldPool.chainId);
+  // Registration state of the typed recipient, checked while typing so the
+  // form says what is about to happen BEFORE Shield is pressed: a deposit to
+  // an unregistered address works, but it ends in a one-time claim link the
+  // sender must deliver, which is a different experience from the
+  // announce-and-forget deposit to a registered one (Mike, 2026-09-22). Same
+  // tri-state precheck the deposit modal runs at submit; 'unknown' stays
+  // quiet here and the modal still refuses. The answer is keyed on the exact
+  // text + chain and the state is DERIVED from that key, so a stale answer
+  // never paints and nothing is set synchronously inside the effect.
+  // Not on Stellar: there the SDK's own keystore read inside the deposit is
+  // the check (an unregistered account gets a blind deposit and a claim link), the same
+  // as a Stellar Send, so typing never makes a request naming the address.
+  // Registration is per network, and the note lands on the pool's: that is the
+  // one to check when the deposit is paid from another network.
+  const shieldRecipientChainId = crossChainShield && shieldPool ? shieldPool.chainId : chainId;
+  const shieldRecipientKey = shieldRecipientEnabled && !isStellar && isCheckableRecipient(shieldRecipient)
+    ? `${shieldRecipientChainId}:${shieldRecipient.trim().toLowerCase()}`
+    : null;
+  const [shieldRecipientCheck, setShieldRecipientCheck] = useState<{ key: string; result: 'registered' | 'unregistered' | 'unknown' } | null>(null);
+  // The check reads the local registry, which the background grid fills. An
+  // address typed before it arrived answered 'unknown' and kept that answer;
+  // read it again when a sync lands (still local, no request).
+  const [registrySyncs, setRegistrySyncs] = useState(0);
+  useEffect(() => onRegistrySynced(() => setRegistrySyncs((n) => n + 1)), []);
+  useEffect(() => {
+    if (!shieldRecipientKey) return;
+    let cancelled = false;
+    const recipient = shieldRecipientKey.slice(shieldRecipientKey.indexOf(':') + 1) as `0x${string}`;
+    // Debounced past the last keystroke.
+    const timer = setTimeout(() => {
+      void checkRecipientRegistration(shieldRecipientChainId, recipient).then((result) => {
+        if (!cancelled) setShieldRecipientCheck({ key: shieldRecipientKey, result });
+      });
+    }, 350);
+    return () => { cancelled = true; clearTimeout(timer); };
+  }, [shieldRecipientKey, shieldRecipientChainId, registrySyncs]);
+  const shieldRecipientRegistration: RecipientRegistrationState = !shieldRecipientKey
+    ? 'idle'
+    : shieldRecipientCheck?.key === shieldRecipientKey ? shieldRecipientCheck.result : 'checking';
+  const shieldRecipientHint = !shieldRecipientEnabled
+    ? null
+    : isStellar
+      ? { text: 'No private account yet? You get a claim link to send them.', learnMore: false, tone: 'muted' as const }
+      // Not signed in (EVM, no wallet yet or keys not derived): a registered
+      // recipient needs no sign-in, an unregistered one does.
+      : recipientRegistrationHint(
+        shieldRecipientRegistration,
+        getChainConfig(shieldRecipientChainId)?.displayName,
+        isSui || identityMode === 'key' || keysReady,
+      );
+  // A not-signed-in shield for someone else builds its keyless session before
+  // it runs (services/payer-deposit.ts). Editing what was pressed for (tab,
+  // network, recipient, amount, pay token, pool) while that builds drops the launch, so the
+  // wallet is never asked to sign a deposit the card no longer shows.
+  const payerIntent = `${action}|${chainId}|${shieldRecipientOpen ? shieldRecipient.trim().toLowerCase() : ''}|${amount}|${payTokenAddr ?? ''}|${shieldPool ? `${shieldPool.chainId}:${shieldPool.address}` : ''}`;
+  const payerIntentAtPressRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!payerPreparing) { payerIntentAtPressRef.current = null; return; }
+    if (payerIntentAtPressRef.current === null) { payerIntentAtPressRef.current = payerIntent; return; }
+    if (payerIntentAtPressRef.current !== payerIntent) cancelPayerLaunch();
+  }, [payerPreparing, payerIntent, cancelPayerLaunch]);
   // Pay ≠ pool asset, OR the pool is on another chain ⇒ the deposit routes
   // through LiFi instead of depositing 1:1. The chain clause matters even for
   // the SAME symbol: bridging ETH into the OP ETH pool is still a route, and
@@ -1731,7 +1734,6 @@ export function ActionHub({
     onShieldTab: action === 'shield',
     recipientOpen: shieldRecipientOpen,
     recipientUnregistered: shieldRecipientRegistration === 'unregistered',
-    converts: crossPayShield,
     nonEvmChain: isSui,
   });
   // Layout effect: the wallet picker reads it in the event that connects.
