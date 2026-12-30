@@ -86,7 +86,7 @@ export function LedgerSwapPair({ from, to, stacked = false, compact = false, cap
   }
   const layout = stacked
     ? `${aligned ? 'items-start' : 'items-center'} ${compact ? '' : 'self-start gap-[4px]'}`
-    : 'flex-row items-center gap-[12px]';
+    : compact ? 'flex-row items-center gap-[8px]' : 'flex-row items-center gap-[12px]';
   return <View className={`min-w-0 max-w-full shrink ${layout}`}>
     {input}
     {arrow}
@@ -115,7 +115,7 @@ export function LedgerTimestamp({ date, time, testID }: { date: string; time: st
 
 export function LedgerAmount({ icon, amount, usd, hint, intrinsic = false, compact = false, swapLeg = false, summaryColumn = false }: { swapLeg?: boolean; summaryColumn?: boolean; compact?: boolean; icon?: ReactNode; amount: string; usd: string; hint?: ReactNode; intrinsic?: boolean }) {
   return <View className={`min-w-0 flex-row items-center ${compact ? 'gap-[4px]' : 'gap-[8px]'} ${summaryColumn ? 'max-[540px]:gap-[7px] max-[540px]:w-full' : ''} ${intrinsic ? 'shrink' : 'flex-1'}`}>
-    {icon && <View className={swapLeg ? "w-[24px] shrink-0 self-start" : summaryColumn ? "shrink-0 max-[540px]:self-start" : "shrink-0"}>{icon}</View>}
+    {icon && <View className={swapLeg ? "w-[24px] shrink-0 self-start" : summaryColumn ? "shrink-0 min-[541px]:px-[2px] max-[540px]:self-start" : "shrink-0"}>{icon}</View>}
     <View className={`min-w-0 ${swapLeg ? 'gap-0' : 'gap-[3px]'} ${summaryColumn ? 'max-[540px]:grow max-[540px]:items-start' : ''} ${intrinsic ? 'shrink' : 'flex-1'}`}>
       <View className="flex-row items-center gap-[4px]">
         <Text className={swapLeg ? 'shrink font-pp-sans-medium text-[13px] leading-[16px] text-text' : `shrink ${transactionValueType}`}><LedgerFigure text={amount} /></Text>

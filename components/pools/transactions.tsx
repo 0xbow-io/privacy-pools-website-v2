@@ -1935,8 +1935,8 @@ export function Transactions({
             };
             const legs = pair && { from: leg(pair.from, pair.fromApprox), to: leg(pair.to, !!tx.receivedAs) };
             const summary = width < MY_POOLS_SUMMARY_WIDTH;
-            const amount = legs ? <MyPoolsSwapAmounts width={width} {...legs} /> : <LedgerAmount summaryColumn={summary} intrinsic={summary} compact={summary} icon={summary
-              ? <TokenNetworkIcon symbol={tx.asset} chainId={tx.chainId} size={24} />
+            const amount = legs ? <MyPoolsSwapAmounts width={width} {...legs} /> : <LedgerAmount summaryColumn={summary} intrinsic={summary} compact={phone} icon={summary
+              ? <TokenNetworkIcon symbol={tx.asset} chainId={tx.chainId} size={phone ? 24 : undefined} />
               : <PoolAssetLink asset={tx.asset} chainId={tx.chainId} />} amount={cardAmount(rowTokenText)} usd={cardAmount(rowUsdText)} />;
             const route = transactionPrivacyRoute(tx);
             const localPayee = scopeTab === 'mine' && tx.type === 'Transfer' ? rowPayee(tx.txHash) ?? (keysReady && direction === 'out' ? provisionalPayee(tx.chainId, tx.tokenAddress, data.transactOutputsByTx?.get(tx.txHash.toLowerCase())) : null)
