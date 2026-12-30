@@ -60,7 +60,8 @@ import {
   RATE_HISTORY_INTERVAL_MS,
   YIELD_DEPOSITS_INTERVAL_MS,
 } from '@/services/yield-feed-grid';
-import { getPinnedYieldDeployments } from '@/config/yield';
+import { getConfiguredYieldDeployments, getPinnedYieldDeployments } from '@/config/yield';
+import { refreshYieldVaultChecks } from '@/services/yield-vault-check';
 import { getAllPrices, getTokenPrices } from '@/services/price-service';
 import { getChainConfig, STELLAR_OPT_IN, supportedEvmChainIds } from '@/config/chains';
 import {
@@ -142,6 +143,7 @@ export const FEED_ENTRYPOINTS = 'entrypoints';
 export const feedTokenPrices = (chainId: number | string) => `token-prices:${chainId}`;
 export const feedPriceMap = (chainId: number | string) => `price-map:${chainId}`;
 export const feedViewingKeyRegistry = (chainId: number | string) => `viewing-key-registry:${chainId}`;
+export const feedYieldVaultCheck = (chainId: number | string) => `yield-vault-check:${chainId}`;
 export const feedNullifyingKeyHashRegistry = (chainId: number | string) => `nullifying-key-hash-registry:${chainId}`;
 
 let unsubscribeBackoff: (() => void) | undefined;
@@ -404,6 +406,17 @@ export function startPublicFeeds(): void {
           key: feedPointsEpochs(chainId),
           intervalMs: POINTS_FEED_INTERVAL_MS,
           fetch: () => fetchPointsFeed(chainId),
+        });
+      }
+      // Whether the configured vaults exist and match their router. Needed by a
+      // shield for someone else, which runs without a session: read here, the
+      // check says nothing about who is about to shield, or on which network.
+      if (getConfiguredYieldDeployments(chainId).length > 0) {
+        publicFeeds.register<number>({
+          key: feedYieldVaultCheck(chainId),
+          intervalMs: 5 * MINUTE,
+          retryMs: 30_000,
+          fetch: () => refreshYieldVaultChecks(chainId),
         });
       }
       const yieldShares = getPinnedYieldDeployments(chainId).map((d) => d.ppUSDC.toLowerCase());

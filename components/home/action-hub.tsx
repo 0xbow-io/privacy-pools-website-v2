@@ -88,6 +88,7 @@ import { sanitizeAmountInput, parseTokenAmount } from '@/services/token-amount';
 import { fiatEntryAvailable, formatUsdLabel, sanitizeUsdInput, shieldDestinationLabel, tokenToUsdText, usdChipLabel, usdToTokenAmount } from '@/services/hub-fiat-entry';
 import { getUiParam, pushUiParamEntry, retireUiParamEntry, rebaseUiParamEntry, subscribeUiUrl } from '@/components/ui-url-events';
 import { useShareYield } from '@/hooks/use-share-yield';
+import { yieldVaultUsable } from '@/services/yield-vault-probe';
 import { useYieldVaultProbeVersion } from '@/hooks/use-yield-vault-probe';
 import { displayTokenSymbol, isShareSymbol, presetChipLabel } from '@/services/share-display';
 import { activeChipTarget, SHARE_CHIP_HINT, shareChip, shareChips, withdrawChipShares, type ShareChip, type ShareChipTarget } from '@/services/share-chips';
@@ -1678,28 +1679,6 @@ export function ActionHub({
   const shieldRecipientRegistration: RecipientRegistrationState = !shieldRecipientKey
     ? 'idle'
     : shieldRecipientCheck?.key === shieldRecipientKey ? shieldRecipientCheck.result : 'checking';
-  const shieldRecipientHint = !shieldRecipientEnabled
-    ? null
-    : isStellar
-      ? { text: 'No private account yet? You get a claim link to send them.', learnMore: false, tone: 'muted' as const }
-      // Not signed in (EVM, no wallet yet or keys not derived): a registered
-      // recipient needs no sign-in, an unregistered one does.
-      : recipientRegistrationHint(
-        shieldRecipientRegistration,
-        getChainConfig(shieldRecipientChainId)?.displayName,
-        isSui || identityMode === 'key' || keysReady,
-      );
-  // A not-signed-in shield for someone else builds its keyless session before
-  // it runs (services/payer-deposit.ts). Editing what was pressed for (tab,
-  // network, recipient, amount, pay token, pool) while that builds drops the launch, so the
-  // wallet is never asked to sign a deposit the card no longer shows.
-  const payerIntent = `${action}|${chainId}|${shieldRecipientOpen ? shieldRecipient.trim().toLowerCase() : ''}|${amount}|${payTokenAddr ?? ''}|${shieldPool ? `${shieldPool.chainId}:${shieldPool.address}` : ''}`;
-  const payerIntentAtPressRef = useRef<string | null>(null);
-  useEffect(() => {
-    if (!payerPreparing) { payerIntentAtPressRef.current = null; return; }
-    if (payerIntentAtPressRef.current === null) { payerIntentAtPressRef.current = payerIntent; return; }
-    if (payerIntentAtPressRef.current !== payerIntent) cancelPayerLaunch();
-  }, [payerPreparing, payerIntent, cancelPayerLaunch]);
   // Pay ≠ pool asset, OR the pool is on another chain ⇒ the deposit routes
   // through LiFi instead of depositing 1:1. The chain clause matters even for
   // the SAME symbol: bridging ETH into the OP ETH pool is still a route, and
@@ -2549,6 +2528,31 @@ export function ActionHub({
     [shieldChipShare, shieldChipRate, shieldChipCoin, shieldPresets, vettingFeeBps],
   );
   const shieldExactShares = activeChipTarget(shieldChip, amounts.shield ?? '', shieldChipShare) ?? undefined;
+  const shieldRecipientHint = !shieldRecipientEnabled
+    ? null
+    : isStellar
+      ? { text: 'No private account yet? You get a claim link to send them.', learnMore: false, tone: 'muted' as const }
+      // A vault without a held verification requires the ordinary unlock.
+      : shieldRecipientRegistration === 'registered' && !keysReady && !isSui && identityMode !== 'key'
+        && shieldPool && getConfiguredYieldDeploymentForAsset(shieldPool.chainId, shieldPool.address)
+        && !yieldVaultUsable(shieldPool.chainId, shieldPool.address)
+        ? { text: 'Sign in to verify this vault before shielding.', learnMore: false, tone: 'muted' as const }
+      : recipientRegistrationHint(
+        shieldRecipientRegistration,
+        getChainConfig(shieldRecipientChainId)?.displayName,
+        isSui || identityMode === 'key' || keysReady,
+      );
+  // The quote key already binds wallet, chain, pay asset, amount and pool.
+  // Compare against the last committed form even on the first busy render.
+  const payerIntent = JSON.stringify([
+    action, shieldQuoteKey, payMeta.symbol, shieldExactShares,
+    shieldRecipientOpen ? shieldRecipient.trim().toLowerCase() : '',
+  ]);
+  const previousPayerIntent = useRef(payerIntent);
+  useLayoutEffect(() => {
+    if (isFocused && payerPreparing && previousPayerIntent.current !== payerIntent) cancelPayerLaunch();
+    previousPayerIntent.current = payerIntent;
+  }, [isFocused, payerPreparing, payerIntent, cancelPayerLaunch]);
   // Withdraw on a yield pool: a chip selects its share count (DEV-550),
   // read as that count's current value in the coin.
   const withdrawChipRate = isShareSymbol(tokenMeta.symbol)
