@@ -19,6 +19,7 @@ All notable changes to the Privacy Pools v2 web app are documented in this file.
 - Shield and Register say so when the wallet already has a request open, instead of showing a raw error (#189).
 - Balances show sooner after a page load: fewer requests, and every chain syncs at the same time. The yield total no longer drops and climbs back on a reload (#207).
 - Signing in is faster, most of all on a slow connection: the key registries of every chain come in one request, ahead of the larger downloads (#209).
+- Transactions: asset logos keep one size on desktop, and swap amounts stay on one line in narrow cards (#211).
 - Dependency advisories fixed (#199, #203).
 
 ## [1.10.0] - 2026-12-25
