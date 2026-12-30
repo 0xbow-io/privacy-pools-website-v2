@@ -9,17 +9,22 @@ import { resolveConfiguredEntrypoint } from './pool-entrypoint';
 import { approvedLabelCache, normalizeHashString } from './public-asp-cache';
 import { ASP_ROOT_ABI, readAssociationSetLeaves, readAssociationSetRoot, validateAssociationSetRegistry } from './association-set-reader';
 import { AssociationSetWorkerClient, AssociationSetWorkerUnavailable } from './association-set-worker-client';
-import { computePublicMerkleRoot as fallbackRoot, getVerifiedPoolAssociationSetLeaves as fallback } from './public-association-set-fallback';
+import { computePublicMerkleRootHash as fallbackRoot, getVerifiedPoolAssociationSetLeaves as fallback } from './public-association-set-fallback';
 
 const worker = new AssociationSetWorkerClient();
 
-export async function computePublicMerkleRoot(leaves: readonly Hash[]): Promise<bigint> {
+/** The root as the SDK's MerkleService formats it, computed off the page's thread. */
+export async function computePublicMerkleRootHash(leaves: readonly Hash[]): Promise<Hash> {
   try {
-    return BigInt(await worker.computeRoot(leaves));
+    return await worker.computeRoot(leaves);
   } catch (error) {
     if (error instanceof AssociationSetWorkerUnavailable) return fallbackRoot(leaves);
     throw error;
   }
+}
+
+export async function computePublicMerkleRoot(leaves: readonly Hash[]): Promise<bigint> {
+  return BigInt(await computePublicMerkleRootHash(leaves));
 }
 
 export async function getVerifiedPoolAssociationSetLeaves(chainId: number): Promise<Hash[]> {

@@ -237,6 +237,7 @@ test('public price and gas price feeds register every build-supported EVM chain 
     FULL_RESYNC_INTERVAL_MS: 300_000,
     VIEWING_KEY_REGISTRY_MAX_AGE_MS: 660_000,
     VIEWING_KEY_REGISTRY_RETRY_MS: 30_000,
+    readKeystoreRegistries: async () => null,
     refreshViewingKeyRegistry: async (chain: number) => ({ ok: true, appliedDeltas: 0, lastSyncedId: `viewing-key-refresh:${chain}` }),
     NULLIFYING_KEY_HASH_INTERVAL_MS: 300_000,
     NULLIFYING_KEY_HASH_RETRY_MS: 30_000,

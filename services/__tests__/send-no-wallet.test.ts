@@ -13,7 +13,7 @@ const SRC = readFileSync(join(ROOT, 'components/transfer-modal-provider.tsx'), '
 describe('Send with no wallet', () => {
   test('limits stay quiet without an account', () => {
     expect(SRC).toContain('if (!connectedAddress) return null;');
-    expect(SRC).toContain('{!!connectedAddress && enteredAmount > 0 && enteredAmountWei > maxSpendableWei && (');
+    expect(SRC).toContain('const noteCapNotice = !!connectedAddress && noteCapsBind(');
   });
 
   test('the primary button reads "Connect wallet" and opens the connect flow', () => {

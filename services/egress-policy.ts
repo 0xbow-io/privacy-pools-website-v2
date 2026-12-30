@@ -296,10 +296,16 @@ export const ASP_ROUTES: AspRoute[] = [
   },
   { path: /^\/association-set\/root$/, params: ['chainId', 'entrypoint'], opaqueParams: ['entrypoint'] },
   { path: /^\/association-set\/leaves$/, params: ['chainId', 'entrypoint'], opaqueParams: ['entrypoint'] },
+  // Every pool's root, and every pool's decisions below: no parameters, so the
+  // request names no chain or pool and is the same from every client.
+  { path: /^\/association-set\/roots$/ },
+  { path: /^\/association-set\/all$/ },
+  { path: /^\/global\/public\/keystore-registries$/ },
   // Legacy pool: /association-set/{mtId}/leaves. The id is a small integer
   // naming a pool, not a user.
   { path: /^\/association-set\/\d+\/leaves$/ },
   { path: /^\/labels\/(rejected|poi-required)$/, params: ['chainId', 'entrypoint'], opaqueParams: ['entrypoint'] },
+  { path: /^\/labels\/decisions$/ },
   {
     // One label's decision. This is the per-note lookup the whole exercise is
     // about: the bulk decisions and association-set leaves classify

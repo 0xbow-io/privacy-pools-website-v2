@@ -26,12 +26,11 @@ const app = await openApp(account, { tag: 'consolidate' });
 const { page } = app;
 
 const notes = () => accountNotes(page, account.address);
-// The app offers a lineage from MIN_CONSOLIDATION_INPUTS (2) notes. Since
-// 87b0fa6c a private send also spends every other note of the deposits it
-// draws from, so a self-transfer leaves exactly two notes in its lineage (the
-// recipient note and the change) and three can no longer be built through the
-// app: run 37783830307 sent two self-transfers, each spent 2 inputs, and the
-// old "three notes" wait timed out.
+// The app offers a lineage from MIN_CONSOLIDATION_INPUTS (2) notes. A private
+// send spends every other note of the deposits it draws from, and the app
+// refuses a plain send to yourself, so the second note comes back from a partner:
+// this account keeps the change, the partner returns the payment, and both
+// notes descend from the same deposit.
 const candidate = async () => consolidationCandidates(await notes()).find(c => c.notes.length >= MIN_CONSOLIDATION_INPUTS);
 async function poll<T>(read: () => Promise<T>, ready: (value: T) => boolean, message: string) {
   const until = Date.now() + 480_000;
@@ -42,16 +41,66 @@ async function poll<T>(read: () => Promise<T>, ready: (value: T) => boolean, mes
   } while (Date.now() < until);
   throw new Error(message);
 }
-async function confirmTransfer() {
+/**
+ * Wait until this page's own viewing-key registry lists the recipient. The app
+ * never asks about one address: it re-reads the whole list every five minutes
+ * (services/viewing-key-cache.ts), and until then offers a claim link instead.
+ * Match that registry by key: the nullifying-key one has the same shape and
+ * refreshes on its own schedule.
+ */
+async function waitForListedRecipient(page, to: string) {
+  await poll(() => page.evaluate((address: string) => Object.entries(localStorage).some(([name, value]) => {
+    if (!name.includes('ppv2_viewing_keys_v1_')) return false;
+    try { return !!JSON.parse(String(value))?.byAccount?.[address]; } catch { return false; }
+  }), to.toLowerCase()), Boolean, `the app never listed ${to} as registered`);
+}
+async function sendPrivately(page, to: string, amount: string) {
+  await waitForListedRecipient(page, to);
+  await tab(page, 'Send');
+  await selectToken(page, 'Send');
+  await fillRecipient(page, to, 'Send');
+  await enterAmount(page, amount, 'Send');
   assert.ok(await submit(page, ['Review transfer']), 'transfer review is actionable');
   assert.ok(await waitForText(page, /Confirm transfer/i, 60_000), 'review appears');
   assert.ok(await clickButton(page, 'Confirm transfer'), 'confirm is actionable');
-  assert.ok(await waitForSettledTransfer(page), 'self-transfer must succeed');
+  assert.ok(await waitForSettledTransfer(page), 'private send must succeed');
   // The success panel has had no Done button since the hub redesign: the hub's
   // tabs are the exit, and the next step navigates by tab. Dismiss it when a
   // Done exists, otherwise carry on; the pass criterion is the text above and
   // the spent-inputs check that follows, not the dismissal.
   if (!(await clickButton(page, 'Done'))) await page.keyboard.press('Escape').catch(() => {});
+}
+const partner = accountFromKey(keccak256(stringToBytes(`0x${key.replace(/^0x/, '')}:consolidation-partner-e2e-v1`)));
+/** Run one step signed in as the partner account. */
+async function asPartner(step) {
+  const other = await openApp(partner, { tag: 'consolidate-partner' });
+  try {
+    await signIn(other.page);
+    await registerSepoliaFixture(other.page);
+    await step?.(other.page);
+  } finally {
+    await other.browser.close();
+  }
+}
+/**
+ * Register the partner before the deposit, so the approval wait overlaps the
+ * time the sender's page needs to list it (waitForListedRecipient).
+ */
+async function preparePartner() {
+  // Gas for its one-time registration only: the relayer pays for the sends.
+  if (await client.getBalance({ address: partner.address }) < parseEther('0.002')) await fundAccount(funder, partner.address, '0.003');
+  console.log(`consolidation partner: ${partner.address} (derived from funder; retained between runs)`);
+  await asPartner();
+}
+/** Send to the partner account and have it send most of it back. */
+async function partnerRoundTrip() {
+  await asPartner(async (partnerPage) => {
+    await waitForInitialDiscovery(partnerPage, partner.address);
+    const known = new Set((await accountNotes(partnerPage, partner.address)).map(n => n.commitment));
+    await sendPrivately(page, partner.address, '0.002');
+    await poll(() => accountNotes(partnerPage, partner.address), ns => ns.some(n => !known.has(n.commitment) && n.status === 'ACTIVE'), 'the partner never received the payment');
+    await sendPrivately(partnerPage, account.address, '0.0012');
+  });
 }
 try {
   await signIn(page);
@@ -61,7 +110,8 @@ try {
   await waitForApproval('Retained consolidation notes', async () => (await notes()).every(n => n.status !== 'PENDING'));
   let hash: string | null = null;
   if (!(await candidate())) {
-    // Two self-transfers need fee room; 0.004 is a bounded fixture deposit, not
+    await preparePartner();
+    // The round trip pays two relayer fees; 0.004 is a bounded fixture deposit, not
     // a change to the 0.001 cap on the ordinary journey's user actions.
     await tab(page, 'Shield');
     await selectToken(page, 'Shield');
@@ -73,20 +123,12 @@ try {
     assert.ok(hash, 'fixture deposit broadcasts');
     assert.equal(await awaitNativeDeposit(hash, '0.004', account.address), 'success');
   }
-  await tab(page, 'Send');
-  await selectToken(page, 'Send');
   await fixtureBarrier(async () => {
     if (hash) await waitForApprovedDeposit(page, account.address, hash);
     await waitForApproval('Consolidation notes', async () => (await notes()).every(n => n.status !== 'PENDING'));
   });
   if (!(await candidate())) {
-    for (let i = 0; i < 2; i++) {
-      await tab(page, 'Send');
-      await selectToken(page, 'Send');
-      await fillRecipient(page, account.address, 'Send');
-      await enterAmount(page, '0.0005', 'Send');
-      await confirmTransfer();
-    }
+    await partnerRoundTrip();
   }
   const expected = await poll(candidate, Boolean, `${MIN_CONSOLIDATION_INPUTS} approved notes of one lineage were not discovered`);
   const before = (await notes()).filter(n => n.status === 'ACTIVE').length;

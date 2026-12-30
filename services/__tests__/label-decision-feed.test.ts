@@ -85,6 +85,18 @@ describe('only the scheduler may fetch label decisions', () => {
     expect(files.sort()).toEqual(['services/public-asp-cache.ts', 'services/public-feeds.ts']);
   });
 
+  test('the all-pool reads are made only by the grid-fed ASP cache', () => {
+    const files: string[] = [];
+    for (const dir of SCANNED) {
+      for (const file of walk(join(ROOT, dir))) {
+        if (/\bgetAll(LabelDecisions|AssociationSetRoots)\b/.test(withoutComments(readFileSync(file, 'utf8')))) {
+          files.push(file.slice(ROOT.length + 1));
+        }
+      }
+    }
+    expect(files.sort()).toEqual(['services/api-client.ts', 'services/public-asp-cache.ts']);
+  });
+
   test('no caller can ask for fresher decisions', () => {
     for (const dir of SCANNED) {
       for (const file of walk(join(ROOT, dir))) {

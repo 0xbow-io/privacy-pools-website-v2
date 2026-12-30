@@ -142,6 +142,7 @@ import { buildFeeBreakdown, gasCostUsd, type FeeGasReading } from '@/services/fe
 import { AddressAutocomplete } from '@/components/contacts/address-autocomplete';
 import { shieldElsewhere } from '@/services/shield-elsewhere';
 import { pagerResyncTarget } from '@/services/hub-pager-sync';
+import { shouldReleaseInlineSendAmount } from '@/services/send-estimate-display';
 import { onShieldFocusRequest } from '@/services/shield-focus';
 
 // Shared content-zone floor = the tallest tab's natural height, so every tab
@@ -334,6 +335,7 @@ function ActionCardFrame({ surface, isFocused, onTargetHeight, children }: {
 }
 
 export function ActionHub({
+  compactLanding = false,
   onEngage,
   onInputFocus,
   onInputBlur,
@@ -345,6 +347,7 @@ export function ActionHub({
    * instead of the chain's first token (a USDC pool page used to open on ETH).
    */
   pool?: { symbol: string; chainId: number };
+  compactLanding?: boolean;
   onEngage?: () => void;
   /**
    * The amount field's own focus/blur pair. Kept separate from onEngage, which
@@ -369,7 +372,7 @@ export function ActionHub({
   // button lands above the fold at 360x740 and up (Ameen, 2026-10-15).
   // Desktop and native keep their spacing.
   const tight = compactPhoneLayout(winWidth);
-  const shortPhone = useWindowLayout(size => compactPhoneLayout(size.width) && size.height <= 600, isFocused);
+  const shortPhone = useWindowLayout(size => compactPhoneLayout(size.width) && (compactLanding || size.height <= 600), isFocused);
   const { openWithdrawModal, closeWithdrawModal, inlineActive: withdrawInline, isOpen: withdrawIsOpen, inlineStep: withdrawStep, syncInlineAmount: syncWithdrawAmount, inlineAmount: withdrawAmount, inlineToken: withdrawToken, syncInlineToken: syncWithdrawToken, spendabilityLoading: withdrawSpendabilityLoading, spendabilityError: withdrawSpendabilityError, retrySpendability, getSpendableBalanceWei: getWithdrawSpendableBalanceWei, getWithdrawMaxWei } = useWithdrawModal();
   const { openTransferModal, closeTransferModal, inlineActive: transferInline, isOpen: transferIsOpen, syncInlineAmount: syncTransferAmount, getTransferMaxWei, inlineStep: transferStep, inlineAmount: transferAmount, inlineToken: transferToken, syncInlineToken: syncTransferToken } = useTransferModal();
   const { openSwapModal, closeSwapModal, isOpen: swapIsOpen, inlineActive: swapInline, inlineStep: swapStep, inlineIsQuoting: swapIsQuoting, inlineSend: swapInlineSend, inlineRecipientRegistration: swapRecipientRegistration, syncInlineForm: syncSwapForm, inlineQuotedNet: swapQuotedNetRaw, inlineSlippage: swapSlippage } = useSwapModal();
@@ -763,6 +766,27 @@ export function ActionHub({
     if (transferAmount === transferEcho) return; // our own echo, consumed
     setAmounts((m) => (m.send === transferAmount ? m : { ...m, send: transferAmount }));
   }, [transferInline, transferStep, transferAmount]);
+
+  // And the reverse for a clear: a path that empties the hub's Send amount
+  // without pushing it (an asset handed over from another screen, a settled
+  // flow) left the form quoting its old figure under a field reading 0 (QA,
+  // 2026-12-16: 0 ETH sent, 111.01 USDC estimated). Only an emptied field is
+  // handed down, so this releases the old quote and never starts a new one.
+  // Only the focused hub writes: the provider is shared with retained hubs.
+  const hubSendAmount = amounts.send ?? '';
+  const previousHubSendAmountRef = useRef(hubSendAmount);
+  useEffect(() => {
+    const previousHubAmount = previousHubSendAmountRef.current;
+    previousHubSendAmountRef.current = hubSendAmount;
+    if (!isFocused) return;
+    if (!shouldReleaseInlineSendAmount({
+      previousHubAmount,
+      hubAmount: hubSendAmount,
+      formAmount: transferAmount,
+      formEditing: transferInline && transferStep === 'select-notes',
+    })) return;
+    pushTransferAmount('');
+  }, [hubSendAmount, isFocused, transferAmount, transferInline, transferStep, pushTransferAmount]);
 
   // Withdraw is the same card with the same two copies of the amount, so it
   // settles and adopts the same way. Its form step is called 'withdraw'.

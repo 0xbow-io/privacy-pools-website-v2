@@ -369,6 +369,10 @@ button.dismiss-icon:focus-visible { outline: none !important; }
     height: 44px; transform: translateY(-50%);
   }
 }
+/* Keep the 16px title icon's hover tint compact and expand only its hit area to 44px. */
+.card-title-hint .interaction-feedback::before {
+  content: ''; position: absolute; inset: -14px;
+}
 /* White controls need a quiet edge against the off-white light header. */
 :root:not(.dark) .navbar-control { box-shadow: inset 0 0 0 1px var(--pp-border); }
 

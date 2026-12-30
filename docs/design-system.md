@@ -129,6 +129,8 @@ Use `LedgerHeadingRow` for the title band and `LedgerHeader` for the recessed co
 
 ### Account states
 
+On web, a confirmed wallet or account-key session opens My Pools. After sign-out, keep the same layout with the disconnected prompts below, including across navigation. Remember this only in memory until reload. A fresh visit or failed restore shows the landing page without personal cards. The logo opens this landing page when disconnected and My Pools when connected. The My Pools tab (Shield on phones) opens the workspace in either state.
+
 | State | Personal cards |
 | --- | --- |
 | Wallet disconnected | Use “No wallet connected”, a short description specific to the card and one neutral Connect wallet CTA for the page’s personal content. Supporting ledgers retain their headings. |
