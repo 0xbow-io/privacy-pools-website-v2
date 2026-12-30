@@ -1241,6 +1241,7 @@ export function SdkProvider({ children }: { children: React.ReactNode }) {
     setIsInitialized(false);
   }, [effectiveAddress, setIsInitializing, setIsSyncing, setIsSyncingAll, setSyncChainsLeft, setKeysReady, setKeystoreManager, setKeystoreIdentityStatus, setPoolSession, setSessionTarget, setNoteManager, setUnconfirmedExitCommitments, setIsInitialized, setWalletSignPhase]);
 
+  const previousKeyFingerprint = useRef(keyFingerprint);
   useEffect(() => {
     // Passkey is the unlock for a smart-contract wallet and for nothing else
     // (services/passkey-policy.ts). Does NOT auto-assert (no gesture); the
@@ -1253,6 +1254,15 @@ export function SdkProvider({ children }: { children: React.ReactNode }) {
       hasAddress: !!address,
       signerRefusedDerivation: passkeyChosenForSigner,
     });
+    // A wallet, full key and view-only key can share an address and chain.
+    // Drop the old authority before the pending sign-in effect can reuse it,
+    // even if its derivation is still in flight. The target reset below owns
+    // address/chain changes and snapshots the outgoing notes.
+    const importedKeyChanged = previousKeyFingerprint.current !== keyFingerprint;
+    previousKeyFingerprint.current = keyFingerprint;
+    if (importedKeyChanged && effectiveAddress && initTargetRef.current === `${effectiveAddress}:${chainId}`) {
+      teardownSourceSwitch();
+    }
     if (passkeyModeRef.current === enabled) return;
     // Nothing committed yet (first unlock still deriving, or never unlocked):
     // there is no stale source to tear down, and bumping the epoch here would
@@ -1260,7 +1270,7 @@ export function SdkProvider({ children }: { children: React.ReactNode }) {
     if (keystoreSourceRef.current !== null) teardownSourceSwitch(); // source switch → full teardown
     passkeyModeRef.current = enabled;
     setPasskeyActive(enabled);
-  }, [address, keyIdentity, chainId, isSmartWallet, passkeyFeatureOn, passkeyChosenForSigner, teardownSourceSwitch]);
+  }, [address, effectiveAddress, keyIdentity, keyFingerprint, chainId, isSmartWallet, passkeyFeatureOn, passkeyChosenForSigner, teardownSourceSwitch]);
 
   const refreshNotes = useCallback(() => {
     setNotesRevision((revision) => revision + 1);
@@ -2725,6 +2735,8 @@ export function SdkProvider({ children }: { children: React.ReactNode }) {
       log('info', 'SDK', 'PoolSession created', { address: currentAddress, chainId: currentChainId });
       return session as unknown as PoolSession;
     } catch (err) {
+      // A superseded build must not clear its replacement on late failure.
+      if (initTargetRef.current !== key || deriveEpochRef.current !== sessionEpoch) throw err;
       const message = err instanceof Error ? err.message : String(err);
       setPoolSession(null);
       setSessionTarget(null);
@@ -4300,6 +4312,8 @@ export function SdkProvider({ children }: { children: React.ReactNode }) {
   }, [effectiveAddress]);
 
   const signOutAccountKey = useCallback(() => {
+    keySignInResolverRef.current?.reject(new Error('Signed out.'));
+    keySignInResolverRef.current = null;
     persistImportedIdentity(null);
     setImportedIdentity(null);
     // Signing out is the one moment the user says "not this identity any more",
