@@ -88,6 +88,7 @@ import { sanitizeAmountInput, parseTokenAmount } from '@/services/token-amount';
 import { fiatEntryAvailable, formatUsdLabel, sanitizeUsdInput, shieldDestinationLabel, tokenToUsdText, usdChipLabel, usdToTokenAmount } from '@/services/hub-fiat-entry';
 import { getUiParam, pushUiParamEntry, retireUiParamEntry, rebaseUiParamEntry, subscribeUiUrl } from '@/components/ui-url-events';
 import { useShareYield } from '@/hooks/use-share-yield';
+import { yieldVaultUsable } from '@/services/yield-vault-probe';
 import { useYieldVaultProbeVersion } from '@/hooks/use-yield-vault-probe';
 import { displayTokenSymbol, isShareSymbol, presetChipLabel } from '@/services/share-display';
 import { activeChipTarget, SHARE_CHIP_HINT, shareChip, shareChips, withdrawChipShares, type ShareChip, type ShareChipTarget } from '@/services/share-chips';
@@ -118,6 +119,8 @@ import { useTxActivity } from '@/components/tx-activity-provider';
 import { InlineOpHost } from '@/components/inline-op-portal';
 import { requestAssetPicker } from '@/services/request-asset-picker';
 import { requestTokenSheet } from '@/services/token-sheet-host';
+import { onRegistrySynced } from '@/services/keystore-registry-events';
+import { registerShieldForOpener, setShieldForIntent, statesShieldForIntent } from '@/services/shield-for-intent';
 import { registerSwapTabHandoff, clearSwapSendDraft, type SwapTabHandoffRequest } from '@/services/swap-handoff';
 import { swapTabRecipientRoute } from '@/services/swap-tab-recipient';
 import { inlineWithdrawTokenToPush } from '@/services/inline-withdraw-token-sync';
@@ -365,7 +368,7 @@ export function ActionHub({
   const { colorScheme } = useTheme();
   const colors = Colors[colorScheme];
   const { data, isLoading: poolsLoading } = usePools();
-  const { openDepositModal, startInlineDeposit, resetInlineDeposit, flow: depositFlow } = useDepositModal();
+  const { openDepositModal, startInlineDeposit, resetInlineDeposit, payerPreparing, cancelPayerLaunch, flow: depositFlow } = useDepositModal();
   const isFocused = useIsFocused();
   const winWidth = useWindowLayout(size => size.width, isFocused);
   // Phone web (the bottom tab bar is up): a tighter widget so the primary
@@ -1022,42 +1025,6 @@ export function ActionHub({
     return true;
   }, [chainId, pathname, action, router]);
   const shareText = useShareNameText(chainId);
-  // Registration state of the typed recipient, checked while typing so the
-  // form says what is about to happen BEFORE Shield is pressed: a deposit to
-  // an unregistered address works, but it ends in a one-time claim link the
-  // sender must deliver, which is a different experience from the
-  // announce-and-forget deposit to a registered one (Mike, 2026-09-22). Same
-  // tri-state precheck the deposit modal runs at submit; 'unknown' stays
-  // quiet here and the modal still refuses. The answer is keyed on the exact
-  // text + chain and the state is DERIVED from that key, so a stale answer
-  // never paints and nothing is set synchronously inside the effect.
-  // Not on Stellar: there the SDK's own keystore read inside the deposit is
-  // the check (an unregistered account gets a blind deposit and a claim link), the same
-  // as a Stellar Send, so typing never makes a request naming the address.
-  const shieldRecipientKey = shieldRecipientEnabled && !isStellar && isCheckableRecipient(shieldRecipient)
-    ? `${chainId}:${shieldRecipient.trim().toLowerCase()}`
-    : null;
-  const [shieldRecipientCheck, setShieldRecipientCheck] = useState<{ key: string; result: 'registered' | 'unregistered' | 'unknown' } | null>(null);
-  useEffect(() => {
-    if (!shieldRecipientKey) return;
-    let cancelled = false;
-    const recipient = shieldRecipientKey.slice(shieldRecipientKey.indexOf(':') + 1) as `0x${string}`;
-    // Debounced past the last keystroke.
-    const timer = setTimeout(() => {
-      void checkRecipientRegistration(chainId, recipient).then((result) => {
-        if (!cancelled) setShieldRecipientCheck({ key: shieldRecipientKey, result });
-      });
-    }, 350);
-    return () => { cancelled = true; clearTimeout(timer); };
-  }, [shieldRecipientKey, chainId]);
-  const shieldRecipientRegistration: RecipientRegistrationState = !shieldRecipientKey
-    ? 'idle'
-    : shieldRecipientCheck?.key === shieldRecipientKey ? shieldRecipientCheck.result : 'checking';
-  const shieldRecipientHint = !shieldRecipientEnabled
-    ? null
-    : isStellar
-      ? { text: 'No private account yet? You get a claim link to send them.', learnMore: false, tone: 'muted' as const }
-      : recipientRegistrationHint(shieldRecipientRegistration, getChainConfig(chainId)?.displayName);
   // Keep the root-level token sheet in sync with local state. Rendering it here
   // would trap its fixed-position scrim inside the hero's transform (see the
   // note at the end of this component), so the host paints it instead.
@@ -1673,6 +1640,45 @@ export function ActionHub({
     && identityMode !== 'key'
     && shieldPool.chainId !== chainId
     && crossChainSwapDepositSupported(chainId, shieldPool.chainId);
+  // Registration state of the typed recipient, checked while typing so the
+  // form says what is about to happen BEFORE Shield is pressed: a deposit to
+  // an unregistered address works, but it ends in a one-time claim link the
+  // sender must deliver, which is a different experience from the
+  // announce-and-forget deposit to a registered one (Mike, 2026-09-22). Same
+  // tri-state precheck the deposit modal runs at submit; 'unknown' stays
+  // quiet here and the modal still refuses. The answer is keyed on the exact
+  // text + chain and the state is DERIVED from that key, so a stale answer
+  // never paints and nothing is set synchronously inside the effect.
+  // Not on Stellar: there the SDK's own keystore read inside the deposit is
+  // the check (an unregistered account gets a blind deposit and a claim link), the same
+  // as a Stellar Send, so typing never makes a request naming the address.
+  // Registration is per network, and the note lands on the pool's: that is the
+  // one to check when the deposit is paid from another network.
+  const shieldRecipientChainId = crossChainShield && shieldPool ? shieldPool.chainId : chainId;
+  const shieldRecipientKey = shieldRecipientEnabled && !isStellar && isCheckableRecipient(shieldRecipient)
+    ? `${shieldRecipientChainId}:${shieldRecipient.trim().toLowerCase()}`
+    : null;
+  const [shieldRecipientCheck, setShieldRecipientCheck] = useState<{ key: string; result: 'registered' | 'unregistered' | 'unknown' } | null>(null);
+  // The check reads the local registry, which the background grid fills. An
+  // address typed before it arrived answered 'unknown' and kept that answer;
+  // read it again when a sync lands (still local, no request).
+  const [registrySyncs, setRegistrySyncs] = useState(0);
+  useEffect(() => onRegistrySynced(() => setRegistrySyncs((n) => n + 1)), []);
+  useEffect(() => {
+    if (!shieldRecipientKey) return;
+    let cancelled = false;
+    const recipient = shieldRecipientKey.slice(shieldRecipientKey.indexOf(':') + 1) as `0x${string}`;
+    // Debounced past the last keystroke.
+    const timer = setTimeout(() => {
+      void checkRecipientRegistration(shieldRecipientChainId, recipient).then((result) => {
+        if (!cancelled) setShieldRecipientCheck({ key: shieldRecipientKey, result });
+      });
+    }, 350);
+    return () => { cancelled = true; clearTimeout(timer); };
+  }, [shieldRecipientKey, shieldRecipientChainId, registrySyncs]);
+  const shieldRecipientRegistration: RecipientRegistrationState = !shieldRecipientKey
+    ? 'idle'
+    : shieldRecipientCheck?.key === shieldRecipientKey ? shieldRecipientCheck.result : 'checking';
   // Pay ≠ pool asset, OR the pool is on another chain ⇒ the deposit routes
   // through LiFi instead of depositing 1:1. The chain clause matters even for
   // the SAME symbol: bridging ETH into the OP ETH pool is still a route, and
@@ -1703,6 +1709,25 @@ export function ActionHub({
     : payMeta.symbol === shieldPool?.symbol);
   const crossPayShield = action === 'shield' && !isSui && !!shieldPool
     && (!payIsPoolAsset || crossChainShield);
+  const shieldForIntent = isFocused && statesShieldForIntent({
+    onShieldTab: action === 'shield',
+    recipientOpen: shieldRecipientOpen,
+    recipientUnregistered: shieldRecipientRegistration === 'unregistered',
+    nonEvmChain: isSui,
+  });
+  // Layout effect: the wallet picker reads it in the event that connects.
+  useLayoutEffect(() => {
+    setShieldForIntent(shieldForIntent);
+    return () => setShieldForIntent(false);
+  }, [shieldForIntent]);
+  // The sign-in dialog's way out: this card, Shield tab, recipient field open.
+  useEffect(() => {
+    if (!isFocused || isSui) return;
+    return registerShieldForOpener(() => {
+      setShieldRecipientOpen(true);
+      setActionRef.current('shield');
+    });
+  }, [isFocused, isSui]);
   // A conversion (other pay token, or another chain) ends in ONE deposit call on
   // the pool's chain: the Entrypoint for a plain pool, the PPRouter for a share.
   // When the asset is withdraw-only (prod USDC, deposits closed; it goes in only
@@ -2503,6 +2528,31 @@ export function ActionHub({
     [shieldChipShare, shieldChipRate, shieldChipCoin, shieldPresets, vettingFeeBps],
   );
   const shieldExactShares = activeChipTarget(shieldChip, amounts.shield ?? '', shieldChipShare) ?? undefined;
+  const shieldRecipientHint = !shieldRecipientEnabled
+    ? null
+    : isStellar
+      ? { text: 'No private account yet? You get a claim link to send them.', learnMore: false, tone: 'muted' as const }
+      // A vault without a held verification requires the ordinary unlock.
+      : shieldRecipientRegistration === 'registered' && !keysReady && !isSui && identityMode !== 'key'
+        && shieldPool && getConfiguredYieldDeploymentForAsset(shieldPool.chainId, shieldPool.address)
+        && !yieldVaultUsable(shieldPool.chainId, shieldPool.address)
+        ? { text: 'Sign in to verify this vault before shielding.', learnMore: false, tone: 'muted' as const }
+      : recipientRegistrationHint(
+        shieldRecipientRegistration,
+        getChainConfig(shieldRecipientChainId)?.displayName,
+        isSui || identityMode === 'key' || keysReady,
+      );
+  // The quote key already binds wallet, chain, pay asset, amount and pool.
+  // Compare against the last committed form even on the first busy render.
+  const payerIntent = JSON.stringify([
+    action, shieldQuoteKey, payMeta.symbol, shieldExactShares,
+    shieldRecipientOpen ? shieldRecipient.trim().toLowerCase() : '',
+  ]);
+  const previousPayerIntent = useRef(payerIntent);
+  useLayoutEffect(() => {
+    if (isFocused && payerPreparing && previousPayerIntent.current !== payerIntent) cancelPayerLaunch();
+    previousPayerIntent.current = payerIntent;
+  }, [isFocused, payerPreparing, payerIntent, cancelPayerLaunch]);
   // Withdraw on a yield pool: a chip selects its share count (DEV-550),
   // read as that count's current value in the coin.
   const withdrawChipRate = isShareSymbol(tokenMeta.symbol)
@@ -3430,7 +3480,7 @@ export function ActionHub({
     const shieldPricing = !zeroInput && crossPayShield && crossPayAllowed && shieldQuote.status === 'loading';
     const ctaDisabled = viewOnly || ((a === 'withdraw' || a === 'send') && !!amountField.error)
       || (a === 'swap' && (!swapOutToken || swapRecipientBlocks))
-      || (a === 'shield' && (shieldRecipientInvalid || shieldPricing || shieldDepositsPaused || directVaultDisabled
+      || (a === 'shield' && (payerPreparing || shieldRecipientInvalid || shieldPricing || shieldDepositsPaused || directVaultDisabled
         || (walletConnected && ((!crossPayShield && walletBalanceLoading) || !Number.isFinite(Number(pageAmount)) || Number(pageAmount) <= 0))));
     const active = ACTIONS.find((x) => x.key === a)!;
     // A settling deposit keeps the FORM on screen (input visible, disabled)
@@ -4407,6 +4457,7 @@ export function ActionHub({
             ? `Connect a wallet to shield ${displayTokenSymbol(pageTargetSymbol)}`
             : !walletConnected && active.key === 'shield'
               ? `Get Started Shielding ${displayTokenSymbol(pageTargetSymbol)}`
+              : active.key === 'shield' && payerPreparing ? 'Preparing your deposit...'
               : active.key === 'shield' ? (!(Number(pageAmount) > 0) ? 'Enter an amount' : `${active.cta} ${displayTokenSymbol(pageTargetSymbol)}`) : needsConnection ? 'Connect wallet' : active.cta}
 
       </ActionButton>

@@ -19,6 +19,7 @@ export function usePoolSession() {
     getBatchWithdrawSession: ctx.getBatchWithdrawSession,
     getSelfSubmitTransferSession: ctx.getSelfSubmitTransferSession,
     createCrossChainShieldSession: ctx.createCrossChainShieldSession,
+    createPayerDepositSession: ctx.createPayerDepositSession,
     createReshieldCrosschainSessions: ctx.createReshieldCrosschainSessions,
     sessionForChain: ctx.sessionForChain,
     keysReady: ctx.keysReady,
