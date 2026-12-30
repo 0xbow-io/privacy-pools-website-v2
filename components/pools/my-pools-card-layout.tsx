@@ -183,6 +183,7 @@ export function MyPoolsColumnFilters({ width, groups, search, onSearch }: {
   groups: FilterColumn[]; search: string; onSearch: (value: string) => void;
 }) {
   const [open, onOpen] = useState<string | null>(null);
+  const phone = useCompactPhoneLayout();
   const columns = myPoolsLedgerColumns(width);
   const visibleGroups = !columns.network ? groups : groups.flatMap(column => {
     if (column.label !== 'Details') return [column];
@@ -198,6 +199,13 @@ export function MyPoolsColumnFilters({ width, groups, search, onSearch }: {
   const headings = visibleGroups.filter(column => column !== asset);
   const filter = (column: FilterColumn, iconOnly = false) => <LedgerColumnFilter column={column} open={open === column.label} onOpen={onOpen}
     iconOnly={iconOnly} alignEnd={column.label === 'Details'} width={width} search={search} onSearch={onSearch} />;
+  // Align both rows to the same left, centre and right anchors on phones.
+  if (phone) return <LedgerHeader testID="my-pools-filters" className="gap-y-[4px] max-[349px]:px-[8px]">
+    {headings.map((column, index) => <View key={column.label}
+      className={`relative w-1/3 flex-row overflow-visible ${index % 3 === 2 ? 'justify-end' : index % 3 === 1 ? 'justify-center' : 'justify-start'} ${open === column.label ? 'z-[99999]' : 'z-[1]'}`}>
+      {filter(column)}
+    </View>)}
+  </LedgerHeader>;
   return <TransactionHeader width={width} labels={headings.map(column => column.label)} open={open === 'Asset' && asset ? 'Amount' : open}
     renderLabel={(label, index, iconOnly) => label === 'Amount' && asset
       ? <View className="flex-row items-center gap-[16px]">{filter(asset)}{filter(headings[index])}</View>
