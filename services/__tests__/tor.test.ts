@@ -1448,6 +1448,29 @@ describe('isolation groups over the worker pool', () => {
     }
   });
 
+  test('an empty 403 to a chain read is the provider refusing this exit, so the read goes again on a new circuit', async () => {
+    // Alchemy's front end answers this way on about one exit in ten.
+    const empty = () => new Response(null, { status: 403 });
+    const { calls, loaded } = refusing((url, call) => call === 1 || url.endsWith('/always') ? empty() : Response.json({ jsonrpc: '2.0', id: 1, result: '0x1' }));
+    const rpc = loaded.tor.torFetchFor('rpc', '')!;
+    const post = (url: string, method: string) => rpc(url, { method: 'POST', body: rpcBody(method), redirect: 'error' });
+    expect((await post('https://rpc.example/read', 'eth_call')).status).toBe(200);
+    expect(calls.map((call) => call.key?.length)).toEqual(['public:rpc'.length, 32]);
+    // The form that saves a custom endpoint sets no redirect mode. Its check is a read too, so it goes again as well.
+    const form = refusing((_, call) => call === 1 ? empty() : Response.json({ jsonrpc: '2.0', id: 1, result: '0x1' }));
+    const check = form.loaded.tor.torFetchFor('rpc', '')!;
+    expect((await check('https://rpc.example/read', { method: 'POST', body: rpcBody('eth_chainId') })).status).toBe(200);
+    // The price list is a GET from the same front end.
+    const web = refusing((_, call) => call === 1 ? empty() : Response.json({ data: [] }));
+    expect((await web.loaded.tor.torFetchFor('web', '')!('https://prices.example/')).status).toBe(200);
+    expect(web.calls).toHaveLength(2);
+    // Refused on every exit, the read stops after its retries. A broadcast is never repeated.
+    expect((await post('https://rpc.example/always', 'eth_call')).status).toBe(403);
+    expect(calls.filter((call) => call.url.endsWith('/always'))).toHaveLength(1 + loaded.tor.TOR_EXIT_REFUSAL_RETRIES);
+    expect((await post('https://rpc.example/send', 'eth_sendRawTransaction')).status).toBe(403);
+    expect(calls.filter((call) => call.url.endsWith('/send'))).toHaveLength(1);
+  });
+
   test('each draft and each Test goes out under a key of its own, which an exit failure moves to a new circuit', async () => {
     const keys: (string | undefined)[] = [];
     let failures = 0;

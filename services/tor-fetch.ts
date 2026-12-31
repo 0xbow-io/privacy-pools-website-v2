@@ -496,7 +496,10 @@ function leaveCircuit(group: string, left: string): void {
  * that follows redirects goes again only when repeating it is harmless.
  */
 function repeatable(init: RequestInit | undefined): boolean {
-  if (init?.redirect === 'error' || init?.redirect === 'manual') return true;
+  return init?.redirect === 'error' || init?.redirect === 'manual' || reads(init);
+}
+
+function reads(init: RequestInit | undefined): boolean {
   const method = (init?.method ?? 'GET').toUpperCase();
   return method === 'GET' || method === 'HEAD';
 }
@@ -542,8 +545,8 @@ function keyedFetch(module: Harness, replacing: AnonFetcher, group: string): Tor
 
 /**
  * Whether `response` refuses the exit rather than the call, so the call can go
- * again from another exit. Reads the body of an HTML 403 to tell, and then
- * returns the response rebuilt around it. Two answers count:
+ * again from another exit. Reads the body of an HTML or untyped 403 to tell,
+ * and then returns the response rebuilt around it. Three answers count:
  *
  * - Google's front end answers many Tor exits with its own error page in front
  *   of a Cloud Run service such as the relayer. The page comes from the front
@@ -555,16 +558,20 @@ function keyedFetch(module: Harness, replacing: AnonFetcher, group: string): Tor
  *   address, and a read changes nothing, so it is safe to repeat. A broadcast
  *   is never repeated, a relayer's 429 is the relayer's own answer, and the
  *   ASP's is left to its backoff (services/asp-backoff.ts).
+ * - An empty 403 with no content type, to a GET or to JSON-RPC reads. Alchemy's
+ *   front end answers so on some exits, to every call, for every chain and for
+ *   its prices: 5 of 48 exits (2026-12-30), while the others answered.
  */
 async function exitRefusal(response: Response, init: RequestInit | undefined): Promise<{ response: Response; refused: boolean }> {
   if (response.status === 429) return { response, refused: chainReadsOnly(init?.body) };
-  if (response.status !== 403 || !repeatable(init) || !/text\/html/i.test(response.headers.get('content-type') ?? '')) {
-    return { response, refused: false };
-  }
+  if (response.status !== 403) return { response, refused: false };
+  const type = response.headers.get('content-type');
+  const read = type === null && (reads(init) || chainReadsOnly(init?.body));
+  if (!read && !(repeatable(init) && /text\/html/i.test(type ?? ''))) return { response, refused: false };
   const text = await response.text();
   return {
     response: new Response(text, { status: response.status, statusText: response.statusText, headers: response.headers }),
-    refused: text.includes(GOOGLE_FRONT_END_403),
+    refused: read ? text === '' : text.includes(GOOGLE_FRONT_END_403),
   };
 }
 
