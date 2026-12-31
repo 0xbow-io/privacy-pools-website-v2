@@ -90,6 +90,12 @@ export function CopyIconButton({
   );
 }
 
+/** Inline wallet address without an explorer link. Keep the icon with the address. */
+export function CopyableAddress({ address }: { address: string }) {
+  const display = address.length > 10 ? `${address.slice(0, 6)}\u2060…\u2060${address.slice(-4)}` : address;
+  return <Text className="copyable-address">{display}<CopyIconButton value={address} leading={'\u00a0'} /></Text>;
+}
+
 /**
  * A truncated address in a transaction row: pressing the address opens the
  * chain explorer's address page (new tab on web); the copy icon follows it
