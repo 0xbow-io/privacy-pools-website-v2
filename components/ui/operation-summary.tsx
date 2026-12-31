@@ -9,7 +9,7 @@ import type { ShareBalanceDisplay } from '@/services/share-balance-display';
 import { InlineFigureSkeleton } from './share-figure';
 import { InfoHint } from './info-hint';
 import { SummaryRow } from './modal-parts';
-import { AmountPanelLabel, AmountValue } from './action-controls';
+import { OperationPanels, AmountPanelLabel, AmountValue } from './action-controls';
 
 /** Itemized fees and review details. SummaryRow owns each label/value pair. */
 export function SummaryDetails({ children, testID }: Pick<ViewProps, 'children' | 'testID'>) {
@@ -65,12 +65,12 @@ export function DepositSwapSummary({ quote }: { quote: {
   depositAmountText: string;
 } }) {
   return (
-    <View className="w-full">
+    <OperationPanels>
       <OperationSummary input label="You pay (estimated)" amount={quote.inputAmountText}>
         {!!quote.inputAmountUSD && <Text className="font-pp-sans text-[14px] text-text-secondary">{cardAmount(quote.inputAmountUSD)}</Text>}
       </OperationSummary>
       <PairOutput><OperationSummary label="You shield" amount={quote.depositAmountText} /></PairOutput>
-    </View>
+    </OperationPanels>
   );
 }
 
@@ -89,12 +89,12 @@ export function SwapResultSummary({ inputLabel, inputText, inputWhere, outputLab
 }) {
   const where = (text?: string) => !!text && <Text className="font-pp-sans text-[14px] text-text-secondary">{text}</Text>;
   return (
-    <View className="w-full" testID="swap-result-summary">
+    <OperationPanels testID="swap-result-summary">
       <OperationSummary input label={inputLabel} amount={inputText}>{where(inputWhere)}</OperationSummary>
       {outputLabel && outputText && (
         <PairOutput><OperationSummary label={outputLabel} amount={outputText}>{where(outputWhere)}</OperationSummary></PairOutput>
       )}
-    </View>
+    </OperationPanels>
   );
 }
 

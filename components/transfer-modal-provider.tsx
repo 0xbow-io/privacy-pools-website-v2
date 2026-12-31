@@ -8,7 +8,8 @@ import { MenuSurface } from '@/components/ui/menu-controls';
 import { FieldFeedback, FieldSurface, RecipientField } from '@/components/ui/form-controls';
 import { onRegistrySynced } from '@/services/keystore-registry-events';
 import { DIALOG_HEADER_TOP, ModalTitle, SummaryRow } from '@/components/ui/modal-parts';
-import { AmountPanel, AmountPanelHeader, AmountPanelLabel, ActionButton, AmountInput, SecondaryButton } from '@/components/ui/action-controls';
+import { OperationPanels, AmountPanel, AmountPanelHeader, AmountPanelLabel, ActionButton, AmountInput, SecondaryButton } from '@/components/ui/action-controls';
+import { OPERATION_PANEL_GAP } from '@/components/ui/action-card-styles';
 import { AssetSelector } from '@/components/ui/asset-selector';
 import { selectStellarTransferForRelay, selectStellarInputs, maxStellarAmount } from '@/services/stellar-fee-selection';
 import { useShareAmountField } from '@/hooks/use-share-amount-field';
@@ -3845,6 +3846,7 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
     setAmount('');
   }, [step, transferAmountFormatted]);
 
+  const showSendInput = !inlineHubActive || !!amountError || (enteredAmount > 0 && enteredAmountWei > maxSpendableWei) || noteCapNotice;
   const sendEntry = step === 'select-notes' && !consolidationShell;
   const TransferShell = consolidationShell ? ConsolidationShell : OpShell;
 
@@ -3952,175 +3954,175 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
                   </Text>
                 )}
 
-                {/* Amount input — the box is the hub's input when inline;
-                    the validation lines below always render. Inline with
-                    nothing to show, the wrapper itself must not render: an
-                    empty View still occupies a gap slot, which pushed the
-                    pair chip ~16px below its seam. */}
-                {(!inlineHubActive || !!amountError || (enteredAmount > 0 && enteredAmountWei > maxSpendableWei) || noteCapNotice) && (
-                <View className="w-full gap-[4px]">
-                  {!inlineHubActive && (
-                  <AmountPanel compact={isMobile} className="w-full" invalid={!!amountError} focusWithin>
-                    <AmountPanelHeader>
-                      <AmountPanelLabel>You send</AmountPanelLabel>
-                      {!!connectedAddress && !isStellar && !isSui && (keysReady || notesPending) && <Text className="font-pp-sans text-[14px] leading-[20px] text-text-secondary">
-                        Available {notesPending ? <InlineFigureSkeleton width={64} label="Loading shielded notes" /> : <FigureText text={noteFigure(maxSpendableWei)} />}
-                      </Text>}
-                    </AmountPanelHeader>
-                    <View className="flex-row items-center justify-between gap-[8px]">
-                    <AmountInput
-                      compact={isMobile} className="min-w-0 flex-1"
-                      // nw-keep(platform-css): web-only outlineStyle:none removes the focus ring; empty on native
+                {/* The hub supplies the inline input. Avoid an empty panel when there is no validation or output. */}
+                {(showSendInput || receiveAsVisible) && (
+                  <OperationPanels>
+                    {showSendInput && (
+                      <View className="w-full gap-[4px]">
+                        {!inlineHubActive && (
+                        <AmountPanel compact={isMobile} className="w-full" invalid={!!amountError} focusWithin>
+                          <AmountPanelHeader>
+                            <AmountPanelLabel>You send</AmountPanelLabel>
+                            {!!connectedAddress && !isStellar && !isSui && (keysReady || notesPending) && <Text className="font-pp-sans text-[14px] leading-[20px] text-text-secondary">
+                              Available {notesPending ? <InlineFigureSkeleton width={64} label="Loading shielded notes" /> : <FigureText text={noteFigure(maxSpendableWei)} />}
+                            </Text>}
+                          </AmountPanelHeader>
+                          <View className="flex-row items-center justify-between gap-[8px]">
+                          <AmountInput
+                            compact={isMobile} className="min-w-0 flex-1"
+                            // nw-keep(platform-css): web-only outlineStyle:none removes the focus ring; empty on native
 
-                      value={typedAmountDisplay(amountField.value)}
-                      onChangeText={(text) => setAmount(sanitizeAmountInput(amountField.toShares(stripAmountSeparators(text)), selectedDecimals))}
-                      testID="transfer-amount-input"
-                      // The exact amount the send prepares (shares for a share),
-                      // for the browser smoke to check against the rate. Web only.
-                      {...preparedAmountData(amount)}
-                    />
-                <View className="relative z-[20]">
-                  <AssetSelector symbol={selectedSymbol} chainId={activeEvmChainId}
-                    onPress={() => setTokenDropdownOpen(!tokenDropdownOpen)} accessibilityLabel="Choose asset to send" />
-                  {tokenDropdownOpen && (
-                    <MenuSurface
-                      className="absolute top-[48px] right-0 min-w-[220px] z-[100] overflow-hidden "
-                      // nw-keep(platform-css): the shared dropdown shadow (web box-shadow, native elevation)
+                            value={typedAmountDisplay(amountField.value)}
+                            onChangeText={(text) => setAmount(sanitizeAmountInput(amountField.toShares(stripAmountSeparators(text)), selectedDecimals))}
+                            testID="transfer-amount-input"
+                            // The exact amount the send prepares (shares for a share),
+                            // for the browser smoke to check against the rate. Web only.
+                            {...preparedAmountData(amount)}
+                          />
+                      <View className="relative z-[20]">
+                        <AssetSelector symbol={selectedSymbol} chainId={activeEvmChainId}
+                          onPress={() => setTokenDropdownOpen(!tokenDropdownOpen)} accessibilityLabel="Choose asset to send" />
+                        {tokenDropdownOpen && (
+                          <MenuSurface
+                            className="absolute top-[48px] right-0 min-w-[220px] z-[100] overflow-hidden "
+                            // nw-keep(platform-css): the shared dropdown shadow (web box-shadow, native elevation)
 
-                    >
-                      {(isSui ? [altSymbol] : sourceTokens.map((t) => t.symbol)).map((token) => {
-                        return (
-                          <Pressable
-                            key={token}
-                            className={`flex-row items-center gap-[8px] px-[16px] py-[10px] ${selectedSymbol === token ? 'bg-primary-soft' : 'bg-transparent'}`}
-                            onPress={() => {
-                              // SUI is the only Sui asset; the EVM list drives the
-                              // selectedToken state.
-                              if (token !== altSymbol) {
-                                setSelectedToken(token);
-                                // Re-clamp the typed amount to the new token's precision from
-                                // the chain registry — the old ETH?18:6 literal disagreed with
-                                // the parser for any non-stable non-ETH asset (cBTC is 18).
-                                setAmount((a) => sanitizeAmountInput(a, getTokenMetadataBySymbol(token, activeEvmChainId)?.decimals ?? 18));
-                              }
-                              setTokenDropdownOpen(false);
-                            }}
                           >
-                            <TokenMark symbol={token} size={18} />
-                            <Text className={`text-[14px] text-text ${selectedSymbol === token ? 'font-pp-medium' : 'font-pp-regular'}`}>
-                              {poolDisplayLabel(token, activeEvmChainId)}
-                            </Text>
+                            {(isSui ? [altSymbol] : sourceTokens.map((t) => t.symbol)).map((token) => {
+                              return (
+                                <Pressable
+                                  key={token}
+                                  className={`flex-row items-center gap-[8px] px-[16px] py-[10px] ${selectedSymbol === token ? 'bg-primary-soft' : 'bg-transparent'}`}
+                                  onPress={() => {
+                                    // SUI is the only Sui asset; the EVM list drives the
+                                    // selectedToken state.
+                                    if (token !== altSymbol) {
+                                      setSelectedToken(token);
+                                      // Re-clamp the typed amount to the new token's precision from
+                                      // the chain registry — the old ETH?18:6 literal disagreed with
+                                      // the parser for any non-stable non-ETH asset (cBTC is 18).
+                                      setAmount((a) => sanitizeAmountInput(a, getTokenMetadataBySymbol(token, activeEvmChainId)?.decimals ?? 18));
+                                    }
+                                    setTokenDropdownOpen(false);
+                                  }}
+                                >
+                                  <TokenMark symbol={token} size={18} />
+                                  <Text className={`text-[14px] text-text ${selectedSymbol === token ? 'font-pp-medium' : 'font-pp-regular'}`}>
+                                    {poolDisplayLabel(token, activeEvmChainId)}
+                                  </Text>
+                                </Pressable>
+                              );
+                            })}
+                          </MenuSurface>
+                        )}
+                      </View>
+                          </View>
+                        </AmountPanel>
+                        )}
+                        {amountField.error ? <FieldFeedback>{shareText(amountField.error)}</FieldFeedback> : null}
+                        {amountError && (
+                          <FieldFeedback>
+                            {shareText(amountError)}
+                          </FieldFeedback>
+                        )}
+                        {/* The fee rides on top, so an amount just under the cap (a
+                            rounded 36.5 against 36.502932) overflows it. One tap takes
+                            the largest amount the fee still fits beside, instead of
+                            making the user do the subtraction (Mike, 2026-09-24). */}
+                        {amountError && relayFeeExceeds && relayFeeMaxSend > 0n && (
+                          <Pressable
+                            onPress={() => setAmount(formatUnits(relayFeeMaxSend, selectedDecimals))}
+                            accessibilityRole="button"
+                            testID="transfer-send-max-instead"
+                            hitSlop={6}
+                            className="self-start mt-[4px]"
+                          >
+                            <Text className="text-[12px] text-tint font-pp-sans-medium underline">Send max instead</Text>
                           </Pressable>
-                        );
-                      })}
-                    </MenuSurface>
-                  )}
-                </View>
-                    </View>
-                  </AmountPanel>
-                  )}
-                  {amountField.error ? <FieldFeedback>{shareText(amountField.error)}</FieldFeedback> : null}
-                  {amountError && (
-                    <FieldFeedback>
-                      {shareText(amountError)}
-                    </FieldFeedback>
-                  )}
-                  {/* The fee rides on top, so an amount just under the cap (a
-                      rounded 36.5 against 36.502932) overflows it. One tap takes
-                      the largest amount the fee still fits beside, instead of
-                      making the user do the subtraction (Mike, 2026-09-24). */}
-                  {amountError && relayFeeExceeds && relayFeeMaxSend > 0n && (
-                    <Pressable
-                      onPress={() => setAmount(formatUnits(relayFeeMaxSend, selectedDecimals))}
-                      accessibilityRole="button"
-                      testID="transfer-send-max-instead"
-                      hitSlop={6}
-                      className="self-start mt-[4px]"
-                    >
-                      <Text className="text-[12px] text-tint font-pp-sans-medium underline">Send max instead</Text>
-                    </Pressable>
-                  )}
-                  {/* DEV-236: only surface the spend-cap note when it actually
-                      bites. The user is trying to send more than one transfer
-                      can combine (5-note / 2-lineage circuit caps). */}
-                  {/* DEV-437: one tap to the exact cap, which then passes. */}
-                  {!!connectedAddress && enteredAmountWei > maxSpendableWei && maxSpendableWei > 0n && (
-                    <Pressable
-                      onPress={() => setAmount(maxSpendableFormatted)}
-                      accessibilityRole="button"
-                      testID="transfer-use-max"
-                      hitSlop={6}
-                      className="self-start mt-[4px]"
-                    >
-                      <Text className="text-[12px] text-tint font-pp-sans-medium underline">Use max</Text>
-                    </Pressable>
-                  )}
-                  {noteCapNotice && (
-                    // Only when the note caps are what binds (DEV-437), and at
-                    // the cap too: the hub clamps a typed figure to it.
-                    <Text className="text-[12px] mt-[4px] text-text-secondary font-pp-regular" testID="transfer-note-cap-notice">
-                      One transfer combines up to {TRANSFER_MAX_INPUTS} notes from{' '}
-                      {TRANSFER_MAX_LABELS} deposits. The most you can send at once is{' '}
-                      {noteFigure(maxSpendableWei, { enteredWei: enteredAmountWei })}.
-                    </Text>
-                  )}
-                </View>
-                )}
+                        )}
+                        {/* DEV-236: only surface the spend-cap note when it actually
+                            bites. The user is trying to send more than one transfer
+                            can combine (5-note / 2-lineage circuit caps). */}
+                        {/* DEV-437: one tap to the exact cap, which then passes. */}
+                        {!!connectedAddress && enteredAmountWei > maxSpendableWei && maxSpendableWei > 0n && (
+                          <Pressable
+                            onPress={() => setAmount(maxSpendableFormatted)}
+                            accessibilityRole="button"
+                            testID="transfer-use-max"
+                            hitSlop={6}
+                            className="self-start mt-[4px]"
+                          >
+                            <Text className="text-[12px] text-tint font-pp-sans-medium underline">Use max</Text>
+                          </Pressable>
+                        )}
+                        {noteCapNotice && (
+                          // Only when the note caps are what binds (DEV-437), and at
+                          // the cap too: the hub clamps a typed figure to it.
+                          <Text className="text-[12px] mt-[4px] text-text-secondary font-pp-regular" testID="transfer-note-cap-notice">
+                            One transfer combines up to {TRANSFER_MAX_INPUTS} notes from{' '}
+                            {TRANSFER_MAX_LABELS} deposits. The most you can send at once is{' '}
+                            {noteFigure(maxSpendableWei, { enteredWei: enteredAmountWei })}.
+                          </Text>
+                        )}
+                      </View>
+                    )}
 
-                {/* OUT side of the pair (same design as Shield/Withdraw):
-                    the amount above is what you send, this card is what the
-                    recipient gets. Inline, the shared chip straddles the seam
-                    to the hub's amount card. The load-bearing PUBLIC-payout
-                    warning rides the card's caption. */}
-                {receiveAsVisible ? (
-                  <SwapPairCard
-                    expanded={receiveSelectorOpen}
-                    borderless={inlineHubActive}
-                    label={isSwapSend ? 'Estimated recipient amount' : 'Recipient receives'}
-                    symbol={isSwapSend && receiveAsset ? receiveAsset.symbol : selectedSymbol}
-                    chainId={sendChainId}
-                    onPress={() => { if (receiveAsAvailable) setReceiveSelectorOpen(true); }}
-                    disabled={!receiveAsAvailable}
-                    testID="send-receive-as"
-                    // Send-exact: this card is the recipient's side, so it shows
-                    // the NET, not the figure typed into the amount card above.
-                    figure={enteredAmount === 0 ? '0' : isSwapSend && receiveAsset
-                      ? swapSendEstimateFigure({ amountWei: enteredAmountWei, status: swapSendPreview.status, text: swapSendPreviewText })
-                      : sendExactActive
-                        ? (relayFeeCeiled == null ? null : isShareSymbol(selectedSymbol) ? coinFigure(recipientAmountWei) : formatUnits(recipientAmountWei, selectedDecimals))
-                        : isShareSymbol(selectedSymbol) ? coinFigure(enteredAmountWei) : amount}
-                    outputUsd={(() => {
-                      if (enteredAmountWei === 0n) return 0;
-                      if (isSwapSend && receiveAsset) return swapSendPreview.status === 'ok'
-                        ? tokenUsd(swapSendPreview.toAmount, receiveAsset.decimals, feePricing.tokenUsdOf(sendChainId, receiveAsset.address, receiveAsset.symbol))
-                        : null;
-                      if (sendExactActive && relayFeeCeiled == null) return null;
-                      const net = sendExactActive ? recipientAmountWei : enteredAmountWei;
-                      if (net === 0n) return 0;
-                      const view = balanceDisplay(formatUnits(net, selectedDecimals), selectedSymbol, chainId, selectedTokenId);
-                      return view.usd > 0 ? view.usd : null;
-                    })()}
-                    usdLoading={enteredAmountWei > 0n && isSwapSend && swapSendPreview.status === 'loading'}
-                    captionTone="secondary"
-                    caption={isSwapSend && receiveAsset
-                      ? (privateSwapSend
-                        ? (crossChainSend
-                          ? `Your ${displayTokenSymbol(selectedSymbol)} is swapped and bridged, and deposited as a new shielded note for the recipient on ${sendChainName}. Continue to review the rate.`
-                          : `Your ${displayTokenSymbol(selectedSymbol)} is swapped into ${displayTokenSymbol(receiveAsset.symbol)} and deposited as a new shielded note for the recipient. Nothing is paid to a wallet. Continue to review the rate.`)
-                        : publicSwapPayout
-                        ? `Your ${displayTokenSymbol(selectedSymbol)} is swapped into ${displayTokenSymbol(receiveAsset.symbol)} and paid to the recipient on-chain${crossChainSend ? ` on ${sendChainName}` : ''}. ${displayTokenSymbol(receiveAsset.symbol)} can't be delivered as a private note yet, so this is a public withdrawal and continues in Withdraw.`
-                        : privateSwapRoute
-                          ? (crossChainSend
-                            ? `Your ${displayTokenSymbol(selectedSymbol)} is swapped and bridged, and lands as a new shielded note in your own account on ${sendChainName}. Delivery follows this chain's transaction and can take a few minutes. Continue in Swap to review the rate.`
-                            : `Your ${displayTokenSymbol(selectedSymbol)} is swapped into ${displayTokenSymbol(receiveAsset.symbol)} and stays shielded, as a new note in your account. Continue in Swap to review the rate.`)
-                          : sendsToOwnAccount
-                            ? 'This swap route is not available on this network yet.'
-                            : 'Enter a valid recipient to choose the swap route.')
-                      : !receiveAsAvailable
-                        ? `Paying in another token needs the swap route, which isn't live on this network yet. This sends ${displayTokenSymbol(selectedSymbol)} privately.`
-                        : null}
-                  />
-                ) : null}
+                    {/* OUT side of the pair (same design as Shield/Withdraw):
+                        the amount above is what you send, this card is what the
+                        recipient gets. Inline, the shared chip straddles the seam
+                        to the hub's amount card. The load-bearing PUBLIC-payout
+                        warning rides the card's caption. */}
+                    {receiveAsVisible ? (
+                      <SwapPairCard
+                        expanded={receiveSelectorOpen}
+                        borderless={inlineHubActive}
+                        label={isSwapSend ? 'Estimated recipient amount' : 'Recipient receives'}
+                        symbol={isSwapSend && receiveAsset ? receiveAsset.symbol : selectedSymbol}
+                        chainId={sendChainId}
+                        onPress={() => { if (receiveAsAvailable) setReceiveSelectorOpen(true); }}
+                        disabled={!receiveAsAvailable}
+                        testID="send-receive-as"
+                        // Send-exact: this card is the recipient's side, so it shows
+                        // the NET, not the figure typed into the amount card above.
+                        figure={enteredAmount === 0 ? '0' : isSwapSend && receiveAsset
+                          ? swapSendEstimateFigure({ amountWei: enteredAmountWei, status: swapSendPreview.status, text: swapSendPreviewText })
+                          : sendExactActive
+                            ? (relayFeeCeiled == null ? null : isShareSymbol(selectedSymbol) ? coinFigure(recipientAmountWei) : formatUnits(recipientAmountWei, selectedDecimals))
+                            : isShareSymbol(selectedSymbol) ? coinFigure(enteredAmountWei) : amount}
+                        outputUsd={(() => {
+                          if (enteredAmountWei === 0n) return 0;
+                          if (isSwapSend && receiveAsset) return swapSendPreview.status === 'ok'
+                            ? tokenUsd(swapSendPreview.toAmount, receiveAsset.decimals, feePricing.tokenUsdOf(sendChainId, receiveAsset.address, receiveAsset.symbol))
+                            : null;
+                          if (sendExactActive && relayFeeCeiled == null) return null;
+                          const net = sendExactActive ? recipientAmountWei : enteredAmountWei;
+                          if (net === 0n) return 0;
+                          const view = balanceDisplay(formatUnits(net, selectedDecimals), selectedSymbol, chainId, selectedTokenId);
+                          return view.usd > 0 ? view.usd : null;
+                        })()}
+                        usdLoading={enteredAmountWei > 0n && isSwapSend && swapSendPreview.status === 'loading'}
+                        captionTone="secondary"
+                        caption={isSwapSend && receiveAsset
+                          ? (privateSwapSend
+                            ? (crossChainSend
+                              ? `Your ${displayTokenSymbol(selectedSymbol)} is swapped and bridged, and deposited as a new shielded note for the recipient on ${sendChainName}. Continue to review the rate.`
+                              : `Your ${displayTokenSymbol(selectedSymbol)} is swapped into ${displayTokenSymbol(receiveAsset.symbol)} and deposited as a new shielded note for the recipient. Nothing is paid to a wallet. Continue to review the rate.`)
+                            : publicSwapPayout
+                            ? `Your ${displayTokenSymbol(selectedSymbol)} is swapped into ${displayTokenSymbol(receiveAsset.symbol)} and paid to the recipient on-chain${crossChainSend ? ` on ${sendChainName}` : ''}. ${displayTokenSymbol(receiveAsset.symbol)} can't be delivered as a private note yet, so this is a public withdrawal and continues in Withdraw.`
+                            : privateSwapRoute
+                              ? (crossChainSend
+                                ? `Your ${displayTokenSymbol(selectedSymbol)} is swapped and bridged, and lands as a new shielded note in your own account on ${sendChainName}. Delivery follows this chain's transaction and can take a few minutes. Continue in Swap to review the rate.`
+                                : `Your ${displayTokenSymbol(selectedSymbol)} is swapped into ${displayTokenSymbol(receiveAsset.symbol)} and stays shielded, as a new note in your account. Continue in Swap to review the rate.`)
+                              : sendsToOwnAccount
+                                ? 'This swap route is not available on this network yet.'
+                                : 'Enter a valid recipient to choose the swap route.')
+                          : !receiveAsAvailable
+                            ? `Paying in another token needs the swap route, which isn't live on this network yet. This sends ${displayTokenSymbol(selectedSymbol)} privately.`
+                            : null}
+                      />
+                    ) : null}
+                  </OperationPanels>
+                )}
 
                 {/* Recipient address */}
                 <View className="w-full gap-[4px]">
@@ -4390,32 +4392,34 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
               <>
                 {!inlineHubActive && <ModalTitle>Review Transfer</ModalTitle>}
                 {step === 'review' && !isSui && <PendingRelayNotice chainId={chainId} owner={connectedAddress} />}
-                <OperationSummary label="Recipient gets" amount={transferAmountFormatted} />
-                <SummaryDetails>
-                  <SummaryRow label="To">
-                      <View className="flex-row items-center gap-[6px]">
-                        <Text className="font-pp-sans-medium text-[14px] leading-[20px] text-text">{truncateAddress(recipientAddress)}</Text>
-                        <CopyIconButton value={recipientAddress} />
-                      </View>
-                    </SummaryRow>
-                  <SummaryRow label="Chain">
-                      <Text className="font-pp-sans-medium text-[14px] leading-[20px] text-text">{chainDisplayName}</Text>
-                    </SummaryRow>
-                  {shownFeeWei != null && (
-                    <SummaryRow label="Relayer fee">
-                      <Text className="font-pp-sans-medium text-[14px] leading-[20px] text-text" testID="transfer-review-fee">{feeFigure(shownFeeWei)}</Text>
-                    </SummaryRow>
-                  )}
-                  {relayFeeCeiled != null && (
-                    <FeeWarning breakdown={relayedFeeBreakdown(enteredAmountWei, relayFeeEstimate)} testID="transfer-fee-warning" />
-                  )}
-                  {/* Stellar: the relayer's fee comes on top of the amount. */}
-                  {isStellar && (
-                    <SummaryRow label="Relayer fee">
-                      <Text className="font-pp-sans-medium text-[14px] leading-[20px] text-text" testID="stellar-transfer-fee">{stellarFeeEstimate === null ? 'Estimate unavailable' : `${formatUnits(stellarFeeEstimate, altDecimals)} ${altSymbol}`}</Text>
-                    </SummaryRow>
-                  )}
-                </SummaryDetails>
+                <OperationPanels>
+                  <OperationSummary label="Recipient gets" amount={transferAmountFormatted} />
+                  <SummaryDetails>
+                    <SummaryRow label="To">
+                        <View className="flex-row items-center gap-[6px]">
+                          <Text className="font-pp-sans-medium text-[14px] leading-[20px] text-text">{truncateAddress(recipientAddress)}</Text>
+                          <CopyIconButton value={recipientAddress} />
+                        </View>
+                      </SummaryRow>
+                    <SummaryRow label="Chain">
+                        <Text className="font-pp-sans-medium text-[14px] leading-[20px] text-text">{chainDisplayName}</Text>
+                      </SummaryRow>
+                    {shownFeeWei != null && (
+                      <SummaryRow label="Relayer fee">
+                        <Text className="font-pp-sans-medium text-[14px] leading-[20px] text-text" testID="transfer-review-fee">{feeFigure(shownFeeWei)}</Text>
+                      </SummaryRow>
+                    )}
+                    {relayFeeCeiled != null && (
+                      <FeeWarning breakdown={relayedFeeBreakdown(enteredAmountWei, relayFeeEstimate)} testID="transfer-fee-warning" />
+                    )}
+                    {/* Stellar: the relayer's fee comes on top of the amount. */}
+                    {isStellar && (
+                      <SummaryRow label="Relayer fee">
+                        <Text className="font-pp-sans-medium text-[14px] leading-[20px] text-text" testID="stellar-transfer-fee">{stellarFeeEstimate === null ? 'Estimate unavailable' : `${formatUnits(stellarFeeEstimate, altDecimals)} ${altSymbol}`}</Text>
+                      </SummaryRow>
+                    )}
+                  </SummaryDetails>
+                </OperationPanels>
               </>
             )}
 
@@ -4512,7 +4516,7 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
             {/* Step: Loading */}
             {(step === 'loading' || consolidationAwaitingConfirmation) && (
               isConsolidating ? (
-                <View className="w-full justify-center gap-[10px] px-[16px] py-[18px]">
+                <View className={`w-full justify-center ${OPERATION_PANEL_GAP} px-[16px] py-[18px]`}>
                   <Text className="text-center font-pp-sans-semi-bold text-[15px] text-text">
                     Consolidating {cardAmount(transferAmountFormatted)}
                   </Text>
@@ -4525,12 +4529,14 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
                     Processing Transfer
                   </ModalTitle>
 
-                  <OperationSummary label="Recipient gets" amount={transferAmountFormatted} />
-                  <PendingDetails testID="transfer-pending" rows={[
-                    { label: 'To', value: truncateAddress(recipientAddress) },
-                    { label: 'Chain', value: chainDisplayName },
-                  ]} />
-                  <FlowProgress message={loadingMessage} chainId={chainId} />
+                  <OperationPanels>
+                    <OperationSummary label="Recipient gets" amount={transferAmountFormatted} />
+                    <PendingDetails testID="transfer-pending" rows={[
+                      { label: 'To', value: truncateAddress(recipientAddress) },
+                      { label: 'Chain', value: chainDisplayName },
+                    ]} />
+                    <FlowProgress message={loadingMessage} chainId={chainId} />
+                  </OperationPanels>
                 </>
               )
             )}
@@ -4597,42 +4603,44 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
                   </>
                 )}
 
-                <OperationSummary receipt amount={settledAmountFormatted}>
-                  <Text className="font-pp-sans text-[14px] leading-[20px] text-text-secondary">
-                    {isConsolidating ? 'In your private account' : <>{outcomeUnknown || relayPending ? 'addressed privately to' : 'sent privately to'} {truncateAddress(recipientAddress)}<CopyIconButton value={recipientAddress} /></>}
-                  </Text>
-                </OperationSummary>
-
-                {/* One-time receipt — only shown when the recipient
-                    didn't have a viewing key registered, so the SDK
-                    fell back to out-of-band and there's no on-chain
-                    Note event for them to scanCatchAll. We surface
-                    BOTH a shareable link (preferred) and the raw JSON
-                    (fallback / paranoid mode). */}
-                {recipientImportPayload && (
-                  <View className="w-full gap-[10px]">
-                    <Text className="font-pp-sans text-[14px] leading-[20px] text-text">
-                      {recipientImportUrl
-                        ? 'Send the claim link to the recipient.'
-                        : 'Send the JSON receipt to the recipient to import under Payments → Import Note.'}
-                      {!receiptStoredRef.current && receiptLifecycle === 'at-risk' && ' Save a copy before leaving. This device has no backup.'}
+                <OperationPanels>
+                  <OperationSummary receipt amount={settledAmountFormatted}>
+                    <Text className="font-pp-sans text-[14px] leading-[20px] text-text-secondary">
+                      {isConsolidating ? 'In your private account' : <>{outcomeUnknown || relayPending ? 'addressed privately to' : 'sent privately to'} {truncateAddress(recipientAddress)}<CopyIconButton value={recipientAddress} /></>}
                     </Text>
-                    {recipientImportUrl && (
-                      <>
-                        <Text selectable={false} numberOfLines={1} className="font-pp-sans text-[13px] text-text-secondary"
-                          testID="transfer-receipt-link-preview">{previewNoteReceiptUrl(recipientImportUrl)}</Text>
-                        <ActionButton onPress={() => void copyReceiptForSharing('link')}>
-                          {copiedUrl ? 'Copied ✓' : 'Copy claim link'}
-                        </ActionButton>
-                      </>
-                    )}
-                    {!isStellar && (
-                      <JsonReceiptButton onPress={() => void copyReceiptForSharing('json')}>
-                        {copiedPayload ? 'Copied ✓' : 'Copy JSON receipt'}
-                      </JsonReceiptButton>
-                    )}
-                  </View>
-                )}
+                  </OperationSummary>
+
+                  {/* One-time receipt — only shown when the recipient
+                      didn't have a viewing key registered, so the SDK
+                      fell back to out-of-band and there's no on-chain
+                      Note event for them to scanCatchAll. We surface
+                      BOTH a shareable link (preferred) and the raw JSON
+                      (fallback / paranoid mode). */}
+                  {recipientImportPayload && (
+                    <View className="w-full gap-[10px]">
+                      <Text className="font-pp-sans text-[14px] leading-[20px] text-text">
+                        {recipientImportUrl
+                          ? 'Send the claim link to the recipient.'
+                          : 'Send the JSON receipt to the recipient to import under Payments → Import Note.'}
+                        {!receiptStoredRef.current && receiptLifecycle === 'at-risk' && ' Save a copy before leaving. This device has no backup.'}
+                      </Text>
+                      {recipientImportUrl && (
+                        <>
+                          <Text selectable={false} numberOfLines={1} className="font-pp-sans text-[13px] text-text-secondary"
+                            testID="transfer-receipt-link-preview">{previewNoteReceiptUrl(recipientImportUrl)}</Text>
+                          <ActionButton onPress={() => void copyReceiptForSharing('link')}>
+                            {copiedUrl ? 'Copied ✓' : 'Copy claim link'}
+                          </ActionButton>
+                        </>
+                      )}
+                      {!isStellar && (
+                        <JsonReceiptButton onPress={() => void copyReceiptForSharing('json')}>
+                          {copiedPayload ? 'Copied ✓' : 'Copy JSON receipt'}
+                        </JsonReceiptButton>
+                      )}
+                    </View>
+                  )}
+                </OperationPanels>
 
                 {txHash && explorerUrl ? (
                   <ReceiptExplorerLink url={explorerUrl} label={explorerIsSui ? 'View on Explorer' : `View on ${getExplorerName(explorerChainId)}`}

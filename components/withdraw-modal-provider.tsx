@@ -9,7 +9,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { SupportingText } from '@/components/ui/typography';
 import { FieldFeedback, FieldSurface, RecipientField } from '@/components/ui/form-controls';
 import { ModalTitle, SummaryRow } from '@/components/ui/modal-parts';
-import { AmountMetadata, AmountPanel, AmountPanelHeader, AmountPanelLabel, ActionButton, AmountInput, AmountPreset, SecondaryButton } from '@/components/ui/action-controls';
+import { AmountMetadata, OperationPanels, AmountPanel, AmountPanelHeader, AmountPanelLabel, ActionButton, AmountInput, AmountPreset, SecondaryButton } from '@/components/ui/action-controls';
 import { AppIcon } from '@/components/ui/app-icon';
 import { sameQuoteCounts, withdrawQuoteCounts } from '@/services/quote-note-counts';
 import { selectGreedyTransferInputs } from '@/services/transfer-note-selection';
@@ -5295,7 +5295,7 @@ export function WithdrawModalProvider({ children }: { children: React.ReactNode 
 
                 {/* Amount Input Field with Info — the box itself is the hub's
                     input when inline; validation/presets below always render. */}
-                <View className="w-full gap-[8px]">
+                <OperationPanels>
                   {!inlineHubActive && (
                   <AmountPanel compact={isMobile} className="w-full" focusWithin>
                     <AmountPanelHeader><AmountPanelLabel>You withdraw</AmountPanelLabel></AmountPanelHeader>
@@ -5495,7 +5495,7 @@ export function WithdrawModalProvider({ children }: { children: React.ReactNode 
                       return net === 0 ? 0 : net != null && price > 0 ? net * price : null;
                     })();
                     return (
-                      <PairOutput precedingGap={8}>
+                      <PairOutput>
                         <AmountPanel compact={isMobile} output className="w-full">
                           <AmountPanelHeader>
                             <AmountPanelLabel>{isSwapExit ? 'Estimated public payout' : 'You receive publicly'}</AmountPanelLabel>
@@ -5578,7 +5578,7 @@ export function WithdrawModalProvider({ children }: { children: React.ReactNode 
                       />
                     </View>
                   )}
-                </View>
+                </OperationPanels>
 
                 <View className="w-full gap-[10px]">
                   {/* Target Address Input */}
@@ -5729,92 +5729,98 @@ export function WithdrawModalProvider({ children }: { children: React.ReactNode 
             )}
 
             {step === 'review' && !inlineHubActive && <ModalTitle>Review the Withdrawal</ModalTitle>}
-            {step === 'review' && (() => {
-              const gross = swapSnapshot
-                ? balanceDisplay(formatUnits(swapSnapshot.grossWei, swapSnapshot.inputToken.decimals), swapReviewInputSymbol, swapSnapshot.poolChainId)
-                : reviewGross === null ? null : balanceDisplay(reviewGross, selectedToken, chainId);
-              const output = swapSnapshot
-                ? balanceDisplay(swapSnapshot.display.estimatedOutput, swapSnapshot.outputToken.symbol, swapSnapshot.destinationChainId)
-                : null;
-              const netUsd = output ? (output.loading ? null : output.usd) : reviewNetUsd;
-              const grossLabel = !inlineHubActive && !isStellar && !swapSnapshot ? 'You withdraw (estimated)' : 'You withdraw';
-              const poolDetails = (
-                <Text className="font-pp-sans text-[14px] leading-[20px] text-text-secondary">
-                  {gross && !gross.loading ? `${formatUsdBalance(gross.usd)} · ` : ''}{poolName}
-                </Text>
-              );
-              const received = (
-                <OperationSummary label={output ? 'Recipient gets (estimated)' : 'You receive'} amount={groupThousands(output ? output.text : reviewNetLabel)}>
-                  {netUsd != null && <AmountMetadata>{formatUsdBalance(netUsd)}</AmountMetadata>}
-                  {!output && !inlineHubActive && <>
-                    <AmountMetadata>{grossLabel}: {gross ? groupThousands(gross.text) : 'Estimate unavailable'}</AmountMetadata>
-                    {poolDetails}
-                  </>}
-                  {inlineHubActive && reviewDestinationName && <Text className="font-pp-sans text-[14px] leading-[20px] text-text-secondary">
-                    Bridged via LI.FI. If the far side cannot complete, it pays this address on {reviewDestinationName}.
-                  </Text>}
-                </OperationSummary>
-              );
-              if (!output) return received;
-              return (
-                <View className="w-full">
-                  <OperationSummary input label={grossLabel} amount={gross ? groupThousands(gross.text) : 'Estimate unavailable'}>
-                    {poolDetails}
-                  </OperationSummary>
-                  <PairOutput>{received}</PairOutput>
-                </View>
-              );
-            })()}
+            {step === 'review' && (
+              <OperationPanels>
+                {(() => {
+                  const gross = swapSnapshot
+                    ? balanceDisplay(formatUnits(swapSnapshot.grossWei, swapSnapshot.inputToken.decimals), swapReviewInputSymbol, swapSnapshot.poolChainId)
+                    : reviewGross === null ? null : balanceDisplay(reviewGross, selectedToken, chainId);
+                  const output = swapSnapshot
+                    ? balanceDisplay(swapSnapshot.display.estimatedOutput, swapSnapshot.outputToken.symbol, swapSnapshot.destinationChainId)
+                    : null;
+                  const netUsd = output ? (output.loading ? null : output.usd) : reviewNetUsd;
+                  const grossLabel = !inlineHubActive && !isStellar && !swapSnapshot ? 'You withdraw (estimated)' : 'You withdraw';
+                  const poolDetails = (
+                    <Text className="font-pp-sans text-[14px] leading-[20px] text-text-secondary">
+                      {gross && !gross.loading ? `${formatUsdBalance(gross.usd)} · ` : ''}{poolName}
+                    </Text>
+                  );
+                  const received = (
+                    <OperationSummary label={output ? 'Recipient gets (estimated)' : 'You receive'} amount={groupThousands(output ? output.text : reviewNetLabel)}>
+                      {netUsd != null && <AmountMetadata>{formatUsdBalance(netUsd)}</AmountMetadata>}
+                      {!output && !inlineHubActive && <>
+                        <AmountMetadata>{grossLabel}: {gross ? groupThousands(gross.text) : 'Estimate unavailable'}</AmountMetadata>
+                        {poolDetails}
+                      </>}
+                      {inlineHubActive && reviewDestinationName && <Text className="font-pp-sans text-[14px] leading-[20px] text-text-secondary">
+                        Bridged via LI.FI. If the far side cannot complete, it pays this address on {reviewDestinationName}.
+                      </Text>}
+                    </OperationSummary>
+                  );
+                  if (!output) return received;
+                  return (
+                    <>
+                      <OperationSummary input label={grossLabel} amount={gross ? groupThousands(gross.text) : 'Estimate unavailable'}>
+                        {poolDetails}
+                      </OperationSummary>
+                      <PairOutput>{received}</PairOutput>
+                    </>
+                  );
+                })()}
+                {inlineHubActive && (
+                  <SummaryDetails>
+                    <SummaryRow label="Recipient">
+                      <View className="min-w-0 shrink flex-row items-center gap-[6px]">
+                        <Text className="shrink font-pp-sans-medium text-[14px] text-text">{reviewRecipientDisplay}{reviewDestinationName ? ` on ${reviewDestinationName}` : ''}</Text>
+                        {reviewRecipientFull ? <CopyIconButton value={reviewRecipientFull} /> : null}
+                      </View>
+                    </SummaryRow>
+                    <SummaryRow label="Relayer fee">
+                      <Text className="font-pp-sans text-[14px] text-text">
+                        {isStellar ? (stellarFeeWei === null ? 'Estimate unavailable' : `${formatUnits(stellarFeeWei, altDecimals)} XLM`) : reviewFee === null ? 'Estimate unavailable' : <>{groupThousands(swapSnapshot ? `${balanceDisplay(swapSnapshot.display.relayerFee, swapReviewInputSymbol, swapSnapshot.poolChainId).text}` : (batchPlan || isStellar) ? `${balanceDisplay(reviewFee, selectedToken, chainId).text}` : balanceDisplay(resolvedFee.text.split(' ')[0], resolvedFee.symbol, chainId).text)} (${groupThousands(balanceDisplay(swapSnapshot ? swapSnapshot.display.relayerFee : String(reviewFee), swapSnapshot ? swapReviewInputSymbol : (batchPlan || isStellar) ? selectedToken : resolvedFee.symbol, swapSnapshot?.poolChainId ?? chainId).usd.toFixed(2))})</>}
+                      </Text>
+                    </SummaryRow>
+                    {!isStellar && <SummaryRow label="Relayer">
+                      <Pressable accessibilityRole="button" accessibilityState={{ expanded: relayerSelectorOpen }}
+                        className="flex-row items-center gap-[4px]" onPress={() => setRelayerSelectorOpen(v => !v)}>
+                        <Text className="font-pp-sans-medium text-[14px] text-text">{selectedRelayer.name}</Text>
+                        {/* nw-keep(data-color): vector icon uses the current theme token */}
+                        <FilterIndicator expanded={relayerSelectorOpen} size={14} color={colors.textSecondary} />
+                      </Pressable>
+                    </SummaryRow>}
+                    {!isSui && <SummaryRow label="Quote expires">
+                      <Text className="font-pp-sans-medium text-[14px] text-text">in {countdown}s</Text>
+                    </SummaryRow>}
+                    {withdrawFeeBreakdown && withdrawFeeBreakdown.level !== 'none' && (
+                      <View className="pb-[9px]">
+                        <FeeWarning breakdown={withdrawFeeBreakdown} testID="withdraw-fee-warning" />
+                      </View>
+                    )}
+                    {gasTopUp && (
+                      <Text className="pb-[9px] font-pp-sans text-[14px] text-text-muted" testID="withdraw-gas-top-up">
+                        Includes {gasTopUp.amountText}{gasTopUp.usdText ? ` (${gasTopUp.usdText})` : ''} sent to your wallet for gas
+                      </Text>
+                    )}
+                    {coldStartClaim && (
+                      <View className="flex-row items-start gap-[8px] rounded-control border border-border-light bg-background-secondary px-[10px] py-[8px]">
+                        {/* nw-keep(data-color): bolt glyph tint token (vector-icon color prop) */}
+                        <AppIcon name="bolt" size={13} color={colors.tint} />
+                        <Text className="flex-1 font-pp-sans text-[13px] leading-[16px] text-text-secondary">
+                          {reviewFee === null ? 'Estimate unavailable' : describeRelayedClaim((batchPlan || isStellar) ? `${balanceDisplay(reviewFee, selectedToken, chainId).text}` : balanceDisplay(resolvedFee.text.split(' ')[0], resolvedFee.symbol, chainId).text)}
+                        </Text>
+                      </View>
+                    )}
+                    {relayerSelectorOpen && (
+                      <View className="mb-[10px] overflow-hidden rounded-control border border-border-light bg-card-background">
+                        <RelayerOptions selectedId={selectedRelayerId} onSelect={id => { setSelectedRelayerId(id); setRelayerSelectorOpen(false); }} />
+                      </View>
+                    )}
+                  </SummaryDetails>
+                )}
+              </OperationPanels>
+            )}
             {step === 'review' && inlineHubActive && (
               <>
-                <SummaryDetails>
-                  <SummaryRow label="Recipient">
-                    <View className="min-w-0 shrink flex-row items-center gap-[6px]">
-                      <Text className="shrink font-pp-sans-medium text-[14px] text-text">{reviewRecipientDisplay}{reviewDestinationName ? ` on ${reviewDestinationName}` : ''}</Text>
-                      {reviewRecipientFull ? <CopyIconButton value={reviewRecipientFull} /> : null}
-                    </View>
-                  </SummaryRow>
-                  <SummaryRow label="Relayer fee">
-                    <Text className="font-pp-sans text-[14px] text-text">
-                      {isStellar ? (stellarFeeWei === null ? 'Estimate unavailable' : `${formatUnits(stellarFeeWei, altDecimals)} XLM`) : reviewFee === null ? 'Estimate unavailable' : <>{groupThousands(swapSnapshot ? `${balanceDisplay(swapSnapshot.display.relayerFee, swapReviewInputSymbol, swapSnapshot.poolChainId).text}` : (batchPlan || isStellar) ? `${balanceDisplay(reviewFee, selectedToken, chainId).text}` : balanceDisplay(resolvedFee.text.split(' ')[0], resolvedFee.symbol, chainId).text)} (${groupThousands(balanceDisplay(swapSnapshot ? swapSnapshot.display.relayerFee : String(reviewFee), swapSnapshot ? swapReviewInputSymbol : (batchPlan || isStellar) ? selectedToken : resolvedFee.symbol, swapSnapshot?.poolChainId ?? chainId).usd.toFixed(2))})</>}
-                    </Text>
-                  </SummaryRow>
-                  {!isStellar && <SummaryRow label="Relayer">
-                    <Pressable accessibilityRole="button" accessibilityState={{ expanded: relayerSelectorOpen }}
-                      className="flex-row items-center gap-[4px]" onPress={() => setRelayerSelectorOpen(v => !v)}>
-                      <Text className="font-pp-sans-medium text-[14px] text-text">{selectedRelayer.name}</Text>
-                      {/* nw-keep(data-color): vector icon uses the current theme token */}
-                      <FilterIndicator expanded={relayerSelectorOpen} size={14} color={colors.textSecondary} />
-                    </Pressable>
-                  </SummaryRow>}
-                  {!isSui && <SummaryRow label="Quote expires">
-                    <Text className="font-pp-sans-medium text-[14px] text-text">in {countdown}s</Text>
-                  </SummaryRow>}
-                  {withdrawFeeBreakdown && withdrawFeeBreakdown.level !== 'none' && (
-                    <View className="pb-[9px]">
-                      <FeeWarning breakdown={withdrawFeeBreakdown} testID="withdraw-fee-warning" />
-                    </View>
-                  )}
-                  {gasTopUp && (
-                    <Text className="pb-[9px] font-pp-sans text-[14px] text-text-muted" testID="withdraw-gas-top-up">
-                      Includes {gasTopUp.amountText}{gasTopUp.usdText ? ` (${gasTopUp.usdText})` : ''} sent to your wallet for gas
-                    </Text>
-                  )}
-                  {coldStartClaim && (
-                    <View className="flex-row items-start gap-[8px] rounded-control border border-border-light bg-background-secondary px-[10px] py-[8px]">
-                      {/* nw-keep(data-color): bolt glyph tint token (vector-icon color prop) */}
-                      <AppIcon name="bolt" size={13} color={colors.tint} />
-                      <Text className="flex-1 font-pp-sans text-[13px] leading-[16px] text-text-secondary">
-                        {reviewFee === null ? 'Estimate unavailable' : describeRelayedClaim((batchPlan || isStellar) ? `${balanceDisplay(reviewFee, selectedToken, chainId).text}` : balanceDisplay(resolvedFee.text.split(' ')[0], resolvedFee.symbol, chainId).text)}
-                      </Text>
-                    </View>
-                  )}
-                  {relayerSelectorOpen && (
-                    <View className="mb-[10px] overflow-hidden rounded-control border border-border-light bg-card-background">
-                      <RelayerOptions selectedId={selectedRelayerId} onSelect={id => { setSelectedRelayerId(id); setRelayerSelectorOpen(false); }} />
-                    </View>
-                  )}
-                </SummaryDetails>
 
                 {/* Special-case withdrawal disclosures. */}
                 {batchPlan ? (
@@ -6039,27 +6045,29 @@ export function WithdrawModalProvider({ children }: { children: React.ReactNode 
                   Processing Withdrawal
                 </ModalTitle>
 
-                <OperationSummary label="You receive" amount={swapSnapshot
-                      ? `≥ ${balanceDisplay(swapSnapshot.display.minReceived, swapSnapshot.outputToken.symbol, swapSnapshot.destinationChainId).text}`
-                      : reviewNetLabel} />
-                <PendingDetails testID="withdraw-pending" rows={[
-                  { label: 'To', value: reviewRecipientDisplay },
-                  { label: 'Chain', value: pendingChainText(currentChainName, reviewDestinationName) },
-                ]} />
-                <View className="w-full gap-[8px]">
-                  <FlowProgress message={loadingMessage} chainId={chainId} />
-                  {/* Batch progress bar: N proofs take minutes — show how far
-                      along the batch is so the app never looks stuck. */}
-                  {batchProgress ? (
-                    <View className="w-full h-[6px] rounded-[3px] overflow-hidden bg-background-secondary">
-                      {/* nw-keep(measured-or-inset): fill width is the computed batch-progress fraction */}
-                      <View
-                        className="h-full bg-tint"
-                        style={{ width: `${Math.round(batchProgressFraction(batchProgress) * 100)}%` }}
-                      />
-                    </View>
-                  ) : null}
-                </View>
+                <OperationPanels>
+                  <OperationSummary label="You receive" amount={swapSnapshot
+                        ? `≥ ${balanceDisplay(swapSnapshot.display.minReceived, swapSnapshot.outputToken.symbol, swapSnapshot.destinationChainId).text}`
+                        : reviewNetLabel} />
+                  <PendingDetails testID="withdraw-pending" rows={[
+                    { label: 'To', value: reviewRecipientDisplay },
+                    { label: 'Chain', value: pendingChainText(currentChainName, reviewDestinationName) },
+                  ]} />
+                  <View className="w-full gap-[8px]">
+                    <FlowProgress message={loadingMessage} chainId={chainId} />
+                    {/* Batch progress bar: N proofs take minutes — show how far
+                        along the batch is so the app never looks stuck. */}
+                    {batchProgress ? (
+                      <View className="w-full h-[6px] rounded-[3px] overflow-hidden bg-background-secondary">
+                        {/* nw-keep(measured-or-inset): fill width is the computed batch-progress fraction */}
+                        <View
+                          className="h-full bg-tint"
+                          style={{ width: `${Math.round(batchProgressFraction(batchProgress) * 100)}%` }}
+                        />
+                      </View>
+                    ) : null}
+                  </View>
+                </OperationPanels>
 
                 {txHash && (
                   <ReceiptExplorerLink url={explorerTxLink(txHash)} label={viewOnExplorerLabel(explorerChainId, getChainConfig(explorerChainId)?.explorerUrl)}

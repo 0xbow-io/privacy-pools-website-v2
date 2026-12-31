@@ -9,7 +9,7 @@ import { Modal } from '@/components/ui/modal';
 import { FigureText } from '@/components/ui/share-figure';
 import { Skeleton } from '@/components/ui/skeleton';
 import { ModalCloseButton, ModalTitle } from '@/components/ui/modal-parts';
-import { AmountMetadata, AmountPanel, AmountPanelHeader, AmountPanelLabel, ActionButton, AmountInput, AmountPreset, SecondaryButton } from '@/components/ui/action-controls';
+import { AmountMetadata, OperationPanels, AmountPanel, AmountPanelHeader, AmountPanelLabel, ActionButton, AmountInput, AmountPreset, SecondaryButton } from '@/components/ui/action-controls';
 import { AssetSelector } from '@/components/ui/asset-selector';
 import { useAllChainsPriceMap, usePriceFeedsSettled } from '@/hooks/use-all-chains-price-map';
 import { useShareNameText, useShareRates } from '@/hooks/use-share-rates';
@@ -4528,119 +4528,121 @@ export function DepositModalProvider({ children }: { children: React.ReactNode }
                   Shield
                 </ModalTitle>
 
-                <AmountPanel compact={isMobile} className="w-full" invalid={!!validationError && !checkingMinimum} focusWithin>
-                  <AmountPanelHeader><AmountPanelLabel>You shield</AmountPanelLabel></AmountPanelHeader>
-                  <View className="flex-row items-center justify-between gap-[8px]">
-                    <AmountInput
-                      compact={isMobile} className="min-w-0 flex-1"
-                      value={typedAmountDisplay(amount)}
-                      onChangeText={handleAmountChange} testID="deposit-amount-input"
-                    />
-                    <AssetSelector symbol={selectedToken.symbol} chainId={isStellar ? STELLAR_TESTNET_ID : isSuiChain ? SUI_TESTNET_ID : chainId}
-                      onPress={() => setDropdownOpen(true)} testID="deposit-token-selected" accessibilityLabel={`Deposit token: ${selectedToken.symbol}`} />
-                  </View>
-                  <View className="flex-row flex-wrap items-center justify-between gap-[8px]">
-                    <AmountMetadata><FigureText text={dollarValue} /></AmountMetadata>
-                    <View className="flex-row items-center gap-[4px]"><AmountMetadata>Wallet balance</AmountMetadata>{walletBalanceLoading ? <Skeleton width={96} height={20} accessibilityLabel="Loading wallet balance" /> : <AmountMetadata primary>{walletBalanceFormatted}</AmountMetadata>}</View>
-                  </View>
-                  <View className="flex-row flex-wrap items-center gap-[6px]">
-                    {yieldChips && chipShare
-                      ? yieldChips.map((chip) => (
-                        <AmountPreset key={chip.shares} onPress={() => {
-                          handleAmountChange(chip.amount);
-                          setChipTarget({ shares: chip.shares, amount: chip.amount, share: chipShare });
-                        }}
-                          >
-                          {chip.label}
-                        </AmountPreset>
-                      ))
-                      : (selectedToken.isNative ? QUICK_AMOUNTS_NATIVE : QUICK_AMOUNTS_STABLE).map((preset) => (
-                        <AmountPreset key={preset} disabled={expectsSharePreset} onPress={() => handleAmountChange(preset)}
-                          >
-                          {compactAmountLabel(preset)}
-                        </AmountPreset>
-                      ))}
-                    {expectsSharePreset ? (
-                      <HoverHint hint={SHARE_CHIP_HINT} wrap testID="deposit-recommended-amounts-hint">
-                        {/* nw-keep(data-color): shared theme ink for an informational control */}
-                        <AppIcon name="info-circle-filled" size={16} color={colors.textSecondary} />
-                      </HoverHint>
-                    ) : null}
-                  </View>
-                </AmountPanel>
-                {validationError && !checkingMinimum ? <FieldFeedback className="w-full">{shareText(validationError)}</FieldFeedback> : null}
-
-                {/* "Pay with" (guide flow 1) — swap a wallet token into this
-                    deposit in one transaction. Shown when the master flag is on
-                    and the chain has two configured assets; no RelaySwaps
-                    processor is involved, because this route is submitted by the
-                    user's own wallet rather than a relayer. */}
-                {swapDepositAvailable && payTokenOptions.length > 0 && (
-                  <View className="w-full gap-[8px]">
+                <OperationPanels>
+                  <AmountPanel compact={isMobile} className="w-full" invalid={!!validationError && !checkingMinimum} focusWithin>
+                    <AmountPanelHeader><AmountPanelLabel>You shield</AmountPanelLabel></AmountPanelHeader>
                     <View className="flex-row items-center justify-between gap-[8px]">
-                      <Text className="text-[13px] text-text-secondary font-pp-medium">Deposit from</Text>
-                      {!!payToken && (
-                        <Pressable onPress={() => setPayToken(null)} hitSlop={8}>
-                          <Text className="text-[12px] text-tint underline font-pp-medium">Clear</Text>
-                        </Pressable>
-                      )}
+                      <AmountInput
+                        compact={isMobile} className="min-w-0 flex-1"
+                        value={typedAmountDisplay(amount)}
+                        onChangeText={handleAmountChange} testID="deposit-amount-input"
+                      />
+                      <AssetSelector symbol={selectedToken.symbol} chainId={isStellar ? STELLAR_TESTNET_ID : isSuiChain ? SUI_TESTNET_ID : chainId}
+                        onPress={() => setDropdownOpen(true)} testID="deposit-token-selected" accessibilityLabel={`Deposit token: ${selectedToken.symbol}`} />
                     </View>
-                    <Pressable
-                      className="interaction-feedback w-full flex-row items-center gap-[10px] rounded-control border border-border-light bg-card-background px-[14px] py-[11px]"
-                      onPress={() => setPayDropdownOpen(true)}
-                      testID="deposit-pay-with"
-                    >
-                      <View className="flex-1 flex-row items-center gap-[8px]">
-                        {payToken ? (
-                          <>
-                            <TokenNetworkIcon symbol={payToken.symbol} size={20} chainId={chainId} />
-                            <Text className="text-[14px] text-text font-pp-regular">{displayTokenSymbol(payToken.symbol)}</Text>
-                          </>
-                        ) : (
-                          <Text className="text-[14px] text-text-secondary font-pp-regular">
-                            {displayTokenSymbol(selectedToken.symbol)} (no swap)
-                          </Text>
+                    <View className="flex-row flex-wrap items-center justify-between gap-[8px]">
+                      <AmountMetadata><FigureText text={dollarValue} /></AmountMetadata>
+                      <View className="flex-row items-center gap-[4px]"><AmountMetadata>Wallet balance</AmountMetadata>{walletBalanceLoading ? <Skeleton width={96} height={20} accessibilityLabel="Loading wallet balance" /> : <AmountMetadata primary>{walletBalanceFormatted}</AmountMetadata>}</View>
+                    </View>
+                    <View className="flex-row flex-wrap items-center gap-[6px]">
+                      {yieldChips && chipShare
+                        ? yieldChips.map((chip) => (
+                          <AmountPreset key={chip.shares} onPress={() => {
+                            handleAmountChange(chip.amount);
+                            setChipTarget({ shares: chip.shares, amount: chip.amount, share: chipShare });
+                          }}
+                            >
+                            {chip.label}
+                          </AmountPreset>
+                        ))
+                        : (selectedToken.isNative ? QUICK_AMOUNTS_NATIVE : QUICK_AMOUNTS_STABLE).map((preset) => (
+                          <AmountPreset key={preset} disabled={expectsSharePreset} onPress={() => handleAmountChange(preset)}
+                            >
+                            {compactAmountLabel(preset)}
+                          </AmountPreset>
+                        ))}
+                      {expectsSharePreset ? (
+                        <HoverHint hint={SHARE_CHIP_HINT} wrap testID="deposit-recommended-amounts-hint">
+                          {/* nw-keep(data-color): shared theme ink for an informational control */}
+                          <AppIcon name="info-circle-filled" size={16} color={colors.textSecondary} />
+                        </HoverHint>
+                      ) : null}
+                    </View>
+                  </AmountPanel>
+                  {validationError && !checkingMinimum ? <FieldFeedback className="w-full">{shareText(validationError)}</FieldFeedback> : null}
+
+                  {/* "Pay with" (guide flow 1) — swap a wallet token into this
+                      deposit in one transaction. Shown when the master flag is on
+                      and the chain has two configured assets; no RelaySwaps
+                      processor is involved, because this route is submitted by the
+                      user's own wallet rather than a relayer. */}
+                  {swapDepositAvailable && payTokenOptions.length > 0 && (
+                    <View className="w-full gap-[8px]">
+                      <View className="flex-row items-center justify-between gap-[8px]">
+                        <Text className="text-[13px] text-text-secondary font-pp-medium">Deposit from</Text>
+                        {!!payToken && (
+                          <Pressable onPress={() => setPayToken(null)} hitSlop={8}>
+                            <Text className="text-[12px] text-tint underline font-pp-medium">Clear</Text>
+                          </Pressable>
                         )}
                       </View>
-                      <FilterIndicator expanded={payDropdownOpen} size={16} color={colors.text} />
-                    </Pressable>
-                    {swapDepositActive && payToken && (
-                      <Text className="text-[12px] leading-[17px] text-text-secondary font-pp-regular">
-                        You&apos;ll deposit {amount || '0'} {displayTokenSymbol(selectedToken.symbol)}; your wallet spends {displayTokenSymbol(payToken.symbol)}. The exact amount spent depends on the route and is shown by your wallet before you sign.
-                      </Text>
-                    )}
-                  </View>
-                )}
+                      <Pressable
+                        className="interaction-feedback w-full flex-row items-center gap-[10px] rounded-control border border-border-light bg-card-background px-[14px] py-[11px]"
+                        onPress={() => setPayDropdownOpen(true)}
+                        testID="deposit-pay-with"
+                      >
+                        <View className="flex-1 flex-row items-center gap-[8px]">
+                          {payToken ? (
+                            <>
+                              <TokenNetworkIcon symbol={payToken.symbol} size={20} chainId={chainId} />
+                              <Text className="text-[14px] text-text font-pp-regular">{displayTokenSymbol(payToken.symbol)}</Text>
+                            </>
+                          ) : (
+                            <Text className="text-[14px] text-text-secondary font-pp-regular">
+                              {displayTokenSymbol(selectedToken.symbol)} (no swap)
+                            </Text>
+                          )}
+                        </View>
+                        <FilterIndicator expanded={payDropdownOpen} size={16} color={colors.text} />
+                      </Pressable>
+                      {swapDepositActive && payToken && (
+                        <Text className="text-[12px] leading-[17px] text-text-secondary font-pp-regular">
+                          You&apos;ll deposit {amount || '0'} {displayTokenSymbol(selectedToken.symbol)}; your wallet spends {displayTokenSymbol(payToken.symbol)}. The exact amount spent depends on the route and is shown by your wallet before you sign.
+                        </Text>
+                      )}
+                    </View>
+                  )}
 
-                {/* Aave yield toggle (D1/A1) — with no review step, the choice
-                    lives on the form and re-totals the line below in place. */}
-                {yieldAvailable && !yieldForced && (
-                  <YieldBlock
-                    optIn={yieldOptIn}
-                    onToggle={setYieldOptIn}
-                    apyPercent={YIELD_APY_PERCENT}
-                  />
-                )}
-                {yieldForced && (
-                  <Text className="text-[12px] leading-[16px] text-text-secondary font-pp-regular">
-                    {currentYieldExitDisclosure}
-                  </Text>
-                )}
-
-                {/* Cost summary — only when it says more than the amount
-                    already does (an enforced opt-out fee changes the total). */}
-                {optOutFeeShown && (
-                  <View className="w-full border border-border-light p-[12px] gap-[6px] bg-card-background">
-                    <YieldCostRow
-                      optIn={yieldOn}
-                      optOutFee={YIELD_OPT_OUT_FEE}
-                      symbol={selectedToken.symbol}
+                  {/* Aave yield toggle (D1/A1) — with no review step, the choice
+                      lives on the form and re-totals the line below in place. */}
+                  {yieldAvailable && !yieldForced && (
+                    <YieldBlock
+                      optIn={yieldOptIn}
+                      onToggle={setYieldOptIn}
+                      apyPercent={YIELD_APY_PERCENT}
                     />
-                    <Text className="text-[14px] leading-[18px] text-text font-pp-bold">
-                      Total: {totalCostFormatted}{!!totalCostDollarValue && <> (<FigureText text={totalCostDollarValue} />)</>}
+                  )}
+                  {yieldForced && (
+                    <Text className="text-[12px] leading-[16px] text-text-secondary font-pp-regular">
+                      {currentYieldExitDisclosure}
                     </Text>
-                  </View>
-                )}
+                  )}
+
+                  {/* Cost summary — only when it says more than the amount
+                      already does (an enforced opt-out fee changes the total). */}
+                  {optOutFeeShown && (
+                    <View className="w-full border border-border-light p-[12px] gap-[6px] bg-card-background">
+                      <YieldCostRow
+                        optIn={yieldOn}
+                        optOutFee={YIELD_OPT_OUT_FEE}
+                        symbol={selectedToken.symbol}
+                      />
+                      <Text className="text-[14px] leading-[18px] text-text font-pp-bold">
+                        Total: {totalCostFormatted}{!!totalCostDollarValue && <> (<FigureText text={totalCostDollarValue} />)</>}
+                      </Text>
+                    </View>
+                  )}
+                </OperationPanels>
 
                 <FeeWarning breakdown={depositFeeBreakdown} testID="deposit-fee-warning" />
 
@@ -4678,14 +4680,53 @@ export function DepositModalProvider({ children }: { children: React.ReactNode }
             {step === 'loading' && (
               <>
                 <ModalTitle>Shielding</ModalTitle>
-                {swapConfirm ? <DepositSwapSummary quote={swapConfirm.display} /> : <OperationSummary label="Deposit amount" amount={depositAmountFormatted} />}
-                {!swapConfirm && !storageConfirm && (
-                  <PendingDetails testID="deposit-pending" rows={[
-                    { label: 'To', value: depositRecipient ? truncateAddress(depositRecipient) : 'Your shielded balance' },
-                    { label: 'Chain', value: pendingChainText(isStellar ? 'Stellar Testnet' : isSui ? 'Sui Testnet' : chainConfig?.displayName, flow.crossChainDestination) },
-                  ]} />
-                )}
-                {!swapConfirm && !storageConfirm && <FlowProgress message={loadingMessage} chainId={chainId} />}
+                <OperationPanels>
+                  {swapConfirm ? <DepositSwapSummary quote={swapConfirm.display} /> : <OperationSummary label="Deposit amount" amount={depositAmountFormatted} />}
+                  {!swapConfirm && !storageConfirm && (
+                    <PendingDetails testID="deposit-pending" rows={[
+                      { label: 'To', value: depositRecipient ? truncateAddress(depositRecipient) : 'Your shielded balance' },
+                      { label: 'Chain', value: pendingChainText(isStellar ? 'Stellar Testnet' : isSui ? 'Sui Testnet' : chainConfig?.displayName, flow.crossChainDestination) },
+                    ]} />
+                  )}
+                  {/* Consent gate. Nothing has been signed at this point: the
+                      route is quoted and the flow is parked on this promise until
+                      the user accepts the input amount they never typed. */}
+                  {swapConfirm ? (
+                    <View className="w-full gap-[10px] rounded-control border border-border-light p-[16px]">
+                      {swapConfirm.display.durationText ? (
+                        <View className="flex-row flex-wrap items-center justify-between gap-[8px]">
+                          <Text className="text-[13px] text-text-secondary font-pp-medium">Estimated time</Text>
+                          <Text className="text-[13px] text-text font-pp-regular">{swapConfirm.display.durationText}</Text>
+                        </View>
+                      ) : null}
+                      <Text className="text-[12px] leading-[16px] text-text-secondary font-pp-regular">
+                        The exact amount spent depends on the route and can move within slippage.
+                        {swapConfirm.display.needsApproval
+                          ? ` Two transactions: a ${payToken ? displayTokenSymbol(payToken.symbol) : 'token'} approval first, then the swap.`
+                          : ' One transaction.'}
+                      </Text>
+                      <Text className="text-[12px] leading-[16px] text-text-secondary font-pp-regular">
+                        {SWAP_DEPOSIT_REFUND_NOTE}
+                      </Text>
+                      <FeeWarning breakdown={depositFeeBreakdown} testID="deposit-route-fee-warning" />
+                      <OperationActions className="flex-row flex-wrap gap-[10px]">
+                        <SecondaryButton
+                          compact
+                          onPress={() => { const { resolve } = swapConfirm; setSwapConfirm(null); resolve(false); }}
+                        >
+                          Cancel
+                        </SecondaryButton>
+                        <ActionButton
+                          className="flex-1"
+                          onPress={() => { const { resolve } = swapConfirm; setSwapConfirm(null); resolve(true); }}
+                        >
+                          Confirm and sign
+                        </ActionButton>
+                      </OperationActions>
+                    </View>
+                  ) : null}
+                  {!swapConfirm && !storageConfirm && <FlowProgress message={loadingMessage} chainId={chainId} />}
+                </OperationPanels>
 
                 {/* Route cost, once the quote exists: the wallet is about to ask
                     for an amount of the pay token the user never typed. */}
@@ -4693,44 +4734,6 @@ export function DepositModalProvider({ children }: { children: React.ReactNode }
                   <Text className="w-full text-center text-[12px] text-text-secondary font-pp-regular">
                     {swapRouteEstimate}
                   </Text>
-                ) : null}
-
-                {/* Consent gate. Nothing has been signed at this point: the
-                    route is quoted and the flow is parked on this promise until
-                    the user accepts the input amount they never typed. */}
-                {swapConfirm ? (
-                  <View className="w-full gap-[10px] rounded-control border border-border-light p-[16px]">
-                    {swapConfirm.display.durationText ? (
-                      <View className="flex-row flex-wrap items-center justify-between gap-[8px]">
-                        <Text className="text-[13px] text-text-secondary font-pp-medium">Estimated time</Text>
-                        <Text className="text-[13px] text-text font-pp-regular">{swapConfirm.display.durationText}</Text>
-                      </View>
-                    ) : null}
-                    <Text className="text-[12px] leading-[16px] text-text-secondary font-pp-regular">
-                      The exact amount spent depends on the route and can move within slippage.
-                      {swapConfirm.display.needsApproval
-                        ? ` Two transactions: a ${payToken ? displayTokenSymbol(payToken.symbol) : 'token'} approval first, then the swap.`
-                        : ' One transaction.'}
-                    </Text>
-                    <Text className="text-[12px] leading-[16px] text-text-secondary font-pp-regular">
-                      {SWAP_DEPOSIT_REFUND_NOTE}
-                    </Text>
-                    <FeeWarning breakdown={depositFeeBreakdown} testID="deposit-route-fee-warning" />
-                    <OperationActions className="flex-row flex-wrap gap-[10px]">
-                      <SecondaryButton
-                        compact
-                        onPress={() => { const { resolve } = swapConfirm; setSwapConfirm(null); resolve(false); }}
-                      >
-                        Cancel
-                      </SecondaryButton>
-                      <ActionButton
-                        className="flex-1"
-                        onPress={() => { const { resolve } = swapConfirm; setSwapConfirm(null); resolve(true); }}
-                      >
-                        Confirm and sign
-                      </ActionButton>
-                    </OperationActions>
-                  </View>
                 ) : null}
                 {/* Unsaved-claim warning: this browser could not store the
                     recipient's claim link. The chain has the backup; the user
@@ -4767,48 +4770,50 @@ export function DepositModalProvider({ children }: { children: React.ReactNode }
             {step === 'success' && (
               <>
                 <ModalTitle>Shield</ModalTitle>
-                <View className="w-full gap-[10px]">
-                  <DepositReceipt amount={depositAmountFormatted} recipient={depositRecipient}
-                    destination={flow.crossChainDestination} needsReview={!isSui} hasClaimLink={!!claimReceiptUrl} />
-                  {preparedYieldExitDisclosure ? (
-                    <Text className="text-[12px] leading-[17px] text-text-secondary font-pp-regular">
-                      {preparedYieldExitDisclosure}
-                    </Text>
-                  ) : null}
-                </View>
-
-                {claimReceiptUrl ? (
-                  /* The claim link is the point of this card (DEV-491): a
-                     small bordered button under the receipt was easy to miss,
-                     and nothing else gets the recipient their money. */
-                  <View className="w-full gap-[10px] rounded-control border border-border bg-background-secondary p-[14px]">
-                    <Text className="text-[13px] leading-[19px] text-text font-pp-medium">
-                      {CLAIM_LINK_INSTRUCTION}
-                    </Text>
-                    <Text numberOfLines={1} className="text-[12px] text-text-secondary font-pp-regular" testID="deposit-claim-link-preview">
-                      {previewNoteReceiptUrl(claimReceiptUrl)}
-                    </Text>
-                    <OperationActions>
-                      <ActionButton
-                      className="w-full"
-                      testID="deposit-copy-claim-link"
-                      onPress={() => {
-                        void (async () => {
-                          if (await copyClaimLink()) return;
-                          errorToast({
-                            title: 'Could not copy. The link is also on the transaction row, under Recover claim link.',
-                            variant: 'destructive',
-                          });
-                        })();
-                      }}
-                    >
-
-                        {claimLinkCopied ? 'Copied ✓' : 'Copy claim link'}
-
-                      </ActionButton>
-                    </OperationActions>
+                <OperationPanels>
+                  <View className="w-full gap-[10px]">
+                    <DepositReceipt amount={depositAmountFormatted} recipient={depositRecipient}
+                      destination={flow.crossChainDestination} needsReview={!isSui} hasClaimLink={!!claimReceiptUrl} />
+                    {preparedYieldExitDisclosure ? (
+                      <Text className="text-[12px] leading-[17px] text-text-secondary font-pp-regular">
+                        {preparedYieldExitDisclosure}
+                      </Text>
+                    ) : null}
                   </View>
-                ) : null}
+
+                  {claimReceiptUrl ? (
+                    /* The claim link is the point of this card (DEV-491): a
+                       small bordered button under the receipt was easy to miss,
+                       and nothing else gets the recipient their money. */
+                    <View className="w-full gap-[10px] rounded-control border border-border bg-background-secondary p-[14px]">
+                      <Text className="text-[13px] leading-[19px] text-text font-pp-medium">
+                        {CLAIM_LINK_INSTRUCTION}
+                      </Text>
+                      <Text numberOfLines={1} className="text-[12px] text-text-secondary font-pp-regular" testID="deposit-claim-link-preview">
+                        {previewNoteReceiptUrl(claimReceiptUrl)}
+                      </Text>
+                      <OperationActions>
+                        <ActionButton
+                        className="w-full"
+                        testID="deposit-copy-claim-link"
+                        onPress={() => {
+                          void (async () => {
+                            if (await copyClaimLink()) return;
+                            errorToast({
+                              title: 'Could not copy. The link is also on the transaction row, under Recover claim link.',
+                              variant: 'destructive',
+                            });
+                          })();
+                        }}
+                      >
+
+                          {claimLinkCopied ? 'Copied ✓' : 'Copy claim link'}
+
+                        </ActionButton>
+                      </OperationActions>
+                    </View>
+                  ) : null}
+                </OperationPanels>
 
                 {stellarLabelRetry ? <StellarLabelRetryNotice retry={stellarLabelRetry.retry} /> : null}
 
