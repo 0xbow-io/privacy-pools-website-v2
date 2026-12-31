@@ -57,8 +57,9 @@ export async function startApiCache({ api = API, ttlMs = TTL_MS, now = Date.now 
       const { status, headers: answered, body } = await answerFor(req.url, headers);
       res.writeHead(status, answered).end(body);
     } catch {
-      // The page sees what it would without the cache: a failed request.
-      res.destroy();
+      // The page sees what it would without the cache: a failed request. Destroy
+      // the socket, because bun answers an empty 200 when `res` is destroyed late.
+      req.socket.destroy();
     }
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
