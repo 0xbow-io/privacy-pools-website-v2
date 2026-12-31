@@ -212,7 +212,7 @@ import { OpShell } from '@/components/op-shell';
 import { HubErrorBoundary } from '@/components/home/hub-error-boundary';
 import { useInlineOpsCapable } from '@/hooks/use-inline-ops-capable';
 import { isUnknownKeystoreRoot, keystoreRootRefreshingMessage } from '@/services/keystore-root-error';
-import { isRawRelayerHttpAnswer, isRelayerFeeShort, isRelayerNullifierInFlight, isRelayerOutOfGas, isRelayerRateLimited, isRelayerUnreachable, isRelayWaitTimeout, relayerAnswerFallbackMessage, relayerFeeShortMessage, relayerOutOfGasMessage, relayerRateLimitedMessage, relayInFlightMessage, timedOutRelayTxHash } from '@/services/transfer-outcome';
+import { isRawRelayerHttpAnswer, isRelayerFeeShort, isRelayerNullifierInFlight, isRelayerOutOfGas, isRelayerRateLimited, isRelayerUnreachable, nameRelayerTransportFailure, relayerUnreachableMessage, isRelayWaitTimeout, relayerAnswerFallbackMessage, relayerFeeShortMessage, relayerOutOfGasMessage, relayerRateLimitedMessage, relayInFlightMessage, timedOutRelayTxHash } from '@/services/transfer-outcome';
 import { aspBusyMessage } from '@/services/asp-backoff';
 import { aspBackoff } from '@/services/egress-fetch';
 import { onRelayCalled, onRelayedTxHash } from '@/services/relayed-receipt';
@@ -591,7 +591,12 @@ function tokenBalanceNum(value: bigint, decimals: number): number {
 function quoteFailureMessage(message: string, shown: string = message): string {
   if (isRelayerRateLimited(message)) return relayerRateLimitedMessage('withdrawal');
   if (!isRelayerUnreachable(message)) return `Failed to get fee quote: ${shown}`;
-  return `Could not reach the relayer to price this withdrawal, so nothing was sent and your balance is unchanged. Try again in a moment. (${message.split('\n')[0]})`;
+  return relayerUnreachableMessage('withdrawal', message);
+}
+
+/** For the calls that price a withdrawal: names the relayer in a transport failure, so quoteFailureMessage can. */
+function rethrowRelayerFailure(error: unknown): never {
+  throw nameRelayerTransportFailure(error);
 }
 
 export function WithdrawModalProvider({ children }: { children: React.ReactNode }) {
@@ -2691,7 +2696,7 @@ export function WithdrawModalProvider({ children }: { children: React.ReactNode 
           return;
         }
         const relayerInteractor = createRelayerInteractor(chainId);
-        const relayers = await relayerInteractor.getRelayers();
+        const relayers = await relayerInteractor.getRelayers().catch(rethrowRelayerFailure);
         if (!isCurrent()) return;
         const relayer = relayers.find((r) => r.status === 'active') ?? relayers[0];
         if (!relayer) throw new Error('No relayer available for a batch withdrawal.');
@@ -2701,7 +2706,7 @@ export function WithdrawModalProvider({ children }: { children: React.ReactNode 
           recipient: resolvedRecipient as `0x${string}`,
           extraGas: false,
           amounts: plan.groups.map((g) => g.amountOut.toString()),
-        });
+        }).catch(rethrowRelayerFailure);
         // Shared-guard stale check: any quote-defining edit (including a
         // "Receive as" change — mode + output token are in the key)
         // invalidated this request while it was in flight.
@@ -4503,7 +4508,7 @@ export function WithdrawModalProvider({ children }: { children: React.ReactNode 
         // processor, so the on-chain `processor == msg.sender` check passes.
         const quoteRelayer = createRelayerInteractor(chainId, withdrawalProcessorAddress);
         const prepareRelayerOption = async () => {
-          const relayers = await quoteRelayer.getRelayers();
+          const relayers = await quoteRelayer.getRelayers().catch(rethrowRelayerFailure);
           const relayerInfo = relayers.find((r) => r.status === 'active') ?? relayers[0];
           if (!relayerInfo) throw new Error('No relayer is configured for this chain. Nothing was sent.');
           const quote = await quoteRelayer.getWithdrawalQuote(relayerInfo, {
@@ -4519,7 +4524,7 @@ export function WithdrawModalProvider({ children }: { children: React.ReactNode 
             // per input and output note and refuses a relay that spends more
             // than the quote priced (v2-monorepo#539).
             ...withdrawQuoteCounts(inputNotes),
-          });
+          }).catch(rethrowRelayerFailure);
           return rebindProcessor({
             inputCommitments,
             amount: amountHex,
@@ -4865,6 +4870,8 @@ export function WithdrawModalProvider({ children }: { children: React.ReactNode 
       reportWithdrawError(
         isThrottledWithdrawalSubmission(err, withdrawPhaseRef.current) ? relayerRateLimitedMessage('withdrawal')
           : isRelayerOutOfGas(message) ? relayerOutOfGasMessage('withdrawal')
+          // Only while pricing: past it, the relayer may already have sent the withdrawal.
+          : withdrawPhaseRef.current === 'quote' && !isRelayerRateLimited(message) && isRelayerUnreachable(message) ? relayerUnreachableMessage('withdrawal', message)
           : isRelayerFeeShort(message) ? relayerFeeShortMessage('withdrawal', message)
           : isUnknownKeystoreRoot(message) ? keystoreRootRefreshingMessage('withdrawal')
           : isPendingRelayBlocked(message) ? message

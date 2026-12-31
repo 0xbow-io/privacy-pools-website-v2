@@ -54,7 +54,13 @@ export function relayerTransferQuotes(chainId: number): TransferQuoteSource {
     return interactor;
   };
   return {
-    relayers: async () => (await load()).getRelayers(),
+    relayers: async () => {
+      try {
+        return await (await load()).getRelayers();
+      } catch (error) {
+        throw nameRelayerTransportFailure(error);
+      }
+    },
     quote: async (relayer, params) => {
       try {
         return await (await load()).getTransferQuote(relayer, params);

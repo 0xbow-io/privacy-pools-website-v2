@@ -160,7 +160,7 @@ import {
   verifyTransferSpendability,
 } from '@/services/transfer-spendability';
 import { maxCoverableTransfer } from '@/services/transfer-note-selection';
-import { isThrottledRelaySubmission, relayerRateLimitedMessage, translateSdkTransactError } from '@/services/transfer-outcome';
+import { isRelayerRateLimited, isRelayerUnreachable, isThrottledRelaySubmission, relayerRateLimitedMessage, relayerUnreachableMessage, translateSdkTransactError } from '@/services/transfer-outcome';
 import {
   isPayRelayIndeterminate,
   latchPayRelay,
@@ -3617,6 +3617,8 @@ export function PaymentRequestModalProvider({ children }: { children: React.Reac
       const throttledSubmission = relayAttempted && !relayHeardHash && isThrottledRelaySubmission(error);
       const emsg = (throttledSubmission ? relayerRateLimitedMessage('payment') : null)
         ?? (isExpired ? PAYMENT_REQUEST_EXPIRED_MESSAGE : null)
+        // Before the relay, the only call to the relayer is its quote.
+        ?? (!relayAttempted && !isRelayerRateLimited(rawMsg) && isRelayerUnreachable(rawMsg) ? relayerUnreachableMessage('payment', rawMsg) : null)
         ?? (payToken ? translateSdkTransactError(rawMsg, payToken) : null)
         ?? (knownPayUnits
           ? sdkErrorText(error, { input: knownPayUnits, swapInput: knownPayUnits }, rawMsg)
