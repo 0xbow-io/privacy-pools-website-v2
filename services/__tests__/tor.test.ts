@@ -56,14 +56,14 @@ function transport(active: boolean, importer: () => unknown, options: {
     if (name === '@0xbow/anon-rpc-rs-browser-harness') { imports++; return { ...harness, ...importer() as object }; }
     throw new Error(`Unexpected dependency ${name}`);
   } }) as typeof import('../tor-fetch');
-  const { policedHttp } = load('services/egress-transport.ts', { require(name: string) {
+  const { policedHttp, policedFallback } = load('services/egress-transport.ts', { require(name: string) {
     if (name === 'viem') return viem;
     if (name === '@/services/egress-policy') return policy;
     if (name === '@/services/tor-fetch') return tor;
     if (name === '@/services/tor-groups') return groups;
     throw new Error(`Unexpected dependency ${name}`);
   } }) as typeof import('../egress-transport');
-  return { tor, groups, policedHttp, imports: () => imports };
+  return { tor, groups, policedHttp, policedFallback, imports: () => imports };
 }
 
 describe('Tor configuration', () => {
@@ -1448,6 +1448,21 @@ describe('isolation groups over the worker pool', () => {
     }
   });
 
+  // Cloudflare answers with this in front of an endpoint that challenges Tor.
+  const CHALLENGE = () => new Response('<!DOCTYPE html><html lang="en-US"><head><title>Just a moment...</title></head></html>',
+    { status: 403, headers: { 'content-type': 'text/html; charset=UTF-8', 'cf-mitigated': 'challenge' } });
+  const REFUSING = 'https://refuses-tor.example/v2/secret-key';
+
+  test('an endpoint that challenges Tor is asked once, on the circuit in use, and the next endpoint answers', async () => {
+    const { calls, loaded } = refusing((url) => url === REFUSING ? CHALLENGE() : Response.json({ jsonrpc: '2.0', id: 1, result: '0x10' }));
+    const client = viem.createPublicClient({ transport: loaded.policedFallback([REFUSING, 'https://accepts-tor.example/']) });
+    expect(await client.getBlockNumber()).toBe(16n);
+    expect(calls.map((call) => [call.url, call.key])).toEqual([[REFUSING, 'public:rpc'], ['https://accepts-tor.example/', 'public:rpc']]);
+    // A challenge comes from the front end, so a broadcast never reached the endpoint and may go to the next.
+    await client.request({ method: 'eth_sendRawTransaction', params: ['0x02'] });
+    expect(calls.slice(2).map((call) => call.url)).toEqual([REFUSING, 'https://accepts-tor.example/']);
+  });
+
   test('an empty 403 to a chain read is the provider refusing this exit, so the read goes again on a new circuit', async () => {
     // Alchemy's front end answers this way on about one exit in ten.
     const empty = () => new Response(null, { status: 403 });
@@ -1469,6 +1484,44 @@ describe('isolation groups over the worker pool', () => {
     expect(calls.filter((call) => call.url.endsWith('/always'))).toHaveLength(1 + loaded.tor.TOR_EXIT_REFUSAL_RETRIES);
     expect((await post('https://rpc.example/send', 'eth_sendRawTransaction')).status).toBe(403);
     expect(calls.filter((call) => call.url.endsWith('/send'))).toHaveLength(1);
+  });
+
+  test('when every endpoint challenges Tor, each is asked once and the error names the host, not its path or page', async () => {
+    const other = 'https://also-refuses.example/';
+    for (const urls of [[REFUSING], [other, REFUSING]]) {
+      const { calls, loaded } = refusing(CHALLENGE);
+      const client = viem.createPublicClient({ transport: loaded.policedFallback(urls) });
+      const error = await client.getBlockNumber({ cacheTime: 0 }).catch((e: unknown) => e) as { details?: string };
+      expect(calls.map((call) => call.url)).toEqual(urls);
+      expect(error.details).toBe('refuses-tor.example refuses requests over Tor right now. Try again later, or choose another endpoint.');
+    }
+    // A sender outside viem gets the same words rather than a page to parse.
+    const { loaded } = refusing(CHALLENGE);
+    const sent = await loaded.tor.torFetchFor('rpc', '')!(REFUSING, { method: 'POST', body: rpcBody('eth_call'), redirect: 'error' }).catch((e: unknown) => e);
+    expect(sent).toBeInstanceOf(loaded.tor.TorRefusedError);
+    expect(String(sent)).not.toContain('secret-key');
+  });
+
+  test('a refusal reads the same on a phone, where Response has no static json', async () => {
+    const { json } = Response;
+    Reflect.set(Response, 'json', undefined);
+    try {
+      const { calls, loaded } = refusing(CHALLENGE);
+      const client = viem.createPublicClient({ transport: loaded.policedFallback([REFUSING]) });
+      const error = await client.getBlockNumber({ cacheTime: 0 }).catch((e: unknown) => e) as { details?: string };
+      expect(calls).toHaveLength(1);
+      expect(error.details).toContain('refuses-tor.example refuses requests over Tor right now.');
+    } finally {
+      Reflect.set(Response, 'json', json);
+    }
+  });
+
+  test('app code reads a chain through its whole endpoint list, so a refused first endpoint is not the last', () => {
+    const files = ['services/public-association-set.web.ts', 'services/wallet-tokens-onchain.ts', 'services/embedded-wallet/connector.ts',
+      'components/home/action-hub.tsx', 'components/wallet-tokens-provider.tsx', 'config/embedded.ts'];
+    for (const file of files) {
+      expect([file, source(file).match(/policedHttp\(|\brpcUrl\b/g)]).toEqual([file, null]);
+    }
   });
 
   test('each draft and each Test goes out under a key of its own, which an exit failure moves to a new circuit', async () => {

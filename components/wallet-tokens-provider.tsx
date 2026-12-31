@@ -88,8 +88,8 @@ export function WalletTokensProvider({ children }: { children: ReactNode }) {
       // Waits for the list, since it IS the call set; a later list is picked
       // up by the next tick, not by a refetch of its own.
       enabled: !!owner && !!verifiedOn(chainId),
-      // The chain record's endpoint IS the user's (config/chains applies the override).
-      queryFn: () => fetchWalletTokensOnChain(owner!, chainId, getChainConfig(chainId)!.rpcUrl, verifiedOn(chainId)!),
+      // The chain record's endpoints ARE the user's (config/chains applies the override).
+      queryFn: () => fetchWalletTokensOnChain(owner!, chainId, getChainConfig(chainId)!.rpcUrls, verifiedOn(chainId)!),
       refetchInterval: WALLET_TOKENS_INTERVAL_MS,
       refetchIntervalInBackground: true,
       staleTime: WALLET_TOKENS_INTERVAL_MS,

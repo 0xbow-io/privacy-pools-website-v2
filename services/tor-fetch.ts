@@ -43,12 +43,12 @@ import {
 } from '@/config/tor';
 import { abortReason, anySignal, composeSignals, throwIfAborted, timeoutSignal } from '@/services/abort-signal';
 import { assertEgressAllowed } from '@/services/egress-policy';
-import { TorUnavailableError } from '@/services/tor-errors';
+import { ENDPOINT_REFUSES_TOR, TorRefusedError, TorUnavailableError } from '@/services/tor-errors';
 import { beginTorOperation, noteTorQuotes, torGroupFor, type TorParty, type TorSubject } from '@/services/tor-groups';
 import type * as BrowserHarness from '@0xbow/anon-rpc-rs-browser-harness';
 import type * as NativeHarness from '@0xbow/anon-rpc-rs-react-native';
 
-export { TorUnavailableError };
+export { ENDPOINT_REFUSES_TOR, TorRefusedError, TorUnavailableError };
 
 /** The harness: the browser package on the web, the native SDK's on a device. */
 type Harness = typeof BrowserHarness | typeof NativeHarness;
@@ -575,6 +575,15 @@ async function exitRefusal(response: Response, init: RequestInit | undefined): P
   };
 }
 
+/**
+ * Whether Cloudflare answered with a challenge page in place of the host
+ * behind it. It challenges Tor for minutes at a time on every circuit, so the
+ * call doesn't go again on another one (measured 2026-12-30).
+ */
+function challenged(response: Response): boolean {
+  return response.status === 403 && response.headers.get('cf-mitigated') === 'challenge';
+}
+
 /** The title of the 403 page Google's front end serves in place of the service behind it. */
 const GOOGLE_FRONT_END_403 = '<title>Error 403 (Forbidden)!!1</title>';
 
@@ -704,8 +713,9 @@ async function sendOver(
     // ends a streamed body, so a timeout still ends a probe that has its
     // headers but not its answer. It sends one empty User-Agent in place of
     // the caller's (anon-rpc §9.1).
+    let response: Response;
     try {
-      return await client.fetch(request.url, {
+      response = await client.fetch(request.url, {
         method: request.method,
         headers: Object.fromEntries(request.headers.entries()),
         body,
@@ -715,6 +725,9 @@ async function sendOver(
     } catch (error) {
       throw pinRefusalError(error) ?? error;
     }
+    if (!challenged(response)) return response;
+    await response.body?.cancel().catch(() => {});
+    throw new TorRefusedError(new URL(request.url).host);
   } finally {
     // Where release does anything (React Native), the native client has
     // already buffered the whole response, so no body is left to abort.

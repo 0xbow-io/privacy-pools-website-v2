@@ -45,7 +45,7 @@ describe('fetchWalletTokensOnChain', () => {
         [HELD_BYTES32]: { symbol: new Uint8Array([0x4c, 0x49, 0x4e, 0x4b]), decimals: 18, name: 'Old Token' },
       },
     );
-    const tokens = await fetchWalletTokensOnChain(OWNER, 56, 'https://node.example', new Set([NATIVE, LINK, HELD_BYTES32, EMPTY]), reader as never);
+    const tokens = await fetchWalletTokensOnChain(OWNER, 56, ['https://node.example'], new Set([NATIVE, LINK, HELD_BYTES32, EMPTY]), reader as never);
 
     expect(calls[0].map((c) => [c.address, c.functionName, c.args?.[0]])).toEqual([
       [LINK, 'balanceOf', OWNER], [HELD_BYTES32, 'balanceOf', OWNER], [EMPTY, 'balanceOf', OWNER],
@@ -61,7 +61,7 @@ describe('fetchWalletTokensOnChain', () => {
 
   test('rows read on-chain pass the spam rules on LiFi verification alone', async () => {
     const { reader } = fakeReader({ [LINK]: 1n }, { [LINK]: { symbol: 'LINK', decimals: 18, name: 'ChainLink Token' } });
-    const tokens = await fetchWalletTokensOnChain(OWNER, 56, 'https://node.example', new Set([LINK]), reader as never);
+    const tokens = await fetchWalletTokensOnChain(OWNER, 56, ['https://node.example'], new Set([LINK]), reader as never);
     expect(markSuspiciousTokens(tokens, 56, new Set([NATIVE, LINK])).map((t) => [t.symbol, !!t.suspicious])).toEqual([
       ['BNB', false], ['LINK', false],
     ]);

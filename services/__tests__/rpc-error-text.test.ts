@@ -6,7 +6,10 @@
 // user's endpoint and API key into an exportable buffer.
 import { describe, expect, test } from 'bun:test';
 
+import { RpcRequestError } from 'viem';
+
 import { describeErrorFrames, describeRpcError } from '../rpc-error-text';
+import { ENDPOINT_REFUSES_TOR, TorRefusedError } from '../tor-errors';
 
 const ENDPOINT = 'https://eth-mainnet.g.alchemy.com/v2/SECRET_KEY_abc123';
 
@@ -96,4 +99,12 @@ describe('stack frames, never the stack header', () => {
     expect(describeErrorFrames(bare)).toBeUndefined();
     expect(describeErrorFrames('not an error')).toBeUndefined();
   });
+});
+
+test('an endpoint that refuses Tor is named by its host, not reported as a failed request', () => {
+  const refusal = new TorRefusedError('eth-mainnet.g.alchemy.com');
+  const error = new RpcRequestError({ body: { method: 'eth_call' }, url: ENDPOINT, error: { code: ENDPOINT_REFUSES_TOR, message: refusal.message } });
+  for (const thrown of [error, new Error('read failed', { cause: error })]) {
+    expect(describeRpcError(thrown)).toBe(refusal.message);
+  }
 });

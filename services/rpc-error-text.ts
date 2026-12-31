@@ -34,12 +34,16 @@
  * the endpoint is always below it.
  */
 
-type MaybeViemError = { shortMessage?: unknown; cause?: unknown };
+import { ENDPOINT_REFUSES_TOR } from '@/services/tor-errors';
+
+type MaybeViemError = { shortMessage?: unknown; cause?: unknown; code?: unknown; details?: unknown };
 
 /** viem's own one-line summary, from the error or anything it wrapped. */
 function shortMessageOf(err: unknown, depth = 0): string | undefined {
   if (depth > 4 || err === null || typeof err !== 'object') return undefined;
   const candidate = err as MaybeViemError;
+  // viem's summary says only that the request failed; the refusal's own words say why, and name no path.
+  if (candidate.code === ENDPOINT_REFUSES_TOR && typeof candidate.details === 'string') return candidate.details;
   const short = candidate.shortMessage;
   if (typeof short === 'string' && short.length > 0) return short;
   return shortMessageOf(candidate.cause, depth + 1);

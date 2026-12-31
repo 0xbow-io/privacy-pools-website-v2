@@ -30,7 +30,7 @@ import { mustLeavePoolPageToSwitch } from '@/services/pool-page-chain-switch';
 import { poolHubTabPath, registerPoolHubHandoff, peekPoolHubHandoff, takePoolHubHandoff, type PoolHubHandoff } from '@/services/pool-hub-handoff';
 import { presetExceedsWithdrawMax } from '@/services/withdraw-preset-guard';
 import { shieldHeadroomRoomText } from '@/services/shield-headroom-copy';
-import { policedHttp } from '@/services/egress-transport';
+import { policedFallback } from '@/services/egress-transport';
 import { UNSAVED_CLAIM_WARNING } from '@/services/unsaved-claim-warning-copy';
 import { createContext, memo, useCallback, useContext, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { CARD_SHADOW, WEB_NO_OUTLINE } from '@/components/ui/web-style-shims';
@@ -2498,10 +2498,10 @@ export function ActionHub({
       const entrypoint = await resolveConfiguredEntrypoint(feeChainId);
       if (!entrypoint) return null;
       // Reads only, so a bare transport is enough — no chain object needed.
-      const feeRpcUrl = getChainConfig(feeChainId)?.rpcUrl;
+      const feeRpcUrls = getChainConfig(feeChainId)?.rpcUrls;
       const client = feeChainId === chainId
         ? publicClient
-        : (feeRpcUrl ? createPublicClient({ transport: policedHttp(feeRpcUrl) }) : null);
+        : (feeRpcUrls ? createPublicClient({ transport: policedFallback(feeRpcUrls) }) : null);
       if (!client) return null;
       const cfg = await client.readContract({
         address: entrypoint as `0x${string}`,
@@ -2575,10 +2575,10 @@ export function ActionHub({
     enabled: !isSui && action === 'shield' && hubMinShares != null && (feeChainId === chainId ? !!publicClient : true),
     staleTime: 60_000,
     queryFn: async () => {
-      const feeRpcUrl = getChainConfig(feeChainId)?.rpcUrl;
+      const feeRpcUrls = getChainConfig(feeChainId)?.rpcUrls;
       const client = feeChainId === chainId
         ? publicClient
-        : (feeRpcUrl ? createPublicClient({ transport: policedHttp(feeRpcUrl) }) : null);
+        : (feeRpcUrls ? createPublicClient({ transport: policedFallback(feeRpcUrls) }) : null);
       if (!client) return null;
       const assets = await client.readContract({
         address: feeAssetAddress,

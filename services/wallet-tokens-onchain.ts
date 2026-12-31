@@ -9,7 +9,7 @@
 // appear.
 import { createPublicClient, erc20Abi, type Address } from 'viem';
 
-import { policedHttp } from '@/services/egress-transport';
+import { policedFallback } from '@/services/egress-transport';
 import { nativeSymbolFor, type WalletToken } from '@/services/wallet-tokens';
 
 const MULTICALL3 = '0xcA11bde05977b3631167028862bE2a173976CA11' as const;
@@ -21,13 +21,13 @@ const BATCH_BYTES = 65_536;
 
 type Reader = Pick<ReturnType<typeof createPublicClient>, 'getBalance' | 'multicall'>;
 
-/** Non-zero holdings among `verified` on the chain behind `rpcUrl`, unsorted and unpriced. */
+/** Non-zero holdings among `verified` on the chain behind `rpcUrls`, unsorted and unpriced. */
 export async function fetchWalletTokensOnChain(
   ownerAddress: string,
   chainId: number,
-  rpcUrl: string,
+  rpcUrls: readonly string[],
   verified: ReadonlySet<string>,
-  reader: Reader = createPublicClient({ transport: policedHttp(rpcUrl) }),
+  reader: Reader = createPublicClient({ transport: policedFallback(rpcUrls) }),
 ): Promise<WalletToken[]> {
   const owner = ownerAddress as Address;
   const out: WalletToken[] = [];
