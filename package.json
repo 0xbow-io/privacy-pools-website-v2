@@ -153,22 +153,22 @@
     "metro-runtime": "0.84.5",
     "metro-source-map": "0.84.5",
     "@walletconnect/jsonrpc-ws-connection": {
-      "ws": "7.5.15"
+      "ws": "7.5.16"
     },
-    "ws@>=7 <7.5.15": "7.5.15",
-    "ws@>=8 <8.23.2": "8.23.2",
+    "ws@>=7 <7.5.16": "7.5.16",
+    "ws@>=8 <8.23.4": "8.23.4",
     "underscore": "1.13.8",
     "axios": "1.22.0",
     "es-toolkit": "1.53.1",
     "expo-modules-jsi": "56.0.14",
     "ethers": {
-      "ws": "8.23.2"
+      "ws": "8.23.4"
     },
     "@ethersproject/providers": {
-      "ws": "8.23.2"
+      "ws": "8.23.4"
     },
     "viem": {
-      "ws": "8.23.2"
+      "ws": "8.23.4"
     },
     "@0xbow/anon-rpc-rs-browser-harness": "file:./vendor/0xbow-anon-rpc-rs-browser-harness-0.4.0-beta.3.tgz",
     "@0xbow/anon-rpc-rs-harness-core": "file:./vendor/0xbow-anon-rpc-rs-harness-core-0.4.0-beta.3.tgz"
