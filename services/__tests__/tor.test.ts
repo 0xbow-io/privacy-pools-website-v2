@@ -47,7 +47,7 @@ function transport(active: boolean, importer: () => unknown, options: {
     if (name === '@/services/tor-groups') return groups;
     if (name === '@0xbow/anon-rpc-rs-react-native') { imports++; return { isTorExitFailure: harness.isTorExitFailure, ...importer() as object }; }
     if (name === '@/services/abort-signal') return options.timeoutSignal ? { ...abortSignal, timeoutSignal: options.timeoutSignal } : abortSignal;
-    if (name === '@/config/tor') return { ...settings, TOR_IN_FORCE: active, TOR_ON_DEVICE: options.device ?? false, ACTIVE_TOR_SETTINGS: { enabled: active, gatewayUrl: GATEWAY, provider: options.provider ?? 'tor-js' } };
+    if (name === '@/config/tor') return { ...settings, TOR_IN_FORCE: active, TOR_ON_DEVICE: options.device ?? false, ACTIVE_TOR_SETTINGS: { enabled: active, gatewayUrl: GATEWAY, provider: options.provider ?? 'tor' } };
     if (name === '@/services/egress-policy') return policy;
     if (name === '@/config/chains') return { getChainConfig: (id: number) => options.chainUrls?.[id] ? { rpcUrl: options.chainUrls[id] }
       : id === 1 && options.mainnetInChainList !== false ? { rpcUrl: MAINNET } : undefined };
@@ -76,12 +76,12 @@ describe('Tor configuration', () => {
   test('invalid stored gateways cannot activate Tor or be written as enabled', () => {
     for (const gatewayUrl of ['', 'https://example.com', GATEWAY.replace('12298', '65536'), GATEWAY.replace('127.0.0.1', '999.0.0.1'), GATEWAY.replace('uEi', 'uAA')]) {
       const store = storage();
-      store.setItem(settings.TOR_STORAGE_KEY, JSON.stringify({ enabled: true, gatewayUrl, provider: 'tor-js' as const }));
+      store.setItem(settings.TOR_STORAGE_KEY, JSON.stringify({ enabled: true, gatewayUrl, provider: 'tor' as const }));
       const loaded = config('', store);
       expect(loaded.ACTIVE_TOR_SETTINGS).toEqual(loaded.TOR_OFF);
       expect(loaded.TOR_IN_FORCE).toBe(false);
-      expect(settings.torActive({ enabled: true, gatewayUrl, provider: 'tor-js' as const })).toBe(false);
-      expect(settings.writeTorSettings(store, { enabled: true, gatewayUrl, provider: 'tor-js' as const })).toBe(false);
+      expect(settings.torActive({ enabled: true, gatewayUrl, provider: 'tor' as const })).toBe(false);
+      expect(settings.writeTorSettings(store, { enabled: true, gatewayUrl, provider: 'tor' as const })).toBe(false);
     }
     for (const raw of [null, 'bad', '[]', 'null', '{"enabled":true}']) expect(settings.parseTorSettings(raw)).toEqual(settings.TOR_OFF);
   });
@@ -89,22 +89,27 @@ describe('Tor configuration', () => {
   test('valid KPS settings round-trip and disabled settings remove the key', () => {
     const store = storage();
     expect(settings.validateTorGateway(GATEWAY.replace('127.0.0.1', '[::1]')).ok).toBe(true);
-    expect(settings.writeTorSettings(store, { enabled: true, gatewayUrl: GATEWAY, provider: 'tor-js' })).toBe(true);
+    expect(settings.writeTorSettings(store, { enabled: true, gatewayUrl: GATEWAY, provider: 'tor' })).toBe(true);
     expect(config('', store).TOR_IN_FORCE).toBe(true);
-    expect(settings.readTorSettings(store)).toEqual({ enabled: true, gatewayUrl: GATEWAY, provider: 'tor-js' });
+    expect(settings.readTorSettings(store)).toEqual({ enabled: true, gatewayUrl: GATEWAY, provider: 'tor' });
     expect(settings.writeTorSettings(store, settings.TOR_OFF)).toBe(true);
     expect(store.entries.size).toBe(0);
     expect(settings.writeTorSettings(null, settings.TOR_OFF)).toBe(false);
     const refusing = { getItem: () => null, setItem() { throw new Error('blocked'); }, removeItem() { throw new Error('blocked'); } };
-    expect(settings.writeTorSettings(refusing, { enabled: true, gatewayUrl: GATEWAY, provider: 'tor-js' })).toBe(false);
+    expect(settings.writeTorSettings(refusing, { enabled: true, gatewayUrl: GATEWAY, provider: 'tor' })).toBe(false);
     expect(settings.writeTorSettings(refusing, settings.TOR_OFF)).toBe(false);
   });
 
-  test('an entry saved before providers existed keeps running tor-js; an unknown provider turns Tor off', () => {
-    const legacy = storage();
-    legacy.setItem(settings.TOR_STORAGE_KEY, JSON.stringify({ enabled: true, gatewayUrl: GATEWAY }));
-    expect(config('', legacy).ACTIVE_TOR_SETTINGS).toEqual({ enabled: true, gatewayUrl: GATEWAY, provider: 'tor-js' });
-    expect(config('', legacy).TOR_IN_FORCE).toBe(true);
+  test('an entry an earlier build saved for Tor keeps Tor on, with its gateway; an unknown provider turns Tor off', () => {
+    for (const saved of [{}, { provider: 'tor-js' }]) {
+      const legacy = storage();
+      legacy.setItem(settings.TOR_STORAGE_KEY, JSON.stringify({ enabled: true, gatewayUrl: GATEWAY, ...saved }));
+      expect(config('', legacy).ACTIVE_TOR_SETTINGS).toEqual({ enabled: true, gatewayUrl: GATEWAY, provider: 'tor' });
+      expect(config('', legacy).TOR_IN_FORCE).toBe(true);
+      // A gateway this build would refuse still turns it off.
+      legacy.setItem(settings.TOR_STORAGE_KEY, JSON.stringify({ enabled: true, gatewayUrl: '', ...saved }));
+      expect(config('', legacy).TOR_IN_FORCE).toBe(false);
+    }
     for (const provider of ['i2p', 1, null, '']) {
       const store = storage();
       store.setItem(settings.TOR_STORAGE_KEY, JSON.stringify({ enabled: true, gatewayUrl: GATEWAY, provider }));
@@ -129,22 +134,22 @@ describe('Tor configuration', () => {
   test('with no valid gateway to suggest, the web picker starts on Nym', () => {
     expect(config('').TOR_OFF.provider).toBe('nym');
     expect(config('bad').TOR_OFF.provider).toBe('nym');
-    expect(config(GATEWAY).TOR_OFF.provider).toBe('tor-js');
+    expect(config(GATEWAY).TOR_OFF.provider).toBe('tor');
   });
 
-  test('the tor-js provider takes the gateway as its config, as the harness requires', () => {
-    const provider = settings.torProvider('tor-js')!;
+  test('the Tor provider takes the gateway as its config, as the harness requires', () => {
+    const provider = settings.torProvider('tor')!;
     expect(provider.workerConfig(GATEWAY)).toEqual({ gateways: [GATEWAY] });
-    expect(harness.knownWorker('tor-js').requiredConfig).toEqual(['gateways']);
+    expect(harness.knownWorker('tor').requiredConfig).toEqual(['gateways']);
   });
 
-  test('the provider list is the harness\'s anonymizing workers: tor-js, Nym and Nox', () => {
-    expect(settings.TOR_PROVIDERS.map(p => [p.id, p.needsGateway])).toEqual([['tor-js', true], ['nym', false], ['nox', false]]);
+  test('the provider list is the harness\'s anonymizing workers: Tor, Nym and Nox', () => {
+    expect(settings.TOR_PROVIDERS.map(p => [p.id, p.needsGateway])).toEqual([['tor', true], ['nym', false], ['nox', false]]);
     // The passthrough reference worker sends with a plain fetch.
     expect(harness.KNOWN_WORKERS.filter(w => w.kind === 'network').map(w => w.id)).toEqual(settings.TOR_PROVIDERS.map(p => p.id));
     for (const p of settings.TOR_PROVIDERS) expect(harness.knownWorker(p.id).requiredConfig.length > 0).toBe(p.needsGateway);
     expect(settings.TOR_PROVIDERS.map(p => [p.id, p.workerHash])).toEqual([
-      ['tor-js', '0x5b62f358ce7a2b94ee9bc3a0e6a08757db68fa08fc348276f31eda788aec818b'],
+      ['tor', '0xd5cdf8fce9b25a0799e69d57806fdcf0363407fad30452b99a2e1457398df327'],
       ['nym', '0x35255b1e54ab32f29d988d56f2741a1baafdc0e27d23029869721a2b754a3485'],
       ['nox', '0x86e3a3c944cf3a27a8cfe97cd9845ff41bb4e54c78f4511ec0812a3435941cf1'],
     ]);
@@ -153,7 +158,7 @@ describe('Tor configuration', () => {
     }
     expect(settings.torProvider('nym')!.workerConfig(GATEWAY)).toBeUndefined();
     expect(settings.torProvider('nox')!.workerConfig('')).toEqual({ tlsOpenTimeoutMs: 10_000 });
-    expect(settings.DEFAULT_TOR_PROVIDER).toBe('tor-js');
+    expect(settings.DEFAULT_TOR_PROVIDER).toBe('tor');
     expect(settings.TOR_OFF.enabled).toBe(false);
   });
 
@@ -169,10 +174,10 @@ describe('Tor configuration', () => {
       expect(settings.parseTorSettings(JSON.stringify({ enabled: true, gatewayUrl: 'junk', provider })))
         .toEqual({ enabled: true, gatewayUrl: '', provider });
     }
-    // tor-js still requires one.
-    expect(settings.torNeedsGateway('tor-js')).toBe(true);
-    expect(settings.validateTorGatewayFor('tor-js', '').ok).toBe(false);
-    expect(settings.parseTorSettings(JSON.stringify({ enabled: true, gatewayUrl: '', provider: 'tor-js' }))).toEqual(settings.TOR_OFF);
+    // Tor still requires one.
+    expect(settings.torNeedsGateway('tor')).toBe(true);
+    expect(settings.validateTorGatewayFor('tor', '').ok).toBe(false);
+    expect(settings.parseTorSettings(JSON.stringify({ enabled: true, gatewayUrl: '', provider: 'tor' }))).toEqual(settings.TOR_OFF);
     // Unknown ids take the strict side.
     expect(settings.torNeedsGateway('i2p')).toBe(true);
   });
@@ -180,7 +185,7 @@ describe('Tor configuration', () => {
   test('retry after an RPC storage failure can undo the already-written Tor choice', () => {
     const store = storage();
     const loaded = config('', store);
-    expect(loaded.saveTorSettings({ enabled: true, gatewayUrl: GATEWAY, provider: 'tor-js' })).toBe(true);
+    expect(loaded.saveTorSettings({ enabled: true, gatewayUrl: GATEWAY, provider: 'tor' })).toBe(true);
     expect(loaded.ACTIVE_TOR_SETTINGS.enabled).toBe(false); // no reload yet
     expect(loaded.saveTorSettings(settings.TOR_OFF)).toBe(true);
     expect(config('', store).TOR_IN_FORCE).toBe(false);
@@ -350,7 +355,7 @@ test('a call keeps its redirect mode over anon-rpc', async () => {
     close() {}
     fetch = async (_url: string, init?: RequestInit) => { modes.push(init?.redirect); return new Response('{}'); };
   } }));
-  const send = loaded.tor.createTorFetch(GATEWAY, 'tor-js');
+  const send = loaded.tor.createTorFetch(GATEWAY, 'tor');
   await send('https://rpc.example', { redirect: 'error' });
   await send('https://rpc.example');
   expect(modes).toEqual(['error', 'follow']);
@@ -393,7 +398,7 @@ test('the worker gets the specifier, the gateway config, and a direct bootstrap 
   } }));
   const reply = await loaded.tor.torFetchIfActive()!(MAINNET, { method: 'POST', body: '{"id":1}' });
   expect(await reply.json()).toEqual({ result: '{"id":1}' });
-  expect(init.address).toBe('0x700dA3193D35fA54Cd3fBf29B66f2a2A0385659e');
+  expect(init.address).toBe('0x46c385EC40C59E97F52F9D9DC192A4d7fb392c7d');
   expect(init.specifierChainId).toBe(1);
   expect(init.config).toEqual({ gateways: [GATEWAY] });
 
@@ -669,7 +674,7 @@ for (const provider of settings.TOR_PROVIDERS) test(`${provider.id}: a rejected 
   }
 });
 
-for (const provider of ['tor-js', 'nym'] as const) test(`${provider}: a rejected pin is final for the session: later calls fail at once without reading the specifier again`, async () => {
+for (const provider of ['tor', 'nym'] as const) test(`${provider}: a rejected pin is final for the session: later calls fail at once without reading the specifier again`, async () => {
   const calls: string[] = [];
   let started = 0;
   const warn = console.warn;
@@ -842,20 +847,20 @@ function loggingWorker(lines: string[], reads = { calls: 0, stopped: 0 }) {
 test('a Test reports its steps in order, from our phases and the worker log, and stops reading it after', async () => {
   const reads = { calls: 0, stopped: 0 };
   const loaded = transport(false, () => ({ AnonRpcWorker: loggingWorker([
-    '[00.086] [tor_js::fast_bootstrap] Fast bootstrap: fetching bootstrap.zip...',
-    '[00.821] [tor_dirmgr::bootstrap] 1: Downloading microdescriptors (we are missing 9421)., attempt = 1',
-    '[00.300] Fast bootstrap: fetching bootstrap.zip.zst...', // late: must not rewind
-    '[09.288] [tor_dirmgr] We have enough information to build circuits.',
+    'tor gateway: gateway 0 served /metadata.json (212 bytes) in 86 ms',
+    'tor progress: 0%: connecting to the internet; directory is fetching microdescriptors (0/9421)',
+    'tor gateway: gateway 0 served /metadata.json (212 bytes) in 90 ms', // late: must not rewind
+    'tor progress: 15%: connecting to the internet; directory is usable, fresh until 2026-12-30 21:00:00 UTC, and valid until 2026-12-31 00:00:00 UTC',
   ], reads) }));
   const steps: string[] = [];
-  const result = await loaded.tor.probeTorGateway(GATEWAY, 5_000, 'tor-js', (step) => steps.push(step));
+  const result = await loaded.tor.probeTorGateway(GATEWAY, 5_000, 'tor', (step) => steps.push(step));
   expect(result).toEqual({ ok: true });
   expect(steps).toEqual(['loading', 'specifier', 'starting', 'directory', 'relays', 'circuit', 'checking']);
   expect(reads.stopped).toBe(1);
   for (const step of steps) expect(loaded.tor.TOR_PROBE_STEP_TEXT[step as keyof typeof loaded.tor.TOR_PROBE_STEP_TEXT]).toBeTruthy();
 });
 
-test('on a device the provider and the Test name Tor, not tor-js', () => {
+test('the provider is named Tor on a device and on the web', () => {
   const device = load('config/tor.ts', {
     process: { env: {} },
     navigator: { product: 'ReactNative' },
@@ -865,9 +870,9 @@ test('on a device the provider and the Test name Tor, not tor-js', () => {
     },
   }) as typeof settings;
   expect(device.TOR_ON_DEVICE).toBe(true);
-  expect(device.TOR_OFF.provider).toBe('tor-js');
-  expect(device.TOR_PROVIDERS.map(p => [p.id, p.label])).toEqual([['tor-js', 'Tor']]);
-  expect(settings.TOR_PROVIDERS.map(p => [p.id, p.label])).toEqual([['tor-js', 'tor-js'], ['nym', 'Nym'], ['nox', 'Nox (demo)']]);
+  expect(device.TOR_OFF.provider).toBe('tor');
+  expect(device.TOR_PROVIDERS.map(p => [p.id, p.label])).toEqual([['tor', 'Tor']]);
+  expect(settings.TOR_PROVIDERS.map(p => [p.id, p.label])).toEqual([['tor', 'Tor'], ['nym', 'Nym'], ['nox', 'Nox (demo)']]);
   // Nym and Nox are anon-rpc workers; a device runs Arti, so a saved choice
   // naming either reads as off there rather than running something else.
   for (const provider of ['nym', 'nox']) {
@@ -888,15 +893,15 @@ test('on a device the provider and the Test name Tor, not tor-js', () => {
 
 test('overlapping Tests each follow only their own worker log', async () => {
   const workers = [
-    loggingWorker(['Downloading microdescriptors (we are missing 1)']),
-    loggingWorker(['We have enough information to build circuits.']),
+    loggingWorker(['tor progress: 0%: connecting to the internet; directory is fetching microdescriptors (0/1)']),
+    loggingWorker(['tor progress: 15%: connecting to the internet; directory is usable']),
   ];
   const loaded = transport(false, () => ({ AnonRpcWorker: workers.shift() }));
   const a: string[] = [];
   const b: string[] = [];
   await Promise.all([
-    loaded.tor.probeTorGateway(GATEWAY, 5_000, 'tor-js', (s) => a.push(s)),
-    loaded.tor.probeTorGateway(GATEWAY, 5_000, 'tor-js', (s) => b.push(s)),
+    loaded.tor.probeTorGateway(GATEWAY, 5_000, 'tor', (s) => a.push(s)),
+    loaded.tor.probeTorGateway(GATEWAY, 5_000, 'tor', (s) => b.push(s)),
   ]);
   expect({ a, b }).toEqual({
     a: ['loading', 'specifier', 'starting', 'relays', 'checking'],
@@ -915,7 +920,7 @@ test('the app client (no Test) never reads the worker log', async () => {
   expect(reads.calls).toBe(0);
 });
 
-test('the tor-js package is gone; anon-rpc fetches the client by hash instead', () => {
+test('no Tor client package is a dependency; anon-rpc fetches the client by hash instead', () => {
   const pkg = JSON.parse(source('package.json')) as { dependencies: Record<string, string> };
   expect(pkg.dependencies['tor-js']).toBeUndefined();
   expect(pkg.dependencies['@0xbow/anon-rpc-rs-browser-harness']).toBeDefined();
@@ -1219,7 +1224,7 @@ describe('isolation groups over the worker pool', () => {
       deadlines.restore();
     }
 
-    for (const provider of ['nox', 'tor-js'] as const) {
+    for (const provider of ['nox', 'tor'] as const) {
       const { tor } = transport(true, () => ({ AnonRpcWorker: class {
         ready = Promise.resolve();
         close() {}
@@ -1235,7 +1240,7 @@ describe('isolation groups over the worker pool', () => {
     }
   });
 
-  test('on the web one tor-js worker carries every group, each under its own isolation key, whatever the budget', async () => {
+  test('on the web one Tor worker carries every group, each under its own isolation key, whatever the budget', async () => {
     const workers: { keys: (string | undefined)[]; closed: boolean }[] = [];
     const module = { AnonRpcWorker: class {
       ready = Promise.resolve();
@@ -1369,7 +1374,7 @@ describe('isolation groups over the worker pool', () => {
       });
       if (!own) await loaded.tor.torFetchFor('rpc', '')!('https://rpc.example/', { method: 'POST', body: rpcBody('eth_call'), redirect: 'error' }).catch(() => {});
       const before = calls.length;
-      expect(await loaded.tor.probeTorGateway(own ? GATEWAY.replace('12298', '12299') : GATEWAY, 5_000, 'tor-js')).toEqual({ ok: true });
+      expect(await loaded.tor.probeTorGateway(own ? GATEWAY.replace('12298', '12299') : GATEWAY, 5_000, 'tor')).toEqual({ ok: true });
       const keys = calls.slice(before).map((call) => call.key);
       expect(keys).toHaveLength(3);
       expect(new Set(keys).size).toBe(3);
@@ -1460,7 +1465,7 @@ describe('isolation groups over the worker pool', () => {
     await draft('https://rpc.example/b');
     draft.close();
     failures = 2;
-    expect(await loaded.tor.probeTorGateway(GATEWAY, 5_000, 'tor-js')).toEqual({ ok: true });
+    expect(await loaded.tor.probeTorGateway(GATEWAY, 5_000, 'tor')).toEqual({ ok: true });
     expect(keys.slice(0, 3)).toEqual(['draft:1', 'draft:1', 'draft:2']);
     expect(keys).toHaveLength(5);
     for (const key of keys.slice(3)) expect(key).toMatch(/^[0-9a-f]{32}$/);
@@ -1493,8 +1498,8 @@ describe('isolation groups over the worker pool', () => {
       fetch = async (url: string, init?: AnonInit) => { keys.push(init?.anonOptions?.isolationKey); return answer(url); };
     } }), { cores: 12 });
     await loaded.tor.torFetchFor('rpc', '')!('https://rpc.example/page', {});
-    expect(await loaded.tor.probeTorGateway(GATEWAY, 5_000, 'tor-js')).toEqual({ ok: true });
-    const draft = loaded.tor.createTorFetch(GATEWAY, 'tor-js');
+    expect(await loaded.tor.probeTorGateway(GATEWAY, 5_000, 'tor')).toEqual({ ok: true });
+    const draft = loaded.tor.createTorFetch(GATEWAY, 'tor');
     await draft('https://rpc.example/draft');
     draft.close();
     await loaded.tor.torFetchFor('rpc', '')!('https://rpc.example/after', {});
@@ -1508,15 +1513,15 @@ describe('isolation groups over the worker pool', () => {
     const skew = () => Object.assign(new Error('bootstrap blocked: clock skew'), { code: 'network-error', torKind: 'ClockSkew' });
     for (const failure of [skew, () => new Error('start failed', { cause: skew() })]) {
       const device = () => ({ ReplacingWorker: class { close() {} fetch = async () => { throw failure(); }; } });
-      expect(await transport(false, device, { device: true }).tor.probeTorGateway(GATEWAY, 5_000, 'tor-js')).toEqual({ ok: false, message: CLOCK });
+      expect(await transport(false, device, { device: true }).tor.probeTorGateway(GATEWAY, 5_000, 'tor')).toEqual({ ok: false, message: CLOCK });
       const page = transport(true, device, { device: true }).tor.torFetchFor('rpc', '')!('https://rpc.example/', {});
       expect(String(await page.catch((error: unknown) => error))).toContain(CLOCK);
       const web = transport(false, () => ({ AnonRpcWorker: class { ready = Promise.reject(failure()); close() {} fetch = record; } }));
-      expect(await web.tor.probeTorGateway(GATEWAY, 5_000, 'tor-js')).toEqual({ ok: false, message: CLOCK });
+      expect(await web.tor.probeTorGateway(GATEWAY, 5_000, 'tor')).toEqual({ ok: false, message: CLOCK });
     }
     // Any other start failure keeps its message.
     const other = () => ({ ReplacingWorker: class { close() {} fetch = async () => { throw new Error('bootstrap failed'); }; } });
-    expect(await transport(false, other, { device: true }).tor.probeTorGateway(GATEWAY, 5_000, 'tor-js')).toEqual({ ok: false, message: 'Could not reach the anon-rpc network.' });
+    expect(await transport(false, other, { device: true }).tor.probeTorGateway(GATEWAY, 5_000, 'tor')).toEqual({ ok: false, message: 'Could not reach the anon-rpc network.' });
     function record() { return Promise.resolve(Response.json({})); }
   });
 

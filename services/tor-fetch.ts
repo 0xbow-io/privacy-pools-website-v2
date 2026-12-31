@@ -140,7 +140,7 @@ export type TorProbeStep = 'loading' | 'specifier' | 'starting' | 'directory' | 
 export const TOR_PROBE_STEP_TEXT: Record<TorProbeStep, string> = {
   loading: 'Loading anon-rpc',
   specifier: 'Reading the client from the chain',
-  // A device runs Arti, not tor-js, and only ever reaches this step and the
+  // A device runs the native client, and only ever reaches this step and the
   // last: the specifier and directory steps come from the web lane.
   starting: TOR_ON_DEVICE ? 'Starting Tor' : 'Starting the client',
   directory: 'Downloading the network directory',
@@ -151,11 +151,11 @@ export const TOR_PROBE_STEP_TEXT: Record<TorProbeStep, string> = {
 
 const STEP_ORDER: TorProbeStep[] = ['loading', 'specifier', 'starting', 'directory', 'relays', 'circuit', 'checking'];
 
-/** tor-js's own bootstrap log lines, mapped to the step they mark. */
+/** The Tor worker's own bootstrap log lines, mapped to the step they mark. */
 export function workerLogStep(line: string): TorProbeStep | null {
-  if (/Fast bootstrap: fetching/.test(line)) return 'directory';
-  if (/Looking for a consensus|Downloading microdescriptors/.test(line)) return 'relays';
-  if (/enough information to build circuits|Bootstrap complete/.test(line)) return 'circuit';
+  if (/^tor gateway: gateway \d+ served \/metadata\.json/.test(line)) return 'directory';
+  if (/^tor progress: .*directory is fetching microdescriptors/.test(line)) return 'relays';
+  if (/^tor progress: .*directory is usable/.test(line)) return 'circuit';
   return null;
 }
 
@@ -184,7 +184,7 @@ async function importHarness(signal: AbortSignal): Promise<Harness> {
   try {
     // The only two runtime references in the repo, both bare dynamic imports,
     // so a user who never turns anon-rpc on never loads either. On a device the
-    // client is Arti compiled into the app (@0xbow/anon-rpc-rs-react-native,
+    // client is compiled into the app (@0xbow/anon-rpc-rs-react-native,
     // AnonRpcWorker.tor()): same worker shape, no gateway, no specifier, no
     // bundle.
     return await withAbort<Harness>(
@@ -208,7 +208,7 @@ function clientTarget(providerId: TorProviderId, gatewayUrl: string): { provider
 
 /**
  * One web client, started and ready; `onStep` hears its steps after
- * 'loading'. A device's ReplacingWorker starts Arti itself.
+ * 'loading'. A device's ReplacingWorker starts its client itself.
  */
 async function loadClient(
   module: typeof BrowserHarness,
@@ -368,7 +368,7 @@ const operationEnded = () => new TorUnavailableError('The operation this request
 
 /**
  * The page's isolation groups, started on first use. A worker that isolates
- * by key (Arti on a device, tor-js on the web) carries every group, each
+ * by key (Tor, on a device and on the web) carries every group, each
  * under an isolation key of its own: separate circuits and TLS sessions.
  * Otherwise a WorkerPool gives each group a worker of its own. The promise is
  * cached, not its result, so senders starting at once share one import; a
@@ -413,7 +413,7 @@ function budgetedGroup(key: string): string {
 
 /**
  * One worker carries every group under its own isolation key where it can: a
- * device's Arti client does, and on the web a worker the harness knows to act
+ * device's Tor client does, and on the web a worker the harness knows to act
  * on `anonOptions.isolationKey` (anon-rpc §9.3).
  */
 async function startGroups(): Promise<Groups> {
@@ -465,8 +465,8 @@ function firstAnswerDeadline(client: TorClient): TorClient {
 /**
  * The isolation key a group's requests carry. A group moves to a new key, and
  * so to a new circuit, when its circuit's exit fails, by the harness's
- * isTorExitFailure on the `torKind` tor-js and the native Tor client report:
- * Arti keeps handing out a circuit whose exit stopped opening streams until it expires
+ * isTorExitFailure on the `torKind` the Tor clients report:
+ * they follow Arti, which keeps handing out a circuit whose exit stopped opening streams until it expires
  * as dirty, ten minutes on, so retrying on the same key fails the same way
  * (https://gitlab.torproject.org/tpo/core/arti/-/issues/1001). The harness
  * leaves this to the application, and gives it `torKind` to decide by.
@@ -721,7 +721,7 @@ async function sendOver(
  *
  * The first call to a host over Tor pays for a cold route: name resolution,
  * then TCP and TLS, all across the network. On Android Chrome with Nym that
- * took 16 to 35 s per host, and 3 to 17 s with Arti on a device, where a
+ * took 16 to 35 s per host, and 3 to 17 s with Tor on a device, where a
  * direct call takes well under one (2026-10-17). A 5 or 10 s timeout aborts
  * every such call, viem's retries queue the same cold calls again, and on a
  * slower client that backlog never clears: in a five-minute run on Android not
@@ -736,7 +736,7 @@ export function rpcTimeoutMs(configured: number | undefined): number | undefined
  * Clients for one sender: the harness's ReplacingWorker starts the first on
  * the first call and a new one once the one in use has failed, since a worker
  * that has failed stays failed (anon-rpc §5, §7). A client that takes keys
- * (tor-js, Arti) builds its own routes again, and an exit failure moves its key
+ * (Tor) builds its own routes again, and an exit failure moves its key
  * (keyedFetch). A client that doesn't take keys (Nym, Nox) is also replaced,
  * for a new route, once the one in use stops carrying calls. A Nym client
  * keeps the route it picks at boot, and 7 of 79 boots (2026-10-19) drew one
@@ -769,7 +769,7 @@ async function replacingClient(
   const module = await importHarness(signal);
   const timeouts = { callTimeoutMs: TOR_ROUTE_DEADLINE_MS, readyTimeoutMs: TOR_PROBE_TIMEOUT_MS };
   if (TOR_ON_DEVICE) {
-    // The native SDK starts Arti itself: the Test can name the start and the
+    // The native SDK starts Tor itself: the Test can name the start and the
     // ready, not the steps between.
     onStep?.('starting');
     const replacing = new (module as typeof NativeHarness).ReplacingWorker({ start: { tor: {} }, ...timeouts });
@@ -843,7 +843,7 @@ let draftKeys = 0;
 const draftKey = () => `draft:${++draftKeys}`;
 
 /**
- * A client start that Arti reports blocked by the device clock, as an error
+ * A client start that Tor reports blocked by the device clock, as an error
  * the user can act on; null for any other failure.
  */
 function clockSkewError(error: unknown): TorUnavailableError | null {
@@ -890,7 +890,7 @@ export async function probeTorGateway(
   let clients: DraftClient | undefined;
   try {
     clients = await draftClient(gatewayUrl, providerId, signal, onStep);
-    if (providerId !== 'tor-js') return await probeMixnet(clients, signal);
+    if (providerId !== 'tor') return await probeMixnet(clients, signal);
     // check.torproject.org is the canonical "am I on Tor" endpoint and is the
     // library's own example, so it exercises a real circuit rather than just
     // the gateway handshake.
@@ -904,7 +904,7 @@ export async function probeTorGateway(
     return {
       ok: false,
       message: error instanceof TorUnavailableError ? error.message
-        : !TOR_ON_DEVICE && providerId === 'tor-js' ? 'Could not reach that gateway.'
+        : !TOR_ON_DEVICE && providerId === 'tor' ? 'Could not reach that gateway.'
           : 'Could not reach the anon-rpc network.',
     };
   } finally {

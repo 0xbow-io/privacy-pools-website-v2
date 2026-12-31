@@ -38,7 +38,7 @@ function modal(options: { active?: TorSettings; suggested?: string; overrides?: 
     useTheme: () => ({ colorScheme: 'light' }), Colors: { light: {} }, useWindowDimensions: () => ({ width: 1000 }),
     TOR_ON_DEVICE: options.device ?? false, reloadAppAsync: async () => { reloads++; },
     DEVICE_STORAGE_REFUSED: 'device storage refused',
-    ACTIVE_CUSTOM_RPC_PERSISTENCE: 'local', ACTIVE_TOR_SETTINGS: options.active ?? { enabled: false, gatewayUrl: '', provider: 'tor-js' },
+    ACTIVE_CUSTOM_RPC_PERSISTENCE: 'local', ACTIVE_TOR_SETTINGS: options.active ?? { enabled: false, gatewayUrl: '', provider: 'tor' },
     SUGGESTED_TOR_GATEWAY: options.suggested ?? GATEWAY,
     editableChains: () => chains, activeCustomRpcUrl: (id: number) => options.overrides?.[id],
     validateTorGatewayFor, torNeedsGateway, validateCustomRpcUrl: rpc.validateCustomRpcUrl, skippedChainIds: rpc.skippedChainIds,
@@ -108,7 +108,7 @@ test('on a device, Save writes anon-rpc with no gateway, tick or probe, and rest
   form.setTorEnabled(true);
   form = app.render();
   await form.handleSave();
-  expect(app.savedTor).toEqual([{ enabled: true, gatewayUrl: '', provider: 'tor-js' }]);
+  expect(app.savedTor).toEqual([{ enabled: true, gatewayUrl: '', provider: 'tor' }]);
   // Only the anon-rpc choice: no custom endpoint write, no probe of any kind.
   expect(app.writes).toEqual(['tor']);
   expect(app.probes).toHaveLength(0);
@@ -117,7 +117,7 @@ test('on a device, Save writes anon-rpc with no gateway, tick or probe, and rest
 });
 
 test('on a device, saving the setting already in force does not restart the app', async () => {
-  const app = modal({ device: true, active: { enabled: true, gatewayUrl: '', provider: 'tor-js' } });
+  const app = modal({ device: true, active: { enabled: true, gatewayUrl: '', provider: 'tor' } });
   const form = app.render();
   expect(form.torEnabled).toBe(true);
   await form.handleSave();
@@ -171,7 +171,7 @@ test('editing away from the suggested address drops consent; reopening resets th
   expect(form.torGateway).toBe(GATEWAY);
   expect(form.torAcceptedSuggested).toBe(false);
   expect(form.persist).toBe(true);
-  const saved = modal({ active: { enabled: true, gatewayUrl: GATEWAY, provider: 'tor-js' } }).render();
+  const saved = modal({ active: { enabled: true, gatewayUrl: GATEWAY, provider: 'tor' } }).render();
   expect(saved.torEnabled).toBe(true);
   expect(saved.torAcceptedSuggested).toBe(true);
 });
@@ -229,7 +229,7 @@ test('a closed and reopened form ignores old endpoint probe completions', async 
 });
 
 test('Tor remains in force for probes while a disabling draft is unsaved', () => {
-  const app = modal({ active: { enabled: true, gatewayUrl: GATEWAY, provider: 'tor-js' }, overrides: { 1: 'https://one.example' } });
+  const app = modal({ active: { enabled: true, gatewayUrl: GATEWAY, provider: 'tor' }, overrides: { 1: 'https://one.example' } });
   app.render().setTorEnabled(false);
   app.render().testAll();
   expect(app.probes[0].options.fetchImpl).toBe(app.torSend);
