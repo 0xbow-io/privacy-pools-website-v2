@@ -22,6 +22,7 @@ All notable changes to the Privacy Pools v2 web app are documented in this file.
 - Signing in is faster, most of all on a slow connection: the key registries of every chain come in one request, ahead of the larger downloads (#209).
 - Transactions: asset logos keep one size on desktop, and swap amounts stay on one line in narrow cards (#211).
 - The Edit recipient button is easier to see (#213).
+- Shield shows the vetting fee once, with its amount and rate, and Send and Withdraw explain fees and limits once (#216).
 - Changing the form while a deposit is being prepared cancels it, so old details are never submitted (#184).
 - Dependency advisories fixed (#199, #203, #212).
 
