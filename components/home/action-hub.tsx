@@ -2435,10 +2435,11 @@ export function ActionHub({
     address: connectedAddress,
     chainId,
     // refetchInterval: the figure is the tap-to-max source and the "exceeds
-    // your wallet balance" guard, and it only polls while the query is
-    // enabled (connected, on the Shield tab) — one eth_getBalance per tick.
-    // Read for a token too: without the coin, its gas may come out of the token.
-    query: { enabled: !isSui && !!connectedAddress && action === 'shield', refetchInterval: 20_000 },
+    // your wallet balance" guard — one eth_getBalance per tick. Gated on a
+    // connected wallet only, never on the tab or the token, so neither choice
+    // starts or stops a request. A token needs it too: without the coin, its
+    // gas may come out of the token.
+    query: { enabled: !isSui && !!connectedAddress, refetchInterval: 20_000 },
   });
   const { data: erc20BalanceRaw, refetch: refetchErc20Balance } = useReadContract({
     abi: erc20Abi,
