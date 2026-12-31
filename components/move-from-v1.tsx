@@ -141,7 +141,7 @@ export function MoveFromV1() {
       {cards.filter(({ stage }) => stage !== 'landed').map((card) => renderCard(card))}
       {/* Nothing leaves v1 while there is nowhere here for it to go. */}
       {resting ? (
-        <DialogButton testID="v1-more" onPress={() => setMore(true)}>{signedIn ? 'Move more deposits' : 'Sign in to v1'}</DialogButton>
+        <DialogButton testID="v1-more" onPress={() => setMore(true)}>{signedIn ? 'Migrate more deposits' : 'Sign in to v1'}</DialogButton>
       ) : paused ? (
         <ActionNotice tone="warning"><ActionNoticeText testID="v1-paused">Deposits are paused right now. Your v1 deposits stay where they are.</ActionNoticeText></ActionNotice>
       ) : (
@@ -305,7 +305,7 @@ function DepositList({ deposits, minimumOf, source, needsKeyUpdate, unread, pick
       {deposits.length === 0 && unread.length === 0 && <SupportingText testID="v1-empty">{emptyText(source)}</SupportingText>}
       {open.length > 1 && (
         <DialogButton testID="v1-all" disabled={busy} onPress={() => onPick(all ? [] : open.map((deposit) => deposit.id))}>
-          {all ? 'Clear' : `Move all ${open.length}`}
+          {all ? 'Clear' : `Migrate all ${open.length}`}
         </DialogButton>
       )}
       {deposits.map((deposit) => {
@@ -326,7 +326,7 @@ function DepositList({ deposits, minimumOf, source, needsKeyUpdate, unread, pick
         </Pressable>
         );
       })}
-      {closed > 0 && <SupportingText testID="v1-closed">What cannot move yet stays in v1. Its status is there.</SupportingText>}
+      {closed > 0 && <SupportingText testID="v1-closed">What cannot migrate yet stays in v1. Its status is there.</SupportingText>}
       {reading !== '' && <SupportingText testID="v1-reading">Still reading {reading}.</SupportingText>}
       {failed !== '' && (
         <FieldFeedback testID="v1-unread" tone="warning">Could not read {failed}. Deposits there are not shown. Retrying.</FieldFeedback>
@@ -358,15 +358,15 @@ function AmountChoice({ deposit, typed, part, minimum, rare, busy, onTyped }: {
   return (
     <View className="gap-[8px]">
       <Text className="font-pp-sans-medium text-[14px] leading-[20px] text-text-secondary">Amount</Text>
-      <TextField testID="v1-amount" accessibilityLabel="Amount to move" inputMode="decimal" editable={!busy} autoComplete="off"
+      <TextField testID="v1-amount" accessibilityLabel="Amount to migrate" inputMode="decimal" editable={!busy} autoComplete="off"
         value={typed ?? formatUnits(deposit.value, decimals)} onChangeText={(next) => onTyped(next.replace(',', '.'))} />
       {typed !== null && <DialogButton compact testID="v1-amount-max" disabled={busy} onPress={() => onTyped(null)}>Max</DialogButton>}
       {!part.ok && part.reason && <FieldFeedback testID="v1-amount-error">{part.reason}</FieldFeedback>}
       {rare && <ActionNotice tone="warning"><ActionNoticeText testID="v1-rare">{RARE_AMOUNT}</ActionNoticeText></ActionNotice>}
       {rare && instead !== null && (
-        <DialogButton compact testID="v1-common" disabled={busy} onPress={() => onTyped(formatUnits(instead, decimals))}>Move {formatUnits(instead, decimals)} {displayTokenSymbol(deposit.symbol)} instead</DialogButton>
+        <DialogButton compact testID="v1-common" disabled={busy} onPress={() => onTyped(formatUnits(instead, decimals))}>Migrate {formatUnits(instead, decimals)} {displayTokenSymbol(deposit.symbol)} instead</DialogButton>
       )}
-      {left > 0n && <SupportingText testID="v1-left">{amountText(left, deposit)} stays in v1. Move it later, to another address if you do not want the two tied together.</SupportingText>}
+      {left > 0n && <SupportingText testID="v1-left">{amountText(left, deposit)} stays in v1. Migrate it later, to another address if you do not want the two tied together.</SupportingText>}
       {left > 0n && minimum !== null && left < minimum && (
         <ActionNotice tone="warning"><ActionNoticeText testID="v1-left-small">What stays is too small to shield here on its own.</ActionNoticeText></ActionNotice>
       )}
@@ -410,15 +410,15 @@ function Destination({ deposits, wallet, v1Wallet, busy, blocked, error, onConti
   }
   return (
     <View className="gap-[10px]">
-      <Text className="font-pp-sans-medium text-[14px] leading-[20px] text-text-secondary">Wallet for the move</Text>
+      <Text className="font-pp-sans-medium text-[14px] leading-[20px] text-text-secondary">Wallet for the migration</Text>
       <SupportingText testID="v1-recipient-note">Gets the funds from v1, then sends them to v2. Use a wallet you control.</SupportingText>
-      <RecipientField testID="v1-recipient" accessibilityLabel="Wallet for the move" placeholder="0x…" value={typed}
+      <RecipientField testID="v1-recipient" accessibilityLabel="Wallet for the migration" placeholder="0x…" value={typed}
         onChangeText={setTyped} editable={busy === null} invalid={value !== '' && !recipient} spellCheck={false} autoComplete="off" />
       {wallet && value === '' && <DialogButton compact testID="v1-use-wallet" disabled={busy !== null} onPress={() => setTyped(wallet)}>Use {shortAddress(wallet)}</DialogButton>}
       <SupportingText testID="v1-public">
         The amount and this address will be public. Shielding from it links it to your new balance too. A new address in your wallet keeps your other addresses out of it.
       </SupportingText>
-      {deposits.length > 1 && <SupportingText testID="v1-together">One address for all {deposits.length} also shows they belong to the same person. Move them separately to avoid that.</SupportingText>}
+      {deposits.length > 1 && <SupportingText testID="v1-together">One address for all {deposits.length} also shows they belong to the same person. Migrate them separately to avoid that.</SupportingText>}
       {gas !== '' && <SupportingText testID="v1-gas">It needs {gas} to shield.</SupportingText>}
       {recipient && v1Wallet && isAddressEqual(recipient, v1Wallet) && (
         <ActionNotice tone="warning"><ActionNoticeText testID="v1-same-wallet">This is your v1 wallet. Anyone can then tie this withdrawal to it.</ActionNoticeText></ActionNotice>
@@ -513,12 +513,12 @@ function Review({ review, minimumOf, rareOf, error, onBack, onConfirm }: {
     <View className="gap-[12px]">
       {items.length === 1
         ? <OperationSummary label={recipient ? 'You receive' : 'You shield'} amount={amountText(first.quote.received, first.deposit)} />
-        : <SupportingText>{items.length} {recipient ? 'withdrawals' : 'moves'}, one after another.{own ? ' Your wallet asks for each.' : ''}</SupportingText>}
+        : <SupportingText>{items.length} {recipient ? 'withdrawals' : 'migrations'}, one after another.{own ? ' Your wallet asks for each.' : ''}</SupportingText>}
       {items.map(({ deposit, amount, quote, recipient: address, gas }) => (
         <SummaryDetails key={deposit.id}>
           <SummaryRow label="v1 deposit"><Text className={transactionValueType}>{amountText(deposit.value, deposit)}</Text></SummaryRow>
           <SummaryRow label="Network"><Text className={transactionValueType} testID="v1-review-chain">{chainName(deposit.chainId)}</Text></SummaryRow>
-          {amount < deposit.value && <SummaryRow label="You move"><Text className={transactionValueType} testID="v1-review-amount">{amountText(amount, deposit)}</Text></SummaryRow>}
+          {amount < deposit.value && <SummaryRow label="You migrate"><Text className={transactionValueType} testID="v1-review-amount">{amountText(amount, deposit)}</Text></SummaryRow>}
           {amount < deposit.value && <SummaryRow label="Stays in v1"><Text className={transactionValueType} testID="v1-review-left">{amountText(deposit.value - amount, deposit)}</Text></SummaryRow>}
           {!own && <SummaryRow label="Relayer fee"><Text className={transactionValueType}>{amountText(amount - quote.received, deposit)}</Text></SummaryRow>}
           {items.length > 1 && !own && <SummaryRow label={recipient ? 'You receive' : 'You shield'}><Text className={transactionValueType} testID="v1-review-received">{amountText(quote.received, deposit)}</Text></SummaryRow>}
@@ -542,7 +542,7 @@ function Review({ review, minimumOf, rareOf, error, onBack, onConfirm }: {
         <ActionNotice tone="warning">
           <ActionNoticeText testID="v1-review-rare">
             {items.length === 1 ? RARE_AMOUNT
-              : `Few v1 deposits have ${rare.length === 1 ? 'this amount' : 'these amounts'}: ${rare.map(({ deposit, amount }) => amountText(amount, deposit)).join(', ')}. Move ${rare.length === 1 ? 'it' : 'them'} one at a time to pick a more common one.`}
+              : `Few v1 deposits have ${rare.length === 1 ? 'this amount' : 'these amounts'}: ${rare.map(({ deposit, amount }) => amountText(amount, deposit)).join(', ')}. Migrate ${rare.length === 1 ? 'it' : 'them'} one at a time to pick a more common one.`}
           </ActionNoticeText>
         </ActionNotice>
       )}
@@ -601,7 +601,7 @@ function PendingCard({ pending, stage, data, onRetry, reopen, keys }: {
       ) : stage === 'expired' ? (
         <>
           <ActionNotice tone="warning">
-            <ActionNoticeText>Your {amount} {recipient ? 'withdrawal' : 'move'} did not go through. Open your v1 account to try again.</ActionNoticeText>
+            <ActionNoticeText>Your {amount} {recipient ? 'withdrawal' : 'migration'} did not go through. Open your v1 account to try again.</ActionNoticeText>
           </ActionNotice>
           <DialogButton testID="v1-retry" onPress={() => { onRetry(); drop(); }}>Try again</DialogButton>
         </>
@@ -659,7 +659,7 @@ function OneTimeStep({ pending, signer, keys, reopen, onDone, onReturned }: {
         : <DialogButton variant="primary" testID="v1-one-time-shield" disabled={progress !== null} onPress={press}>{progress ?? (keysReady ? 'Shield' : 'Unlock to shield')}</DialogButton>}
       <SupportingText>You can also shield later. That makes the two harder to match.</SupportingText>
       <DialogButton testID="v1-one-time-return" disabled={progress !== null} onPress={() => { if (ensureWallet()) giveBack(); }}>Send to {shortAddress(signer)} instead</DialogButton>
-      <SupportingText>Sending it there shows that wallet owns this move.</SupportingText>
+      <SupportingText>Sending it there shows that wallet owns this migration.</SupportingText>
     </View>
   );
 }

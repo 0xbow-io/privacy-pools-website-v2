@@ -77,7 +77,7 @@ export function useV1ShieldTo({ v2Key, signRegistration }: V1KeySource) {
   const openV1Key = useCallback(async (expected?: Address): Promise<Address> => {
     setProgress('Opening your account');
     const identity = await v2Key();
-    if (expected && !isAddressEqual(expected, identity.address)) throw new Refusal('That is another v1 account. Open the one this move started from.');
+    if (expected && !isAddressEqual(expected, identity.address)) throw new Refusal('That is another v1 account. Open the one this migration started from.');
     const isOpen = () => {
       const { identityMode, sessionAddress, keysReady } = latest.current;
       return identityMode === 'key' && keysReady && !!sessionAddress && isAddressEqual(sessionAddress as Address, identity.address);

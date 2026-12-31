@@ -31,7 +31,7 @@ const STEPS: readonly { key: MoveStepKey; label: string }[] = [
 
 /** A one-transaction move: out of v1 and into this app at once. */
 const DIRECT_STEPS = STEPS.filter(({ key }) => key !== 'arrive' && key !== 'shield')
-  .map((step) => (step.key === 'send' ? { ...step, label: 'Move in one step' } : step));
+  .map((step) => (step.key === 'send' ? { ...step, label: 'Migrate in one step' } : step));
 
 const KEEP_OPEN = 'Nothing to do. Keep this tab open.';
 
@@ -42,7 +42,7 @@ function focus({ phase, sending, stages, direct, wallet }: MoveProgress): { key:
   if (phase === 'moving') return { key: sending ? 'send' : 'prove', state: 'active', detail: KEEP_OPEN };
   // Money that is out of v1 and not in here comes before anything else on the page.
   if (stages.includes('landed')) return { key: 'shield', state: 'yours', detail: 'Your turn. Shield it above.' };
-  if (direct && stages.includes('expired')) return { key: 'send', state: 'failed', detail: 'The move did not go through. Try again below.' };
+  if (direct && stages.includes('expired')) return { key: 'send', state: 'failed', detail: 'The migration did not go through. Try again below.' };
   if (direct && stages.includes('waiting')) {
     return wallet ? { key: 'send', state: 'yours', detail: IN_WALLET }
       : { key: 'send', state: 'active', detail: 'Nothing to do. It is on its way to your shielded balance.' };
