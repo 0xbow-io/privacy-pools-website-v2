@@ -5,6 +5,7 @@ All notable changes to the Privacy Pools v2 web app are documented in this file.
 ## [1.10.1] - 2026-12-29
 
 ### Added
+- Move from v1: a button on My Pools opens a screen that moves your v1 deposits to v2 (#217).
 - Export Keys: pick any key of the account to export. A new view-only key signs in to a read-only account that sees balances and history but cannot spend (#198).
 - Explore: filter all transactions on phones too, filter by asset, and sort by amount (#210).
 - Shield for another address without signing in: connect any wallet, pick a registered recipient, and sign only the deposit (#180, #184).

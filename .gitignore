@@ -57,6 +57,7 @@ app-example
 .vercel
 public/snarkjs-worker.js
 public/witness-worker.js
+public/v1-move-worker.js
 public/association-set-worker.js
 
 # Stray pnpm-pack debris

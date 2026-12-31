@@ -17,6 +17,8 @@ import { Colors } from '@/constants/theme';
 import { ActivePoolSelection, applyPoolSelection } from '@/config/pool-profile';
 import { buildStagingPoolMenuOptions } from '@/services/staging-pool-menu';
 import { SEPOLIA_DEFAULT_POOL_ADDRESS, INTERNAL_TOOLS_ENABLED } from '@/config/env';
+import { MOVE_FROM_V1_ENABLED } from '@/config/v1-move';
+import { v1MoveAvailable } from '@/services/v1-move/public-feed';
 import { ACTIVE_DEPLOYMENTS, ACTIVE_DEPLOYMENTS_BY_CHAIN } from '@/config/environments';
 import { ACTIVE_APP_ENVIRONMENT, IS_STAGING_ONLY_HOST, applyAppEnvironment } from '@/config/app-environment';
 import apiClient from '@/services/api-client';
@@ -115,6 +117,7 @@ export const navItems: NavItem[] = [
   // Menu-only: reachable, but not advertised in the top bar as a headline
   // feature alongside the core surfaces.
   { label: 'Payroll', href: '/payroll', menuOnly: true },
+  ...(MOVE_FROM_V1_ENABLED && Platform.OS === 'web' && v1MoveAvailable() ? [{ label: 'Move from v1', href: '/move-from-v1', menuOnly: true }] : []),
 ];
 
 // Shared destination glyphs for the mobile bottom-bar More drawer.
@@ -124,6 +127,7 @@ export const NAV_MENU_ICONS: Partial<Record<string, IconName>> = {
   Explore: "compass",
   Ecosystem: "planet",
   Payroll: "cash",
+  'Move from v1': "arrow-right",
 };
 
 export function Header({ overlay = false }: { overlay?: boolean }) {
