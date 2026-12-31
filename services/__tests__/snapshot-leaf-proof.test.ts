@@ -333,6 +333,23 @@ describe('leanImtRoot', () => {
     await leanImtRoot('p', [...leaves, pad(5000n)], hasher);
     expect(hasher.hash.mock.calls.length - before).toBeLessThanOrEqual(10);
   });
+
+  test('two builds at once do not share a tree', async () => {
+    const hasher = newHasher();
+    const leaves = Array.from({ length: 1000 }, (_, i) => pad(BigInt(i + 1)));
+    await leanImtRoot('p', leaves.slice(0, 100), hasher);
+    // The clock jumps a second per read, so every slice pauses and the builds interleave.
+    const real = Date.now;
+    let now = 0;
+    Date.now = () => (now += 1000);
+    try {
+      const sets = [leaves, leaves.slice(0, 700)];
+      const roots = await Promise.all(sets.map((set) => leanImtRoot('p', set, hasher)));
+      expect(roots).toEqual(sets.map((set) => naiveRoot(set, hasher)));
+    } finally {
+      Date.now = real;
+    }
+  });
 });
 
 describe('unexplainedLeaves and findLeaf', () => {
