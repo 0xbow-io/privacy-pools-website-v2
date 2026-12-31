@@ -1540,7 +1540,8 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
   // payout), and both treat the entered amount as gross and take their own
   // relayer fee out of it. Applying the plain-transfer fee guard here refused a
   // full balance with advice ("uncheck ...") the screen cannot follow.
-  const relayFeeExceeds = !isSwapSend && !sendExactActive && relayTotalWithFee != null && relayTotalWithFee > maxSpendableWei;
+  const relayFeeExceeds = !isSwapSend && !sendExactActive && relayTotalWithFee != null
+    && enteredAmountWei <= maxSpendableWei && relayTotalWithFee > maxSpendableWei;
   const relayFeeMaxSend = relayFeeCeiled != null && maxSpendableWei > relayFeeCeiled
     ? ((maxSpendableWei - relayFeeCeiled) / feeDisplayGrain) * feeDisplayGrain
     : 0n;
@@ -4060,8 +4061,8 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
                     // the cap too: the hub clamps a typed figure to it.
                     <Text className="text-[12px] mt-[4px] text-text-secondary font-pp-regular" testID="transfer-note-cap-notice">
                       One transfer combines up to {TRANSFER_MAX_INPUTS} notes from{' '}
-                      {TRANSFER_MAX_LABELS} deposits. The most you can send at once is{' '}
-                      {noteFigure(maxSpendableWei, { enteredWei: enteredAmountWei })}.
+                      {TRANSFER_MAX_LABELS} deposits.
+                      {enteredAmountWei === maxSpendableWei && ` The most you can send at once is ${noteFigure(maxSpendableWei, { enteredWei: enteredAmountWei })}.`}
                     </Text>
                   )}
                 </View>
