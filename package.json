@@ -1,7 +1,7 @@
 {
   "name": "privacy-pools",
   "main": "./index.js",
-  "version": "1.10.0",
+  "version": "1.10.1",
   "scripts": {
     "build:web": "bun scripts/build-web.mjs",
     "build:worker": "bun ./scripts/check-pinned-deps.mjs && bun ./scripts/build-snarkjs-worker.mjs && bun ./scripts/build-witness-worker.mjs && bun ./scripts/build-v1-move-worker.mjs",
@@ -58,6 +58,7 @@
     "@tabler/icons-react-native": "3.52.0",
     "@tanstack/react-query": "5.100.9",
     "@walletconnect/ethereum-provider": "2.23.9",
+    "@zk-kit/lean-imt": "2.2.4",
     "buffer": "6.0.3",
     "expo": "56.0.9",
     "expo-argon2": "0.4.1",
