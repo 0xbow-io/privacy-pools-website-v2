@@ -100,7 +100,7 @@ import { compactPhoneLayout } from '@/services/header-nav';
 import { ctaRevealDelta } from '@/services/action-hub-fit';
 import { ShieldYieldSummary } from '@/components/home/shield-yield-summary';
 import { DepositReceipt } from '@/components/ui/deposit-receipt';
-import { DepositSwapSummary, OperationSummary } from '@/components/ui/operation-summary';
+import { DepositSwapSummary, OperationSummary, PendingDetails, pendingChainText } from '@/components/ui/operation-summary';
 import { FlowProgress } from '@/components/ui/flow-progress';
 import { SelectorArrow } from '@/components/ui/selector-trigger';
 import { AssetSelector } from '@/components/ui/asset-selector';
@@ -134,6 +134,7 @@ import { useWalletUnlockGate } from '@/hooks/use-wallet-unlock-gate';
 import { StellarLabelRetryNotice } from '@/components/stellar-label-retry';
 import { isStellarAccountAddress } from '@/services/stellar/stellar-request';
 import { useBackHandler } from '@/hooks/use-back-handler';
+import { truncateAddress } from '@/services/hex-format';
 import { maxShieldAmountWei } from '@/services/wallet-tx-fees';
 import { createLayoutPassBudget, createWidthDamper } from '@/services/layout-pass-budget';
 import { Pill } from '@/components/ui/pill';
@@ -4357,6 +4358,12 @@ export function ActionHub({
         /* The locked quote replaces entry while the deposit provider runs. */
         <View className="gap-[12px] px-[4px] pt-[8px]">
           {depositFlow.swapConsent ? <DepositSwapSummary quote={depositFlow.swapConsent} /> : <OperationSummary label="Shielding" amount={depositFlow.depositAmountFormatted} />}
+          {!depositFlow.swapConsent && !depositFlow.storageConsent && (
+            <PendingDetails testID="hub-shield-pending" rows={[
+              { label: 'To', value: depositFlow.recipientAddress ? truncateAddress(depositFlow.recipientAddress) : 'Your shielded balance' },
+              { label: 'Chain', value: pendingChainText(isStellar ? 'Stellar Testnet' : isSui ? 'Sui Testnet' : getChainConfig(chainId)?.displayName, depositFlow.crossChainDestination) },
+            ]} />
+          )}
           {!depositFlow.swapConsent && !depositFlow.storageConsent && <FlowProgress message={depositFlow.loadingMessage} chainId={chainId} />}
           {/* "Deposit from" route cost, once the quote exists — the wallet is
               about to ask for an amount of the paying token the user never typed. */}

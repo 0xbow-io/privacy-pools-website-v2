@@ -83,7 +83,7 @@ import { getExplorerName, getExplorerTxUrl, getChainConfig, STELLAR_TESTNET_ID, 
 import { useStellarSession } from '@/hooks/use-stellar-session';
 import { describeStellarStage, stellarActionError, stellarUnlockErrorTitle } from '@/services/stellar/stellar-copy';
 import { isRelayOutcomeUnknown } from '@/services/stellar/stellar-relayer';
-import { SummaryDetails, OperationSummary } from '@/components/ui/operation-summary';
+import { SummaryDetails, OperationSummary, PendingDetails } from '@/components/ui/operation-summary';
 import { FlowProgress } from '@/components/ui/flow-progress';
 import { fetchTransferFeeQuote } from '@/services/transfer-fee-quote';
 import { SwapPairCard } from '@/components/ui/swap-pair-card';
@@ -4525,7 +4525,11 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
                     Processing Transfer
                   </ModalTitle>
 
-                  <OperationSummary label="Transfer amount" amount={transferAmountFormatted} />
+                  <OperationSummary label="Recipient gets" amount={transferAmountFormatted} />
+                  <PendingDetails testID="transfer-pending" rows={[
+                    { label: 'To', value: truncateAddress(recipientAddress) },
+                    { label: 'Chain', value: chainDisplayName },
+                  ]} />
                   <FlowProgress message={loadingMessage} chainId={chainId} />
                 </>
               )

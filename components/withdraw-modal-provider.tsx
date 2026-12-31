@@ -42,7 +42,7 @@ import React, { createContext, useContext, useState, useCallback, useEffect, use
 import { KeySourceChangedError } from '@/components/sdk-provider';
 import { PasskeyTapRequiredError } from '@/services/passkey-unlock-plan';
 import { normalizeHex, truncateAddress } from '@/services/hex-format';
-import { SummaryDetails, OperationSummary } from '@/components/ui/operation-summary';
+import { SummaryDetails, OperationSummary, PendingDetails, pendingChainText } from '@/components/ui/operation-summary';
 import { DialogText } from '@/components/ui/dialog-typography';
 import { FlowProgress } from '@/components/ui/flow-progress';
 import { staleBundleMessage } from '@/services/stale-bundle';
@@ -6042,6 +6042,10 @@ export function WithdrawModalProvider({ children }: { children: React.ReactNode 
                 <OperationSummary label="You receive" amount={swapSnapshot
                       ? `≥ ${balanceDisplay(swapSnapshot.display.minReceived, swapSnapshot.outputToken.symbol, swapSnapshot.destinationChainId).text}`
                       : reviewNetLabel} />
+                <PendingDetails testID="withdraw-pending" rows={[
+                  { label: 'To', value: reviewRecipientDisplay },
+                  { label: 'Chain', value: pendingChainText(currentChainName, reviewDestinationName) },
+                ]} />
                 <View className="w-full gap-[8px]">
                   <FlowProgress message={loadingMessage} chainId={chainId} />
                   {/* Batch progress bar: N proofs take minutes — show how far

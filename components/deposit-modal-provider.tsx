@@ -107,7 +107,7 @@ import { useSuiClientQuery } from '@mysten/dapp-kit';
 import { TokenNetworkIcon } from '@/components/ui/token-network-icon';
 import { TokenSelectSheet } from '@/components/ui/token-select-sheet';
 import { DepositReceipt } from '@/components/ui/deposit-receipt';
-import { DepositSwapSummary, OperationSummary } from '@/components/ui/operation-summary';
+import { DepositSwapSummary, OperationSummary, PendingDetails, pendingChainText } from '@/components/ui/operation-summary';
 import { FlowProgress } from '@/components/ui/flow-progress';
 
 import { invalidateTransactionCaches } from '@/services/cache';
@@ -4679,6 +4679,12 @@ export function DepositModalProvider({ children }: { children: React.ReactNode }
               <>
                 <ModalTitle>Shielding</ModalTitle>
                 {swapConfirm ? <DepositSwapSummary quote={swapConfirm.display} /> : <OperationSummary label="Deposit amount" amount={depositAmountFormatted} />}
+                {!swapConfirm && !storageConfirm && (
+                  <PendingDetails testID="deposit-pending" rows={[
+                    { label: 'To', value: depositRecipient ? truncateAddress(depositRecipient) : 'Your shielded balance' },
+                    { label: 'Chain', value: pendingChainText(isStellar ? 'Stellar Testnet' : isSui ? 'Sui Testnet' : chainConfig?.displayName, flow.crossChainDestination) },
+                  ]} />
+                )}
                 {!swapConfirm && !storageConfirm && <FlowProgress message={loadingMessage} chainId={chainId} />}
 
                 {/* Route cost, once the quote exists: the wallet is about to ask

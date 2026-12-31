@@ -8,6 +8,7 @@ import { estimatedUsdLabel } from '@/services/estimated-usd';
 import type { ShareBalanceDisplay } from '@/services/share-balance-display';
 import { InlineFigureSkeleton } from './share-figure';
 import { InfoHint } from './info-hint';
+import { SummaryRow } from './modal-parts';
 import { AmountPanelLabel, AmountValue } from './action-controls';
 
 /** Itemized fees and review details. SummaryRow owns each label/value pair. */
@@ -37,6 +38,24 @@ export function OperationSummary({ label, amount, accessory, receipt = false, in
       {receipt && accessory ? <View className="flex-row items-center gap-[8px]"><View className="min-w-0 flex-1">{figure}</View>{accessory}</View> : figure}
       {children}
     </View>
+  );
+}
+
+/** One chain, or both when the operation ends on another one. */
+export function pendingChainText(source: string | null | undefined, destination: string | null | undefined): string | null {
+  return source && destination ? `${source} to ${destination}` : source ?? destination ?? null;
+}
+
+/** What a running operation is doing with the money: where it goes and on which chain. */
+export function PendingDetails({ rows, testID }: { rows: { label: string; value: string | null | undefined }[]; testID?: string }) {
+  return (
+    <SummaryDetails>
+      {rows.filter((row) => !!row.value).map((row) => (
+        <SummaryRow key={row.label} label={row.label} testID={testID ? `${testID}-${row.label.toLowerCase()}` : undefined}>
+          <Text className="min-w-0 shrink font-pp-sans-medium text-[14px] leading-[20px] text-text">{row.value}</Text>
+        </SummaryRow>
+      ))}
+    </SummaryDetails>
   );
 }
 
