@@ -211,6 +211,7 @@ describe('DEV-575: the label table, one row shape each', () => {
     [{ type: 'Deposit' }, 'Deposit', 'Deposit'],
     [{ type: 'Deposit', authored: true }, 'Deposit to recipient', 'Withdrawal'],
     [{ type: 'Deposit', swappedFrom: {} }, 'Deposit via swap', 'Deposit'],
+    [{ type: 'Deposit', chainId: 1, fullAddress: '0x289dd0dda2caa7401e481bdd5924e59914bbf767' }, 'v1 migration', 'Deposit'],
     [{ type: 'Withdrawal' }, 'Withdrawal', 'Withdrawal'],
     [{ type: 'Withdrawal', viaSwap: true }, 'Withdrawal via swap', 'Withdrawal'],
     [{ type: 'Withdrawal', receivedAs: {} }, 'Withdrawal via swap', 'Withdrawal'],

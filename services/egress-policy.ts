@@ -37,7 +37,10 @@
 
 import { decodeFunctionData, multicall3Abi } from 'viem';
 
-export type EgressParty = 'asp' | 'rpc' | 'relayer';
+export type EgressParty = 'asp' | 'rpc' | 'relayer' | V1Party;
+
+/** The Privacy Pools v1 services the move screen talks to (app/move-from-v1.tsx). */
+export type V1Party = 'v1-asp' | 'v1-brevis' | 'v1-relayer' | 'v1-files';
 
 export type EgressRequest = {
   method: string;
@@ -103,12 +106,18 @@ const BASE_HEADERS: Record<string, RegExp> = {
   accept: /^(?:application\/json|\*\/\*)$/i,
 };
 
-function checkHeaders(headers: EgressRequest['headers'], extra: string[] = []): EgressVerdict {
+function checkHeaders(
+  headers: EgressRequest['headers'],
+  extra: string[] = [],
+  /** Headers allowed with one exact value. */
+  exact: Readonly<Record<string, string>> = {},
+): EgressVerdict {
   for (const [rawKey, value] of Object.entries(headers ?? {})) {
     if (value === undefined) continue;
     const key = rawKey.toLowerCase();
     if (Object.hasOwn(BASE_HEADERS, key) && BASE_HEADERS[key].test(value)) continue;
     if (extra.includes(key) && key === 'x-asset' && isAsset(value)) continue;
+    if (Object.hasOwn(exact, key) && exact[key] === value) continue;
     // Even a header NAME can be a secret. Only quote a known regression key.
     return { allowed: false, reason: key === 'x-labels'
       ? "request may not carry the 'x-labels' header"
@@ -675,6 +684,12 @@ export const RELAYER_ROUTES: { method: 'GET' | 'POST'; path: RegExp; bodyKeys?: 
     bodyKeys: ['proof', 'noteData', 'signedSwapCommitment', 'inputNullifierNumber', 'outputCommitmentNumber'],
   },
   { method: 'POST', path: new RegExp(`^\\/v1\\/relay\\/${RELAYER_CHAIN}\\/batch$`), bodyKeys: ['items', 'signedBatchFeeCommitment'] },
+  // Moving a v1 deposit in one transaction. Built by services/v1-move/one-step.ts,
+  // not by the SDK. The quote carries the asset and the amount, both public in the
+  // transaction that follows. The relay carries that transaction's calldata: the
+  // migrator and the new deposit ('withdrawal'), the v1 proof, and the v1 pool.
+  { method: 'POST', path: /^\/v1\/quote\/evm\/\d+\/v1-migration$/, bodyKeys: ['asset', 'amount'] },
+  { method: 'POST', path: /^\/v1\/relay\/evm\/\d+\/v1-migration$/, bodyKeys: ['withdrawal', 'proof', 'scope'] },
 ];
 
 export function checkRelayerRequest(req: EgressRequest): EgressVerdict {
@@ -689,6 +704,68 @@ export function checkRelayerRequest(req: EgressRequest): EgressVerdict {
   if (!route) return { allowed: false, reason: 'request is not a declared relayer route' };
   if (params.size) return { allowed: false, reason: 'relayer route may not carry query parameters' };
   const headers = checkHeaders(req.headers);
+  if (!headers.allowed) return headers;
+  return checkBody(req, route.bodyKeys);
+}
+
+// ---------------------------------------------------------------------------
+// Privacy Pools v1 (the move screen)
+// ---------------------------------------------------------------------------
+
+/**
+ * The scope sent for the v1 approval lists: always the mainnet ETH pool's,
+ * whatever deposit is being moved and whichever chain's list it is. A list covers
+ * every v1 pool of its chain, and the pools' own leaves come from public chain
+ * logs, so no request has to say which pool a user is in. Any other scope here
+ * is refused.
+ */
+export const V1_LIST_SCOPE = '4916574638117198869413701114161172350986437430914933850166949084132905299523';
+
+type V1Route = {
+  method: 'GET' | 'POST';
+  path: RegExp;
+  bodyKeys?: readonly string[];
+  headers?: Readonly<Record<string, string>>;
+};
+
+/**
+ * Every v1 route, exactly. What each service learns:
+ *  - v1-asp: that this browser opened the move screen. One bulk list for each chain,
+ *    all of them for every visitor, no choice in it.
+ *  - v1-brevis: the same. Brevis's own bulk list for BNB Chain.
+ *  - v1-files: the same. Three public proving files.
+ *  - v1-relayer: the withdrawal itself, which it submits: the asset, the amount and
+ *    the address it pays (`recipient`), then the proof. All of it is public in the
+ *    transaction it sends. 'proof' and 'publicSignals' are the proof for the one
+ *    deposit being withdrawn, as on every relay route above. The recovery phrase,
+ *    and any deposit not being withdrawn, never leave the worker.
+ */
+export const V1_ROUTES: Record<V1Party, V1Route[]> = {
+  'v1-asp': [{ method: 'GET', path: /^\/(?:1|10|56|42161)\/public\/mt-leaves$/, headers: { 'x-pool-scope': V1_LIST_SCOPE } }],
+  'v1-brevis': [{ method: 'GET', path: /^\/v1\/asp\/leaves$/ }],
+  'v1-files': [{ method: 'GET', path: /^\/artifacts\/withdraw\.(?:wasm|vkey|zkey)$/ }],
+  'v1-relayer': [
+    { method: 'POST', path: /^\/relayer\/quote$/, bodyKeys: ['chainId', 'amount', 'asset', 'extraGas', 'recipient'] },
+    {
+      method: 'POST',
+      path: /^\/relayer\/request$/,
+      bodyKeys: ['withdrawal', 'proof', 'publicSignals', 'scope', 'chainId', 'feeCommitment'],
+    },
+  ],
+};
+
+export function checkV1Request(party: V1Party, req: EgressRequest): EgressVerdict {
+  let path: string;
+  let params: URLSearchParams;
+  try {
+    ({ path, params } = splitUrl(req.url));
+  } catch {
+    return { allowed: false, reason: 'unparseable URL' };
+  }
+  const route = V1_ROUTES[party].find((r) => r.path.test(path) && r.method === req.method.toUpperCase());
+  if (!route) return { allowed: false, reason: 'request is not a declared v1 route' };
+  if (params.size) return { allowed: false, reason: 'v1 route may not carry query parameters' };
+  const headers = checkHeaders(req.headers, [], route.headers);
   if (!headers.allowed) return headers;
   return checkBody(req, route.bodyKeys);
 }
@@ -756,6 +833,11 @@ export function checkEgress(
       return checkRpcRequest(req);
     case 'relayer':
       return checkRelayerRequest(req);
+    case 'v1-asp':
+    case 'v1-brevis':
+    case 'v1-relayer':
+    case 'v1-files':
+      return checkV1Request(party, req);
     default:
       return { allowed: false, reason: 'unknown egress party' };
   }

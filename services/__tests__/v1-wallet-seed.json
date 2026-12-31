@@ -1,0 +1,54 @@
+{
+  "about": "Printed by v1's own buildSeedDerivationTypedData and deriveMnemonicFromWalletSignature (0xbow-io/privacy-pools-website). Throwaway keys, never funded.",
+  "commit": "c6fe43d3da0255f67e13150790576fe2947536ca",
+  "vectors": [
+    {
+      "key": "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "address": "0x8fd379246834eac74B8419FfdA202CF8051F7A03",
+      "version": "v2",
+      "hash": "0x76969747c8da7ea787e88fc3409ee01440784f3676e019011651fd9b9afadc9d",
+      "signature": "0x7dd8ed1057b460d0a2939725542fa7b3f8942f3e714082435164b6c37afa8f0b3de41b054aec2e1a8e4a518042f489db09a0928d98c8d2d78ea8c9c9b97aa8911b",
+      "phrase": "leg steak curious unaware false coffee token amount gossip violin caught foam lunar acquire now cash ability pair summer suit thunder spin describe artwork"
+    },
+    {
+      "key": "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "address": "0x8fd379246834eac74B8419FfdA202CF8051F7A03",
+      "version": "v1",
+      "hash": "0x1540a3366dfe9e55f28d51fc49f7c8c2e2af50a8649db0164680c4ed454f824b",
+      "signature": "0x683a71947b08997ecabbdc30e4428bfc667f2a6ddcca5acd54ff263499161b6a2f99442b8fe63f74168b9c884f74244b6d2e0c9c8b527f39ad4fc1978fbcd6b11c",
+      "phrase": "balance beef phrase when cute tone excess orbit supreme turtle grant song"
+    },
+    {
+      "key": "0x0000000000000000000000000000000000000000000000000000000000000001",
+      "address": "0x7E5F4552091A69125d5DfCb7b8C2659029395Bdf",
+      "version": "v2",
+      "hash": "0xd61b8fe550dd8504d4ff7d20a4a407f391b8025770d304708cf9cf0914fb4d72",
+      "signature": "0xd4636b145472a50d89a2f2b7269511377fbcdfa95de0a61725040a1c6bf44e900b9c5055d07c4a72b76530d6ab70cf793383a06e9d5d233c1b47601f811cf3091b",
+      "phrase": "project west slide execute little again stand merit federal brother wall stick curious purity ladder spread session call soup audit general when ahead asset"
+    },
+    {
+      "key": "0x0000000000000000000000000000000000000000000000000000000000000001",
+      "address": "0x7E5F4552091A69125d5DfCb7b8C2659029395Bdf",
+      "version": "v1",
+      "hash": "0x86a6dc96b0031f4e6cf62183de22c18026f909466e50311c8a76aa9b8a2a5626",
+      "signature": "0x5c62657d26693b42a2ce2976f4a6821c63cc25cf8e0cb27c204a372b71ee6e7f7b855bd397fc1ddddc891b825cc6e8895c135706c07f1a6d7e7748c481825e021c",
+      "phrase": "winter trip gaze arrange eternal air tilt income useful problem merit adapt"
+    },
+    {
+      "key": "0x1f2e3d4c5b6a79881f2e3d4c5b6a79881f2e3d4c5b6a79881f2e3d4c5b6a7988",
+      "address": "0xAA06CA87eE128ec0010F6bF148Bb040F3bc07f9b",
+      "version": "v2",
+      "hash": "0x6d19d5dadbbb3dacc889dc259b6e46ef79aba50631f11e993642b88875128cff",
+      "signature": "0x63e2fbd92305b9114f95f97d74b34d4fdce5fcd8701e0f71439ae05d873873e17acb61b0ae6fca4ec14fec0b79669d1756ac085a15ab277d1b9a199c0357d8d41b",
+      "phrase": "crowd taxi brief video dune crystal they noise ritual cupboard rely great edit gadget square equal witness rich rib truly jealous drastic glue aware"
+    },
+    {
+      "key": "0x1f2e3d4c5b6a79881f2e3d4c5b6a79881f2e3d4c5b6a79881f2e3d4c5b6a7988",
+      "address": "0xAA06CA87eE128ec0010F6bF148Bb040F3bc07f9b",
+      "version": "v1",
+      "hash": "0xf85128a23f27f98e1921c9f9f77bd6ad02ed4816e8675b02e49494ceedb41ead",
+      "signature": "0x02b51f5eb3bd811d47a3f7784cc2880107a2a69fd1e94441f06b6472e20c4319020a15b3cf5be5df00872fbb5673b795abbbd833a36552a2c295af03dd0e6a3e1b",
+      "phrase": "invest squeeze tongue anchor witness guard section tortoise sell health gown wide"
+    }
+  ]
+}

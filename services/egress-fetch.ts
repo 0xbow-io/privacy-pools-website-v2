@@ -1,7 +1,15 @@
 import { throwIfAborted } from '@/services/abort-signal';
-import { assertEgressAllowed, EgressRefusedError, type EgressIntent, type EgressParty } from '@/services/egress-policy';
+import { assertEgressAllowed, EgressRefusedError, type EgressIntent, type EgressParty, type V1Party } from '@/services/egress-policy';
 import { ASP_DEFAULT_RANK, AspBackoffError, createAspBackoff, createAspPacer, responseIsRateLimit, type AspProbe } from '@/services/asp-backoff';
 import { torFetchFor } from '@/services/tor-fetch';
+import type { TorParty } from '@/services/tor-groups';
+
+type FetchParty = 'asp' | 'relayer' | V1Party;
+
+/** The v1 services travel over anon-rpc as what they are to the user. */
+const TOR_PARTY: Record<FetchParty, TorParty> = {
+  asp: 'asp', relayer: 'relayer', 'v1-asp': 'asp', 'v1-brevis': 'asp', 'v1-relayer': 'relayer', 'v1-files': 'web',
+};
 
 /** Match URL origins and path boundaries, never string prefixes of hostnames. */
 export function configuredEgressPath(party: EgressParty, baseUrl: string, url: string): string {
@@ -98,7 +106,7 @@ export function createEgressFetch(
   backoff.onWindowStart(() => pacer.cancelPending(new AspBackoffError(backoff.blockedForMs())));
 
   async function send(
-    party: 'asp' | 'relayer',
+    party: FetchParty,
     baseUrl: string,
     url: string,
     init: RequestInit = {},
@@ -127,7 +135,7 @@ export function createEgressFetch(
     // relayer calls and targeted ASP queries, or the public one
     // (services/tor-groups.ts). Chosen now, when the request is made: the ASP
     // pacer may send it after the operation that made it has ended.
-    const torSend = torFetchFor(party, `${url}\n${typeof init.body === 'string' ? init.body : ''}`, {
+    const torSend = torFetchFor(TOR_PARTY[party], `${url}\n${typeof init.body === 'string' ? init.body : ''}`, {
       identifying: intent !== undefined,
     });
     const send = torSend ?? fetch;
@@ -163,7 +171,7 @@ export function createEgressFetch(
   }
 
   return {
-    policedFetch: (party: 'asp' | 'relayer', baseUrl: string, url: string, init?: RequestInit, intent?: EgressIntent) =>
+    policedFetch: (party: FetchParty, baseUrl: string, url: string, init?: RequestInit, intent?: EgressIntent) =>
       send(party, baseUrl, url, init, intent),
     /** Only the public grid calls this. The URL and cadence are user-independent. */
     async probeAsp(baseUrl: string): Promise<void> {
