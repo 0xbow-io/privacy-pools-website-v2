@@ -8,8 +8,8 @@
 // at the far end after the source leg has already relayed and bridged, and the
 // bridge then pays the fallback address in the open instead of depositing. Only
 // a run that waits for the destination and reads the verdict can tell those
-// apart, so this one does: it passes on "Deposited on the destination" and fails on
-// both the recovery ("the bridge paid your address") and an outright failure.
+// apart. Require the completed deposit step on the expected chain and fail
+// on a refund, a public fallback or an outright failure.
 //
 // Runs against account A, the journey's funder, with ETH on OP. It shields
 // SHIELD_AMOUNT once and swaps SWAP_AMOUNT per run, reusing the approved change
@@ -59,8 +59,7 @@ const BRIDGE_AMOUNT = parseEther('0.001');
 const LIFI_DIAMOND = '0x1231deb6f5749ef6ce6943a275a1d3e7486f4eae';
 const NATIVE = '0x0000000000000000000000000000000000000000';
 
-const DELIVERED = new RegExp(`Deposited on ${DEST_NAME}\\.`);
-const RECOVERED = /did not run, so the bridge paid your address there instead/;
+const RECOVERED = /Swap didn't deposit|Swap refunded on/;
 const FAILED = new RegExp(`The deposit on ${DEST_NAME} did not complete`);
 
 class E2EFail extends Error {}
@@ -370,7 +369,9 @@ try {
   // --- Source leg submitted ---
   const submittedBy = Date.now() + 10 * 60_000;
   let text = await bodyText(page);
-  while (!/Swap submitted/.test(text)) {
+  // A fast bridge can reach a terminal outcome between samples.
+  const progress = page.getByTestId('swap-progress-steps');
+  while (!/Swap submitted/.test(text) && !(await progress.isVisible())) {
     const refusal = await swapError();
     if (refusal) { await shot('swap-confirm-failed'); fail(`the swap failed at confirm: ${refusal}`); }
     if (Date.now() > submittedBy) { await shot('swap-not-submitted'); fail(`the swap never submitted. Last screen: ${text.slice(0, 400)}`); }
@@ -381,11 +382,12 @@ try {
   console.log('source leg relayed; waiting for the destination');
 
   // --- The destination verdict ---
+  const delivered = page.getByTestId('swap-progress-steps-deposit-done').getByText(`Deposit on ${DEST_NAME}`, { exact: true });
   const deliveredBy = Date.now() + DELIVERY_TIMEOUT_MS;
   for (;;) {
     text = await bodyText(page);
-    if (DELIVERED.test(text)) { console.log(`PASS: deposited on ${DEST_NAME}`); break; }
-    if (RECOVERED.test(text)) { await shot('recovered'); fail(`the ${DEST_NAME} deposit did not run and the bridge paid the fallback address instead`); }
+    if (await delivered.isVisible()) { console.log(`PASS: deposited on ${DEST_NAME}`); break; }
+    if (RECOVERED.test(text)) { await shot('recovered'); fail(`the ${DEST_NAME} deposit did not run (refund or public fallback)`); }
     if (FAILED.test(text)) { await shot('failed'); const at = text.search(FAILED); fail(`the ${DEST_NAME} deposit did not complete: ${text.slice(Math.max(0, at - 100), at + 300)}`); }
     if (Date.now() > deliveredBy) { await shot('no-verdict'); fail(`no delivery verdict within ${DELIVERY_TIMEOUT_MS / 60_000} minutes`); }
     await sleep(15_000);
