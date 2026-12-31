@@ -134,7 +134,7 @@ import { useWalletUnlockGate } from '@/hooks/use-wallet-unlock-gate';
 import { StellarLabelRetryNotice } from '@/components/stellar-label-retry';
 import { isStellarAccountAddress } from '@/services/stellar/stellar-request';
 import { useBackHandler } from '@/hooks/use-back-handler';
-import { maxShieldAmountWei } from '@/services/wallet-tx-fees';
+import { maxShieldAmountWei, tokenGasReserveWei } from '@/services/wallet-tx-fees';
 import { createLayoutPassBudget, createWidthDamper } from '@/services/layout-pass-budget';
 import { Pill } from '@/components/ui/pill';
 import { FeeWarning } from '@/components/fee-warning';
@@ -2435,9 +2435,11 @@ export function ActionHub({
     address: connectedAddress,
     chainId,
     // refetchInterval: the figure is the tap-to-max source and the "exceeds
-    // your wallet balance" guard, and it only polls while the query is
-    // enabled (connected, on the Shield tab) — one eth_getBalance per tick.
-    query: { enabled: !isSui && !!connectedAddress && action === 'shield' && !tokenAddress, refetchInterval: 20_000 },
+    // your wallet balance" guard — one eth_getBalance per tick. Gated on a
+    // connected wallet only, never on the tab or the token, so neither choice
+    // starts or stops a request. A token needs it too: without the coin, its
+    // gas may come out of the token.
+    query: { enabled: !isSui && !!connectedAddress, refetchInterval: 20_000 },
   });
   const { data: erc20BalanceRaw, refetch: refetchErc20Balance } = useReadContract({
     abi: erc20Abi,
@@ -2788,6 +2790,24 @@ export function ActionHub({
     });
   }, [isSui, isStellar, stellarDepositMax, action, tokenAddress, erc20BalanceRaw, nativeBalance, crossPayShield, hubFeeData, vettingFeeBps, chainId]);
   const shieldMaxText = shieldMaxWei != null ? formatUnits(shieldMaxWei, payMeta.decimals) : walletBalanceText;
+  // No coin for gas: Max leaves some of the token, for a wallet that takes its gas there.
+  // Only what Max fills in. The field still accepts up to shieldMaxText.
+  const nativeCurrency = isSui || isStellar ? null : getChainConfig(chainId)?.nativeCurrency;
+  const shieldFillWei = useMemo<bigint | null>(() => {
+    // Not for a swap into the pool asset: that route needs the coin itself and refuses without it.
+    if (shieldMaxWei == null || !tokenAddress || !nativeCurrency || crossPayShield) return null;
+    const reserve = tokenGasReserveWei({
+      nativeBalanceWei: nativeBalance?.value,
+      gasPriceWei: hubFeeData?.gasPrice,
+      chainId,
+      nativeUsd: feePricing.nativeUsdOf(chainId),
+      tokenUsd: feePricing.tokenUsdOf(chainId, tokenAddress, payMeta.symbol),
+      nativeDecimals: nativeCurrency.decimals,
+      tokenDecimals: payMeta.decimals,
+    });
+    return reserve != null && reserve < shieldMaxWei ? shieldMaxWei - reserve : null;
+  }, [shieldMaxWei, tokenAddress, nativeCurrency, nativeBalance, hubFeeData, chainId, crossPayShield, feePricing, payMeta.symbol, payMeta.decimals]);
+  const shieldFillText = shieldFillWei != null ? formatUnits(shieldFillWei, payMeta.decimals) : shieldMaxText;
 
   // Tap-to-max: the balance line is the max button. Shield fills the wallet
   // balance net of the vetting fee + gas reserve; send fills the transfer
@@ -2805,13 +2825,13 @@ export function ActionHub({
     return cap == null ? null : formatUnits(cap, tokenMeta.decimals);
   })();
   const maxText = action === 'shield'
-    ? shieldMaxText
+    ? shieldFillText
     : action === 'withdraw'
       ? withdrawMaxExact
     : action === 'send'
       ? (sendMaxText ?? pageFigures[action].exact)
       : pageFigures[action].exact;
-  const amountField = useShareAmountField({ amount, symbol: tokenMeta.symbol, chainId, maxSharesExact: maxText, capKnown: action === 'withdraw' ? !withdrawBalanceBlocked && withdrawMaxWei !== null : action === 'send' ? sendMaxText !== null && !poolsLoading : true,
+  const amountField = useShareAmountField({ amount, symbol: tokenMeta.symbol, chainId, maxSharesExact: action === 'shield' ? shieldMaxText : maxText, capKnown: action === 'withdraw' ? !withdrawBalanceBlocked && withdrawMaxWei !== null : action === 'send' ? sendMaxText !== null && !poolsLoading : true,
     onAmountResolved: (shares) => {
       setAmount(shares);
       if (withdrawInline) pushWithdrawAmount(shares);
@@ -4026,6 +4046,14 @@ export function ActionHub({
               {(parseFloat(pageAmount) || 0) > (parseFloat(walletBalanceText) || 0)
                 ? `Exceeds your wallet balance (${formatCopyAmount(parseFloat(walletBalanceText) || 0, displayTokenSymbol(payMeta.symbol))} ${displayTokenSymbol(payMeta.symbol)}).`
                 : `Leave room for ${shieldHeadroomRoomText({ vettingFeeBps, crossPayShield, payIsNative: !tokenAddress })}. You can shield up to ${formatCopyAmount(parseFloat(shieldMaxText) || 0, displayTokenSymbol(payMeta.symbol))} ${displayTokenSymbol(payMeta.symbol)}.`}
+            </FieldFeedback>
+          )}
+
+          {a === 'shield' && !shieldBusy && shieldFillWei != null && nativeCurrency
+            && (parseFloat(pageAmount) || 0) > (parseFloat(shieldFillText) || 0)
+            && (parseFloat(pageAmount) || 0) <= (parseFloat(shieldMaxText) || 0) && (
+            <FieldFeedback>
+              {`Not enough ${nativeCurrency.symbol} for gas. If your wallet takes gas in ${displayTokenSymbol(payMeta.symbol)}, shield up to ${formatCopyAmount(parseFloat(shieldFillText) || 0, displayTokenSymbol(payMeta.symbol))} ${displayTokenSymbol(payMeta.symbol)}.`}
             </FieldFeedback>
           )}
         </AmountPanel>}
