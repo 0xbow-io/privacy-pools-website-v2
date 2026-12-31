@@ -29,13 +29,14 @@ const expectedShares = (text: string, cap = '0') =>
 
 // Runs the REAL hook (hooks/use-share-amount-field.ts) with local state/effect
 // adapters, called with the exact arguments the Swap modal passes.
-function swapField(rate: ShareRate | null) {
+function swapField(rate: ShareRate | null, balance: string | null = '0') {
   const states: unknown[] = [];
   let cursor = 0;
   let effects: (() => void)[] = [];
   let amount = '';
   let currentRate = rate;
   let session = 0;
+  let held = balance; // null while the private balance is still loading
   const source = read('hooks/use-share-amount-field.ts').replace(/^import .*;$/gm, '').replace('export function', 'function');
   const body = new (globalThis as unknown as BunGlobal).Bun.Transpiler({ loader: 'ts' }).transformSync(source);
   const dependencies = {
@@ -60,8 +61,8 @@ function swapField(rate: ShareRate | null) {
   const runField = new Function(...Object.keys(dependencies), `${body}; return useShareAmountField;`)(...Object.values(dependencies));
   const render = () => {
     cursor = 0; effects = [];
-    // A fresh account: balance known and zero, as on the smoke's wallet.
-    const field = runField({ amount, symbol: 'ppUSDC', chainId: 1, maxSharesExact: '0', capKnown: true,
+    // By default a fresh account: balance known and zero, as on the smoke's wallet.
+    const field = runField({ amount, symbol: 'ppUSDC', chainId: 1, maxSharesExact: held ?? '0', capKnown: held !== null,
       onAmountResolved: (shares: string) => { amount = shares; }, underlyingEntry: true, clampToMax: false, sessionKey: session });
     for (const effect of effects) effect();
     return field;
@@ -72,6 +73,7 @@ function swapField(rate: ShareRate | null) {
     // editAmount: the typed text crosses through toShares, then the swap's own sanitizer.
     type: (text: string) => { amount = sanitizeAmountInput(render().toShares(text), 18); return render(); },
     rateArrives: (r: ShareRate) => { currentRate = r; render(); return render(); },
+    balanceArrives: (exact: string) => { held = exact; render(); return render(); },
     // closeSwapModal / openSwapModal (resetState): a new session, an empty amount.
     reopen: () => { session += 1; amount = ''; return render(); },
   };
@@ -92,6 +94,23 @@ describe('Swap: the typed coin is converted to shares before it is prepared', ()
     f.type('1000');
     expect(f.amount()).toBe(expectedShares('1000'));
     expect(parseUnits(f.amount(), 18)).toBeGreaterThan(0n);
+  });
+
+  test('an edit made while the balance loads replaces the prepared amount at once', () => {
+    const f = swapField(RATE, null);
+    f.type('5');
+    expect(f.type('7').value).toBe('7');
+    expect(f.amount()).toBe(expectedShares('7'));
+    expect(f.balanceArrives('3').value).toBe('7');
+    expect(f.amount()).toBe(expectedShares('7'));
+  });
+
+  test('the displayed balance typed while it loads prepares every share once it arrives', () => {
+    const cap = '3.123456789012345678';
+    const f = swapField(RATE, null);
+    f.type(shareFieldFigure(cap, RATE));
+    f.balanceArrives(cap);
+    expect(f.amount()).toBe(cap);
   });
 
   test('no rate: nothing is prepared and the field waits; the draft converts when the rate lands', () => {

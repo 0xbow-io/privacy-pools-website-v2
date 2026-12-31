@@ -61,10 +61,14 @@ export function useShareAmountField(args: { amount: string; symbol: string; chai
     const cleaned = sanitizeAmountInput(text, denomination === 'usd' ? 18 : rate.underlyingDecimals);
     // Unknown is not zero. Keep the draft separately, leaving exact shares
     // untouched until the existing note/spendability feed supplies the cap.
+    // Swap is never cut to the cap, so its edit converts now and once more when
+    // the cap arrives, where the displayed MAX typed back means every share.
     if (!capKnown) {
-      setEdit({ shares: amount, text: cleaned, rateKey, priceExact, denomination, tooSmall: false,
+      const shares = clampToMax ? amount
+        : cleaned ? shareAmountFromUnderlying({ text: cleaned, rate, maxSharesExact: '0', displayedMax: '0', denomination, usdPriceExact: priceExact, clamp: false, rounding: 'down' }) : '';
+      setEdit({ shares, text: cleaned, rateKey, priceExact, denomination, tooSmall: false,
         fieldKey, maxSharesExact, capKnown, pending: true });
-      return amount;
+      return shares;
     }
     const shares = cleaned ? shareAmountFromUnderlying({ text: cleaned, rate, maxSharesExact, displayedMax: denomination === 'usd' ? usdDisplay(maxSharesExact) : numericDisplay(maxSharesExact), denomination, usdPriceExact: priceExact, clamp: clampToMax, rounding: clampToMax ? 'up' : 'down' }) : '';
     const cap = formatUnits(parseTokenAmount(maxSharesExact, rate.shareDecimals), rate.shareDecimals);
