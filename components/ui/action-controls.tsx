@@ -98,17 +98,23 @@ export const AmountInput = forwardRef<TextInput, TextInputProps & { compact: boo
     style={[WEB_NO_OUTLINE, { fontSize, lineHeight: Math.ceil(fontSize * 1.16) }, style]} />;
 });
 
-export function AmountValue({ compact, secondary = false, summary = false, className = '', children, style, onLayout, ...props }: TextProps & { compact: boolean; secondary?: boolean; summary?: boolean }) {
+export function AmountValue({ compact = false, receipt = false, secondary = false, summary = false, className = '', children, style, onLayout, ...props }: TextProps & { compact?: boolean; receipt?: boolean; secondary?: boolean; summary?: boolean }) {
   const [fieldWidth, setFieldWidth] = useState(0);
   const amount = typeof children === 'string' || typeof children === 'number' ? cardAmount(String(children)) : '';
+  const loading = amount.includes(LOADING_FIGURE);
+  const display = loading || !amount ? amount : localizeFigures(amount);
+  const maxSize = receipt ? 16 : actionAmountFontSize(compact);
+  const typography = receipt ? 'leading-[22px] text-text'
+    : summary ? 'text-[14px] text-text-secondary'
+    : `leading-[38px] tracking-[-1px] ${secondary ? 'text-text-secondary' : 'text-text'}`;
   return <Text numberOfLines={1} {...props}
     onLayout={summary || !amount ? onLayout : event => {
       event.nativeEvent.layout.width > 0 && setFieldWidth(Math.round(event.nativeEvent.layout.width));
       onLayout?.(event);
     }}
     // nw-keep(measured-or-inset): outputs use the same measured fitting as editable amounts, including on web.
-    style={[!summary ? { fontSize: fitAmountFontSize(amount, fieldWidth, actionAmountFontSize(compact)) } : undefined, style]}
-    className={`font-pp-sans-medium ${summary ? 'text-[14px] text-text-secondary' : `leading-[38px] tracking-[-1px] ${secondary ? 'text-text-secondary' : 'text-text'}`} ${className}`}>{amount.includes(LOADING_FIGURE) ? <FigureText text={amount} /> : amount ? localizeFigures(amount) : children}</Text>;
+    style={[!summary ? { fontSize: fitAmountFontSize(receipt ? display : amount, fieldWidth, maxSize) } : undefined, style]}
+    className={`font-pp-sans-medium ${typography} ${className}`}>{loading ? <FigureText text={amount} /> : display || children}</Text>;
 }
 
 /** Muted presets may still explain a limit when pressed; only disabled prevents activation. */

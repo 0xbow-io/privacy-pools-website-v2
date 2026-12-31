@@ -70,9 +70,9 @@ export function SwapResultSummary({ inputLabel, inputText, inputWhere, outputLab
 }) {
   const row = (label: string, text: string, where?: string) => (
     <View className="w-full flex-row items-start justify-between gap-[12px]">
-      <Text className="shrink font-pp-sans text-[13px] leading-[22px] text-text-secondary">{label}</Text>
+      <Text className="max-w-[50%] shrink font-pp-sans text-[13px] leading-[22px] text-text-secondary">{label}</Text>
       <View className="min-w-0 flex-1 items-end">
-        <Text selectable testID="operation-summary-amount" className="text-right font-pp-sans-medium text-[16px] leading-[22px] text-text">{text}</Text>
+        <AmountValue receipt selectable numberOfLines={0} testID="operation-summary-amount" className="w-full text-right">{text}</AmountValue>
         {!!where && <Text className="text-right font-pp-sans text-[13px] leading-[18px] text-text-secondary">{where}</Text>}
       </View>
     </View>
