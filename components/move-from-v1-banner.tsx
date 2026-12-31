@@ -1,6 +1,7 @@
 import { Link, usePathname, type Href } from 'expo-router';
 import type { ReactNode } from 'react';
 import { Platform, Text, View } from 'react-native';
+import { AppIcon } from '@/components/ui/app-icon';
 import { V1_BANNER, v1BannerOn } from '@/config/v1-banner';
 import { MOVE_FROM_V1_ENABLED } from '@/config/v1-move';
 import { v1MoveAvailable } from '@/services/v1-move/public-feed';
@@ -19,10 +20,11 @@ export function MoveFromV1BannerFrame({ children }: { children: ReactNode }) {
   return (
     <View className="flex-1 bg-background">
       {on !== 'hidden' && (
-        <View testID="move-from-v1-banner" aria-hidden={on === 'behind'} className={`bg-[#C62828] px-[16px] py-[12px] ${on === 'behind' ? 'pointer-events-none opacity-40' : ''}`}>
-          <Text className="text-center font-pp-sans-semi-bold text-[14px] leading-[20px] text-white min-[541px]:text-[16px]">
+        <View testID="move-from-v1-banner" aria-hidden={on === 'behind'} className={`flex-row items-center justify-center gap-[10px] bg-[#C62828] px-[16px] py-[12px] ${on === 'behind' ? 'pointer-events-none opacity-40' : ''}`}>
+          <AppIcon name="alert-triangle" size={16} color="#FFFFFF" />
+          <Text className="shrink font-pp-sans-medium text-[14px] leading-[20px] text-white">
             {V1_BANNER.map(({ text, href }) => href && on === 'shown'
-              ? <Link key={text} className="underline" href={href as Href} target={href.startsWith('/') ? undefined : '_blank'} rel={href.startsWith('/') ? undefined : 'noopener noreferrer'}>{text}</Link>
+              ? <Link key={text} className="font-pp-sans-semi-bold underline" href={href as Href} target={href.startsWith('/') ? undefined : '_blank'} rel={href.startsWith('/') ? undefined : 'noopener noreferrer'}>{text}</Link>
               : text)}
           </Text>
         </View>

@@ -87,8 +87,8 @@ let html = readFileSync(file, 'utf8').replace(marker, '');
 if (!html.includes('<div id="root"></div>')) throw new Error('Expected the empty Expo single-output root');
 const document = renderToStaticMarkup(<div id="boot-frame">
   {YIELD_PAUSE_BANNER_TEXT && <div id="boot-banner">{YIELD_PAUSE_BANNER_TEXT}</div>}
-  {MOVE_FROM_V1_ENABLED && ACTIVE_APP_ENVIRONMENT !== 'staging' && <div id="boot-v1-banner">{V1_BANNER.map(({ text, href }) =>
-    href ? <a key={text} href={href}>{text}</a> : text)}</div>}
+  {MOVE_FROM_V1_ENABLED && ACTIVE_APP_ENVIRONMENT !== 'staging' && <div id="boot-v1-banner"><i /><span>{V1_BANNER.map(({ text, href }) =>
+    href ? <a key={text} href={href}>{text}</a> : text)}</span></div>}
   <div id="boot-viewport">
     <LandingDocument />
     <div id="app-boot" role="status" aria-label="Loading Privacy Pools"><BootBrand /></div>
@@ -120,11 +120,12 @@ const head = `<style>
   font:500 12px/16px var(--pp-font-medium); color:var(--pp-text); background:var(--pp-warning-bg);
 }
 :is([data-landing-hero],[data-app-boot]) #boot-v1-banner {
-  display:block; padding:12px 16px; text-align:center;
-  font:600 14px/20px var(--pp-font-semi-bold); color:#FFFFFF; background:#C62828;
+  display:flex; align-items:center; justify-content:center; gap:10px; padding:12px 16px;
+  font:14px/20px var(--pp-font-medium); color:#FFFFFF; background:#C62828;
 }
-#boot-v1-banner a { color:inherit; text-decoration:underline; }
-@media (min-width:541px) { :is([data-landing-hero],[data-app-boot]) #boot-v1-banner { font-size:16px; } }
+/* Holds the warning icon's place. */
+#boot-v1-banner i { flex:none; width:16px; height:16px; }
+#boot-v1-banner a { color:inherit; font-family:var(--pp-font-semi-bold); text-decoration:underline; }
 [data-landing-staging] #boot-v1-banner { display:none; }
 :is([data-landing-hero],[data-app-boot]) #boot-viewport { position:relative; flex:1; min-height:0; container-type:size; }
 [data-app-boot] #app-boot { display: block; color: var(--pp-text); }

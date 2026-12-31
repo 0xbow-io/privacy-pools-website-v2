@@ -4,12 +4,13 @@ import { V1_URL } from './site-urls';
 
 /** In order; a part with an href is a link. */
 export const V1_BANNER: readonly { text: string; href?: string }[] = [
-  { text: 'Privacy Pools v1 is insecure: ' },
-  { text: 'migrate funds to v2', href: '/move-from-v1' },
+  { text: 'Funds in Privacy Pools v1 are at risk. Please ' },
+  { text: 'migrate', href: '/move-from-v1' },
   { text: ' or ' },
   { text: 'withdraw', href: V1_URL },
-  { text: '. ' },
-  { text: 'Learn more', href: 'https://0xbow.io/blog/pqai-update-privacy-pools-v1-deposits-frozen-v2-migration-live' },
+  { text: ', ' },
+  { text: 'learn more', href: 'https://0xbow.io/blog/pqai-update-privacy-pools-v1-deposits-frozen-v2-migration-live' },
+  { text: '.' },
 ];
 
 const PAGES = ['/portfolio', '/explore', '/ecosystem', '/chains', '/transactions', '/payroll'];
