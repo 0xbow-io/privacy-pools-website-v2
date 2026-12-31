@@ -2888,6 +2888,11 @@ export function SwapModalProvider({ children }: { children: React.ReactNode }) {
   // Match the existing poller's eligibility, including a switch to the destination.
   const trackingNotice = swapTrackingNotice(delivery, pendingDeliveryChainId !== null && !!txHash, trackingTimedOut);
   const stayGuidance = trackingNotice ? null : swapStayGuidance(delivery, reshieldForOther);
+  const resultNextStep = swapResultNextStep({
+    crossChain: reshieldCrossChain,
+    recipient: !reshieldForOther ? 'self' : reshieldSnapshot?.recipientBlind ? 'blind' : 'registered',
+    delivery,
+  });
   const reshieldInputText = reshieldSnapshot
     ? balanceDisplay(formatUnits(reshieldSnapshot.grossWei, reshieldSnapshot.fromToken.decimals), reshieldSnapshot.fromToken.symbol, txChainId ?? chainId).text
     : '';
@@ -2903,7 +2908,7 @@ export function SwapModalProvider({ children }: { children: React.ReactNode }) {
     : '';
   const reshieldOutputLabel = `${reshieldForOther ? 'Their' : 'Your'} new note${reshieldOutput?.estimated ? ' (estimated)' : ''}`;
   const reshieldOutputWhere = reshieldSnapshot?.recipient
-    ? `${reshieldDestName} · for ${reshieldSnapshot.recipient.slice(0, 6)}\u2060…\u2060${reshieldSnapshot.recipient.slice(-4)}` // word joiners keep the address on one line
+    ? `${reshieldDestName} · ${reshieldSnapshot.recipient.slice(0, 6)}\u2060…\u2060${reshieldSnapshot.recipient.slice(-4)}` // word joiners keep the address on one line
     : reshieldDestName;
 
   return (
@@ -3547,20 +3552,12 @@ export function SwapModalProvider({ children }: { children: React.ReactNode }) {
                     </View>
                   )
                 )}
-                {/* The promise of a new note is only true while the far leg can
-                    still produce one. Once the bridge says it paid the fallback
-                    address instead, repeating it is the false success QA hit. */}
-                {swapResultNextStep({ crossChain: reshieldCrossChain, forOther: reshieldForOther, delivery }) && (
+                {resultNextStep && (
                   <Text className="w-full text-[13px] leading-[18px] text-text-secondary font-pp-sans" testID="swap-result-next">
-                    {reshieldSnapshot.recipient && !reshieldSnapshot.recipientBlind && (
-                      <Text testID="swap-send-success-no-claim">{SWAP_SEND_NO_CLAIM}{' '}</Text>
-                    )}
-                    {swapResultNextStep({ crossChain: reshieldCrossChain, forOther: reshieldForOther, delivery })}
+                    {resultNextStep}
                   </Text>
                 )}
-                {/* The far leg's verdict, same tracker flow 1 uses. While it is
-                    pending the step list above carries the live line. */}
-                {reshieldCrossChain && delivery && delivery.status !== 'pending' && (
+                {reshieldCrossChain && (delivery?.status === 'recovered' || delivery?.status === 'failed') && (
                   delivery.status === 'recovered' && !delivery.refunded ? (
                     <ActionNotice tone="warning" title="Public fallback">
                       <ActionNoticeText>
@@ -3570,10 +3567,8 @@ export function SwapModalProvider({ children }: { children: React.ReactNode }) {
                       </ActionNoticeText>
                     </ActionNotice>
                   ) : (
-                    <Text className={`w-full text-[12px] font-pp-regular ${delivery.status === 'failed' || delivery.status === 'recovered' ? 'text-danger' : 'text-text-muted'}`}>
-                      {delivery.status === 'done'
-                        ? `Deposited on ${getChainConfig(reshieldSnapshot.destinationChainId)?.displayName ?? `chain ${reshieldSnapshot.destinationChainId}`}.${reshieldSnapshot.recipient ? '' : ' Shows there after the next sync.'}`
-                        : delivery.status === 'recovered'
+                    <Text className="w-full text-[12px] font-pp-regular text-danger">
+                      {delivery.status === 'recovered'
                         ? `The deposit on ${getChainConfig(reshieldSnapshot.destinationChainId)?.displayName ?? `chain ${reshieldSnapshot.destinationChainId}`} did not run, so ${recoveredWhere(delivery.refunded, sourceChainName, getChainConfig(reshieldSnapshot.destinationChainId)?.displayName ?? `chain ${reshieldSnapshot.destinationChainId}`)}.`
                         : `The deposit on ${getChainConfig(reshieldSnapshot.destinationChainId)?.displayName ?? `chain ${reshieldSnapshot.destinationChainId}`} did not complete${delivery.detail ? `: ${deliveryShareText(delivery.detail)}` : ''}. LI.FI pays the fallback address on that chain when the far side cannot deposit.`}
                     </Text>

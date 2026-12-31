@@ -51,14 +51,11 @@ describe('a bridge verdict is never taken from the status alone', () => {
   test('the swap success screen has a state for funds paid to the fallback address', () => {
     const source = read('components/swap-modal-provider.tsx');
     expect(source).toContain("'recovered'");
-    // And it must stop promising the note in that state.
-    // The "no claim link" line sits inside the same guard.
-    const guard = source.indexOf('{swapResultNextStep({ crossChain: reshieldCrossChain, forOther: reshieldForOther, delivery }) && (');
-    expect(guard).toBeGreaterThan(-1);
-    expect(source.indexOf('testID="swap-send-success-no-claim"')).toBeGreaterThan(guard);
+    expect(source).toContain('const resultNextStep = swapResultNextStep({');
+    expect(source).toContain('{resultNextStep && (');
     for (const status of ['recovered', 'failed'] as const) {
-      for (const forOther of [true, false]) {
-        expect(swapResultNextStep({ crossChain: true, forOther, delivery: { status } })).toBeNull();
+      for (const recipient of ['self', 'registered', 'blind'] as const) {
+        expect(swapResultNextStep({ crossChain: true, recipient, delivery: { status } })).toBeNull();
       }
     }
   });

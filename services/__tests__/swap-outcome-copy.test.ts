@@ -133,15 +133,24 @@ describe('swap result guidance', () => {
     expect(swapStayGuidance({ status: 'done' })).toBeNull();
     expect(swapStayGuidance({ status: 'failed' })).toBeNull();
   });
-  test('next step names approval, and nothing once no note was made', () => {
-    expect(swapResultNextStep({ crossChain: false, forOther: false, delivery: null })).toBe('You can spend it after pool approval.');
-    expect(swapResultNextStep({ crossChain: true, forOther: false, delivery: { status: 'pending' } })).toContain('once it lands');
-    expect(swapResultNextStep({ crossChain: true, forOther: true, delivery: { status: 'pending' } })).toContain('They can spend it');
-    expect(swapResultNextStep({ crossChain: true, forOther: false, delivery: { status: 'recovered' } })).toBeNull();
+  test('pending delivery never promises a note or spendability', () => {
+    for (const recipient of ['self', 'registered', 'blind'] as const) {
+      expect(swapResultNextStep({ crossChain: true, recipient, delivery: { status: 'pending' } })).toBeNull();
+    }
+  });
+  test('only a registered recipient can discover the completed note without a link', () => {
+    expect(swapResultNextStep({ crossChain: false, recipient: 'self', delivery: null })).toBe('You can spend it after pool approval.');
+    for (const delivery of [null, { status: 'done' }] as const) {
+      const result = { crossChain: !!delivery, delivery };
+      expect(swapResultNextStep({ ...result, recipient: 'registered' })).toBe(
+        'The recipient will see the note after their next sync and can spend it once approved. No claim link is needed.',
+      );
+      expect(swapResultNextStep({ ...result, recipient: 'blind' })).toBe('They can spend it after pool approval.');
+    }
   });
   test('copy rules: no em dashes, no semicolons', () => {
     const copy = [SWAP_KEEP_OPEN, SWAP_IF_CLOSED, SWAP_SEND_IF_CLOSED, SWAP_EXECUTING_KEEP_OPEN,
-      swapResultNextStep({ crossChain: true, forOther: false, delivery: { status: 'pending' } }) ?? '',
+      swapResultNextStep({ crossChain: true, recipient: 'self', delivery: { status: 'done' } }) ?? '',
       ...crossChainSwapSteps({ delivery: { status: 'pending' }, phase: null, sourceName: 'A', destinationName: 'B' }).map((s) => s.label)];
     for (const line of copy) {
       expect(line).not.toContain('—');

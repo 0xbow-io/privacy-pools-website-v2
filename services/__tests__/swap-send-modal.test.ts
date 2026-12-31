@@ -75,7 +75,7 @@ describe('Review: a registered recipient discovers the note, an unregistered one
     expect(source).toContain("export const SWAP_SEND_NO_CLAIM = 'No claim link needed. They\\u2019ll find it automatically.';");
     expect(source).toContain('`${swapSendUnregisteredNotice(getChainConfig(swapSendChainId)?.displayName)} ${SWAP_SEND_CLAIM_WHY}`');
     expect(source).toContain('{reshieldSnapshot.recipientBlind ? SWAP_SEND_CLAIM_WHY : SWAP_SEND_NO_CLAIM}');
-    expect(source).toContain('testID="swap-send-success-no-claim"');
+    expect(source).toContain("recipient: !reshieldForOther ? 'self' : reshieldSnapshot?.recipientBlind ? 'blind' : 'registered'");
   });
 
   test('cross-chain: registration is checked on the DESTINATION chain and the notice names it (Mike, DEV-511)', () => {
@@ -235,6 +235,6 @@ describe('cross-chain private swap-send (reshield-and-transfer-crosschain)', () 
     // own swap (the steps and output figure are pinned in swap-outcome-copy.test).
     expect(source).toContain("reshieldCrossChain && delivery?.status !== 'done' ? 'Swap submitted' : 'Swap complete'");
     expect(source).toContain('crossChainSwapSteps({ delivery, phase: bridgePhase,');
-    expect(source).toContain("reshieldCrossChain && delivery && delivery.status !== 'pending'");
+    expect(source).toContain('testID="swap-result-next"');
   });
 });

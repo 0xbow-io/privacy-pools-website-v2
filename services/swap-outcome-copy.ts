@@ -98,13 +98,20 @@ export function swapResultOutput(input: {
   return settled && noteWei !== null ? { wei: noteWei, estimated: false } : { wei: estimateWei, estimated: true };
 }
 
-/** When the new note can be spent. Nothing once the far leg did not deposit. */
-export function swapResultNextStep(input: { crossChain: boolean; forOther: boolean; delivery: SwapDelivery }): string | null {
-  const { crossChain, forOther, delivery } = input;
-  if (delivery?.status === 'recovered' || delivery?.status === 'failed') return null;
-  if (forOther) return 'They can spend it after pool approval.';
-  if (crossChain && delivery?.status === 'pending') return 'You can spend it once it lands and the pool approves it.';
-  return 'You can spend it after pool approval.';
+// Only a completed deposit can promise a spendable note. Blind recipients
+// still need the separate claim instructions, even after delivery.
+export function swapResultNextStep(input: {
+  crossChain: boolean;
+  recipient: 'self' | 'registered' | 'blind';
+  delivery: SwapDelivery;
+}): string | null {
+  const { crossChain, recipient, delivery } = input;
+  if ((crossChain || delivery) && delivery?.status !== 'done') return null;
+  if (recipient === 'blind') return 'They can spend it after pool approval.';
+  if (recipient === 'registered') return 'The recipient will see the note after their next sync and can spend it once approved. No claim link is needed.';
+  return crossChain
+    ? 'Your new note will appear after the next sync and can be spent once approved.'
+    : 'You can spend it after pool approval.';
 }
 
 /** The value of the note the swap made, only when it is this account's own. */
