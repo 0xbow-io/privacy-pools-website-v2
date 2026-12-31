@@ -8,7 +8,8 @@
 //  1. Pool page (/chains/ethereum/usdc, the ppUSDC share pool): the action
 //     panel's Swap tab, 5 USDC typed, Review swap. The modal opens with the
 //     amount the panel handed it.
-//  2. The modal's own field: 7 USDC typed.
+//  2. The modal's own field: 7 USDC typed while the private balance is loading,
+//     which this smoke holds open so it never depends on how fast a sync is.
 //
 // Each time the amount the modal will prepare (`data-prepared-amount` on its
 // field, the value `amountWei` parses and the SDK quote is built from) must be
@@ -23,7 +24,7 @@
 import { formatUnits, parseUnits } from 'viem';
 import { shareAmountFromUnderlying } from '../../../services/share-amount-entry.ts';
 import { shareFieldFigure } from '../../../services/share-balance-display.ts';
-import { check, connect, finish, launch, open, sleep, trackShareRates, unlockWithWallet } from './harness.ts';
+import { check, connect, finish, hold, launch, open, sleep, trackShareRates, unlockWithWallet } from './harness.ts';
 
 const PPUSDC = '0xC246aFb23482fF9596E9cee5f1f678eFe0EB1ad6';
 const SHARE_DECIMALS = 18;
@@ -71,6 +72,8 @@ async function expectPrepared(typed: string, label: string) {
 }
 
 try {
+  // The note sync reads the pool's logs: without them the balance stays loading.
+  await hold(page, (_url, body) => body.includes('eth_getLogs'));
   await open(page, `/chains/ethereum/usdc?swap=true`);
   for (let i = 0; i < 120 && !rate(); i++) await sleep(500);
   check(!!rate(), 'the page received the ppUSDC share rate', `${rate()?.assetsPerShare ?? 'none'}`);
@@ -94,7 +97,8 @@ try {
   await expectPrepared('5', 'pool page hand-off');
   await s.guardStep('swap modal, amount handed over');
 
-  // 2. The modal's own field.
+  // 2. The modal's own field, before the balance is known.
+  check(await page.getByLabel('Loading available balance').first().isVisible(), 'swap modal: the balance is still loading');
   await modalField.fill('7');
   await expectPrepared('7', 'swap modal field');
   check(Number((await modalField.inputValue()).replace(/,/g, '')) === 7, 'swap modal: the field shows the 7 USDC typed, not a share count', await modalField.inputValue());

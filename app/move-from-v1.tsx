@@ -9,7 +9,7 @@ import { v1MoveAvailable } from '@/services/v1-move/public-feed';
 export default function MoveFromV1Screen() {
   if (!MOVE_FROM_V1_ENABLED || Platform.OS !== 'web' || !v1MoveAvailable()) return <Redirect href="/" />;
   return (
-    <UtilityPage title="Move from v1">
+    <UtilityPage title="Migrate from v1">
       <MoveFromV1 />
     </UtilityPage>
   );

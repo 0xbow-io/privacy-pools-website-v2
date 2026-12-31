@@ -65,6 +65,7 @@ import { GlobalSheets } from '@/components/global-sheets';
 import { HomeVisitProvider } from '@/components/home/home-visit';
 import { ConnectBalanceLanding } from '@/components/connect-balance-landing';
 import { ModalUrlBridge } from '@/components/modal-url-bridge';
+import { MoveFromV1BannerFrame } from '@/components/move-from-v1-banner';
 import { YieldPauseBannerFrame } from '@/components/yield-pause-banner';
 import { YIELD_PAUSE_BANNER_TEXT } from '@/config/yield-deposits-paused';
 import { config, initialState } from '@/config/wagmi';
@@ -161,6 +162,7 @@ function RootLayoutNav() {
           wants a header now says so explicitly below; nothing can leak one by
           being forgotten here. */}
       <YieldPauseBannerFrame>
+      <MoveFromV1BannerFrame>
       <Stack
         screenOptions={{
           headerShown: false,
@@ -208,6 +210,7 @@ function RootLayoutNav() {
           }}
         />
       </Stack>
+      </MoveFromV1BannerFrame>
       </YieldPauseBannerFrame>
       {/* nw-keep(third-party-style-api): expo-status-bar `style` selects the native status-bar
           bar-style ('auto'|'light'|'dark'), not a RN/CSS style. No className path. */}
