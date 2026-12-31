@@ -39,6 +39,7 @@ import { usePendingMoves, useV1Move, type DirectSession, type OneStepAnswer, typ
 import { displayTokenSymbol } from '@/services/share-display';
 import { formatTokenBalanceDown } from '@/services/token-format';
 import { readMoveAmount, type MoveAmount } from '@/services/v1-move/amount';
+import { rareAmount, type RareAmount } from '@/services/v1-move/common-amount';
 import { readAccountAddress, type ShieldTo } from '@/services/v1-move/shield-to';
 import type { V1PublicState } from '@/services/v1-move/feed';
 import { isNativeSymbol } from '@/services/v1-move/one-time';
@@ -77,6 +78,9 @@ export function MoveFromV1() {
   const pick = (ids: readonly number[]) => { move.clearError(); setTypedAmount(null); setPicked(ids); };
   const other = readAccountAddress(account);
   const minimumOf = (of: V1Deposit) => move.views[of.chainId]?.data?.terms?.[of.symbol]?.minimum ?? null;
+  const rareOf = (of: V1Deposit, moved: bigint) => rareAmount(move.views[of.chainId]?.data?.pools, {
+    chainId: of.chainId, symbol: of.symbol, balance: of.value, amount: moved, minimum: minimumOf(of),
+  });
   /** The account comes first: nothing is quoted for one that cannot take it. */
   const withAccount = async (start: (to?: ShieldTo) => Promise<void>) => {
     if (kind === 'mine') { void start(); return; }
@@ -153,7 +157,7 @@ export function MoveFromV1() {
                 busy={move.phase === 'quoting'} onPick={pick} />
               {single && part && (
                 <AmountChoice deposit={single} typed={typedAmount} part={part} busy={busy !== null}
-                  minimum={minimumOf(single)} onTyped={setTypedAmount} />
+                  minimum={minimumOf(single)} rare={amount === undefined ? null : rareOf(single, amount)} onTyped={setTypedAmount} />
               )}
               {chosen.length > 0 && (
                 <ShieldToChoice kind={kind} typed={account} mine={(sessionAddress ?? address ?? null) as Address | null}
@@ -186,7 +190,7 @@ export function MoveFromV1() {
             </>
           )}
           {move.phase === 'review' && move.review && (
-            <Review review={move.review} minimumOf={minimumOf}
+            <Review review={move.review} minimumOf={minimumOf} rareOf={rareOf}
               error={move.error} onBack={move.back} onConfirm={() => { void move.confirm(prepareSession); }} />
           )}
         </>
@@ -342,12 +346,15 @@ function DepositList({ deposits, minimumOf, source, needsKeyUpdate, unread, pick
   );
 }
 
+const RARE_AMOUNT = 'Few v1 deposits have this amount, so it is easier to trace back to yours.';
+
 /** Part of one deposit, so its exact amount need not show up in one withdrawal. */
-function AmountChoice({ deposit, typed, part, minimum, busy, onTyped }: {
-  deposit: V1Deposit; typed: string | null; part: MoveAmount; minimum: bigint | null; busy: boolean; onTyped: (typed: string | null) => void;
+function AmountChoice({ deposit, typed, part, minimum, rare, busy, onTyped }: {
+  deposit: V1Deposit; typed: string | null; part: MoveAmount; minimum: bigint | null; rare: RareAmount | null; busy: boolean; onTyped: (typed: string | null) => void;
 }) {
   const { decimals } = v1PoolOf(deposit);
   const left = part.ok ? part.left : 0n;
+  const instead = rare?.instead ?? null;
   return (
     <View className="gap-[8px]">
       <Text className="font-pp-sans-medium text-[14px] leading-[20px] text-text-secondary">Amount</Text>
@@ -355,6 +362,10 @@ function AmountChoice({ deposit, typed, part, minimum, busy, onTyped }: {
         value={typed ?? formatUnits(deposit.value, decimals)} onChangeText={(next) => onTyped(next.replace(',', '.'))} />
       {typed !== null && <DialogButton compact testID="v1-amount-max" disabled={busy} onPress={() => onTyped(null)}>Max</DialogButton>}
       {!part.ok && part.reason && <FieldFeedback testID="v1-amount-error">{part.reason}</FieldFeedback>}
+      {rare && <ActionNotice tone="warning"><ActionNoticeText testID="v1-rare">{RARE_AMOUNT}</ActionNoticeText></ActionNotice>}
+      {rare && instead !== null && (
+        <DialogButton compact testID="v1-common" disabled={busy} onPress={() => onTyped(formatUnits(instead, decimals))}>Move {formatUnits(instead, decimals)} {displayTokenSymbol(deposit.symbol)} instead</DialogButton>
+      )}
       {left > 0n && <SupportingText testID="v1-left">{amountText(left, deposit)} stays in v1. Move it later, to another address if you do not want the two tied together.</SupportingText>}
       {left > 0n && minimum !== null && left < minimum && (
         <ActionNotice tone="warning"><ActionNoticeText testID="v1-left-small">What stays is too small to shield here on its own.</ActionNoticeText></ActionNotice>
@@ -488,8 +499,8 @@ function useDirectSession(): DirectSession {
   }, [ensureInitialized, assertCanDeposit, keystoreStatusForChain, identityMode, openKeystoreRegistrationModal]);
 }
 
-function Review({ review, minimumOf, error, onBack, onConfirm }: {
-  review: V1Review; minimumOf: (of: V1Deposit) => bigint | null; error: string | null; onBack: () => void; onConfirm: () => void;
+function Review({ review, minimumOf, rareOf, error, onBack, onConfirm }: {
+  review: V1Review; minimumOf: (of: V1Deposit) => bigint | null; rareOf: (of: V1Deposit, amount: bigint) => RareAmount | null; error: string | null; onBack: () => void; onConfirm: () => void;
 }) {
   const { items, to, own, signer } = review;
   const [first] = items;
@@ -497,6 +508,7 @@ function Review({ review, minimumOf, error, onBack, onConfirm }: {
   // What reaches the pool: a one-time address keeps its gas.
   const shields = ({ quote, gas = 0n }: (typeof items)[number]) => (quote.received > gas ? quote.received - gas : 0n);
   const small = items.filter((item) => { const minimum = minimumOf(item.deposit); return shields(item) === 0n || (minimum !== null && shields(item) < minimum); });
+  const rare = items.filter(({ deposit, amount }) => rareOf(deposit, amount) !== null);
   return (
     <View className="gap-[12px]">
       {items.length === 1
@@ -526,6 +538,14 @@ function Review({ review, minimumOf, error, onBack, onConfirm }: {
       {signer && items.some(({ deposit, amount }) => amount < deposit.value) && (
         <SupportingText testID="v1-same-one-time">What stays in v1 would use the same one-time address later.</SupportingText>
       )}
+      {rare.length > 0 && (
+        <ActionNotice tone="warning">
+          <ActionNoticeText testID="v1-review-rare">
+            {items.length === 1 ? RARE_AMOUNT
+              : `Few v1 deposits have ${rare.length === 1 ? 'this amount' : 'these amounts'}: ${rare.map(({ deposit, amount }) => amountText(amount, deposit)).join(', ')}. Move ${rare.length === 1 ? 'it' : 'them'} one at a time to pick a more common one.`}
+          </ActionNoticeText>
+        </ActionNotice>
+      )}
       {small.length > 0 && (
         <ActionNotice tone="warning">
           <ActionNoticeText testID="v1-small">{recipient ? 'Too small to shield on its own' : 'Too small to shield, so go back and leave it out'}: {small.map(({ deposit, quote }) => amountText(quote.received, deposit)).join(', ')}.</ActionNoticeText>
@@ -548,6 +568,9 @@ function PendingCard({ pending, stage, data, onRetry, reopen, keys }: {
   const landedTx = useMemo(() => (data ? withdrawalOf(data.pools, pending.published)?.transactionHash ?? null : null), [data, pending.published]);
   useKeepNote(landedTx, pending.note);
   const onShielded = useCallback((shieldTx?: `0x${string}`) => putPendingMove({ ...pending, shielded: true, ...(shieldTx ? { shieldTx } : {}) }), [pending]);
+  const finished = stage === 'shielded' || stage === 'approved';
+  // A one-transaction move is done once it lands. Marked, so the account it went to is no longer stored.
+  useEffect(() => { if (finished && !pending.shielded) onShielded(); }, [finished, onShielded, pending.shielded]);
   return (
     <View className="gap-[12px]" testID={`v1-${stage === 'waiting' ? 'pending' : stage}`}>
       {stage === 'landed' && recipient && pending.signer ? (
@@ -568,7 +591,7 @@ function PendingCard({ pending, stage, data, onRetry, reopen, keys }: {
           <SupportingText>You can also shield later, or another amount. That makes the two harder to match.</SupportingText>
           <DialogButton testID="v1-dismiss" onPress={drop}>Keep it in my wallet</DialogButton>
         </>
-      ) : stage === 'shielded' || stage === 'approved' ? (
+      ) : finished ? (
         <>
           <ActionNotice tone="success"><ActionNoticeText>{amount} from v1 is shielded{pending.to ? ` to ${shortAddress(pending.to.address)}` : ''}{pending.signer ? ', minus gas' : ''}. {stage === 'approved' ? 'It is approved. You are done.' : 'It is waiting for approval.'}</ActionNoticeText></ActionNotice>
           {pending.to?.kind === 'v1-key' && <SupportingText testID="v1-key-saved">To open that account elsewhere, export its account key from the menu. Or sign in to v1 here again and open it.</SupportingText>}

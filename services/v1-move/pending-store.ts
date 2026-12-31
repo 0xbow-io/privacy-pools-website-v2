@@ -8,7 +8,12 @@ let current: readonly PendingMove[] | undefined;
 
 export function readPendingMoves(): readonly PendingMove[] {
   if (current === undefined) {
-    try { current = decodePendingMoves(localStorage.getItem(KEY)); } catch { current = []; }
+    try {
+      const raw = localStorage.getItem(KEY);
+      current = decodePendingMoves(raw);
+      // Older builds kept the account of a shielded move.
+      if (current.length > 0 && encodePendingMoves(current) !== raw) localStorage.setItem(KEY, encodePendingMoves(current));
+    } catch { current ??= []; }
   }
   return current;
 }

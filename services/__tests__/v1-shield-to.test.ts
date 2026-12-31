@@ -4,6 +4,8 @@ import { APP_IDENTIFIER } from '@privacy-pools-v2/sdk';
 import { keccak256, recoverTypedDataAddress, toBytes, toHex } from 'viem';
 import { decodeAccountKey, encodeAccountKey } from '@/services/account-key';
 import { readMoveAmount } from '@/services/v1-move/amount';
+import { COMMON_FROM, rareAmount } from '@/services/v1-move/common-amount';
+import type { V1PoolHistory } from '@/services/v1-move/types';
 import { decodePendingMoves, encodePendingMoves, type PendingMove } from '@/services/v1-move/pending';
 import { readAccountAddress, readShieldTo } from '@/services/v1-move/shield-to';
 import { keyRegistrationTypedData, signKeyRegistration, v2KeyOf, v2UnlockTypedData } from '@/services/v1-move/v2-key';
@@ -54,6 +56,15 @@ describe('the account a move ends in', () => {
     expect(decodePendingMoves(encodePendingMoves(moves))).toEqual(moves);
   });
 
+  test('is not stored once the move is shielded, nor read back from an older record', () => {
+    const done: PendingMove = { ...move, shielded: true };
+    const raw = encodePendingMoves([{ ...done, to: { kind: 'other', address: OWNER } }]);
+    expect(raw).not.toContain(OWNER);
+    expect(raw).toBe(encodePendingMoves([done]));
+    const [stored] = JSON.parse(raw) as object[];
+    expect(decodePendingMoves(JSON.stringify([{ ...stored, to: { kind: 'other', address: OWNER } }]))).toEqual([done]);
+  });
+
   test('a record whose account cannot be read is not used', () => {
     for (const to of [null, {}, { kind: 'mine', address: OWNER }, { kind: 'other', address: '0x1' }]) {
       expect(readShieldTo(to)).toBeNull();
@@ -80,5 +91,39 @@ describe('how much of a deposit moves', () => {
   test('never more than it has, and never rounded', () => {
     for (const typed of ['1.500001', '2', '0.1234567', '1e3', '-1', '1,5', '0x1']) { const found = read(typed); expect(found.ok ? null : found.reason).toBeTruthy(); }
     for (const typed of ['', '.', '0', '0.0']) expect(read(typed)).toEqual({ ok: false, reason: null });
+  });
+});
+
+describe('an amount few others have', () => {
+  const pool = (chainId: number, values: bigint[]): V1PoolHistory => ({
+    chainId, symbol: 'ETH', withdrawals: [], ragequits: [], leaves: [],
+    deposits: values.map((value, i) => ({
+      value, depositor: OTHER, commitment: BigInt(i), label: BigInt(i), precommitment: 0n, blockNumber: 1n, transactionHash: '0x1', logIndex: i,
+    })),
+  });
+  const times = (value: bigint, count: number) => Array.from({ length: count }, () => value);
+  const pools = [pool(1, [...times(100n, COMMON_FROM), ...times(500n, COMMON_FROM + 3), ...times(700n, COMMON_FROM - 1), 640n]), pool(10, times(640n, 20))];
+  const ask = (balance: bigint, amount = balance, minimum: bigint | null = 50n) => rareAmount(pools, { chainId: 1, symbol: 'ETH', balance, amount, minimum });
+
+  test('is told apart from a common one, in its own pool only', () => {
+    expect(ask(500n)).toBeNull();
+    expect(ask(640n, 500n)).toBeNull();
+    expect(ask(700n)).toEqual({ instead: 500n });
+    expect(ask(640n)).toEqual({ instead: 500n });
+  });
+
+  test('the one to move instead leaves nothing too small on either side', () => {
+    expect(ask(540n)).toEqual({ instead: 100n });
+    expect(ask(540n, 540n, null)).toEqual({ instead: 500n });
+    expect(ask(500n, 450n)).toEqual({ instead: 500n });
+    expect(ask(120n)).toEqual({ instead: null });
+    expect(ask(640n, 640n, 200n)).toEqual({ instead: null });
+  });
+
+  test('says nothing while the history is unread', () => {
+    const of = { chainId: 1, symbol: 'ETH', balance: 640n, amount: 640n, minimum: 50n } as const;
+    expect(rareAmount(undefined, of)).toBeNull();
+    expect(rareAmount([pool(1, [])], of)).toBeNull();
+    expect(rareAmount(pools, { ...of, chainId: 42161 })).toBeNull();
   });
 });

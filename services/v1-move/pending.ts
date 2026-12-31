@@ -6,7 +6,8 @@
 // to shield to is not, and is here only when it is not the one open here. It never
 // holds the phrase, which v1 deposit was moved, or anything about the note made
 // here. A move the user's own wallet sent also keeps that wallet and its transaction,
-// both public too. It is removed when the user dismisses it.
+// both public too. That account is dropped once the move is shielded, and the rest when
+// the user dismisses it.
 import { findV1Pool, V1_ONE_STEP_CHAIN_ID, type V1Symbol } from '@/config/v1-move';
 import type { PendingNote } from '@/services/sdk-types';
 import { readShieldTo, type ShieldTo } from '@/services/v1-move/shield-to';
@@ -22,9 +23,9 @@ export type PendingMove = {
   startedAt: number;
   /** What this spends in v1, whatever the amount. Missing in older records. */
   spent?: bigint;
-  /** The account to shield to, when it is not simply the one open here. */
+  /** The account to shield to, when it is not simply the one open here. Not stored once shielded. */
   to?: ShieldTo;
-  /** The shield form that this opened succeeded. */
+  /** It is in the shielded balance: there is nothing left to do. */
   shielded?: true;
   /** The user's own wallet, when it sends the one-transaction move itself. */
   sender?: `0x${string}`;
@@ -61,7 +62,7 @@ export function oneTimeShare(moves: readonly PendingMove[], move: PendingMove): 
 /** Named one by one, so a note can never get in. */
 export function encodePendingMoves(moves: readonly PendingMove[]): string {
   return JSON.stringify(moves.map(({ chainId, symbol, received, recipient, published, startedAt, shielded, sender, hash, spent, to, signer, shieldTx }) => (
-    { chainId, symbol, received: received.toString(), recipient, published: published.toString(), startedAt, shielded, sender, hash, spent: spent?.toString(), to, signer, shieldTx })));
+    { chainId, symbol, received: received.toString(), recipient, published: published.toString(), startedAt, shielded, sender, hash, spent: spent?.toString(), to: shielded ? undefined : to, signer, shieldTx })));
 }
 
 /** A record that cannot be read is left out. The others still count. */
@@ -103,7 +104,7 @@ function decodeMove(raw: unknown): PendingMove | null {
       published: BigInt(value.published),
       startedAt: value.startedAt,
       ...(value.spent ? { spent: BigInt(value.spent as string) } : {}),
-      ...(to ? { to } : {}),
+      ...(to && value.shielded !== true ? { to } : {}),
       ...(value.shielded === true ? { shielded: true } : {}),
       ...(own ? { sender: value.sender as `0x${string}` } : {}),
       ...(value.hash ? { hash: value.hash as `0x${string}` } : {}),
