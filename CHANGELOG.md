@@ -2,6 +2,17 @@
 
 All notable changes to the Privacy Pools v2 web app are documented in this file.
 
+## [1.11.0] - 2026-12-31
+
+### Added
+- A banner at the top of the app for people with funds in Privacy Pools v1, with links to migrate, withdraw and learn more (#226).
+
+### Changed
+- "Move from v1" is now "Migrate from v1" in the menu, the buttons and the screen (#226).
+
+### Fixed
+- Swap uses the amount you typed last when you change it while the balance is still loading (#223).
+
 ## [1.10.1] - 2026-12-29
 
 ### Added
