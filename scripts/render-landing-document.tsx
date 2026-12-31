@@ -3,6 +3,8 @@
 import React from 'react';
 import { ACTIVE_APP_ENVIRONMENT, STAGING_ONLY_HOSTNAMES } from '../config/app-environment';
 import { COMPACT_HERO_TYPE } from '../config/landing-hero';
+import { V1_BANNER } from '../config/v1-banner';
+import { MOVE_FROM_V1_ENABLED } from '../config/v1-move';
 import { YIELD_PAUSE_BANNER_TEXT } from '../config/yield-deposits-paused';
 import { BLACK_LOGO_PATH } from '../config/logo-path';
 import { SkulletBox, SkeletonTheme } from '../components/ui/skullet-box.web';
@@ -85,6 +87,8 @@ let html = readFileSync(file, 'utf8').replace(marker, '');
 if (!html.includes('<div id="root"></div>')) throw new Error('Expected the empty Expo single-output root');
 const document = renderToStaticMarkup(<div id="boot-frame">
   {YIELD_PAUSE_BANNER_TEXT && <div id="boot-banner">{YIELD_PAUSE_BANNER_TEXT}</div>}
+  {MOVE_FROM_V1_ENABLED && ACTIVE_APP_ENVIRONMENT !== 'staging' && <div id="boot-v1-banner">{V1_BANNER.map(({ text, href }) =>
+    href ? <a key={text} href={href}>{text}</a> : text)}</div>}
   <div id="boot-viewport">
     <LandingDocument />
     <div id="app-boot" role="status" aria-label="Loading Privacy Pools"><BootBrand /></div>
@@ -108,13 +112,20 @@ const head = `<style>
 #landing-document a { color: inherit; text-decoration: underline; }
 #landing-document :is(.boot-card,.boot-brand) { display: none; }
 #boot-frame { width:100%; overflow:auto; }
-#boot-banner, #app-boot { display: none; }
+#boot-banner, #boot-v1-banner, #app-boot { display: none; }
 /* Match the live scroll port even when the notice wraps on narrow phones. */
 :is([data-landing-hero],[data-app-boot]) #boot-frame { display:flex; flex-direction:column; height:100dvh; }
 :is([data-landing-hero],[data-app-boot]) #boot-banner {
   display:block; padding:6px 16px; border-bottom:1px solid var(--pp-border); text-align:center;
   font:500 12px/16px var(--pp-font-medium); color:var(--pp-text); background:var(--pp-warning-bg);
 }
+:is([data-landing-hero],[data-app-boot]) #boot-v1-banner {
+  display:block; padding:12px 16px; text-align:center;
+  font:600 14px/20px var(--pp-font-semi-bold); color:#FFFFFF; background:#D00000;
+}
+#boot-v1-banner a { color:inherit; text-decoration:underline; }
+@media (min-width:541px) { :is([data-landing-hero],[data-app-boot]) #boot-v1-banner { font-size:16px; } }
+[data-landing-staging] #boot-v1-banner { display:none; }
 :is([data-landing-hero],[data-app-boot]) #boot-viewport { position:relative; flex:1; min-height:0; container-type:size; }
 [data-app-boot] #app-boot { display: block; color: var(--pp-text); }
 [data-app-boot] body:has(#app-boot) { background: var(--pp-background); }

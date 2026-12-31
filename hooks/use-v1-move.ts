@@ -64,7 +64,7 @@ const WORKER_ERRORS: Record<string, string> = {
 
 /** A refusal whose message is written for the user. */
 export class MoveRefusal extends Error {}
-const EARLIER_MOVE = 'Another move of this deposit is still on its way. Nothing was sent. Wait for it first.';
+const EARLIER_MOVE = 'Another migration of this deposit is still on its way. Nothing was sent. Wait for it first.';
 const ALREADY_MOVED = 'This deposit was already used. Nothing was sent. Open your v1 account again to see what is left.';
 
 function errorText(error: unknown): string {
@@ -503,7 +503,7 @@ export function useV1Move() {
         if (item.amount < item.deposit.value) partial.current.add(item.deposit.chainId);
         left = rest;
         if (left.length > 0 && outcome === 'unclear') {
-          setError('Check your wallet for the last transaction before you move the rest.');
+          setError('Check your wallet for the last transaction before you migrate the rest.');
           break;
         }
         if (left.length > 0) setReview({ ...review, items: left });

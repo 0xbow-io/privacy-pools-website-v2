@@ -8,5 +8,5 @@ import { v1MoveAvailable } from '@/services/v1-move/public-feed';
 export function MoveFromV1Action() {
   const router = useRouter();
   if (!MOVE_FROM_V1_ENABLED || Platform.OS !== 'web' || !v1MoveAvailable()) return null;
-  return <ArrowAction label="Move from v1" phoneLabel="From v1" testID="move-from-v1" onPress={() => router.push('/move-from-v1')} />;
+  return <ArrowAction label="Migrate from v1" phoneLabel="From v1" testID="move-from-v1" onPress={() => router.push('/move-from-v1')} />;
 }

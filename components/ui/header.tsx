@@ -117,7 +117,7 @@ export const navItems: NavItem[] = [
   // Menu-only: reachable, but not advertised in the top bar as a headline
   // feature alongside the core surfaces.
   { label: 'Payroll', href: '/payroll', menuOnly: true },
-  ...(MOVE_FROM_V1_ENABLED && Platform.OS === 'web' && v1MoveAvailable() ? [{ label: 'Move from v1', href: '/move-from-v1', menuOnly: true }] : []),
+  ...(MOVE_FROM_V1_ENABLED && Platform.OS === 'web' && v1MoveAvailable() ? [{ label: 'Migrate from v1', href: '/move-from-v1', menuOnly: true }] : []),
 ];
 
 // Shared destination glyphs for the mobile bottom-bar More drawer.
@@ -127,7 +127,7 @@ export const NAV_MENU_ICONS: Partial<Record<string, IconName>> = {
   Explore: "compass",
   Ecosystem: "planet",
   Payroll: "cash",
-  'Move from v1': "arrow-right",
+  'Migrate from v1': "arrow-right",
 };
 
 export function Header({ overlay = false }: { overlay?: boolean }) {
