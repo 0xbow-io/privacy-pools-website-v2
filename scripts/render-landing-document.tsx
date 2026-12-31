@@ -121,7 +121,7 @@ const head = `<style>
 }
 :is([data-landing-hero],[data-app-boot]) #boot-v1-banner {
   display:flex; align-items:center; justify-content:center; gap:10px; padding:12px 16px;
-  font:14px/20px var(--pp-font-medium); color:#FFFFFF; background:#C62828;
+  font:14px/20px var(--pp-font-medium); color:#171717; background:#F5C542;
 }
 /* Holds the warning icon's place. */
 #boot-v1-banner i { flex:none; width:16px; height:16px; }

@@ -20,12 +20,13 @@ export function MoveFromV1BannerFrame({ children }: { children: ReactNode }) {
   return (
     <View className="flex-1 bg-background">
       {on !== 'hidden' && (
-        <View testID="move-from-v1-banner" aria-hidden={on === 'behind'} className={`flex-row items-center justify-center gap-[10px] bg-[#C62828] px-[16px] py-[12px] ${on === 'behind' ? 'pointer-events-none opacity-40' : ''}`}>
-          <AppIcon name="alert-triangle" size={16} color="#FFFFFF" />
-          <Text className="shrink font-pp-sans-medium text-[14px] leading-[20px] text-white">
-            {V1_BANNER.map(({ text, href }) => href && on === 'shown'
-              ? <Link key={text} className="font-pp-sans-semi-bold underline" href={href as Href} target={href.startsWith('/') ? undefined : '_blank'} rel={href.startsWith('/') ? undefined : 'noopener noreferrer'}>{text}</Link>
-              : text)}
+        <View testID="move-from-v1-banner" aria-hidden={on === 'behind'} className={`flex-row items-center justify-center gap-[10px] bg-[#F5C542] px-[16px] py-[12px] ${on === 'behind' ? 'pointer-events-none opacity-40' : ''}`}>
+          {/* nw-keep(data-color): AppIcon takes a color prop, dark like the text */}
+          <AppIcon name="alert-triangle" size={16} color="#171717" />
+          <Text className="shrink font-pp-sans-medium text-[14px] leading-[20px] text-[#171717]">
+            {V1_BANNER.map(({ text, href }) => !href ? text : on === 'behind'
+              ? <Text key={text} className="font-pp-sans-semi-bold underline">{text}</Text>
+              : <Link key={text} className="font-pp-sans-semi-bold underline" href={href as Href} target={href.startsWith('/') ? undefined : '_blank'} rel={href.startsWith('/') ? undefined : 'noopener noreferrer'}>{text}</Link>)}
           </Text>
         </View>
       )}
