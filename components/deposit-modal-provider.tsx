@@ -54,6 +54,7 @@ import { View, Text, Pressable, Platform, ScrollView } from 'react-native';
 
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { resolveConfiguredEntrypoint } from '@/services/pool-entrypoint';
+import { resolveYieldNamespace } from '@/services/yield-namespace';
 import { useAccount, useBalance, useSendTransaction, useSignTypedData, usePublicClient, useReadContract, useSwitchChain, useEstimateFeesPerGas, useConfig } from 'wagmi';
 import { getPublicClient, getCallsStatus, getCapabilities, sendCalls } from 'wagmi/actions';
 import { encodeFunctionData, erc20Abi, parseUnits, formatUnits } from 'viem';
@@ -111,8 +112,8 @@ import { DepositSwapSummary, OperationSummary } from '@/components/ui/operation-
 import { FlowProgress } from '@/components/ui/flow-progress';
 
 import { invalidateTransactionCaches } from '@/services/cache';
-import { NoteStatus, type Note, type PoolSession, type YieldDeployment } from '@/services/sdk-types';
-import { getConfiguredDepositRouteForPayToken, getConfiguredNativeYieldDeployment, getConfiguredYieldDepositDeploymentForUnderlying, getConfiguredYieldDeploymentForAsset, getNativeYieldDepositDeployment, getYieldDepositDeploymentForUnderlying, getYieldDeploymentsForChain, VAULT_DEPOSITS_PAUSED_MESSAGE, YIELD_APY_PERCENT, YIELD_OPT_OUT_FEE, yieldDepositsPausedOnChain, yieldOptOutFeeActive } from '@/config/yield';
+import { NoteStatus, type Note, type PoolSession } from '@/services/sdk-types';
+import { getConfiguredDepositRouteForPayToken, getConfiguredNativeYieldDeployment, getConfiguredYieldDepositDeploymentForUnderlying, getConfiguredYieldDeploymentForAsset, getNativeYieldDepositDeployment, getYieldDepositDeploymentForUnderlying, VAULT_DEPOSITS_PAUSED_MESSAGE, YIELD_APY_PERCENT, YIELD_OPT_OUT_FEE, yieldDepositsPausedOnChain, yieldOptOutFeeActive } from '@/config/yield';
 import { PP_ROUTER_QUOTE_ABI, toYieldDepositFor } from '@/services/yield-deposit-for';
 import { toNativeYieldDeposit } from '@/services/yield-native-deposit';
 import { useYieldVaultProbeVersion } from '@/hooks/use-yield-vault-probe';
@@ -316,30 +317,6 @@ const STELLAR_TOKEN_INFOS: TokenInfo[] = [{
 
 
 
-
-/**
- * The SDK yield namespace that serves `deployment`. With v2-monorepo #397 the
- * session answers `yieldFor(share)`; before it, `session.yield` is the chain's
- * FIRST deployment and nothing says which. Using it for a second share (USDC
- * typed, ppUSDT namespace) would wrap the wrong asset, so on an older SDK the
- * yield path is only taken when the chain has exactly one verified deployment,
- * or the namespace names the share itself.
- */
-function resolveYieldNamespace(
-  session: PoolSession,
-  deployment: YieldDeployment,
-  chainId: number,
-): NonNullable<PoolSession['yield']> {
-  const share = deployment.ppUSDC.toLowerCase();
-  const byToken = session.yieldFor?.(deployment.ppUSDC);
-  if (byToken) return byToken;
-  const first = session.yield;
-  if (!first) throw new Error('Yield deployment is configured but the session has no yield module.');
-  const firstShare = first.deployment?.ppUSDC?.toLowerCase();
-  if (firstShare === share) return first;
-  if (firstShare === undefined && getYieldDeploymentsForChain(chainId).length === 1) return first;
-  throw new Error(`This build cannot deposit ${displayTokenSymbol(deployment.underlyingSymbol)} into its yield pool yet: the SDK serves one yield asset per chain. Nothing was sent.`);
-}
 
 /**
  * Why a requested asset cannot be shielded here, in the asset's own name. A

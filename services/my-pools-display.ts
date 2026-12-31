@@ -1,4 +1,5 @@
 import type { Transaction } from '@/components/pools-provider';
+import { isMoveFromV1 } from '@/config/v1-move';
 import type { YieldEarnedRow } from '@/services/yield-earned';
 import { fundsChipText, poolEntryReview, swapExecutionLabel } from './funds-state';
 import { LOADING_FIGURE } from '@/services/token-format';
@@ -15,8 +16,9 @@ export function myPoolsTransactionTitle(label: string): string {
     'Transfer Out': 'Transfer out' } as Record<string, string>)[label] ?? label;
 }
 
-export function transactionPrivacyRoute(tx: Pick<Transaction, 'type' | 'sentToOther' | 'setupKind'>): string {
+export function transactionPrivacyRoute(tx: Pick<Transaction, 'type' | 'sentToOther' | 'setupKind' | 'chainId' | 'fullAddress'>): string {
   if (tx.setupKind) return 'Account setup';
+  if (isMoveFromV1(tx)) return 'Private → Private';
   if (tx.type === 'Deposit') return 'Public → Private';
   if (tx.type === 'Swap' || tx.type === 'Transfer' || tx.sentToOther) return 'Private → Private';
   if (tx.type === 'Withdrawal' || tx.type === 'Exit') return 'Private → Public';

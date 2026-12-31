@@ -56,6 +56,10 @@ export function prodRelayerUrl(torInForce: boolean): string {
 
 export const PROD_RELAYER_URL = prodRelayerUrl(TOR_IN_FORCE);
 
+// A test relayer that serves the one-step v1 move lists Ethereum only, so it
+// must never replace the relayer of the other chains.
+const MAINNET_RELAYER_URL = process.env.EXPO_PUBLIC_V1_MOVE_RELAYER_URL?.trim() || PROD_RELAYER_URL;
+
 // Same address set on every chain (deterministic deploy).
 const PROD_ENTRYPOINT = '0xca1e072236D231130059eeA6Bfceb7F4e9a1F0C3';
 const PROD_POOL = '0x0Eb42804BF897662aF851370eaeAdcDBEC1b97ed';
@@ -208,7 +212,7 @@ export const ALL_PROD_CHAINS: ChainDeployment[] = [
     fromBlock: 25884228n,
     keystoreFromBlock: 25884228n,
     ...(onAlchemy(MAINNET_PROD_RPCS) ? { logsMaxBlockRange: ALCHEMY_LOGS_MAX_BLOCK_RANGE } : {}),
-    relayerBaseUrl: PROD_RELAYER_URL,
+    relayerBaseUrl: MAINNET_RELAYER_URL,
     relayerSigner:
       readAddress(process.env.EXPO_PUBLIC_PROD_MAINNET_RELAYER_SIGNER) ?? PROD_RELAYER_SIGNER,
   },
