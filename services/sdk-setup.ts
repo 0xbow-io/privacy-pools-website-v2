@@ -53,6 +53,7 @@ import { createPublicClient, fallback, isAddress, keccak256, toBytes, toHex, byt
 import { VIEM_CHAIN_BY_ID } from '@/config/wagmi-chain-map';
 import { policedHttp } from '@/services/egress-transport';
 import { x25519 } from '@noble/curves/ed25519.js';
+import { viewOnlyManagerConfig, withoutSpendKey } from '@/services/view-only-key';
 import { derivePasskeyKeysFromHex } from './passkey-derivation';
 import { createOnChainNoteIndex, type OnChainNoteIndex } from '@/services/onchain-note-index';
 import { classifyPoolRead, routePoolRead } from '@/services/pool-read-router';
@@ -74,6 +75,7 @@ import { getRelayerSignerAddress, getTransferProcessorAddress } from '@/config/r
 import type { AspLeafRow } from '@/services/api-client';
 import { noteEventsFromSnapshot, SNAPSHOT_NOTE_OVERLAP_BLOCKS, snapshotCursor } from '@/services/asp-event-snapshot';
 import { loadPoolEventSnapshot, loadPoolLeaves } from '@/services/snapshot-source';
+import { withSharedRoot } from '@/services/shared-merkle-root';
 import { KEYSTORE_HELD_LEAVES_WAIT_MS, settleWithin } from '@/services/held-copy-wait';
 import { createRangeWindow, sweepLogRange, type RangeWindow } from '@/services/rpc-log-chunking';
 import { createLogCoalescer, type LogCoalescer } from '@/services/log-coalescer';
@@ -318,6 +320,11 @@ export function derivePasskeyKeystoreManager(prfSecret: Hex, revocableKeyIndex: 
     viewingPublicKey: keys.viewingPublicKey,
     revocableKeyIndex,
   });
+}
+
+/** View-only session: reads and never signs a spend (services/view-only-key.ts). */
+export function createViewOnlyKeystoreManager(keys: { viewingPrivateKey: Hex; nullifyingKey: Hex }): IKeystoreManager {
+  return withoutSpendKey(createKeystoreManager(viewOnlyManagerConfig(keys)));
 }
 
 export function deriveLegacyKeccakKeystoreManager(signature: Hex): IKeystoreManager {
@@ -668,7 +675,7 @@ export async function createASPClient(
   const publicKey = /^0x[0-9a-fA-F]{64}$/.test(env) ? (env as PublicKey) : undefined;
   const client = new ASPClient({
     providers: [provider],
-    merkleService,
+    merkleService: withSharedRoot(merkleService),
     aspRegistryInteractor: createASPRegistryInteractorFor(chainId, merkleService, provider),
     ...(publicKey ? { publicKey } : {}),
   });

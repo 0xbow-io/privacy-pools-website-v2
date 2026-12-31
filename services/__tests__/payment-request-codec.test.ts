@@ -6,8 +6,11 @@ import {
   decodePaymentRequestPayloadFromUrl,
   encodePaymentReceiptPayloadForUrl,
   encodePaymentRequestPayloadForUrl,
+  parsePaymentRequestPayload,
+  PaymentLinkDamagedError,
   paymentRequestIdFromHex,
   paymentRequestIdToHex,
+  paymentRequestTag,
   SHARED_NOTE_SECRET_PLACEHOLDER,
   type PaymentReceiptPayload,
   type PaymentRequestPayloadV2,
@@ -21,7 +24,7 @@ const baseV3: PaymentRequestPayloadV3 = {
   chainId: 11155111,
   recipientAddress: '0x1111111111111111111111111111111111111111',
   paymentId: '0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
-  tag: '0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
+  tag: paymentRequestTag('0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'),
   paymentPubKey: '0xcccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc',
   tokenId: '0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee',
   amount: '0x2386f26fc10000',
@@ -321,7 +324,7 @@ describe('recipient address is not shared', () => {
     chainId: 11155111,
     recipientAddress: '0x7742c09a07645f6984f4d06b5a1b7f5b618e763c' as `0x${string}`,
     paymentId: `0x${'11'.repeat(32)}` as `0x${string}`,
-    tag: `0x${'22'.repeat(32)}` as `0x${string}`,
+    tag: paymentRequestTag(`0x${'11'.repeat(32)}`),
     paymentPubKey: `0x${'33'.repeat(32)}` as `0x${string}`,
     tokenId: '0x1c7d4b196cb0c7b01d743fbc6116a902379c7238' as `0x${string}`,
     amount: '0x4c4b40' as `0x${string}`,
@@ -370,5 +373,42 @@ describe('recipient address is not shared', () => {
       encodePaymentRequestPayloadForUrl(signed),
     ) as typeof signed;
     expect(decoded.recipientAddress?.toLowerCase()).toBe(v3.recipientAddress);
+  });
+});
+
+describe('the tag must be Poseidon(paymentId)', () => {
+  test('matches the SDK known answers, including a paymentId past the field modulus', () => {
+    // fixtures/vectors/known-answers/crypto.txt in the SDK repository.
+    expect(paymentRequestTag(`0x${'88'.repeat(32)}`))
+      .toBe('0x22c17e211181be26334d07350030d90324effb149885fd6a7c9b3b616d0392ae');
+    expect(paymentRequestTag(`0x${'88'.repeat(31)}89`))
+      .toBe('0x2264530c4d492c00e893948e1b433f6b18cd694c95dea7ee7e27597dc0e2b140');
+  });
+
+  const otherTag = paymentRequestTag(`0x${'99'.repeat(32)}`);
+
+  function damage(decode: () => unknown): PaymentLinkDamagedError['reason'] | null {
+    try {
+      decode();
+    } catch (error) {
+      if (error instanceof PaymentLinkDamagedError) return error.reason;
+      throw error;
+    }
+    return null;
+  }
+
+  test('a packed link with a changed tag is refused as damaged', () => {
+    const encoded = encodePaymentRequestPayloadForUrl({ ...baseV3, recipientAddress: undefined, tag: otherTag });
+    expect(damage(() => decodePaymentRequestPayloadFromUrl(encoded))).toBe('tag');
+  });
+
+  test('a JSON link or pasted request with a changed tag is refused as damaged', () => {
+    expect(damage(() => decodePaymentRequestPayloadFromUrl(base64UrlJson({ ...baseV3, tag: otherTag })))).toBe('tag');
+    expect(damage(() => parsePaymentRequestPayload(JSON.stringify({ ...baseV3, tag: otherTag })))).toBe('tag');
+  });
+
+  test('a tag in upper case still matches', () => {
+    const upper = `0x${baseV3.tag.slice(2).toUpperCase()}` as Hex;
+    expect(parsePaymentRequestPayload(JSON.stringify({ ...baseV3, tag: upper })).kind).toBe('ppv2-sdk-payment-request');
   });
 });

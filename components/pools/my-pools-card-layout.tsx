@@ -1,5 +1,6 @@
 import { useCompactPhoneLayout } from '@/hooks/use-window-layout';
-import { LedgerColumnFilter, LedgerColumnLabel, type FilterColumn } from '@/components/ui/ledger-column-filter';
+import { LedgerColumnFilter, LedgerColumnLabel } from '@/components/ui/ledger-column-filter';
+import type { FilterColumn } from '@/services/ledger-filters';
 import { Pill } from '@/components/ui/pill';
 import { LedgerHeader, LedgerHeadingCell } from '@/components/ui/ledger-header';
 import { LedgerPlaceholder, LedgerFigure, AssetIdentity, AssetValue, LedgerAmount, LedgerSwapPair, LedgerTimestamp, MetricLabel } from '@/components/ui/asset-ledger';
@@ -182,6 +183,7 @@ export function MyPoolsColumnFilters({ width, groups, search, onSearch }: {
   groups: FilterColumn[]; search: string; onSearch: (value: string) => void;
 }) {
   const [open, onOpen] = useState<string | null>(null);
+  const phone = useCompactPhoneLayout();
   const columns = myPoolsLedgerColumns(width);
   const visibleGroups = !columns.network ? groups : groups.flatMap(column => {
     if (column.label !== 'Details') return [column];
@@ -192,12 +194,22 @@ export function MyPoolsColumnFilters({ width, groups, search, onSearch }: {
     ] : [column];
   });
   useBackHandler(open !== null, () => onOpen(null));
-  return <TransactionHeader width={width} labels={visibleGroups.map(column => column.label)} open={open}
-    renderLabel={(_, index, iconOnly) => {
-      const column = visibleGroups[index];
-      return <LedgerColumnFilter column={column} open={open === column.label} onOpen={onOpen}
-        iconOnly={iconOnly} alignEnd={column.label === 'Details'} width={width} search={search} onSearch={onSearch} />;
-    }} />;
+  // The table has no asset column: that filter shares the amount's heading.
+  const asset = width < MY_POOLS_SUMMARY_WIDTH ? undefined : visibleGroups.find(column => column.label === 'Asset');
+  const headings = visibleGroups.filter(column => column !== asset);
+  const filter = (column: FilterColumn, iconOnly = false) => <LedgerColumnFilter column={column} open={open === column.label} onOpen={onOpen}
+    iconOnly={iconOnly} alignEnd={column.label === 'Details'} width={width} search={search} onSearch={onSearch} />;
+  // Align both rows to the same left, centre and right anchors on phones.
+  if (phone) return <LedgerHeader testID="my-pools-filters" className="gap-y-[4px] max-[349px]:px-[8px]">
+    {headings.map((column, index) => <View key={column.label}
+      className={`relative w-1/3 flex-row overflow-visible ${index % 3 === 2 ? 'justify-end' : index % 3 === 1 ? 'justify-center' : 'justify-start'} ${open === column.label ? 'z-[99999]' : 'z-[1]'}`}>
+      {filter(column)}
+    </View>)}
+  </LedgerHeader>;
+  return <TransactionHeader width={width} labels={headings.map(column => column.label)} open={open === 'Asset' && asset ? 'Amount' : open}
+    renderLabel={(label, index, iconOnly) => label === 'Amount' && asset
+      ? <View className="flex-row items-center gap-[16px]">{filter(asset)}{filter(headings[index])}</View>
+      : filter(headings[index], iconOnly)} />;
 }
 
 export function EmptyTransactionHeader({ width, outset = false }: { width: number; outset?: boolean }) {
@@ -217,7 +229,7 @@ function TransactionHeader({ width, labels, open, outset = false, renderLabel }:
     {labels.map((label, index) => <View key={label}
       style={/* nw-keep(measured-or-inset): Shared card grid or measured available space determines this layout. */ summary ? { flexShrink: 0 } : label === 'Time' ? { width: columns.time } : label === 'Status' ? { width: columns.status } : label === 'Transaction' ? { width: columns.transaction - columns.status - columns.gap } : label === 'Network' ? { width: columns.network } : label === 'Details' ? { width: columns.details + columns.actions + columns.gap } : { flex: 1 }}
       className={`relative overflow-visible ${open === label ? 'z-[99999]' : 'z-[1]'}`}>
-      {renderLabel(label, index, label === 'Status' && !columns.network)}
+      {renderLabel(label, index, !summary && label === 'Status' && !columns.network)}
     </View>)}
   </LedgerHeader>;
 }
@@ -231,13 +243,13 @@ export function MyPoolsSwapAmounts({ from, to, width }: { from: LedgerLeg; to: L
   const compact = summary || cellWidth < 328;
   const phone = useCompactPhoneLayout();
   const leg = (value: LedgerLeg) => {
-    const mark = <TokenNetworkIcon symbol={value.asset} chainId={value.chainId} size={phone ? 18 : compact ? 18 : 32} />;
+    const mark = <TokenNetworkIcon symbol={value.asset} chainId={value.chainId} size={phone ? 18 : undefined} />;
     const icon = summary ? mark : <PoolAssetLink asset={value.asset} chainId={value.chainId} walletTokenAddress={value.walletTokenAddress}>{mark}</PoolAssetLink>;
-    return <LedgerAmount swapLeg={phone} summaryColumn={phone} intrinsic compact={compact} icon={icon} amount={value.amount} usd={value.usd} />;
+    return <LedgerAmount swapLeg={phone} summaryColumn={summary} intrinsic compact={phone} icon={icon} amount={value.amount} usd={value.usd} />;
   };
   if (phone) return <View className="w-full gap-[4px]">
     <View testID="swap-input" accessibilityLabel={`Swap input: ${from.amount}`}>{leg(from)}</View>
     <View testID="swap-output" accessibilityLabel={`Swap output: ${to.amount}`}>{leg(to)}</View>
   </View>;
-  return <View className={summary ? 'w-full max-w-[244px] max-[540px]:max-w-full' : compact ? 'w-full max-w-[256px]' : 'w-full max-w-[360px]'}><LedgerSwapPair compact={compact} from={leg(from)} to={leg(to)} /></View>;
+  return <View className="w-full max-w-[360px]"><LedgerSwapPair compact={compact} from={leg(from)} to={leg(to)} /></View>;
 }

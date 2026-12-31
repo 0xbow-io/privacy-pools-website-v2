@@ -67,8 +67,10 @@ async function pass(phase: string) {
   await tab('send', `${phase} / Home`);
 
   await open(page, '/?panel=balances');
+  // The card takes 5 to 7 s on a machine at a quarter of the speed, so wait for it.
+  const card = await page.getByTestId('private-balance-card').first().waitFor({ state: 'visible', timeout: 30_000 }).then(() => true, () => false);
+  check(card, `${phase}: the private balance card is visible`);
   await sleep(4000);
-  check(await page.getByTestId('private-balance-card').isVisible(), `${phase}: the private balance card is visible`);
   await s.guardStep(`${phase} / My balances`);
   await figures(`${phase} / My balances`, { needSome: false });
 

@@ -237,6 +237,7 @@ test('public price and gas price feeds register every build-supported EVM chain 
     FULL_RESYNC_INTERVAL_MS: 300_000,
     VIEWING_KEY_REGISTRY_MAX_AGE_MS: 660_000,
     VIEWING_KEY_REGISTRY_RETRY_MS: 30_000,
+    readKeystoreRegistries: async () => null,
     refreshViewingKeyRegistry: async (chain: number) => ({ ok: true, appliedDeltas: 0, lastSyncedId: `viewing-key-refresh:${chain}` }),
     NULLIFYING_KEY_HASH_INTERVAL_MS: 300_000,
     NULLIFYING_KEY_HASH_RETRY_MS: 30_000,
@@ -268,6 +269,8 @@ test('public price and gas price feeds register every build-supported EVM chain 
     feedPointsEpochs: (chain: number | string) => `points-epochs:${chain}`,
     fetchPointsFeed: (chain: number) => `points-fetch:${chain}`,
     POINTS_FEED_INTERVAL_MS: 1_800_000,
+    getConfiguredYieldDeployments: (chain: number) => (chain === 1 ? [{}] : []),
+    refreshYieldVaultChecks: (chain: number) => `vault-check:${chain}`,
     // Build config: two shares on mainnet, none elsewhere.
     getPinnedYieldDeployments: (chain: number) => (chain === 1
       ? [{ ppUSDC: '0xAAAA000000000000000000000000000000000001' }, { ppUSDC: '0xBBBB000000000000000000000000000000000002' }]
@@ -284,6 +287,8 @@ test('public price and gas price feeds register every build-supported EVM chain 
     ['asp-public-key', 'asp-public-key-fetch']]) {
     expect(registrations.filter((f) => f.key === key).map((f) => f.fetch())).toEqual([result]);
   }
+  // The vaults a shield without a sign-in relies on: checked wherever this build configures one.
+  expect(registrations.filter((f) => f.key.startsWith('yield-vault-check:')).map((f) => f.fetch())).toEqual(['vault-check:1']);
   for (const chain of [1, 10, 11155111]) {
     const gasFeeds = registrations.filter((f) => f.key === `gas-price:${chain}`);
     expect(gasFeeds).toHaveLength(1);

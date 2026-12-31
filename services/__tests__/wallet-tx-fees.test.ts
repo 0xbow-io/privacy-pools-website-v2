@@ -9,6 +9,7 @@ import {
   maxShieldAmountWei,
   nativeDepositGasReserveWei,
   registrationOwnerUnchanged,
+  tokenGasReserveWei,
   planWalletTx,
   priceWalletTx,
   readFeeMarket,
@@ -357,5 +358,42 @@ describe('wallet tx fee policy (DEV-542)', () => {
 
     const hook = readFileSync(new URL('../../hooks/use-publish-viewing-key.ts', import.meta.url), 'utf8');
     expect(hook).toContain('minMaxFeeWei: walletPricedFeeFloorFor(chainId)');
+  });
+});
+
+describe('Max on a token when the wallet has no coin for gas', () => {
+  const base = { nativeBalanceWei: 0n, gasPriceWei: GAS_PRICE, chainId: 1, nativeUsd: 3000, tokenUsd: 1, nativeDecimals: 18, tokenDecimals: 6 };
+
+  test('leaves enough of the token for the approval and the deposit', () => {
+    const reserve = tokenGasReserveWei(base)!;
+    // 1,080,000 gas + 20%, at 2 x 0.114 + 0.1 gwei, x 1.6, at 3000 USD
+    expect(Number(formatUnits(reserve, 6))).toBeCloseTo(2.04, 2);
+    // what the two transactions really cost at that gas price is well under it
+    expect(Number(formatUnits(reserve, 6))).toBeGreaterThan(Number(formatUnits((REAL_DEPOSIT_GAS + 56_000n) * GAS_PRICE, 18)) * 3000 * 2);
+  });
+
+  test('leaves nothing when the coin covers the gas', () => {
+    const cost = walletTxCostWei({ gasUnits: 1_080_000n, gasPriceWei: GAS_PRICE, chainId: 1 });
+    expect(tokenGasReserveWei({ ...base, nativeBalanceWei: cost })).toBeNull();
+    expect(tokenGasReserveWei({ ...base, nativeBalanceWei: cost - 1n })).not.toBeNull();
+  });
+
+  test('leaves nothing while a price or a balance is unknown', () => {
+    for (const missing of [{ nativeBalanceWei: undefined }, { gasPriceWei: undefined }, { nativeUsd: null }, { tokenUsd: null }, { tokenUsd: 0 }]) {
+      expect(tokenGasReserveWei({ ...base, ...missing })).toBeNull();
+    }
+  });
+
+  test('only Max is lowered: the field takes the whole balance, and a swap route leaves nothing', () => {
+    const hub = readFileSync('components/home/action-hub.tsx', 'utf8');
+    expect(hub).toContain("maxSharesExact: action === 'shield' ? shieldMaxText : maxText");
+    expect(hub).toContain('|| !nativeCurrency || crossPayShield) return null;');
+  });
+
+  test('follows the decimals and the price of the token', () => {
+    const usdc = tokenGasReserveWei(base)!;
+    const dai = tokenGasReserveWei({ ...base, tokenDecimals: 18 })!;
+    expect(Number(formatUnits(dai, 18))).toBeCloseTo(Number(formatUnits(usdc, 6)), 4);
+    expect(Number(tokenGasReserveWei({ ...base, tokenUsd: 2 })!)).toBeCloseTo(Number(usdc) / 2, -1);
   });
 });

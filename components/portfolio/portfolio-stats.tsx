@@ -37,7 +37,7 @@ type PortfolioStatsProps = {
 /** One summary tile: a label row, then its figure. */
 function StatCard({ testID, label, hint, children, className = '' }: { testID?: string; label: string; hint?: string; children: React.ReactNode; className?: string }) {
   return <Card testID={testID} noPadding className={`gap-[6px] px-[16px] py-[16px] ${className}`}>
-    <View className="flex-row items-center justify-between gap-[8px]">
+    <View className="card-title-hint z-[1] flex-row items-center gap-[8px]">
       <CardTitle>{label}</CardTitle>
       {hint ? <InfoHint hint={hint} accessibilityLabel="About pending" /> : null}
     </View>

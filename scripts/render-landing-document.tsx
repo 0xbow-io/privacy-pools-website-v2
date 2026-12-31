@@ -1,7 +1,9 @@
 // The exported SPA replaces #root with createRoot (it does not hydrate).
 // Reuse the public document’s heading and description for the first paint.
 import React from 'react';
+import { ACTIVE_APP_ENVIRONMENT, STAGING_ONLY_HOSTNAMES } from '../config/app-environment';
 import { COMPACT_HERO_TYPE } from '../config/landing-hero';
+import { YIELD_PAUSE_BANNER_TEXT } from '../config/yield-deposits-paused';
 import { BLACK_LOGO_PATH } from '../config/logo-path';
 import { SkulletBox, SkeletonTheme } from '../components/ui/skullet-box.web';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -81,10 +83,13 @@ const file = join(dist, 'index.html');
 const marker = /<!-- landing-document:start -->[\s\S]*?<!-- landing-document:end -->/g;
 let html = readFileSync(file, 'utf8').replace(marker, '');
 if (!html.includes('<div id="root"></div>')) throw new Error('Expected the empty Expo single-output root');
-const document = renderToStaticMarkup(<>
-  <LandingDocument />
-  <div id="app-boot" role="status" aria-label="Loading Privacy Pools"><BootBrand /></div>
-</>);
+const document = renderToStaticMarkup(<div id="boot-frame">
+  {YIELD_PAUSE_BANNER_TEXT && <div id="boot-banner">{YIELD_PAUSE_BANNER_TEXT}</div>}
+  <div id="boot-viewport">
+    <LandingDocument />
+    <div id="app-boot" role="status" aria-label="Loading Privacy Pools"><BootBrand /></div>
+  </div>
+</div>);
 html = html.replace('<div id="root"></div>', `<div id="root"><!-- landing-document:start -->${document}<!-- landing-document:end --></div>`);
 html = html.replace(/<noscript>[\s\S]*?<\/noscript>\s*/, '');
 const url = `${META.url.replace(/\/+$/, '')}/`;
@@ -102,22 +107,37 @@ const head = `<style>
 #landing-document section { margin-block: 32px; }
 #landing-document a { color: inherit; text-decoration: underline; }
 #landing-document :is(.boot-card,.boot-brand) { display: none; }
-#app-boot { display: none; }
+#boot-frame { width:100%; overflow:auto; }
+#boot-banner, #app-boot { display: none; }
+/* Match the live scroll port even when the notice wraps on narrow phones. */
+:is([data-landing-hero],[data-app-boot]) #boot-frame { display:flex; flex-direction:column; height:100dvh; }
+:is([data-landing-hero],[data-app-boot]) #boot-banner {
+  display:block; padding:6px 16px; border-bottom:1px solid var(--pp-border); text-align:center;
+  font:500 12px/16px var(--pp-font-medium); color:var(--pp-text); background:var(--pp-warning-bg);
+}
+:is([data-landing-hero],[data-app-boot]) #boot-viewport { position:relative; flex:1; min-height:0; container-type:size; }
 [data-app-boot] #app-boot { display: block; color: var(--pp-text); }
 [data-app-boot] body:has(#app-boot) { background: var(--pp-background); }
 [data-app-boot] #app-boot .boot-brand,
 [data-landing-hero] #landing-document .boot-brand { display: block; position: absolute; top: 16px; left: var(--boot-brand-left, max(23px, calc((100vw - 1280px)/2 + 23px))); width: 35px; height: 35px; }
 @media (max-width: 399px) { :root { --boot-brand-left: 19px; } }
 [data-landing-hero] #landing-document .boot-card { display: block; box-sizing: border-box; width: min(540px, calc(100vw - 40px)); margin: 22px auto; padding: 16px; border: 1px solid var(--pp-border); border-radius: 16px; background: var(--pp-card-background); }
-.boot-fields { display: grid; gap: 12px; grid-template-rows: 38px 1.2fr 1fr 38px; min-height: 524px; }
+.boot-fields { display: grid; gap: 12px; grid-template-rows: 38px 1.2fr 1fr 38px; min-height: 492px; }
 .boot-field { display: grid; align-content: center; gap: 16px; padding: 16px; background: var(--pp-background-secondary); border-radius: var(--pp-radius-inner); }
-@media (max-width: 540px) { .boot-fields { min-height: 468px; } }
-@media (max-width: 380px) { .boot-fields { min-height: 488px; } }
-@media (max-width: 340px) { .boot-fields { min-height: 526px; } }
+/* Approximate the default Shield face, including the extra production yield row. */
+[data-landing-staging] .boot-fields { min-height:416px; }
+@media (max-width:540px) {
+  .boot-fields { min-height:456px; }
+  [data-landing-staging] .boot-fields { min-height:388px; }
+  @media (max-height:850px) {
+    .boot-fields { min-height:384px; }
+    [data-landing-staging] .boot-fields { min-height:324px; }
+  }
+}
 @media (max-width: 374px) { [data-landing-hero] #landing-document > p span { display: block; } }
-@media (min-width: 1024px) { [data-landing-hero] #landing-document .boot-card { position: absolute; right: max(20px, calc((100vw - 1120px)/2)); top: max(127px, calc(50dvh - 296.5px)); width: 480px; margin: 0; } }
+@media (min-width: 1024px) { [data-landing-hero] #landing-document .boot-card { position: absolute; right: max(20px, calc((100vw - 1120px)/2)); top: max(127px, calc(50dvh - 296.5px)); top: max(127px, calc(50cqh - 296.5px)); width: 480px; margin: 0; } }
 @media (scripting: enabled) { #landing-document { display: none; } }
-/* Only a clean visit to the bare root opts in. React replaces this document
+/* Only a fresh home visit without navigation parameters opts in. React replaces this document
    on mount. The rest of the no-JavaScript story stays out of the first paint. */
 [data-landing-hero] body { margin: 0; background: var(--pp-background); }
 [data-landing-hero] #landing-document {
@@ -134,10 +154,11 @@ const head = `<style>
   font: 400 16px/24px var(--pp-font-regular); white-space: pre-line;
 }
 @media (max-width: 540px) { [data-landing-hero] #landing-document > :is(h1, p) { padding-left: 8px; } [data-landing-hero] #landing-document > p { margin-top: 12px; } }
+@media (max-width:540px) and (max-height:800px) { [data-landing-hero] #landing-document h1 { font-size:36px; } }
 @media (min-width: 930px) { [data-landing-hero] #landing-document { padding-top: 107px; } }
 @media (min-width: 1024px) {
   [data-landing-hero] #landing-document {
-    display: flex; flex-direction: column; justify-content: center; min-height: 100dvh;
+    display: flex; flex-direction: column; justify-content: center; min-height: 100dvh; min-height: 100cqh;
     width: calc(100% - 40px); max-width: 1120px; padding: 95px 0 88px;
   }
   [data-landing-hero] #landing-document h1 { font-size: 72px; line-height: 78px; font-weight: 500; letter-spacing: -2px; }
@@ -147,9 +168,14 @@ const head = `<style>
 <script>
 ${THEME_BOOTSTRAP_SCRIPT}
 try {
-  if (location.pathname === '/' && !location.search && !location.hash &&
+  const homeSearch = ['', '?env=staging', '?env=prod'].includes(location.search);
+  if (location.pathname === '/' && homeSearch && !location.hash &&
       localStorage.length === 0 && sessionStorage.length === 0) {
     document.documentElement.setAttribute('data-landing-hero', '');
+    const staging = location.search ? location.search === '?env=staging' : ${ACTIVE_APP_ENVIRONMENT === 'staging'};
+    if (staging || ${JSON.stringify(STAGING_ONLY_HOSTNAMES)}.includes(location.hostname)) {
+      document.documentElement.setAttribute('data-landing-staging', '');
+    }
   } else if (['/', '/portfolio', '/explore'].includes(location.pathname) || location.pathname.startsWith('/chains/')) {
     document.documentElement.setAttribute('data-app-boot', '');
   }

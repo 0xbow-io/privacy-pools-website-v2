@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, mock, test } from 'bun:test';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 mock.module('react-native', () => ({
@@ -210,8 +210,22 @@ describe('a registration confirmed by a receipt lets register-then-deposit proce
   test('every receipt-confirming flow emits the event after the receipt, and the provider no longer records on a leg merely sent', () => {
     const src = (rel: string) => readFileSync(join(__dirname, '../..', rel), 'utf8');
     const modal = src('components/keystore-registration-modal-provider.tsx');
-    expect(modal.indexOf("vkReceipt.status !== 'success'")).toBeLessThan(modal.indexOf('confirmedRegistration(sessionAddress ?? address, chainId, true);'));
-    expect(src('hooks/use-publish-viewing-key.ts').indexOf("receipt.status !== 'success'")).toBeLessThan(src('hooks/use-publish-viewing-key.ts').indexOf('confirmedRegistration('));
+    expect(modal).toContain("if (vkReceipt !== 'success')");
+    expect(modal.indexOf("vkReceipt !== 'success'")).toBeLessThan(modal.indexOf('confirmedRegistration(sessionAddress ?? address, chainId, true);'));
+    for (const [file, hash] of [
+      ['hooks/use-publish-viewing-key.ts', 'hash'],
+      ['hooks/use-note-import.ts', 'registrationTxHash'],
+    ] as const) {
+      const flow = src(file);
+      const wait = flow.indexOf('await waitForRegistration(publicClient, ' + hash + ', 180_000)');
+      expect(wait).toBeGreaterThan(-1);
+      const guard = flow.indexOf("if (receipt !== 'success')", wait);
+      expect(guard).toBeGreaterThan(wait);
+      const fail = flow.indexOf('throw new Error(', guard);
+      expect(fail).toBeGreaterThan(guard);
+      expect(fail).toBeLessThan(flow.indexOf('confirmedRegistration(', wait));
+      expect(fail).toBeLessThan(flow.indexOf('setReceiveSetup(', wait));
+    }
     const gasless = src('hooks/use-gasless-registration.ts');
     expect(gasless.indexOf('could not be confirmed')).toBeLessThan(gasless.indexOf('confirmedRegistration('));
     const pay = src('components/payment-request-modal-provider.tsx');
@@ -362,5 +376,102 @@ describe('the payment-request flow reads its own viewing key from the registry f
     expect(pay).toContain('throw new Error(REGISTRY_SYNCING_MESSAGE)');
     expect(pay).not.toContain('lookupViewingKey(');
     expect(pay).not.toContain('createKeystoreInteractor(');
+  });
+});
+
+describe('the registry cursor never outlives the page', () => {
+  const KEYSTORE = '0x6d264acb9c3a7a3105c29470afe2f5f1ec203c73';
+  const CHAINS = [1, 10, 56, 8453, 42161, 4114, 4663];
+  const keyOf = (chainId: number) => envScopedStorageKey(`ppv2_nullifying_key_hashes_v1_${chainId}_${KEYSTORE}`);
+  const sinceIds: string[] = [];
+  /** An ASP whose registry ends at `lastId`, answering the full pull and deltas alike. */
+  const syncAgainst = (chainId: number, lastId: string, entries: { account: string; nullifyingKeyHash: string }[], hasMore = false) =>
+    cache.syncNullifyingKeyHashes(chainId, KEYSTORE, (async (_party: string, _base: string, url: string) => {
+      sinceIds.push(new URL(url).searchParams.get('sinceId')!);
+      return new Response(JSON.stringify({ entries, lastSyncedId: lastId, hasMore }));
+    }) as never, async () => undefined);
+  /** What a page reload does: memory is gone, storage stays. */
+  const reload = () => cache.resetNullifyingKeyHashCacheForTests();
+
+  beforeEach(() => {
+    sinceIds.length = 0;
+    store.clear();
+    reload();
+  });
+
+  for (const chainId of CHAINS) test(`chain ${chainId}: the first sync after a reload asks for everything, later ones for the delta`, async () => {
+    await syncAgainst(chainId, '4086', [{ account: OWNER, nullifyingKeyHash: MINE }]);
+    await syncAgainst(chainId, '4090', []);
+    reload();
+    await syncAgainst(chainId, '4095', []);
+    await syncAgainst(chainId, '4095', []);
+    expect(sinceIds).toEqual(['0', '4086', '0', '4095']);
+  });
+
+  test('a returning device, one saved by an older build and a new one send the same first request', async () => {
+    const saved = [
+      null,
+      { byAccount: { [OWNER]: MINE }, lastSyncedId: '17', lastSyncedAt: 1 },
+      { byAccount: { [OWNER]: MINE }, lastSyncedId: '4086', lastSyncedAt: Date.now() },
+    ];
+    for (const copy of saved) {
+      store.clear();
+      reload();
+      if (copy) store.set(keyOf(CHAIN), JSON.stringify(copy));
+      // A lookup before the sync loads the saved copy into memory first.
+      cache.getCachedNullifyingKeyHash(CHAIN, OWNER, KEYSTORE);
+      await syncAgainst(CHAIN, '4086', []);
+    }
+    expect(sinceIds).toEqual(['0', '0', '0']);
+  });
+
+  test('no cursor is written to storage, not even part way through a paged pull', async () => {
+    let calls = 0;
+    await cache.syncNullifyingKeyHashes(CHAIN, KEYSTORE, (async () => {
+      calls += 1;
+      return calls === 1
+        ? new Response(JSON.stringify({ entries: [{ account: OWNER, nullifyingKeyHash: MINE }], lastSyncedId: '3', hasMore: true }))
+        : new Response('', { status: 503 });
+    }) as never, async () => undefined);
+    expect(JSON.parse(store.get(keyOf(CHAIN))!)).toEqual({ byAccount: { [OWNER]: MINE }, lastSyncedAt: 0 });
+    await syncAgainst(CHAIN, '4086', []);
+    // The same page resumes where it stopped.
+    expect(sinceIds).toEqual(['3']);
+    expect(Object.keys(JSON.parse(store.get(keyOf(CHAIN))!)).sort()).toEqual(['byAccount', 'lastSyncedAt']);
+  });
+
+  test('the saved copy answers while the first sync runs, and freshness rules hold', async () => {
+    const saved = (lastSyncedAt: number) => store.set(keyOf(CHAIN), JSON.stringify({ byAccount: { [OWNER]: MINE }, lastSyncedAt }));
+    saved(Date.now() - cache.NULLIFYING_KEY_HASH_MAX_AGE_MS - 1);
+    let answer!: (response: Response) => void;
+    const running = cache.syncNullifyingKeyHashes(CHAIN, KEYSTORE, (() => new Promise<Response>((r) => { answer = r; })) as never, async () => undefined);
+    while (!answer) await Promise.resolve();
+    // An old hit is valid. An old miss is not a "no".
+    expect(cache.getCachedNullifyingKeyHash(CHAIN, OWNER, KEYSTORE)).toBe(MINE);
+    expect(cache.isNullifyingKeyRegistryFresh(CHAIN, KEYSTORE)).toBe(false);
+    answer(new Response(JSON.stringify({ entries: [], lastSyncedId: '4086', hasMore: false })));
+    await running;
+    expect(cache.isNullifyingKeyRegistryFresh(CHAIN, KEYSTORE)).toBe(true);
+    expect(cache.getCachedNullifyingKeyHash(CHAIN, OWNER, KEYSTORE)).toBe(MINE);
+    // A copy saved moments ago is current at once after a reload.
+    reload();
+    saved(Date.now() - 60_000);
+    expect(cache.isNullifyingKeyRegistryFresh(CHAIN, KEYSTORE)).toBe(true);
+  });
+
+  test('the viewing-key registry, the other saved cursor, is always pulled whole', () => {
+    const viewing = readFileSync(join(__dirname, '../viewing-key-cache.ts'), 'utf8');
+    expect(viewing).toContain('await syncViewingKeys(chainId, keystoreAddress, true, readAll)');
+    // Only a caller that omits `fromStart` would send the saved cursor. There is none.
+    const root = join(__dirname, '../..');
+    const callers: string[] = [];
+    for (const dir of ['app', 'components', 'hooks', 'services']) {
+      for (const file of readdirSync(join(root, dir), { recursive: true, encoding: 'utf8' })) {
+        if (!/\.tsx?$/.test(file) || file.includes('__tests__')) continue;
+        const code = readFileSync(join(root, dir, file), 'utf8');
+        for (const call of code.matchAll(/(?<!function )\bsyncViewingKeys\(([^)]*)\)/g)) callers.push(call[1]);
+      }
+    }
+    expect(callers).toEqual(['chainId, keystoreAddress, true, readAll']);
   });
 });

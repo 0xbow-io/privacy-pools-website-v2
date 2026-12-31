@@ -29,15 +29,25 @@ export const LEARN_MORE_UNREGISTERED_LABEL = 'Learn more about deposits to unreg
 export function recipientRegistrationHint(
   state: RecipientRegistrationState,
   chainName?: string,
+  /**
+   * False when the payer has not signed in. A registered recipient then needs
+   * no sign-in at all (services/payer-deposit.ts), and an unregistered one
+   * does, because the claim link is backed up to the payer's account.
+   */
+  signedIn = true,
 ): { text: string; learnMore: boolean; tone: 'muted' | 'warning' } | null {
   switch (state) {
     case 'registered':
-      return { text: 'The recipient must sign in to their account to access these funds.', learnMore: false, tone: 'muted' };
+      return signedIn
+        ? { text: 'The recipient must sign in to their account to access these funds.', learnMore: false, tone: 'muted' }
+        : { text: 'No sign-in needed. You only sign the deposit in your wallet.', learnMore: false, tone: 'muted' };
     case 'checking':
       return { text: 'Checking whether this address is registered…', learnMore: false, tone: 'muted' };
     case 'unregistered':
       return {
-        text: `This address hasn’t set up Privacy Pools${chainName ? ` on ${chainName}` : ''} yet. You’ll get a one-time claim link to send them.`,
+        text: signedIn
+          ? `This address hasn’t set up Privacy Pools${chainName ? ` on ${chainName}` : ''} yet. You’ll get a one-time claim link to send them.`
+          : `This address hasn’t set up Privacy Pools${chainName ? ` on ${chainName}` : ''} yet. Sign in to send them a one-time claim link.`,
         learnMore: true,
         tone: 'warning',
       };

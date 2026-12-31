@@ -1,3 +1,4 @@
+import { isMoveFromV1 } from '@/config/v1-move';
 import { incompleteActionLabel, selfTransferLabel, type IncompleteAction, type NoteCounts } from '@/services/self-transfer-row';
 
 /**
@@ -7,6 +8,9 @@ import { incompleteActionLabel, selfTransferLabel, type IncompleteAction, type N
  */
 export function rowTypeLabel(tx: {
   type: string;
+  chainId?: number;
+  /** A deposit's sender: the v1 move contract names itself. */
+  fullAddress?: string;
   direction?: string;
   noteCounts?: NoteCounts;
   viaSwap?: boolean;
@@ -36,6 +40,7 @@ export function rowTypeLabel(tx: {
   if (tx.type === 'Withdrawal' && tx.sentToOther) return 'Sent to another account';
   // Whose money it is outranks how it was paid for.
   if (tx.type === 'Deposit' && tx.authored && tx.scope !== 'all') return 'Deposit to recipient';
+  if (isMoveFromV1(tx)) return 'v1 migration';
   if (tx.type === 'Deposit' && tx.swappedFrom) return 'Deposit via swap';
   if (tx.type === 'Withdrawal' && (tx.receivedAs || tx.viaSwap)) return 'Withdrawal via swap';
   return tx.type;

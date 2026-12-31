@@ -15,6 +15,7 @@ label below against this file.
 | Deposit from my wallet | Deposit | arrow down, in | + | Deposit #, ASP status |
 | Deposit I made for someone else (Mine and details; All says Deposit) | Deposit to recipient | arrow up, out | - | Recipient |
 | Shield swap (wallet token swapped, then deposited) | Deposit via swap | arrow down, in | + | Swap leg, LiFi route |
+| v1 deposit moved here in one transaction (sent by the v1 move contract) | v1 migration | arrow down, in | + | From, ASP status |
 | Withdrawal | Withdrawal | arrow up, out | - | Relayer fee, Net after fee |
 | Withdrawal through a swap route (receive as, cross-chain made elsewhere) | Withdrawal via swap | arrow up, out | - | Relayer fee, LiFi route, received leg |
 | Private swap-send to another account | Sent to another account | arrow up, out | - | Relayer fee, LiFi route |

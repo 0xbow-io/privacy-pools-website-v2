@@ -1,1 +1,1 @@
-export { computePublicMerkleRoot, getVerifiedPoolAssociationSetLeaves } from './public-association-set-fallback';
+export { computePublicMerkleRoot, computePublicMerkleRootHash, getVerifiedPoolAssociationSetLeaves } from './public-association-set-fallback';

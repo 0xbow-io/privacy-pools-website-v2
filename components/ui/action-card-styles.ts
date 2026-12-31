@@ -1,4 +1,6 @@
 /** Shared input/output card rhythm; surfaces may differ, typography and spacing do not. */
+// The hub input and an inline provider output can be separated by a portal.
+export const OPERATION_PANEL_GAP = 'gap-[12px]';
 export const ACTION_CARD_LABEL_TYPE = 'font-pp-sans-medium text-[14px] leading-[20px]';
 export const ACTION_CARD_LABEL = `${ACTION_CARD_LABEL_TYPE} shrink text-text-secondary`;
 export const ACTION_CARD_HEADER = '-mb-[4px] min-h-[28px] flex-row justify-between gap-[8px]';

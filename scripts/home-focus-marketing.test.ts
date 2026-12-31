@@ -31,12 +31,12 @@ function evaluate(root: ts.SourceFile, name: string, context: Record<string, unk
   return new Function(...Object.keys(context), `${js}\nreturn expression;`)(...Object.values(context));
 }
 /** The page as a visitor sees it, with only the typing state varying. */
-function page({ inputFocused = false, hasAccount = false, splitMounted = false, restoring = false, directAction = false, os = 'web' } = {}) {
+function page({ inputFocused = false, showWorkspace = false, splitMounted = false, restoring = false, directAction = false, os = 'web' } = {}) {
   const Platform = { OS: os };
-  const hideHero = evaluate(home, 'hideHero', { hasAccount, splitMounted, inputFocused, restoring, directAction }) as boolean;
+  const hideHero = evaluate(home, 'hideHero', { showWorkspace, splitMounted, inputFocused, restoring, directAction }) as boolean;
   const marketingSlot = evaluate(home, 'marketingSlot', { Platform, hideHero }) as boolean;
   const landingHero = evaluate(home, 'landingHero', { marketingSlot }) as boolean;
-  const showPoolSummaries = evaluate(home, 'showPoolSummaries', { Platform, splitMounted, marketingSlot, hasAccount, inputFocused }) as boolean;
+  const showPoolSummaries = evaluate(home, 'showPoolSummaries', { Platform, splitMounted, marketingSlot, showWorkspace, inputFocused }) as boolean;
   return { hideHero, marketingSlot, landingHero, showPoolSummaries };
 }
 
@@ -115,23 +115,27 @@ describe('the marketing page steps aside while the visitor types', () => {
   test('only the web signed-out landing gets the typing floor', () => {
     const floor = (ctx: Record<string, unknown>) => evaluate(home, 'focusedLanding', ctx) as boolean;
     const web = { OS: 'web' };
-    expect(floor({ Platform: web, hasAccount: false, splitMounted: false, inputFocused: true })).toBe(true);
-    expect(floor({ Platform: web, hasAccount: false, splitMounted: false, inputFocused: false })).toBe(false);
-    expect(floor({ Platform: web, hasAccount: true, splitMounted: false, inputFocused: true })).toBe(false);
-    expect(floor({ Platform: web, hasAccount: false, splitMounted: true, inputFocused: true })).toBe(false);
-    expect(floor({ Platform: { OS: 'ios' }, hasAccount: false, splitMounted: false, inputFocused: true })).toBe(false);
+    expect(floor({ Platform: web, showWorkspace: false, splitMounted: false, inputFocused: true })).toBe(true);
+    expect(floor({ Platform: web, showWorkspace: false, splitMounted: false, inputFocused: false })).toBe(false);
+    expect(floor({ Platform: web, showWorkspace: true, splitMounted: false, inputFocused: true })).toBe(false);
+    expect(floor({ Platform: web, showWorkspace: false, splitMounted: true, inputFocused: true })).toBe(false);
+    expect(floor({ Platform: { OS: 'ios' }, showWorkspace: false, splitMounted: false, inputFocused: true })).toBe(false);
   });
 
   // The row keeps the landing-only floor it always had: a dvh/calc string is a
   // CSS value React Native cannot represent, so it must not ride a flag that is
   // true on native.
   test('the row floor stays landing-only', () => {
-    const floor = (landingHero: boolean, showTabBar: boolean) =>
-      evaluate(home, 'landingMinHeight', { landingHero, showTabBar, tabClearance: 98 });
+    const floor = (landingHero: boolean, showTabBar: boolean, supportsContainer = false) => {
+      const portHeight = evaluate(home, 'portHeight', { Platform: { OS: 'web' }, CSS: { supports: () => supportsContainer } });
+      return evaluate(home, 'landingMinHeight', { landingHero, showTabBar, tabClearance: 98, portHeight });
+    };
+    expect(floor(page().landingHero, false, true)).toBe('calc(100cqh - 95px)');
+    expect(floor(page().landingHero, true, true)).toBe('calc(100cqh - 177px)');
     expect(floor(page().landingHero, false)).toBe('calc(100dvh - 95px)');
     expect(floor(page().landingHero, true)).toBe('calc(100dvh - 177px)');
     expect(floor(page({ os: 'ios' }).landingHero, true)).toBeUndefined();
-    expect(floor(page({ hasAccount: true }).landingHero, false)).toBeUndefined();
+    expect(floor(page({ showWorkspace: true }).landingHero, false)).toBeUndefined();
     expect(home.text).toContain('minHeight: landingMinHeight');
   });
 
@@ -142,7 +146,7 @@ describe('the marketing page steps aside while the visitor types', () => {
   // An account or an open panel already owns the page; typing must not be the
   // thing that decides those, or a signed-in user would see the story return.
   test('typing changes nothing for an account holder or a split panel', () => {
-    expect(page({ hasAccount: true, inputFocused: true })).toEqual(page({ hasAccount: true }));
+    expect(page({ showWorkspace: true, inputFocused: true })).toEqual(page({ showWorkspace: true }));
     expect(page({ splitMounted: true, inputFocused: true })).toEqual(page({ splitMounted: true }));
   });
 });
@@ -245,7 +249,7 @@ describe('the wiring that drives it', () => {
       && ts.isVariableDeclaration(node.parent) === false);
     expect(effect).toBeDefined();
     const src = readFileSync('components/home/home-screen.tsx', 'utf8');
-    expect(src).toMatch(/if \(\(!focused \|\| hasAccount\) && \(inputFocused \|\| focusFloorPx !== 0\)\) \{\s*setInputFocused\(false\)/);
+    expect(src).toMatch(/if \(\(!focused \|\| showWorkspace\) && \(inputFocused \|\| focusFloorPx !== 0\)\) \{\s*setInputFocused\(false\)/);
   });
 
   // The story's own preview widgets are a demo. Wiring them to the page's focus
@@ -272,7 +276,7 @@ describe('the components those booleans actually own', () => {
 
   test('the story and the scroll hint are gated on the marketing slot', () => {
     expect(src).toMatch(/\(marketingSlot \|\| focusedLanding\) && \(\s*<div hidden=\{!marketingSlot\}>[\s\S]{0,200}<FrontPage/);
-    expect(src).toMatch(/landingHero && \([\s\S]{0,300}front-scroll-hint/);
+    expect(src).toMatch(/landingHero && \(\s*<View[^>]*>\s*<Pressable[^>]*front-scroll-hint/);
   });
 
   test('the hero heading and copy ride the same visibility decision', () => {

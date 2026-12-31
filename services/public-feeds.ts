@@ -2,6 +2,7 @@ import { FEED_PORTFOLIO_PRICES, fetchRecentPortfolioPrices } from '@/services/re
 import { FEED_PROTOCOL_TVL, loadProtocolTvlPages } from '@/services/protocol-tvl-history';
 import { feedSwapPreviewConfig, SWAP_PREVIEW_CONFIG_INTERVAL_MS } from '@/services/swap-preview-config';
 import { fetchSwapPreviewConfigs } from '@/services/swap-preview-config-feed';
+import { readKeystoreRegistries } from '@/services/keystore-registries-read';
 import { BULK_REGISTRY_INTERVAL_MS, refreshBulkKeystoreRegistry } from '@/services/keystore-bulk-feed';
 /**
  * THE list of public feeds this app fetches.
@@ -59,7 +60,8 @@ import {
   RATE_HISTORY_INTERVAL_MS,
   YIELD_DEPOSITS_INTERVAL_MS,
 } from '@/services/yield-feed-grid';
-import { getPinnedYieldDeployments } from '@/config/yield';
+import { getConfiguredYieldDeployments, getPinnedYieldDeployments } from '@/config/yield';
+import { refreshYieldVaultChecks } from '@/services/yield-vault-check';
 import { getAllPrices, getTokenPrices } from '@/services/price-service';
 import { getChainConfig, STELLAR_OPT_IN, supportedEvmChainIds } from '@/config/chains';
 import {
@@ -141,6 +143,7 @@ export const FEED_ENTRYPOINTS = 'entrypoints';
 export const feedTokenPrices = (chainId: number | string) => `token-prices:${chainId}`;
 export const feedPriceMap = (chainId: number | string) => `price-map:${chainId}`;
 export const feedViewingKeyRegistry = (chainId: number | string) => `viewing-key-registry:${chainId}`;
+export const feedYieldVaultCheck = (chainId: number | string) => `yield-vault-check:${chainId}`;
 export const feedNullifyingKeyHashRegistry = (chainId: number | string) => `nullifying-key-hash-registry:${chainId}`;
 
 let unsubscribeBackoff: (() => void) | undefined;
@@ -321,8 +324,9 @@ export function startPublicFeeds(): void {
       }
       // The vault metrics feed. Registered for EVERY supported chain, not only
       // the ones with a yield deployment configured: which chains this client
-      // asks about is itself a statement, and the dormant chains answer a 404
-      // that costs a few hundred bytes. Small (737 bytes on mainnet) and the
+      // asks about is itself a statement. The chains share one request that
+      // names none of them; when it fails, each chain asks its own route and a
+      // dormant one answers a 404. Small (737 bytes on mainnet) and the
       // headline APY, so it refreshes on the faster grid the other small feeds
       // use. The rate history is read per share further down.
       publicFeeds.register<YieldFeedResult<PpUsdcVaultMetricsResponse>>({
@@ -358,7 +362,7 @@ export function startPublicFeeds(): void {
         retryOnError: true,
         maxAgeMs: VIEWING_KEY_REGISTRY_MAX_AGE_MS - FULL_RESYNC_INTERVAL_MS,
         fetch: async () => {
-          const outcome = await refreshViewingKeyRegistry(chainId, chainKeystoreAddress);
+          const outcome = await refreshViewingKeyRegistry(chainId, chainKeystoreAddress, readKeystoreRegistries);
           // A 404 (feed not deployed) or a disabled build is not retried.
           if (!outcome.ok && outcome.reason !== 'not-deployed' && outcome.reason !== 'disabled') {
             throw new Error(`viewing-keys sync failed: ${outcome.reason}`);
@@ -382,7 +386,7 @@ export function startPublicFeeds(): void {
         // tab back from idle (or out of an ASP backoff) refreshes at once.
         maxAgeMs: NULLIFYING_KEY_HASH_MAX_AGE_MS,
         fetch: async () => {
-          const outcome = await syncNullifyingKeyHashes(chainId, chainKeystoreAddress);
+          const outcome = await syncNullifyingKeyHashes(chainId, chainKeystoreAddress, undefined, undefined, readKeystoreRegistries);
           if (!outcome.ok && outcome.reason !== 'not-deployed') throw new Error(`nullifying-key-hashes sync failed: ${outcome.reason}`);
           return outcome;
         },
@@ -402,6 +406,17 @@ export function startPublicFeeds(): void {
           key: feedPointsEpochs(chainId),
           intervalMs: POINTS_FEED_INTERVAL_MS,
           fetch: () => fetchPointsFeed(chainId),
+        });
+      }
+      // Whether the configured vaults exist and match their router. Needed by a
+      // shield for someone else, which runs without a session: read here, the
+      // check says nothing about who is about to shield, or on which network.
+      if (getConfiguredYieldDeployments(chainId).length > 0) {
+        publicFeeds.register<number>({
+          key: feedYieldVaultCheck(chainId),
+          intervalMs: 5 * MINUTE,
+          retryMs: 30_000,
+          fetch: () => refreshYieldVaultChecks(chainId),
         });
       }
       const yieldShares = getPinnedYieldDeployments(chainId).map((d) => d.ppUSDC.toLowerCase());

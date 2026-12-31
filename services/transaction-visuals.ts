@@ -34,7 +34,7 @@ const TRANSACTION_TYPE_GLYPH: Partial<Record<string, TransactionGlyph>> = {
 export function transactionBaseType(type: string): string {
   const cased = (type ?? '').charAt(0).toUpperCase() + (type ?? '').slice(1);
   if (cased === 'Deposit to recipient') return 'Withdrawal';
-  if (cased === 'Deposit via swap') return 'Deposit';
+  if (cased === 'Deposit via swap' || type === 'v1 migration') return 'Deposit';
   if (cased === 'Withdrawal via swap' || cased === 'Sent to another account') return 'Withdrawal';
   return cased.startsWith('Transfer') ? 'Transfer' : cased;
 }

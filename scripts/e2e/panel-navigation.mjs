@@ -183,7 +183,8 @@ try {
   await header().getByText('Connect Wallet', { exact: true }).waitFor();
   await header().getByText('My Pools', { exact: true }).click();
   await expectHome(null);
-  await page.getByRole('heading', { level: 1, name: 'Privacy for public chains.' }).waitFor();
+  await visible('home-personal-cards').getByTestId('balance-connect').waitFor();
+  assert.equal(await page.getByTestId('front-page').count(), 0);
   assert.deepEqual(prompts, []);
   assert.deepEqual(await page.evaluate(() => window.landingSignRequests), []);
   assert.deepEqual(errors, []);

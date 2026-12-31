@@ -16,11 +16,12 @@ import {
   aspBusyMessage,
   createAspBackoff,
   createAspPacer,
+  ASP_MAX_PER_SECOND,
   ASP_PACE_MS,
   ASP_MAX_PENDING,
   isAspRateLimitResponse,
 } from '@/services/asp-backoff';
-import { aspBackoff, aspPacer, policedFetch, createEgressFetch } from '@/services/egress-fetch';
+import { aspBackoff, aspPacer, aspRequestRank, policedFetch, createEgressFetch } from '@/services/egress-fetch';
 import { getEgressMode, setEgressMode } from '@/services/egress-policy';
 import { isRateLimitError } from '@/services/rpc-log-chunking';
 import { LABEL_DECISIONS_INTERVAL_MS, LABEL_DECISIONS_MAX_AGE_MS } from '@/services/label-decision-feed';
@@ -352,65 +353,175 @@ function fakeClock() {
 }
 
 describe('production ASP pacing and fixed-grid recovery', () => {
-  test('scheduled yield pages can advance during startup while ordinary reads keep their slots', async () => {
+  test('the lowest rank leaves first, in arrival order within a rank', async () => {
     const clock = fakeClock();
-    const pacer = createAspPacer(clock);
+    const pacer = createAspPacer({ ...clock, firstGroup: 0 });
     const released: string[] = [];
-    const requests = ['first', 'a', 'b', 'c', 'yield1', 'yield2', 'snapshot'].map(name =>
-      pacer.run(() => released.push(name), undefined, name === 'snapshot' ? 'basis' : name.startsWith('yield') ? 'history' : 'ordinary'));
+    const requests = ([['first', 5], ['a', 5], ['history', 6], ['b', 5], ['snapshot', 1], ['leaves', 2], ['snapshot2', 1]] as const)
+      .map(([name, rank]) => pacer.run(() => released.push(name), undefined, rank));
     await clock.advance(requests.length * ASP_PACE_MS);
     await Promise.all(requests);
-    expect(released).toEqual(['first', 'snapshot', 'a', 'yield1', 'b', 'yield2', 'c']);
+    expect(released).toEqual(['first', 'snapshot', 'snapshot2', 'leaves', 'a', 'b', 'history']);
   });
 
-  test('the activity feed keeps page 1 in order and sends later pages before queued rate history', async () => {
+  /** Runs one arrival plan through a pacer and returns every release time. */
+  async function releaseTimes(plan: readonly { at: number; rank: number }[], firstGroup?: number) {
+    const clock = fakeClock();
+    const pacer = createAspPacer({ ...clock, firstGroup });
+    const times: number[] = [];
+    const runs: Promise<unknown>[] = [];
+    for (const { at, rank } of plan) {
+      await clock.advance(at - clock.now());
+      runs.push(pacer.run(() => { times.push(clock.now()); }, undefined, rank));
+    }
+    await clock.advance(plan.length * ASP_PACE_MS + 1_000);
+    await Promise.all(runs);
+    return times;
+  }
+  const mostInOneSecond = (times: readonly number[]) =>
+    Math.max(...times.map((from) => times.filter((t) => t >= from && t < from + 1_000).length));
+  /** Deterministic, so a failure repeats. */
+  const plans = Array.from({ length: 60 }, (_, seed) => {
+    let state = seed + 1;
+    const next = () => { state = (state * 48271) % 2147483647; return state / 2147483647; };
+    return Array.from({ length: 70 }, () => ({ at: Math.floor(next() * 2_500), rank: Math.floor(next() * 7) }))
+      .sort((x, y) => x.at - y.at);
+  });
+
+  test('the first group leaves at once, and the next request waits a full second', async () => {
+    const times = await releaseTimes(Array.from({ length: 30 }, () => ({ at: 0, rank: 0 })));
+    expect(times.slice(0, 20)).toEqual(Array(20).fill(0));
+    expect(times.slice(20, 23)).toEqual([1_000, 1_050, 1_100]);
+  });
+
+  test('the large downloads and everything after them never skip the spacing', async () => {
+    for (const rank of [1, 2, 5]) {
+      const times = await releaseTimes(Array.from({ length: 5 }, () => ({ at: 0, rank })));
+      expect(times).toEqual([0, 50, 100, 150, 200]);
+    }
+  });
+
+  test('no one-second window exceeds the cap, whatever arrives when, for one tab or several on one address', async () => {
+    const loads = await Promise.all(plans.map((plan) => releaseTimes(plan)));
+    for (const times of loads) expect(mostInOneSecond(times)).toBeLessThanOrEqual(ASP_MAX_PER_SECOND);
+    // Three tabs or people behind one address, loading together: still the ASP's 60 a second.
+    for (let i = 0; i + 2 < loads.length; i += 3) {
+      expect(mostInOneSecond([...loads[i], ...loads[i + 1], ...loads[i + 2]])).toBeLessThanOrEqual(60);
+    }
+  });
+
+  test('the first group never delays a request: every release is as early as with spacing alone', async () => {
+    for (const plan of plans) {
+      const [grouped, spaced] = await Promise.all([releaseTimes(plan), releaseTimes(plan, 0)]);
+      grouped.forEach((t, i) => expect(t).toBeLessThanOrEqual(spaced[i]));
+    }
+  });
+
+  test('polls keep the spacing: tabs that fire at the same grid instant send 20 a second each', async () => {
+    const load = Array.from({ length: 40 }, () => ({ at: 0, rank: 0 }));
+    const poll = Array.from({ length: 40 }, () => ({ at: 120_000, rank: 0 }));
+    const times = (await releaseTimes([...load, ...poll])).slice(40);
+    expect(times.slice(0, 3)).toEqual([120_000, 120_050, 120_100]);
+    expect(mostInOneSecond([...times, ...times, ...times])).toBeLessThanOrEqual(60);
+  });
+
+  test('a page load asks for notes and balances before charts, in the same order for every chain', () => {
+    const pool = `entrypoint=${'0x'.padEnd(42, '1')}`;
+    const share = 'asset=0xc246afb23482ff9596e9cee5f1f678efe0eb1ad6';
+    const perChain = (id: number) => [
+      `/global/public/events?page=1&perPage=1000&chainId=${id}`,
+      `/${id}/public/event-snapshot/payload?include=deposits%2Ctransacts%2Cragequits%2Cnotes&${pool}`,
+      `/${id}/public/event-snapshot/payload?include=leaves%2CkeystoreLeaves&${pool}`,
+      `/${id}/public/event-snapshot/payload?include=leaves%2CkeystoreLeaves&sinceBlock=26553949&${pool}`,
+      `/association-set/root?chainId=${id}&${pool}`,
+      `/labels/rejected?chainId=${id}&${pool}`,
+      `/association-set/leaves?chainId=${id}&${pool}`,
+      `/${id}/public/nullifying-key-hashes?sinceId=0&${pool}`,
+      `/${id}/public/viewing-keys?sinceId=0&${pool}`,
+      `/${id}/public/yield-deposits?limit=5000`,
+      `/${id}/public/ppusdc-rate-history?${share}&limit=5000`,
+      `/global/public/events?page=2&perPage=1000&chainId=${id}`,
+      `/${id}/public/asset-statistics`,
+      `/${id}/public/ppusdc-rate-history?${share}&sinceId=1000&limit=5000`,
+    ];
+    for (const id of [1, 10, 56, 8453, 42161, 4114, 4663]) {
+      expect(perChain(id).map(aspRequestRank)).toEqual([1, 2, 3, 3, 3, 3, 4, 4, 4, 5, 5, 3, 6, 7]);
+    }
+    expect(['/global/public/entrypoints', '/global/public/token-prices', '/global/public/events?page=1&perPage=100',
+      '/1/public/points/cohorts?limit=200', '/association-set/roots', '/association-set/all',
+      '/global/public/keystore-registries', '/labels/decisions', '/public-key']
+      .map(aspRequestRank)).toEqual([0, 0, 0, 2, 3, 3, 0, 3, 5]);
+  });
+
+  test('the second page of the state leaves goes ahead of work queued before it', async () => {
     const clock = fakeClock();
     const b = createAspBackoff(clock);
     const pacer = createAspPacer(clock);
     const transport = createEgressFetch(b, pacer);
     const original = globalThis.fetch;
     const sent: string[] = [];
-    globalThis.fetch = (async (url) => {
-      const u = new URL(String(url));
-      sent.push(u.pathname === '/global/public/events' ? `events p${u.searchParams.get('page')}` : u.pathname.split('/').pop()!);
-      return Response.json({});
-    }) as typeof fetch;
-    const events = (page: number) => transport.policedFetch('asp', ASP, `${ASP}/global/public/events?page=${page}&perPage=1000&includeRagequit=true&chainId=1`);
+    const get = (path: string) => transport.policedFetch('asp', ASP, `${ASP}${path}`);
+    globalThis.fetch = (async (url) => { sent.push(String(url).slice(ASP.length)); return Response.json({}); }) as typeof fetch;
+    const second = '/1/public/event-snapshot/payload?include=leaves%2CkeystoreLeaves&sinceBlock=26553949';
     try {
-      const queued = [
-        ...Array.from({ length: 3 }, () => transport.policedFetch('asp', ASP, `${ASP}/labels/rejected?chainId=1`)),
-        events(1),
-        ...Array.from({ length: 10 }, () => transport.policedFetch('asp', ASP, `${ASP}/1/public/ppusdc-rate-history?asset=0xc246afb23482ff9596e9cee5f1f678efe0eb1ad6&sinceId=1`)),
-        events(2),
-        events(3),
-      ];
-      await clock.advance(20 * ASP_PACE_MS);
+      const queued = [10, 56, 8453, 42161, 4114, 4663].flatMap((id) => [
+        get(`/association-set/leaves?chainId=${id}`),
+        get(`/${id}/public/viewing-keys?sinceId=0`),
+        get(`/${id}/public/asset-statistics/all`),
+      ]);
+      await clock.advance(2 * ASP_PACE_MS);
+      const before = sent.length;
+      queued.push(get(second));
+      await clock.advance(30 * ASP_PACE_MS);
       await Promise.all(queued);
-      expect(sent.slice(0, 7)).toEqual(['rejected', 'events p2', 'rejected', 'events p3', 'rejected', 'ppusdc-rate-history', 'events p1']);
+      expect(sent.indexOf(second)).toBe(before);
     } finally {
       transport.stopAspRequests(); b.reset(); globalThis.fetch = original;
     }
   });
 
-  test('association leaves, asked for after the root answers, go before the queued start-up reads', async () => {
-    const clock = fakeClock();
-    const b = createAspBackoff(clock);
-    const pacer = createAspPacer(clock);
-    const transport = createEgressFetch(b, pacer);
-    const original = globalThis.fetch;
-    const sent: string[] = [];
-    globalThis.fetch = (async (url) => { sent.push(new URL(String(url)).pathname.split('/').pop()!); return Response.json({}); }) as typeof fetch;
-    try {
-      const queued = [
-        ...Array.from({ length: 5 }, () => transport.policedFetch('asp', ASP, `${ASP}/labels/rejected?chainId=1`)),
-        transport.policedFetch('asp', ASP, `${ASP}/association-set/leaves?chainId=1&entrypoint=${'0x'.padEnd(42, '1')}`),
-      ];
-      await clock.advance(10 * ASP_PACE_MS);
-      await Promise.all(queued);
-      expect(sent.indexOf('leaves')).toBe(1);
-    } finally {
-      transport.stopAspRequests(); b.reset(); globalThis.fetch = original;
+  test('a hold keeps back the large downloads until the answer settles', async () => {
+    for (const settleAnswer of ['resolve', 'reject'] as const) {
+      const clock = fakeClock();
+      const pacer = createAspPacer({ ...clock, firstGroup: 2 });
+      const released: [string, number][] = [];
+      const send = (name: string, rank: number) => pacer.run(() => { released.push([name, clock.now()]); }, undefined, rank);
+      let end = { resolve: () => {}, reject: () => {} };
+      pacer.holdUntil(new Promise<void>((resolve, reject) => { end = { resolve, reject: () => reject(new Error('404')) }; }), 5_000);
+      const runs = [send('registries', 0), send('prices', 0), send('events', 1), send('snapshot', 2), send('history', 7)];
+      await clock.advance(1_500);
+      expect(released).toEqual([['registries', 0], ['prices', 0], ['events', 2 * ASP_PACE_MS]]);
+      // A user's own request never waits for the hold.
+      runs.push(send('user', 0));
+      await clock.advance(ASP_PACE_MS);
+      expect(released.map(([name]) => name)).toEqual(['registries', 'prices', 'events', 'user']);
+      end[settleAnswer]();
+      await settle();
+      await clock.advance(2 * ASP_PACE_MS);
+      await Promise.all(runs);
+      expect(released.slice(4).map(([name]) => name)).toEqual(['snapshot', 'history']);
+      expect(released[5][1] - released[4][1]).toBeGreaterThanOrEqual(ASP_PACE_MS);
+      expect(clock.pending()).toBe(0);
     }
+  });
+
+  test('a hold ends after its limit, and a reset ends it at once', async () => {
+    const clock = fakeClock();
+    const pacer = createAspPacer({ ...clock, firstGroup: 0 });
+    const never = new Promise<void>(() => {});
+    const released: number[] = [];
+    pacer.holdUntil(never, 5_000);
+    const held = pacer.run(() => { released.push(clock.now()); }, undefined, 2);
+    await clock.advance(4_999);
+    expect(released).toEqual([]);
+    await clock.advance(1);
+    await held;
+    expect(released).toEqual([5_000]);
+    pacer.holdUntil(never, 5_000);
+    pacer.reset();
+    await pacer.run(() => { released.push(clock.now()); }, undefined, 2);
+    expect(released).toEqual([5_000, 5_000]);
+    expect(clock.pending()).toBe(0);
   });
 
   test('63 concurrent releases are FIFO; late timers cannot create a burst', async () => {
@@ -595,5 +706,71 @@ describe('the ASP request deadline over Tor', () => {
     const raised = await deadlines({ rpcTimeoutMs: (ms) => Math.max(ms ?? 0, torFetch.TOR_RPC_TIMEOUT_MS) });
     expect(raised).toContain(torFetch.TOR_RPC_TIMEOUT_MS);
     expect(raised).not.toContain(45_000);
+  });
+});
+
+// The device's HTTP cache outlives the page, and the ASP's ETags carry a feed's last row id: a stored one sent
+// after a reload tells the ASP when this device last synced. The ASP's feeds also allow
+// `stale-while-revalidate=300`, which would serve a poll the previous poll's body.
+describe('the HTTP cache never links a page load to an earlier one', () => {
+  const RELAYER = 'https://relayer.example';
+  const FEED = `${ASP}/1/public/viewing-keys?sinceId=0`;
+  const realFetch = globalThis.fetch;
+  const realNavigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  let sent: { cache?: RequestCache; headers: Record<string, string> }[] = [];
+  let answer: () => Response = () => Response.json({});
+  /** A new transport is what a page load starts with. */
+  const pageLoad = () => createEgressFetch(createAspBackoff(), createAspPacer({ paceMs: 0 }));
+  beforeAll(() => {
+    globalThis.fetch = (async (_url, init) => {
+      sent.push({ cache: init?.cache, headers: Object.fromEntries(new Headers(init?.headers).entries()) });
+      return answer();
+    }) as typeof fetch;
+  });
+  afterEach(() => {
+    sent = [];
+    answer = () => Response.json({});
+    if (realNavigator) Object.defineProperty(globalThis, 'navigator', realNavigator);
+    else delete (globalThis as { navigator?: unknown }).navigator;
+  });
+  afterAll(() => { globalThis.fetch = realFetch; });
+
+  test('each page load reads a URL past the cache once, then asks the server every time', async () => {
+    for (let load = 0; load < 2; load += 1) {
+      const page = pageLoad();
+      await page.policedFetch('asp', ASP, FEED);
+      await page.policedFetch('asp', ASP, FEED);
+      await page.policedFetch('asp', ASP, `${ASP}/global/public/statistics`);
+    }
+    expect(sent.map((s) => s.cache)).toEqual(['reload', 'no-cache', 'reload', 'reload', 'no-cache', 'reload']);
+    // A header here would cost every read a CORS preflight.
+    for (const { headers } of sent) expect(headers).toEqual({});
+  });
+
+  test('a failed first read leaves the older copy in the cache, so the next read still ignores it', async () => {
+    const page = pageLoad();
+    answer = () => new Response('', { status: 503 });
+    await page.policedFetch('asp', ASP, FEED);
+    answer = () => Response.json({});
+    await page.policedFetch('asp', ASP, FEED);
+    await page.policedFetch('asp', ASP, FEED);
+    expect(sent.map((s) => s.cache)).toEqual(['reload', 'reload', 'no-cache']);
+  });
+
+  test('native fetch, which ignores `cache`, gets the same rule as headers', async () => {
+    Object.defineProperty(globalThis, 'navigator', { value: { product: 'ReactNative' }, configurable: true });
+    const page = pageLoad();
+    await page.policedFetch('asp', ASP, FEED);
+    await page.policedFetch('asp', ASP, FEED);
+    expect(sent).toEqual([
+      { cache: undefined, headers: { 'cache-control': 'no-cache', 'if-none-match': '"0"' } },
+      { cache: undefined, headers: { 'cache-control': 'max-age=0' } },
+    ]);
+  });
+
+  test('relayer requests keep the default mode', async () => {
+    const page = pageLoad();
+    await page.policedFetch('relayer', RELAYER, `${RELAYER}/v1/details`);
+    expect(sent).toEqual([{ cache: undefined, headers: {} }]);
   });
 });

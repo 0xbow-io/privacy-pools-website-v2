@@ -15,7 +15,11 @@ import type {
   WalletScreeningCheckRequest,
   WalletScreeningCheckResponse,
   AssociationSetRootResponse,
+  AssociationSetRootsResponse,
+  AssociationSetsResponse,
+  KeystoreRegistriesResponse,
   AssociationSetLeavesResponse,
+  LabelDecisionsResponse,
   LabelStatusResponse,
   ASPPublicKeyResponse,
   EventSnapshotResponse,
@@ -23,6 +27,7 @@ import type {
   YieldDepositsResponse,
   PpUsdcRateHistoryResponse,
   PpUsdcVaultMetricsResponse,
+  AllChainsPpUsdcVaultMetricsResponse,
   PpUsdcApyWindow,
   AssetStatisticsResponse,
   AllAssetStatisticsResponse,
@@ -99,6 +104,12 @@ function aspEntrypoint(entrypoint: string | undefined): string | undefined {
 // and on Android Chrome that took 45 s, so they were aborted just after sending.
 const ASP_REQUEST_TIMEOUT_MS = 45_000;
 
+// An all-chain answer holds up every chain's feed, and each chain asks its own
+// route once this fails, so it gets less time than an ordinary request. The two
+// bulk answers (association sets, key registries) are too large for it: on a
+// slow connection it would abort them part-way and download the data again.
+const ALL_CHAINS_REQUEST_TIMEOUT_MS = 15_000;
+
 /**
  * The page size both yield feeds ask for: a build constant and the ASP's
  * maximum, never one a caller chooses. An ASP that predates `limit` ignores it.
@@ -131,6 +142,7 @@ class APIClient {
     path: string,
     init?: RequestInit,
     intent?: EgressIntent,
+    timeoutMs = ASP_REQUEST_TIMEOUT_MS,
   ): Promise<T> {
     const url = `${this.baseUrl}${path}`;
     const headers = new Headers(init?.headers);
@@ -145,7 +157,7 @@ class APIClient {
     // request here becomes a transfer stuck on "Syncing latest pool state..."
     // forever. The relayer client already does this (services/egress-http-client).
     const abort = new AbortController();
-    const abortTimer = setTimeout(() => abort.abort(), rpcTimeoutMs(ASP_REQUEST_TIMEOUT_MS));
+    const abortTimer = setTimeout(() => abort.abort(), rpcTimeoutMs(timeoutMs));
     if (init?.signal) {
       if (init.signal.aborted) abort.abort();
       else init.signal.addEventListener('abort', () => abort.abort(), { once: true });
@@ -273,6 +285,11 @@ class APIClient {
     return this.request<AllAssetStatisticsResponse>(`/${chainId}/public/asset-statistics/all`);
   }
 
+  /** Every chain's asset statistics in one request that names no chain. */
+  getAllChainsAssetStatistics(): Promise<AllAssetStatisticsResponse> {
+    return this.request<AllAssetStatisticsResponse>('/all/public/asset-statistics/all', undefined, undefined, ALL_CHAINS_REQUEST_TIMEOUT_MS);
+  }
+
   getTokenPrices(chainId?: string): Promise<TokenPricesResponse> {
     const query = chainId !== undefined ? this.buildQuery({ chainId }) : '';
     return this.request<TokenPricesResponse>(`/global/public/token-prices${query}`);
@@ -332,6 +349,12 @@ class APIClient {
   ): Promise<PpUsdcVaultMetricsResponse> {
     const query = this.buildQuery({ window });
     return this.request<PpUsdcVaultMetricsResponse>(`/${chainId}/public/ppusdc-vault-metrics${query}`);
+  }
+
+  /** Every chain's vault metrics in one request that names no chain. */
+  getAllChainsPpUsdcVaultMetrics(window?: PpUsdcApyWindow): Promise<AllChainsPpUsdcVaultMetricsResponse> {
+    const query = this.buildQuery({ window });
+    return this.request<AllChainsPpUsdcVaultMetricsResponse>(`/global/public/ppusdc-vault-metrics${query}`, undefined, undefined, ALL_CHAINS_REQUEST_TIMEOUT_MS);
   }
 
   /**
@@ -429,6 +452,11 @@ class APIClient {
     return this.request<AssociationSetRootResponse>(`/association-set/root${query}`);
   }
 
+  /** Every pool's root in one request that names no pool (asp-v2 association-set/roots). */
+  getAllAssociationSetRoots(): Promise<AssociationSetRootsResponse> {
+    return this.request<AssociationSetRootsResponse>('/association-set/roots', undefined, undefined, ALL_CHAINS_REQUEST_TIMEOUT_MS);
+  }
+
   getAssociationSetLeaves(chainId: string, entrypoint?: string): Promise<AssociationSetLeavesResponse> {
     if (LEGACY_CONFIG) {
       return this.request<AssociationSetLeavesResponse>(
@@ -468,6 +496,21 @@ class APIClient {
   getRejectedLabels(chainId?: string, entrypoint?: string): Promise<{ labels: string[] }> {
     const query = this.buildQuery({ chainId, entrypoint: aspEntrypoint(entrypoint) });
     return this.request<{ labels: string[] }>(`/labels/rejected${query}`);
+  }
+
+  /** Every pool's association set, root and leaves, in one request that names no pool (asp-v2 association-set/all). */
+  getAllAssociationSets(): Promise<AssociationSetsResponse> {
+    return this.request<AssociationSetsResponse>('/association-set/all');
+  }
+
+  /** Both registries of every keystore in one request that names none (asp-v2 global/public/keystore-registries). */
+  getAllKeystoreRegistries(): Promise<KeystoreRegistriesResponse> {
+    return this.request<KeystoreRegistriesResponse>('/global/public/keystore-registries');
+  }
+
+  /** Every pool's rejected and poi-required labels in one request that names no pool (asp-v2 labels/decisions). */
+  getAllLabelDecisions(): Promise<LabelDecisionsResponse> {
+    return this.request<LabelDecisionsResponse>('/labels/decisions', undefined, undefined, ALL_CHAINS_REQUEST_TIMEOUT_MS);
   }
 
   getPoiRequiredLabels(chainId?: string, entrypoint?: string): Promise<{ labels: string[] }> {
