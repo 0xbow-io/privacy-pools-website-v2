@@ -121,7 +121,7 @@ const head = `<style>
 }
 :is([data-landing-hero],[data-app-boot]) #boot-v1-banner {
   display:block; padding:12px 16px; text-align:center;
-  font:600 14px/20px var(--pp-font-semi-bold); color:#FFFFFF; background:#D00000;
+  font:600 14px/20px var(--pp-font-semi-bold); color:#FFFFFF; background:#C62828;
 }
 #boot-v1-banner a { color:inherit; text-decoration:underline; }
 @media (min-width:541px) { :is([data-landing-hero],[data-app-boot]) #boot-v1-banner { font-size:16px; } }

@@ -19,7 +19,7 @@ export function MoveFromV1BannerFrame({ children }: { children: ReactNode }) {
   return (
     <View className="flex-1 bg-background">
       {on !== 'hidden' && (
-        <View testID="move-from-v1-banner" aria-hidden={on === 'behind'} className={`bg-[#D00000] px-[16px] py-[12px] ${on === 'behind' ? 'pointer-events-none opacity-40' : ''}`}>
+        <View testID="move-from-v1-banner" aria-hidden={on === 'behind'} className={`bg-[#C62828] px-[16px] py-[12px] ${on === 'behind' ? 'pointer-events-none opacity-40' : ''}`}>
           <Text className="text-center font-pp-sans-semi-bold text-[14px] leading-[20px] text-white min-[541px]:text-[16px]">
             {V1_BANNER.map(({ text, href }) => href && on === 'shown'
               ? <Link key={text} className="underline" href={href as Href} target={href.startsWith('/') ? undefined : '_blank'} rel={href.startsWith('/') ? undefined : 'noopener noreferrer'}>{text}</Link>
