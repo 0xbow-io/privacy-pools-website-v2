@@ -1,6 +1,6 @@
 import { ActionNotice, ActionNoticeText } from '@/components/ui/dialog-notice';
 import { LazyModalBody } from '@/components/ui/lazy-modal-body';
-import { CONTROL_HEIGHT } from '@/components/ui/action-card-styles';
+import { CONTROL_HEIGHT, OPERATION_PANEL_GAP } from '@/components/ui/action-card-styles';
 import { compactPhoneLayout } from '@/services/header-nav';
 import { useWindowLayout } from '@/hooks/use-window-layout';
 import { InlineAction } from '@/components/ui/inline-action';
@@ -12,7 +12,7 @@ import { DialogButton } from '@/components/ui/dialog-button';
 import { InfoHint } from '@/components/ui/info-hint';
 import { SelectionMark } from '@/components/ui/selection-mark';
 import { SupportingText } from '@/components/ui/typography';
-import { AmountPanel, AmountPanelHeader, AmountPanelLabel, ActionButton, AmountInput, AmountMetadata } from '@/components/ui/action-controls';
+import { OperationPanels, AmountPanel, AmountPanelHeader, AmountPanelLabel, ActionButton, AmountInput, AmountMetadata } from '@/components/ui/action-controls';
 import { getEntrypointDepositableTokens, getTokenMetadata } from '@/config/tokens';
 import { stripAmountSeparators, typedAmountDisplay } from '@/services/token-format';
 
@@ -463,31 +463,33 @@ function PaymentPreviewCard({
 }) {
   return (
     <View className="gap-[16px]">
-      {amountLabel ? <OperationSummary label="Total" amount={amountLabel} /> : null}
+      <OperationPanels>
+        {amountLabel ? <OperationSummary label="Total" amount={amountLabel} /> : null}
 
-      <View className="gap-[8px]">
-        {chain && <DialogDetail label="Chain" value={chain} />}
-        {requestCode && <DialogDetail label="Request code" value={requestCode} />}
-        {status ? (
-          <View className="flex-row items-center justify-between gap-[12px]">
-            <Text className="font-pp-sans-medium text-[14px] text-text-muted">Status</Text>
-            {/* nw-keep(data-color): status text color is a runtime-computed prop (arbitrary, no class value) */}
-            <Text className="text-right font-pp-sans-medium text-[14px]" style={{ color: status.color }}>{status.label}</Text>
-          </View>
-        ) : null}
-        {verifiedWalletLabel ? (
-          <View className="flex-row items-center justify-between gap-[12px]">
-            <Text className="font-pp-sans-medium text-[14px] text-text-muted">Verified wallet</Text>
-            <Pressable
-              disabled={!verifiedWalletUrl}
-              onPress={() => verifiedWalletUrl && Linking.openURL(verifiedWalletUrl)}
-            >
-              <Text className="text-right font-pp-sans-medium text-[14px] text-primary underline">{verifiedWalletLabel}</Text>
-            </Pressable>
-            {verifiedWalletAddress ? <CopyIconButton value={verifiedWalletAddress} /> : null}
-          </View>
-        ) : null}
-      </View>
+        <View className="gap-[8px]">
+          {chain && <DialogDetail label="Chain" value={chain} />}
+          {requestCode && <DialogDetail label="Request code" value={requestCode} />}
+          {status ? (
+            <View className="flex-row items-center justify-between gap-[12px]">
+              <Text className="font-pp-sans-medium text-[14px] text-text-muted">Status</Text>
+              {/* nw-keep(data-color): status text color is a runtime-computed prop (arbitrary, no class value) */}
+              <Text className="text-right font-pp-sans-medium text-[14px]" style={{ color: status.color }}>{status.label}</Text>
+            </View>
+          ) : null}
+          {verifiedWalletLabel ? (
+            <View className="flex-row items-center justify-between gap-[12px]">
+              <Text className="font-pp-sans-medium text-[14px] text-text-muted">Verified wallet</Text>
+              <Pressable
+                disabled={!verifiedWalletUrl}
+                onPress={() => verifiedWalletUrl && Linking.openURL(verifiedWalletUrl)}
+              >
+                <Text className="text-right font-pp-sans-medium text-[14px] text-primary underline">{verifiedWalletLabel}</Text>
+              </Pressable>
+              {verifiedWalletAddress ? <CopyIconButton value={verifiedWalletAddress} /> : null}
+            </View>
+          ) : null}
+        </View>
+      </OperationPanels>
 
       {noticeBody ? (
         <ActionNotice tone={invalidSignature ? 'danger' : 'neutral'} title={noticeTitle}><ActionNoticeText>{noticeBody}</ActionNoticeText></ActionNotice>
@@ -4127,7 +4129,7 @@ export function PaymentRequestModalProvider({ children }: { children: React.Reac
   const showExport = canExportPayload && exportOptionsOpen;
   const modalDraft = mode === 'request' && !inlineHubActive && !outputPayload;
   // Account for the checkbox's 44px desktop and 32px mobile hit targets.
-  const walletGap = modalDraft && !isSui && !isStellar ? 'gap-[8px] max-[540px]:gap-[12px]' : undefined;
+  const walletGap = modalDraft && !isSui && !isStellar ? OPERATION_PANEL_GAP : undefined;
   const requestUsd = isOpen && modalDraft && !isSui
     ? estimatedUsdLabel(balanceDisplay(amountInput || '0', requestCoin, activeChainId).usd)
     : null;
@@ -4246,9 +4248,6 @@ export function PaymentRequestModalProvider({ children }: { children: React.Reac
               walletGap ?? (inlineHubActive ? "gap-[16px] justify-start pb-[4px] max-[540px]:gap-[12px] max-[540px]:pb-0"
                 : "gap-[16px] justify-start pb-[4px]")
             }>
-              {mode === 'request' && !!outputPayload && (
-                <OperationSummary receipt label="Request created" amount={previewCardProps.amountLabel} />
-              )}
               {mode !== 'request' && !payRunning && (
               <PaymentPreviewCard
                 chain={modalChainName}
@@ -4388,7 +4387,7 @@ export function PaymentRequestModalProvider({ children }: { children: React.Reac
                       </ActionNoticeText>
                     </ActionNotice>
                   ) : mode === 'pay' ? (
-                    <View className="w-full gap-[10px]">
+                    <View className={`w-full ${OPERATION_PANEL_GAP}`}>
                       {previewRelayLatch && !payRunning ? (
                         <FieldFeedback tone="warning">{payRelayUnknownMessage(previewRelayLatch.heard)}</FieldFeedback>
                       ) : null}
@@ -4458,7 +4457,7 @@ export function PaymentRequestModalProvider({ children }: { children: React.Reac
                                 ? 'This payment is still pending approval. Re-import the receipt once approved to claim it on-chain.'
                                 : null;
                       return (
-                    <View className="w-full gap-[10px]">
+                    <View className={`w-full ${OPERATION_PANEL_GAP}`}>
                       <ActionNotice tone="warning" title="Saved to this browser only">
                         <ActionNoticeText>
                           Claim this payment onchain to recover it on another device.
@@ -4500,7 +4499,7 @@ export function PaymentRequestModalProvider({ children }: { children: React.Reac
                       );
                     })()
                   ) : (
-                    <View className="w-full gap-[10px]">
+                    <View className={`w-full ${OPERATION_PANEL_GAP}`}>
                       <ActionNotice tone="warning">
                         <ActionNoticeText>
                           Import saves this payment in this browser. Claim it onchain afterward to recover it elsewhere.
@@ -4525,60 +4524,63 @@ export function PaymentRequestModalProvider({ children }: { children: React.Reac
                 </>
               )}
 
-              {mode === 'request' && payLink ? (
-                <>
-                  <View className="gap-[8px]">
-                    <Text className="font-pp-sans-semi-bold text-[15px] leading-[22px] text-text">
-                      Send this link to get paid
-                    </Text>
-                    {/* Focusing the field copies it: reaching for a link input is
-                        already the "I want this link" gesture (Pat, 2026-08-28).
-                        The copy icon sits INSIDE the field at the end (Pat,
-                        2026-08-31) — the affordance a link box is expected to
-                        carry, and the only visible one on a device with no
-                        pointer to focus with. Both call the same handler, so
-                        either one marks the links secured. */}
-                    <View
-                      className={`${CONTROL_HEIGHT} w-full flex-row items-center gap-[8px] rounded-control border px-[12px] ${copiedPayLink ? 'border-accent' : 'border-control-border'}`}
-                    >
-                      <BaseTextInput
-                        editable={false}
-                        selectTextOnFocus
-                        value={payLink}
-                        onFocus={() => { void handleCopyPayLink(); }}
-                        className="min-w-0 flex-1 self-stretch py-0 font-pp-regular text-[14px] text-text"
-                      />
-                      <Pressable
-                        onPress={() => { void handleCopyPayLink(); }}
-                        accessibilityRole="button"
-                        accessibilityLabel={copiedPayLink ? 'Pay link copied' : 'Copy the pay link'}
-                        testID="request-pay-link-copy"
-                        hitSlop={4}
-                        className="self-stretch flex-row items-center gap-[6px] px-[4px]"
-                      >
-                        {/* nw-keep(data-color): glyph color is a runtime theme token (vector-icon sink) */}
-                        <AppIcon
-                          name={copiedPayLink ? "check" : "copy"}
-                          size={16}
-                          color={copiedPayLink ? colors.success : colors.textSecondary}
-                        />
-                        <Text className="font-pp-sans-medium text-[13px] text-text">{copiedPayLink ? 'Copied' : 'Copy'}</Text>
-                      </Pressable>
-                    </View>
-                  </View>
-                  {sdkPaymentId && (
+              {mode === 'request' && (!!outputPayload || !!payLink) && (
+                <OperationPanels>
+                  {!!outputPayload && <OperationSummary receipt label="Request created" amount={previewCardProps.amountLabel} />}
+                  {!!payLink && (
                     <View className="gap-[8px]">
                       <Text className="font-pp-sans-semi-bold text-[15px] leading-[22px] text-text">
-                        {backupSaved ? 'Backup downloaded' : 'Payment recovery'}
+                        Send this link to get paid
                       </Text>
-                      <Text className="font-pp-sans text-[14px] leading-[20px] text-text-secondary">
-                        {backupSaved
-                          ? 'Keep the file private. You’ll need it if you clear your browser data.'
-                          : 'Save a backup to recover this payment if you clear your browser data.'}
-                      </Text>
+                      {/* Focusing the field copies it: reaching for a link input is
+                          already the "I want this link" gesture (Pat, 2026-08-28).
+                          The copy icon sits INSIDE the field at the end (Pat,
+                          2026-08-31) — the affordance a link box is expected to
+                          carry, and the only visible one on a device with no
+                          pointer to focus with. Both call the same handler, so
+                          either one marks the links secured. */}
+                      <View
+                        className={`${CONTROL_HEIGHT} w-full flex-row items-center gap-[8px] rounded-control border px-[12px] ${copiedPayLink ? 'border-accent' : 'border-control-border'}`}
+                      >
+                        <BaseTextInput
+                          editable={false}
+                          selectTextOnFocus
+                          value={payLink}
+                          onFocus={() => { void handleCopyPayLink(); }}
+                          className="min-w-0 flex-1 self-stretch py-0 font-pp-regular text-[14px] text-text"
+                        />
+                        <Pressable
+                          onPress={() => { void handleCopyPayLink(); }}
+                          accessibilityRole="button"
+                          accessibilityLabel={copiedPayLink ? 'Pay link copied' : 'Copy the pay link'}
+                          testID="request-pay-link-copy"
+                          hitSlop={4}
+                          className="self-stretch flex-row items-center gap-[6px] px-[4px]"
+                        >
+                          {/* nw-keep(data-color): glyph color is a runtime theme token (vector-icon sink) */}
+                          <AppIcon
+                            name={copiedPayLink ? "check" : "copy"}
+                            size={16}
+                            color={copiedPayLink ? colors.success : colors.textSecondary}
+                          />
+                          <Text className="font-pp-sans-medium text-[13px] text-text">{copiedPayLink ? 'Copied' : 'Copy'}</Text>
+                        </Pressable>
+                      </View>
                     </View>
                   )}
-                </>
+                </OperationPanels>
+              )}
+              {mode === 'request' && payLink && sdkPaymentId ? (
+                <View className="gap-[8px]">
+                  <Text className="font-pp-sans-semi-bold text-[15px] leading-[22px] text-text">
+                    {backupSaved ? 'Backup downloaded' : 'Payment recovery'}
+                  </Text>
+                  <Text className="font-pp-sans text-[14px] leading-[20px] text-text-secondary">
+                    {backupSaved
+                      ? 'Keep the file private. You’ll need it if you clear your browser data.'
+                      : 'Save a backup to recover this payment if you clear your browser data.'}
+                  </Text>
+                </View>
               ) : null}
               {mode === 'pay' && receiveLink ? (
                 <>

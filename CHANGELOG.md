@@ -21,11 +21,12 @@ All notable changes to the Privacy Pools v2 web app are documented in this file.
 - Balances show sooner after a page load: fewer requests, and every chain syncs at the same time. The yield total no longer drops and climbs back on a reload (#207).
 - Signing in is faster, most of all on a slow connection: the key registries of every chain come in one request, ahead of the larger downloads (#209).
 - Transactions: asset logos keep one size on desktop, and swap amounts stay on one line in narrow cards (#211).
-- The Edit recipient button is easier to see (#213).
+- The Edit recipient button is easier to see (#213, #219).
+- Pending screens say where the money goes (#215).
 - Shield shows the vetting fee once, with its amount and rate, and Send and Withdraw explain fees and limits once (#216).
 - Max on Shield leaves room for gas when the wallet has no ETH and pays gas in the token (#214).
 - Changing the form while a deposit is being prepared cancels it, so old details are never submitted (#184).
-- Dependency advisories fixed (#199, #203, #212).
+- Dependency advisories fixed (#199, #203, #212, #218).
 
 ## [1.10.0] - 2026-12-25
 

@@ -6,7 +6,7 @@ import { DialogButton } from './dialog-button';
 import { AppIcon } from './app-icon';
 import { forwardRef, useContext, useState, type ReactNode } from 'react';
 import { Pressable, Text, TextInput, View, type PressableProps, type ViewProps, type TextProps, type TextInputProps } from 'react-native';
-import { actionButtonClass, actionButtonTextClass, actionCardSpacing, actionAmountFontSize, COMPACT_BUTTON_FACE, NEUTRAL_CONTROL_FACE, ACTION_CARD_LABEL_TYPE, ACTION_CARD_HEADER, ACTION_CARD_LABEL } from './action-card-styles';
+import { OPERATION_PANEL_GAP, actionButtonClass, actionButtonTextClass, actionCardSpacing, actionAmountFontSize, COMPACT_BUTTON_FACE, NEUTRAL_CONTROL_FACE, ACTION_CARD_LABEL_TYPE, ACTION_CARD_HEADER, ACTION_CARD_LABEL } from './action-card-styles';
 import { WEB_NO_OUTLINE } from './web-style-shims';
 import { useTheme } from '@/components/theme-provider';
 import { Colors } from '@/constants/theme';
@@ -27,6 +27,11 @@ export function ActionButton({ children, disabled = false, busy = false, compact
     className={`${actionButtonClass(unavailable, compact)} ${className}`}>
     <Text className={actionButtonTextClass(unavailable)}>{children}</Text>
   </Pressable>;
+}
+
+/** Group adjacent amount, output and detail panels independently of the surrounding dialog. */
+export function OperationPanels({ children, testID }: Pick<ViewProps, 'children' | 'testID'>) {
+  return <View testID={testID} className={`w-full ${OPERATION_PANEL_GAP}`}>{children}</View>;
 }
 
 /** Amount content and financial behavior stay with the form; panel geometry stays here. */
@@ -122,11 +127,10 @@ export function AmountPreset({ children, onCard = false, selected = false, muted
   </Pressable>;
 }
 
-/** Same face as the asset selector on the output panel, so it reads as a button. */
 export function RecipientToggle({ children, expanded, accessibilityState, ...props }: Omit<ActionButtonProps, 'busy' | 'compact' | 'className'> & { expanded: boolean }) {
   const { colorScheme } = useTheme();
   return <Pressable hitSlop={8} {...props} accessibilityRole="button" accessibilityState={{ ...accessibilityState, expanded }} aria-expanded={expanded}
-    className="interaction-surface interaction-focus min-h-[32px] flex-row items-center justify-center gap-[6px] rounded-control bg-output-control-surface px-[11px] py-[4px] active:bg-control-pressed">
+    className="interaction-surface interaction-focus min-h-[32px] flex-row items-center justify-center gap-[6px] rounded-control px-[11px] py-[4px] active:bg-control-pressed">
     {!expanded && <AppIcon name="pencil" size={14} color={Colors[colorScheme].text} />}
     <Text className={`${ACTION_CARD_LABEL_TYPE} text-text`}>{children}</Text>
   </Pressable>;
