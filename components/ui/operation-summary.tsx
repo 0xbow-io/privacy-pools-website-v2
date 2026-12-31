@@ -8,6 +8,7 @@ import { estimatedUsdLabel } from '@/services/estimated-usd';
 import type { ShareBalanceDisplay } from '@/services/share-balance-display';
 import { InlineFigureSkeleton } from './share-figure';
 import { InfoHint } from './info-hint';
+import { ACTION_CARD_LABEL } from './action-card-styles';
 import { AmountPanelLabel, AmountValue } from './action-controls';
 
 /** Itemized fees and review details. SummaryRow owns each label/value pair. */
@@ -70,7 +71,7 @@ export function SwapResultSummary({ inputLabel, inputText, inputWhere, outputLab
 }) {
   const row = (label: string, text: string, where?: string) => (
     <View className="w-full flex-row items-start justify-between gap-[12px]">
-      <Text className="max-w-[50%] shrink font-pp-sans text-[13px] leading-[22px] text-text-secondary">{label}</Text>
+      <Text className={`${ACTION_CARD_LABEL} max-w-[50%]`}>{label}</Text>
       <View className="min-w-0 flex-1 items-end">
         <AmountValue receipt selectable numberOfLines={0} testID="operation-summary-amount" className="w-full text-right">{text}</AmountValue>
         {!!where && <Text className="text-right font-pp-sans text-[13px] leading-[18px] text-text-secondary">{where}</Text>}
