@@ -82,8 +82,9 @@ describe('DEV-490: a full-balance send just works, ticked or not', () => {
   test('an exact-cap Max is gross either way', () => {
     expect(gross(true, u('36.502932'))).toBe(true);
   });
-  test('the form says so, with what the recipient gets', () => {
-    expect(src).toContain('The relayer fee comes out of this amount. The recipient receives');
+  test('the form explains the deduction and shows the net in the recipient card', () => {
+    expect(src).toContain('The relayer fee${formFee} comes out of the amount you entered.');
+    expect(src).toContain('coinFigure(recipientAmountWei) : formatUnits(recipientAmountWei, selectedDecimals)');
   });
 });
 
