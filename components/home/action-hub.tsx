@@ -2791,14 +2791,15 @@ export function ActionHub({
   }, [isSui, isStellar, stellarDepositMax, action, tokenAddress, erc20BalanceRaw, nativeBalance, crossPayShield, hubFeeData, vettingFeeBps, chainId]);
   const shieldMaxText = shieldMaxWei != null ? formatUnits(shieldMaxWei, payMeta.decimals) : walletBalanceText;
   // No coin for gas: Max leaves some of the token, for a wallet that takes its gas there.
+  // Only what Max fills in. The field still accepts up to shieldMaxText.
   const nativeCurrency = isSui || isStellar ? null : getChainConfig(chainId)?.nativeCurrency;
   const shieldFillWei = useMemo<bigint | null>(() => {
-    if (shieldMaxWei == null || !tokenAddress || !nativeCurrency) return null;
+    // Not for a swap into the pool asset: that route needs the coin itself and refuses without it.
+    if (shieldMaxWei == null || !tokenAddress || !nativeCurrency || crossPayShield) return null;
     const reserve = tokenGasReserveWei({
       nativeBalanceWei: nativeBalance?.value,
       gasPriceWei: hubFeeData?.gasPrice,
       chainId,
-      crossPay: crossPayShield,
       nativeUsd: feePricing.nativeUsdOf(chainId),
       tokenUsd: feePricing.tokenUsdOf(chainId, tokenAddress, payMeta.symbol),
       nativeDecimals: nativeCurrency.decimals,
@@ -2830,7 +2831,7 @@ export function ActionHub({
     : action === 'send'
       ? (sendMaxText ?? pageFigures[action].exact)
       : pageFigures[action].exact;
-  const amountField = useShareAmountField({ amount, symbol: tokenMeta.symbol, chainId, maxSharesExact: maxText, capKnown: action === 'withdraw' ? !withdrawBalanceBlocked && withdrawMaxWei !== null : action === 'send' ? sendMaxText !== null && !poolsLoading : true,
+  const amountField = useShareAmountField({ amount, symbol: tokenMeta.symbol, chainId, maxSharesExact: action === 'shield' ? shieldMaxText : maxText, capKnown: action === 'withdraw' ? !withdrawBalanceBlocked && withdrawMaxWei !== null : action === 'send' ? sendMaxText !== null && !poolsLoading : true,
     onAmountResolved: (shares) => {
       setAmount(shares);
       if (withdrawInline) pushWithdrawAmount(shares);

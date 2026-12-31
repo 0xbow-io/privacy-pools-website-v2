@@ -384,11 +384,16 @@ describe('Max on a token when the wallet has no coin for gas', () => {
     }
   });
 
-  test('follows the decimals and the price of the token, and the heavier swap route', () => {
+  test('only Max is lowered: the field takes the whole balance, and a swap route leaves nothing', () => {
+    const hub = readFileSync('components/home/action-hub.tsx', 'utf8');
+    expect(hub).toContain("maxSharesExact: action === 'shield' ? shieldMaxText : maxText");
+    expect(hub).toContain('|| !nativeCurrency || crossPayShield) return null;');
+  });
+
+  test('follows the decimals and the price of the token', () => {
     const usdc = tokenGasReserveWei(base)!;
     const dai = tokenGasReserveWei({ ...base, tokenDecimals: 18 })!;
     expect(Number(formatUnits(dai, 18))).toBeCloseTo(Number(formatUnits(usdc, 6)), 4);
     expect(Number(tokenGasReserveWei({ ...base, tokenUsd: 2 })!)).toBeCloseTo(Number(usdc) / 2, -1);
-    expect(tokenGasReserveWei({ ...base, crossPay: true })! > usdc * 2n).toBe(true);
   });
 });

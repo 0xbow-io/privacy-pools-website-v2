@@ -170,7 +170,6 @@ export function tokenGasReserveWei(input: {
   nativeBalanceWei: bigint | null | undefined;
   gasPriceWei: bigint | null | undefined;
   chainId?: number | null;
-  crossPay?: boolean;
   nativeUsd: number | null | undefined;
   tokenUsd: number | null | undefined;
   nativeDecimals: number;
@@ -179,8 +178,7 @@ export function tokenGasReserveWei(input: {
   const { nativeBalanceWei, gasPriceWei, chainId, nativeUsd, tokenUsd } = input;
   if (nativeBalanceWei == null || gasPriceWei == null || !nativeUsd || !tokenUsd) return null;
   if (!(nativeUsd > 0 && tokenUsd > 0)) return null;
-  const depositUnits = input.crossPay ? CROSS_PAY_SHIELD_GAS_UNITS : DEPOSIT_GAS_BUDGET;
-  const cost = walletTxCostWei({ gasUnits: depositUnits + APPROVAL_GAS_UNITS, gasPriceWei, chainId });
+  const cost = walletTxCostWei({ gasUnits: DEPOSIT_GAS_BUDGET + APPROVAL_GAS_UNITS, gasPriceWei, chainId });
   if (nativeBalanceWei >= cost) return null;
   const nativeAmount = Number((cost * NATIVE_GAS_RESERVE_PCT) / 100n) / 10 ** input.nativeDecimals;
   const units = Math.ceil((nativeAmount * nativeUsd / tokenUsd) * 10 ** input.tokenDecimals);
