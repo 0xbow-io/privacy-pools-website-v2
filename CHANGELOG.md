@@ -11,6 +11,7 @@ All notable changes to the Privacy Pools v2 web app are documented in this file.
 - Shield for another address without signing in: connect any wallet, pick a registered recipient, and sign only the deposit (#180, #184).
 
 ### Fixed
+- Move from v1 warns when an amount is uncommon in the v1 pool and offers a common one, and keeps less about a finished move on your device (#221).
 - Swap: the submitted screen is shorter, says when live tracking has stopped, and addresses can be copied (#183).
 - Send clears the estimated recipient amount when the amount is empty, and says why an amount was lowered to the one-transfer limit (#175).
 - The registration and fee notice before a claim or a note import follows the current wallet and import, not an earlier one (#181).
