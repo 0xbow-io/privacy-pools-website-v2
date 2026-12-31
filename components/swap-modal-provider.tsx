@@ -1,4 +1,4 @@
-import { CopyIconButton } from '@/components/ui/copy-address';
+import { CopyableAddress } from '@/components/ui/copy-address';
 import { FilterIndicator } from '@/components/ui/selector-trigger';
 import { ActionNotice, ActionNoticeText } from '@/components/ui/dialog-notice';
 import { TEST_MODE } from '@/config/env';
@@ -2908,7 +2908,7 @@ export function SwapModalProvider({ children }: { children: React.ReactNode }) {
     : '';
   const reshieldOutputLabel = `${reshieldForOther ? 'Their' : 'Your'} new note${reshieldOutput?.estimated ? ' (estimated)' : ''}`;
   const reshieldOutputWhere = reshieldSnapshot?.recipient
-    ? `${reshieldDestName} · ${reshieldSnapshot.recipient.slice(0, 6)}\u2060…\u2060${reshieldSnapshot.recipient.slice(-4)}` // word joiners keep the address on one line
+    ? <>{reshieldDestName} · <CopyableAddress address={reshieldSnapshot.recipient} /></>
     : reshieldDestName;
 
   return (
@@ -3083,7 +3083,7 @@ export function SwapModalProvider({ children }: { children: React.ReactNode }) {
                   </AddressAutocomplete>
                 ) : (
                   <Text numberOfLines={1} className="w-full text-[13px] text-text-secondary font-pp-regular">
-                    Your wallet{address ? ` · ${address.slice(0, 6)}…${address.slice(-4)}` : ''}
+                    Your wallet{address ? <> · <CopyableAddress address={address} /></> : null}
                   </Text>
                 )}
                 </>
@@ -3287,7 +3287,7 @@ export function SwapModalProvider({ children }: { children: React.ReactNode }) {
                   <ActionNotice tone="warning" title="Public fallback">
                     <ActionNoticeText>
                       Your swap may take a few minutes to finish on {getChainConfig(reshieldSnapshot.destinationChainId)?.displayName ?? `chain ${reshieldSnapshot.destinationChainId}`}.
-                      {reshieldSnapshot.fallbackAddress && <> If the swap can’t finish there, the funds go to {reshieldSnapshot.fallbackAddress.slice(0, 6)}…{reshieldSnapshot.fallbackAddress.slice(-4)}<CopyIconButton value={reshieldSnapshot.fallbackAddress} leading=" " /> in a public transfer.</>}
+                      {reshieldSnapshot.fallbackAddress && <> If the swap can’t finish there, the funds go to <CopyableAddress address={reshieldSnapshot.fallbackAddress} /> in a public transfer.</>}
                     </ActionNoticeText>
                   </ActionNotice>
                 )}
@@ -3342,7 +3342,7 @@ export function SwapModalProvider({ children }: { children: React.ReactNode }) {
 
                 {reshieldSnapshot.recipient && <View className="w-full gap-[8px]">
                   <SummaryRow label={<>To</>} testID="swap-send-review-recipient">
-                    <Text className="text-[14px] text-text font-pp-regular">{reshieldSnapshot.recipient.slice(0, 6)}…{reshieldSnapshot.recipient.slice(-4)}</Text>
+                    <Text className="text-[14px] text-text font-pp-regular"><CopyableAddress address={reshieldSnapshot.recipient} /></Text>
                   </SummaryRow>
                   <Text className="text-[14px] leading-[20px] text-text-muted font-pp-regular" testID="swap-send-review-claim">
                     {reshieldSnapshot.recipientBlind ? SWAP_SEND_CLAIM_WHY : SWAP_SEND_NO_CLAIM}
@@ -3418,7 +3418,7 @@ export function SwapModalProvider({ children }: { children: React.ReactNode }) {
                   </SummaryRow>
                   <SummaryRow label={<>Recipient</>}>
 
-                    <Text className="text-[14px] text-text font-pp-regular">{snapshot.recipient.slice(0, 6)}…{snapshot.recipient.slice(-4)}</Text>
+                    <Text className="text-[14px] text-text font-pp-regular"><CopyableAddress address={snapshot.recipient} /></Text>
                   </SummaryRow>
                 </SummaryDetails>
 
@@ -3562,7 +3562,7 @@ export function SwapModalProvider({ children }: { children: React.ReactNode }) {
                     <ActionNotice tone="warning" title="Public fallback">
                       <ActionNoticeText>
                         The swap didn’t complete. Funds went to {reshieldSnapshot.fallbackAddress
-                          ? <>{reshieldSnapshot.fallbackAddress.slice(0, 6)}…{reshieldSnapshot.fallbackAddress.slice(-4)}<CopyIconButton value={reshieldSnapshot.fallbackAddress} leading=" " /></>
+                          ? <CopyableAddress address={reshieldSnapshot.fallbackAddress} />
                           : 'the fallback address'} on {getChainConfig(reshieldSnapshot.destinationChainId)?.displayName ?? `chain ${reshieldSnapshot.destinationChainId}`} in a public transfer.
                       </ActionNoticeText>
                     </ActionNotice>

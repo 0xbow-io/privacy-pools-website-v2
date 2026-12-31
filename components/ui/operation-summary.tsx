@@ -67,9 +67,9 @@ export function SwapResultSummary({ inputLabel, inputText, inputWhere, outputLab
   inputWhere: string;
   outputLabel?: string;
   outputText?: string;
-  outputWhere?: string;
+  outputWhere?: ReactNode;
 }) {
-  const row = (label: string, text: string, where?: string) => (
+  const row = (label: string, text: string, where?: ReactNode) => (
     <View className="w-full flex-row items-start justify-between gap-[12px]">
       <Text className={`${ACTION_CARD_LABEL} max-w-[50%]`}>{label}</Text>
       <View className="min-w-0 flex-1 items-end">
