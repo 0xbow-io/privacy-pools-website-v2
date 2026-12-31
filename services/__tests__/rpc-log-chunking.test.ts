@@ -117,6 +117,8 @@ describe('range-limit error detection', () => {
     expect(classifyLimitError(new Error('eth_getLogs is limited to a 10000 range'))).toBe('range');
     expect(classifyLimitError(new Error('query returned more than 10000 results'))).toBe('volume');
     expect(classifyLimitError(new Error('Log response size exceeded'))).toBe('volume');
+    // How Alchemy's message for a 2M window began on 2026-12-31. It mentions a block range too.
+    expect(classifyLimitError(new Error('Log response size exceeded. You can make eth_getLogs requests with up to a 10,000 block range and no limit on the response size'))).toBe('volume');
     expect(classifyLimitError(new Error('HTTP request failed: 503'))).toBe(null);
   });
 

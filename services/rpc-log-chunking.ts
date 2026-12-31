@@ -119,8 +119,9 @@ export function classifyLimitError(err: unknown): 'range' | 'volume' | null {
   // This contains "block range", but narrowing cannot make a future block exist.
   if (isHeadLagError(err)) return null;
   const text = errorText(err);
-  if (RANGE_CAP_PATTERNS.some((p) => p.test(text))) return 'range';
+  // Volume first: Alchemy's "response size exceeded" goes on to mention a block range.
   if (RESPONSE_VOLUME_PATTERNS.some((p) => p.test(text))) return 'volume';
+  if (RANGE_CAP_PATTERNS.some((p) => p.test(text))) return 'range';
   return null;
 }
 
