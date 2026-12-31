@@ -29,7 +29,8 @@ export function findShareNames(input: string): ShareNameHit[] {
   const APPROVED_COPY = [
     'Recommended amounts are based on fluctuating Privacy Pools pool shares and are not rounded numbers',
   ];
-  let text = input;
+  // CopyableAddress puts word joiners round the ellipsis, which would hide an address suffix from the rules below.
+  let text = input.replaceAll('\u2060', '');
   for (const copy of APPROVED_COPY) text = text.split(copy).join(' '.repeat(copy.length));
   const SYMBOL = /\bpp(ETH|USDC|USDT|BNB)\b/gi;
   const PLURAL = /\bshares\b/gi;
