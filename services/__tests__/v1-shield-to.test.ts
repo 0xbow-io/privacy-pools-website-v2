@@ -60,9 +60,10 @@ describe('the account a move ends in', () => {
     const done: PendingMove = { ...move, shielded: true };
     const raw = encodePendingMoves([{ ...done, to: { kind: 'other', address: OWNER } }]);
     expect(raw).not.toContain(OWNER);
-    expect(raw).toBe(encodePendingMoves([done]));
+    expect(decodePendingMoves(raw)).toEqual([{ ...done, went: 'other' }]);
+    expect(encodePendingMoves(decodePendingMoves(raw))).toBe(raw);
     const [stored] = JSON.parse(raw) as object[];
-    expect(decodePendingMoves(JSON.stringify([{ ...stored, to: { kind: 'other', address: OWNER } }]))).toEqual([done]);
+    expect(decodePendingMoves(JSON.stringify([{ ...stored, to: { kind: 'v1-key', address: OWNER } }]))).toEqual([{ ...done, went: 'v1-key' }]);
   });
 
   test('a record whose account cannot be read is not used', () => {
@@ -110,6 +111,13 @@ describe('an amount few others have', () => {
     expect(ask(640n, 500n)).toBeNull();
     expect(ask(700n)).toEqual({ instead: 500n });
     expect(ask(640n)).toEqual({ instead: 500n });
+  });
+
+  test('a whole deposit does not count itself', () => {
+    const same = [pool(1, times(100n, COMMON_FROM))];
+    const of = { chainId: 1, symbol: 'ETH', amount: 100n, minimum: null } as const;
+    expect(rareAmount(same, { ...of, balance: 100n })).toEqual({ instead: null });
+    expect(rareAmount(same, { ...of, balance: 300n })).toBeNull();
   });
 
   test('the one to move instead leaves nothing too small on either side', () => {

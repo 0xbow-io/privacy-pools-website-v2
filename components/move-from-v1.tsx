@@ -568,6 +568,7 @@ function PendingCard({ pending, stage, data, onRetry, reopen, keys }: {
   const landedTx = useMemo(() => (data ? withdrawalOf(data.pools, pending.published)?.transactionHash ?? null : null), [data, pending.published]);
   useKeepNote(landedTx, pending.note);
   const onShielded = useCallback((shieldTx?: `0x${string}`) => putPendingMove({ ...pending, shielded: true, ...(shieldTx ? { shieldTx } : {}) }), [pending]);
+  const went = pending.to?.kind ?? pending.went;
   const finished = stage === 'shielded' || stage === 'approved';
   // A one-transaction move is done once it lands. Marked, so the account it went to is no longer stored.
   useEffect(() => { if (finished && !pending.shielded) onShielded(); }, [finished, onShielded, pending.shielded]);
@@ -593,8 +594,8 @@ function PendingCard({ pending, stage, data, onRetry, reopen, keys }: {
         </>
       ) : finished ? (
         <>
-          <ActionNotice tone="success"><ActionNoticeText>{amount} from v1 is shielded{pending.to ? ` to ${shortAddress(pending.to.address)}` : ''}{pending.signer ? ', minus gas' : ''}. {stage === 'approved' ? 'It is approved. You are done.' : 'It is waiting for approval.'}</ActionNoticeText></ActionNotice>
-          {pending.to?.kind === 'v1-key' && <SupportingText testID="v1-key-saved">To open that account elsewhere, export its account key from the menu. Or sign in to v1 here again and open it.</SupportingText>}
+          <ActionNotice tone="success"><ActionNoticeText>{amount} from v1 is shielded{pending.to ? ` to ${shortAddress(pending.to.address)}` : went === 'v1-key' ? ' to your v1 key' : went ? ' to another account' : ''}{pending.signer ? ', minus gas' : ''}. {stage === 'approved' ? 'It is approved. You are done.' : 'It is waiting for approval.'}</ActionNoticeText></ActionNotice>
+          {went === 'v1-key' && <SupportingText testID="v1-key-saved">To open that account elsewhere, export its account key from the menu. Or sign in to v1 here again and open it.</SupportingText>}
           <DialogButton testID="v1-done" onPress={drop}>Done</DialogButton>
         </>
       ) : stage === 'expired' ? (

@@ -25,6 +25,8 @@ export type PendingMove = {
   spent?: bigint;
   /** The account to shield to, when it is not simply the one open here. Not stored once shielded. */
   to?: ShieldTo;
+  /** Once shielded, read back from storage: which kind of account it was, not which one. */
+  went?: ShieldTo['kind'];
   /** It is in the shielded balance: there is nothing left to do. */
   shielded?: true;
   /** The user's own wallet, when it sends the one-transaction move itself. */
@@ -61,8 +63,8 @@ export function oneTimeShare(moves: readonly PendingMove[], move: PendingMove): 
 
 /** Named one by one, so a note can never get in. */
 export function encodePendingMoves(moves: readonly PendingMove[]): string {
-  return JSON.stringify(moves.map(({ chainId, symbol, received, recipient, published, startedAt, shielded, sender, hash, spent, to, signer, shieldTx }) => (
-    { chainId, symbol, received: received.toString(), recipient, published: published.toString(), startedAt, shielded, sender, hash, spent: spent?.toString(), to: shielded ? undefined : to, signer, shieldTx })));
+  return JSON.stringify(moves.map(({ chainId, symbol, received, recipient, published, startedAt, shielded, sender, hash, spent, to, went, signer, shieldTx }) => (
+    { chainId, symbol, received: received.toString(), recipient, published: published.toString(), startedAt, shielded, sender, hash, spent: spent?.toString(), to: shielded ? undefined : to, went: shielded ? to?.kind ?? went : undefined, signer, shieldTx })));
 }
 
 /** A record that cannot be read is left out. The others still count. */
@@ -94,6 +96,7 @@ function decodeMove(raw: unknown): PendingMove | null {
     const to = readShieldTo(value.to);
     // Shielding to the wrong account cannot be undone, so a record that lost it is not used.
     if (to === null) return null;
+    const went = to?.kind ?? value.went;
     const { signer, shieldTx } = value;
     if (signer !== undefined && !(typeof signer === 'string' && /^0x[0-9a-fA-F]{40}$/.test(signer))) return null;
     return {
@@ -106,6 +109,7 @@ function decodeMove(raw: unknown): PendingMove | null {
       ...(value.spent ? { spent: BigInt(value.spent as string) } : {}),
       ...(to && value.shielded !== true ? { to } : {}),
       ...(value.shielded === true ? { shielded: true } : {}),
+      ...(value.shielded === true && (went === 'other' || went === 'v1-key') ? { went } : {}),
       ...(own ? { sender: value.sender as `0x${string}` } : {}),
       ...(value.hash ? { hash: value.hash as `0x${string}` } : {}),
       ...(typeof shieldTx === 'string' && /^0x[0-9a-fA-F]{64}$/.test(shieldTx) ? { shieldTx: shieldTx as `0x${string}` } : {}),
