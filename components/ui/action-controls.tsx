@@ -122,11 +122,10 @@ export function AmountPreset({ children, onCard = false, selected = false, muted
   </Pressable>;
 }
 
-/** Same face as the asset selector on the output panel, so it reads as a button. */
 export function RecipientToggle({ children, expanded, accessibilityState, ...props }: Omit<ActionButtonProps, 'busy' | 'compact' | 'className'> & { expanded: boolean }) {
   const { colorScheme } = useTheme();
   return <Pressable hitSlop={8} {...props} accessibilityRole="button" accessibilityState={{ ...accessibilityState, expanded }} aria-expanded={expanded}
-    className="interaction-surface interaction-focus min-h-[32px] flex-row items-center justify-center gap-[6px] rounded-control bg-output-control-surface px-[11px] py-[4px] active:bg-control-pressed">
+    className="interaction-surface interaction-focus min-h-[32px] flex-row items-center justify-center gap-[6px] rounded-control px-[11px] py-[4px] active:bg-control-pressed">
     {!expanded && <AppIcon name="pencil" size={14} color={Colors[colorScheme].text} />}
     <Text className={`${ACTION_CARD_LABEL_TYPE} text-text`}>{children}</Text>
   </Pressable>;
