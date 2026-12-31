@@ -5,7 +5,7 @@
  * WHAT THIS IS, AND WHAT IT IS NOT.
  *
  * A browser cannot open a raw TCP socket, so nothing in a web page can speak to
- * a Tor relay directly. tor-js works around that with a GATEWAY: the page
+ * a Tor relay directly. The web client works around that with a GATEWAY: the page
  * reaches it over WebRTC and the gateway opens the relay connections on the
  * page's behalf. Tor's own layered encryption still applies end to end, so the
  * gateway does not see the request or its destination, but it DOES see that
@@ -13,11 +13,8 @@
  * which is why using one is a decision the user makes rather than a default
  * that happens to them.
  *
- * THERE IS NO BUNDLED GATEWAY. tor-js documents `gateway` as "Required in
- * browsers for relay connections" and ships no address: what it defaults is the
- * WebRTC/QUIC dialer, three fields further down in its options, which is easy
- * to misread as a default gateway. The addresses in its README (198.51.100.7,
- * 203.0.113.4) are RFC 5737 documentation ranges and do not route.
+ * THERE IS NO BUNDLED GATEWAY. The client's `gateways` config is required and
+ * it ships no address.
  *
  * So a suggested gateway has to come from us, through EXPO_PUBLIC_TOR_GATEWAY.
  * When that is set the form offers it prefilled and the user must tick a second
@@ -31,15 +28,15 @@
  * endpoints, reached over Tor, so the provider serves the call without learning
  * the address it came from.
  *
- * MATURITY. tor-js describes itself as experimental, ships no trust model, and
- * has almost no users. Treat this as an option for someone who has decided they
- * want it, not as a promise the app makes.
+ * MATURITY. The client is a prerelease of 0xbow's own Tor client. Treat this as
+ * an option for someone who has decided they want it, not as a promise the app
+ * makes.
  *
- * THROUGH ANON-RPC. The client is not ours: services/tor-fetch.ts runs it as an
- * anon-rpc worker (https://github.com/ethereum/anon-rpc), a bundle pinned by
+ * THROUGH ANON-RPC. The client is not in this app's bundle: services/tor-fetch.ts
+ * runs it as an anon-rpc worker (https://github.com/ethereum/anon-rpc), pinned by
  * hash on an on-chain specifier contract and run in a null-origin sandbox. A
- * provider is one such specifier: tor-js, Nym and Nox are the anonymizing ones
- * the harness lists as known workers. Only tor-js takes a gateway; Nym and
+ * provider is one such specifier: Tor, Nym and Nox are the anonymizing ones
+ * the harness lists as known workers. Only Tor takes a gateway; Nym and
  * Nox carry their own way in and take no config.
  *
  * Resolved ONCE at module load, like config/custom-rpc.ts, because the wagmi
@@ -49,7 +46,7 @@
 type StorageLike = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 
 /**
- * On Android and iOS the client is Arti compiled into the app, which dials Tor
+ * On Android and iOS the Tor client is compiled into the app, which dials Tor
  * relays over TCP itself: there is no gateway to name, and no specifier to
  * read. Detected without importing react-native, which bun tests cannot load.
  */
@@ -71,7 +68,7 @@ export const TOR_ON_DEVICE: boolean = IS_REACT_NATIVE && ON_DEVICE_PLATFORMS.has
 
 export const TOR_STORAGE_KEY = 'ppv2_tor_v1';
 
-export type TorProviderId = 'tor-js' | 'nym' | 'nox';
+export type TorProviderId = 'tor' | 'nym' | 'nox';
 
 export type TorProvider = {
   /**
@@ -88,20 +85,20 @@ export type TorProvider = {
    */
   workerHash: `0x${string}`;
   /**
-   * Whether the user must name a gateway. Only tor-js does: a browser cannot
+   * Whether the user must name a gateway. Only Tor does: a browser cannot
    * open TCP, so it dials Tor through one. The gateway field, its validation
    * and the suggested-gateway tick apply to these providers alone.
    */
   needsGateway: boolean;
   /**
-   * Web only. A device runs Arti, not anon-rpc, so a provider without a native
+   * Web only. A device runs the native client, not a worker, so a provider without a native
    * client is hidden there and a saved choice naming it reads as off.
    */
   webOnly: boolean;
   /** One line for the (i) beside the picker. No em dashes. */
   hint: string;
   /**
-   * The worker's own config (anon-rpc §7.1). tor-js takes the user's gateway;
+   * The worker's own config (anon-rpc §7.1). Tor takes the user's gateway;
    * the others take none, which the harness passes as undefined, as the
    * anon-rpc demo does for an entry without an exampleConfig. Nox takes a
    * longer tunnel open timeout. The harness takes only a plain value (anon-rpc
@@ -116,13 +113,12 @@ export type TorProvider = {
  */
 export const TOR_PROVIDERS: readonly TorProvider[] = ([
   {
-    // The id stays tor-js on a device, where saved settings name it, but the
-    // client there is Arti, so the label names the network instead.
-    id: 'tor-js',
-    label: TOR_ON_DEVICE ? 'Tor' : 'tor-js',
-    // tor-js 0.4.4, as the specifier named it on 2026-10-30 (verified that day:
-    // the bundle keccak matches on the jsDelivr, unpkg and GitHub resolvers).
-    workerHash: '0x5b62f358ce7a2b94ee9bc3a0e6a08757db68fa08fc348276f31eda788aec818b',
+    id: 'tor',
+    label: 'Tor',
+    // @0xbow/anon-rpc-rs 0.5.0-beta.1's Tor worker, as the specifier named it on
+    // 2026-12-30 (verified that day: the bundle keccak matches on the jsDelivr
+    // and GitHub resolvers).
+    workerHash: '0xd5cdf8fce9b25a0799e69d57806fdcf0363407fad30452b99a2e1457398df327',
     needsGateway: true,
     webOnly: false,
     hint: 'Tor, run in your browser. It connects through a gateway, which sees that you connected but not what you asked for.',
@@ -157,7 +153,13 @@ export const TOR_PROVIDERS: readonly TorProvider[] = ([
   },
 ] satisfies TorProvider[]).filter((provider) => !(TOR_ON_DEVICE && provider.webOnly));
 
-export const DEFAULT_TOR_PROVIDER: TorProviderId = 'tor-js';
+export const DEFAULT_TOR_PROVIDER: TorProviderId = 'tor';
+
+/**
+ * The provider id builds up to 1.10.0 saved for Tor, on the web and on devices.
+ * It reads as Tor, gateway included, so an update keeps a user's Tor on.
+ */
+const LEGACY_TOR_PROVIDER = 'tor-js';
 
 export function torProvider(id: string): TorProvider | undefined {
   return TOR_PROVIDERS.find((provider) => provider.id === id);
@@ -190,11 +192,11 @@ export const TOR_GATEWAY_MESSAGES: Record<TorRejection, string> = {
   // Its own message because it is the mistake people actually make. Running a
   // local Tor and pasting what it prints is the obvious move, and the format
   // error alone does not explain why the obvious move is wrong.
-  proxy: 'That is a proxy address, which a web page cannot open. Run the tor-js gateway and paste the ip:port:certhash it prints, or point your whole browser at your proxy instead.',
+  proxy: 'That is a proxy address, which a web page cannot open. Run a Tor gateway and paste the ip:port:certhash it prints, or point your whole browser at your proxy instead.',
 };
 
 /**
- * tor-js 0.4.1 dials KPS, not an HTTP or WebSocket URL. Keep this small parser
+ * The Tor client dials KPS, not an HTTP or WebSocket URL. Keep this small parser
  * local so opening the form does not import the Tor client just to validate it.
  * The certificate hash pins the gateway's WebRTC certificate.
  */
@@ -205,7 +207,7 @@ export function validateTorGateway(value: string): TorValidation {
   // A scheme means they pasted a proxy or a URL. Arti prints
   // socks5h://127.0.0.1:9150 and a browser cannot dial SOCKS from a page:
   // fetch, WebSocket and WebRTC are all it has, and none of them speak it.
-  // That gap is the entire reason tor-js needs a gateway rather than talking
+  // That gap is the entire reason Tor needs a gateway here rather than talking
   // to a local Tor (Pat, 2026-09-22, running Arti).
   if (/^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed)) {
     return { ok: false, reason: 'proxy', message: TOR_GATEWAY_MESSAGES.proxy };
@@ -228,7 +230,7 @@ export function validateTorGateway(value: string): TorValidation {
 }
 
 /**
- * The gateway check for a provider: tor-js validates the address, a provider
+ * The gateway check for a provider: Tor validates the address, a provider
  * that takes none accepts anything and stores an empty gateway.
  */
 export function validateTorGatewayFor(providerId: string, value: string): TorValidation {
@@ -248,7 +250,7 @@ export const SUGGESTED_TOR_GATEWAY: string = (() => {
 
 /**
  * Nothing saved. The picker starts here, so a web build that suggests no
- * gateway starts on Nym, because tor-js can't run until the user supplies one.
+ * gateway starts on Nym, because Tor can't run until the user supplies one.
  */
 export const TOR_OFF: TorSettings = {
   enabled: false,
@@ -273,15 +275,15 @@ export function parseTorSettings(raw: string | null): TorSettings {
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return TOR_OFF;
 
   const record = parsed as Record<string, unknown>;
-  // Entries written before providers existed carry none, and meant tor-js.
+  // Entries written before providers existed carry none, and meant Tor.
   // A named provider this build does not know (or one hidden on this
   // platform) turns it off rather than quietly running a different client.
-  const provider = record.provider === undefined ? DEFAULT_TOR_PROVIDER
+  const provider = record.provider === undefined || record.provider === LEGACY_TOR_PROVIDER ? DEFAULT_TOR_PROVIDER
     : typeof record.provider === 'string' ? torProvider(record.provider)?.id : undefined;
   if (!provider) return TOR_OFF;
   if (!torNeedsGateway(provider) || TOR_ON_DEVICE) {
     // No gateway to keep. One that is there anyway (a device entry is empty)
-    // is not carried, so switching back to tor-js asks for it again.
+    // is not carried, so switching back to Tor asks for it again.
     if (TOR_ON_DEVICE && record.gatewayUrl) {
       const gateway = typeof record.gatewayUrl === 'string' ? validateTorGateway(record.gatewayUrl) : null;
       if (!gateway?.ok) return TOR_OFF;

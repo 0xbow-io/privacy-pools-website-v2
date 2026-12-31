@@ -47,7 +47,7 @@ function transport(active: boolean, importer: () => unknown, options: {
     if (name === '@/services/tor-groups') return groups;
     if (name === '@0xbow/anon-rpc-rs-react-native') { imports++; return { isTorExitFailure: harness.isTorExitFailure, ...importer() as object }; }
     if (name === '@/services/abort-signal') return options.timeoutSignal ? { ...abortSignal, timeoutSignal: options.timeoutSignal } : abortSignal;
-    if (name === '@/config/tor') return { ...settings, TOR_IN_FORCE: active, TOR_ON_DEVICE: options.device ?? false, ACTIVE_TOR_SETTINGS: { enabled: active, gatewayUrl: GATEWAY, provider: options.provider ?? 'tor-js' } };
+    if (name === '@/config/tor') return { ...settings, TOR_IN_FORCE: active, TOR_ON_DEVICE: options.device ?? false, ACTIVE_TOR_SETTINGS: { enabled: active, gatewayUrl: GATEWAY, provider: options.provider ?? 'tor' } };
     if (name === '@/services/egress-policy') return policy;
     if (name === '@/config/chains') return { getChainConfig: (id: number) => options.chainUrls?.[id] ? { rpcUrl: options.chainUrls[id] }
       : id === 1 && options.mainnetInChainList !== false ? { rpcUrl: MAINNET } : undefined };
@@ -56,14 +56,14 @@ function transport(active: boolean, importer: () => unknown, options: {
     if (name === '@0xbow/anon-rpc-rs-browser-harness') { imports++; return { ...harness, ...importer() as object }; }
     throw new Error(`Unexpected dependency ${name}`);
   } }) as typeof import('../tor-fetch');
-  const { policedHttp } = load('services/egress-transport.ts', { require(name: string) {
+  const { policedHttp, policedFallback } = load('services/egress-transport.ts', { require(name: string) {
     if (name === 'viem') return viem;
     if (name === '@/services/egress-policy') return policy;
     if (name === '@/services/tor-fetch') return tor;
     if (name === '@/services/tor-groups') return groups;
     throw new Error(`Unexpected dependency ${name}`);
   } }) as typeof import('../egress-transport');
-  return { tor, groups, policedHttp, imports: () => imports };
+  return { tor, groups, policedHttp, policedFallback, imports: () => imports };
 }
 
 describe('Tor configuration', () => {
@@ -76,12 +76,12 @@ describe('Tor configuration', () => {
   test('invalid stored gateways cannot activate Tor or be written as enabled', () => {
     for (const gatewayUrl of ['', 'https://example.com', GATEWAY.replace('12298', '65536'), GATEWAY.replace('127.0.0.1', '999.0.0.1'), GATEWAY.replace('uEi', 'uAA')]) {
       const store = storage();
-      store.setItem(settings.TOR_STORAGE_KEY, JSON.stringify({ enabled: true, gatewayUrl, provider: 'tor-js' as const }));
+      store.setItem(settings.TOR_STORAGE_KEY, JSON.stringify({ enabled: true, gatewayUrl, provider: 'tor' as const }));
       const loaded = config('', store);
       expect(loaded.ACTIVE_TOR_SETTINGS).toEqual(loaded.TOR_OFF);
       expect(loaded.TOR_IN_FORCE).toBe(false);
-      expect(settings.torActive({ enabled: true, gatewayUrl, provider: 'tor-js' as const })).toBe(false);
-      expect(settings.writeTorSettings(store, { enabled: true, gatewayUrl, provider: 'tor-js' as const })).toBe(false);
+      expect(settings.torActive({ enabled: true, gatewayUrl, provider: 'tor' as const })).toBe(false);
+      expect(settings.writeTorSettings(store, { enabled: true, gatewayUrl, provider: 'tor' as const })).toBe(false);
     }
     for (const raw of [null, 'bad', '[]', 'null', '{"enabled":true}']) expect(settings.parseTorSettings(raw)).toEqual(settings.TOR_OFF);
   });
@@ -89,22 +89,27 @@ describe('Tor configuration', () => {
   test('valid KPS settings round-trip and disabled settings remove the key', () => {
     const store = storage();
     expect(settings.validateTorGateway(GATEWAY.replace('127.0.0.1', '[::1]')).ok).toBe(true);
-    expect(settings.writeTorSettings(store, { enabled: true, gatewayUrl: GATEWAY, provider: 'tor-js' })).toBe(true);
+    expect(settings.writeTorSettings(store, { enabled: true, gatewayUrl: GATEWAY, provider: 'tor' })).toBe(true);
     expect(config('', store).TOR_IN_FORCE).toBe(true);
-    expect(settings.readTorSettings(store)).toEqual({ enabled: true, gatewayUrl: GATEWAY, provider: 'tor-js' });
+    expect(settings.readTorSettings(store)).toEqual({ enabled: true, gatewayUrl: GATEWAY, provider: 'tor' });
     expect(settings.writeTorSettings(store, settings.TOR_OFF)).toBe(true);
     expect(store.entries.size).toBe(0);
     expect(settings.writeTorSettings(null, settings.TOR_OFF)).toBe(false);
     const refusing = { getItem: () => null, setItem() { throw new Error('blocked'); }, removeItem() { throw new Error('blocked'); } };
-    expect(settings.writeTorSettings(refusing, { enabled: true, gatewayUrl: GATEWAY, provider: 'tor-js' })).toBe(false);
+    expect(settings.writeTorSettings(refusing, { enabled: true, gatewayUrl: GATEWAY, provider: 'tor' })).toBe(false);
     expect(settings.writeTorSettings(refusing, settings.TOR_OFF)).toBe(false);
   });
 
-  test('an entry saved before providers existed keeps running tor-js; an unknown provider turns Tor off', () => {
-    const legacy = storage();
-    legacy.setItem(settings.TOR_STORAGE_KEY, JSON.stringify({ enabled: true, gatewayUrl: GATEWAY }));
-    expect(config('', legacy).ACTIVE_TOR_SETTINGS).toEqual({ enabled: true, gatewayUrl: GATEWAY, provider: 'tor-js' });
-    expect(config('', legacy).TOR_IN_FORCE).toBe(true);
+  test('an entry an earlier build saved for Tor keeps Tor on, with its gateway; an unknown provider turns Tor off', () => {
+    for (const saved of [{}, { provider: 'tor-js' }]) {
+      const legacy = storage();
+      legacy.setItem(settings.TOR_STORAGE_KEY, JSON.stringify({ enabled: true, gatewayUrl: GATEWAY, ...saved }));
+      expect(config('', legacy).ACTIVE_TOR_SETTINGS).toEqual({ enabled: true, gatewayUrl: GATEWAY, provider: 'tor' });
+      expect(config('', legacy).TOR_IN_FORCE).toBe(true);
+      // A gateway this build would refuse still turns it off.
+      legacy.setItem(settings.TOR_STORAGE_KEY, JSON.stringify({ enabled: true, gatewayUrl: '', ...saved }));
+      expect(config('', legacy).TOR_IN_FORCE).toBe(false);
+    }
     for (const provider of ['i2p', 1, null, '']) {
       const store = storage();
       store.setItem(settings.TOR_STORAGE_KEY, JSON.stringify({ enabled: true, gatewayUrl: GATEWAY, provider }));
@@ -129,22 +134,22 @@ describe('Tor configuration', () => {
   test('with no valid gateway to suggest, the web picker starts on Nym', () => {
     expect(config('').TOR_OFF.provider).toBe('nym');
     expect(config('bad').TOR_OFF.provider).toBe('nym');
-    expect(config(GATEWAY).TOR_OFF.provider).toBe('tor-js');
+    expect(config(GATEWAY).TOR_OFF.provider).toBe('tor');
   });
 
-  test('the tor-js provider takes the gateway as its config, as the harness requires', () => {
-    const provider = settings.torProvider('tor-js')!;
+  test('the Tor provider takes the gateway as its config, as the harness requires', () => {
+    const provider = settings.torProvider('tor')!;
     expect(provider.workerConfig(GATEWAY)).toEqual({ gateways: [GATEWAY] });
-    expect(harness.knownWorker('tor-js').requiredConfig).toEqual(['gateways']);
+    expect(harness.knownWorker('tor').requiredConfig).toEqual(['gateways']);
   });
 
-  test('the provider list is the harness\'s anonymizing workers: tor-js, Nym and Nox', () => {
-    expect(settings.TOR_PROVIDERS.map(p => [p.id, p.needsGateway])).toEqual([['tor-js', true], ['nym', false], ['nox', false]]);
+  test('the provider list is the harness\'s anonymizing workers: Tor, Nym and Nox', () => {
+    expect(settings.TOR_PROVIDERS.map(p => [p.id, p.needsGateway])).toEqual([['tor', true], ['nym', false], ['nox', false]]);
     // The passthrough reference worker sends with a plain fetch.
     expect(harness.KNOWN_WORKERS.filter(w => w.kind === 'network').map(w => w.id)).toEqual(settings.TOR_PROVIDERS.map(p => p.id));
     for (const p of settings.TOR_PROVIDERS) expect(harness.knownWorker(p.id).requiredConfig.length > 0).toBe(p.needsGateway);
     expect(settings.TOR_PROVIDERS.map(p => [p.id, p.workerHash])).toEqual([
-      ['tor-js', '0x5b62f358ce7a2b94ee9bc3a0e6a08757db68fa08fc348276f31eda788aec818b'],
+      ['tor', '0xd5cdf8fce9b25a0799e69d57806fdcf0363407fad30452b99a2e1457398df327'],
       ['nym', '0x35255b1e54ab32f29d988d56f2741a1baafdc0e27d23029869721a2b754a3485'],
       ['nox', '0x86e3a3c944cf3a27a8cfe97cd9845ff41bb4e54c78f4511ec0812a3435941cf1'],
     ]);
@@ -153,7 +158,7 @@ describe('Tor configuration', () => {
     }
     expect(settings.torProvider('nym')!.workerConfig(GATEWAY)).toBeUndefined();
     expect(settings.torProvider('nox')!.workerConfig('')).toEqual({ tlsOpenTimeoutMs: 10_000 });
-    expect(settings.DEFAULT_TOR_PROVIDER).toBe('tor-js');
+    expect(settings.DEFAULT_TOR_PROVIDER).toBe('tor');
     expect(settings.TOR_OFF.enabled).toBe(false);
   });
 
@@ -169,10 +174,10 @@ describe('Tor configuration', () => {
       expect(settings.parseTorSettings(JSON.stringify({ enabled: true, gatewayUrl: 'junk', provider })))
         .toEqual({ enabled: true, gatewayUrl: '', provider });
     }
-    // tor-js still requires one.
-    expect(settings.torNeedsGateway('tor-js')).toBe(true);
-    expect(settings.validateTorGatewayFor('tor-js', '').ok).toBe(false);
-    expect(settings.parseTorSettings(JSON.stringify({ enabled: true, gatewayUrl: '', provider: 'tor-js' }))).toEqual(settings.TOR_OFF);
+    // Tor still requires one.
+    expect(settings.torNeedsGateway('tor')).toBe(true);
+    expect(settings.validateTorGatewayFor('tor', '').ok).toBe(false);
+    expect(settings.parseTorSettings(JSON.stringify({ enabled: true, gatewayUrl: '', provider: 'tor' }))).toEqual(settings.TOR_OFF);
     // Unknown ids take the strict side.
     expect(settings.torNeedsGateway('i2p')).toBe(true);
   });
@@ -180,7 +185,7 @@ describe('Tor configuration', () => {
   test('retry after an RPC storage failure can undo the already-written Tor choice', () => {
     const store = storage();
     const loaded = config('', store);
-    expect(loaded.saveTorSettings({ enabled: true, gatewayUrl: GATEWAY, provider: 'tor-js' })).toBe(true);
+    expect(loaded.saveTorSettings({ enabled: true, gatewayUrl: GATEWAY, provider: 'tor' })).toBe(true);
     expect(loaded.ACTIVE_TOR_SETTINGS.enabled).toBe(false); // no reload yet
     expect(loaded.saveTorSettings(settings.TOR_OFF)).toBe(true);
     expect(config('', store).TOR_IN_FORCE).toBe(false);
@@ -350,7 +355,7 @@ test('a call keeps its redirect mode over anon-rpc', async () => {
     close() {}
     fetch = async (_url: string, init?: RequestInit) => { modes.push(init?.redirect); return new Response('{}'); };
   } }));
-  const send = loaded.tor.createTorFetch(GATEWAY, 'tor-js');
+  const send = loaded.tor.createTorFetch(GATEWAY, 'tor');
   await send('https://rpc.example', { redirect: 'error' });
   await send('https://rpc.example');
   expect(modes).toEqual(['error', 'follow']);
@@ -393,7 +398,7 @@ test('the worker gets the specifier, the gateway config, and a direct bootstrap 
   } }));
   const reply = await loaded.tor.torFetchIfActive()!(MAINNET, { method: 'POST', body: '{"id":1}' });
   expect(await reply.json()).toEqual({ result: '{"id":1}' });
-  expect(init.address).toBe('0x700dA3193D35fA54Cd3fBf29B66f2a2A0385659e');
+  expect(init.address).toBe('0x46c385EC40C59E97F52F9D9DC192A4d7fb392c7d');
   expect(init.specifierChainId).toBe(1);
   expect(init.config).toEqual({ gateways: [GATEWAY] });
 
@@ -669,7 +674,7 @@ for (const provider of settings.TOR_PROVIDERS) test(`${provider.id}: a rejected 
   }
 });
 
-for (const provider of ['tor-js', 'nym'] as const) test(`${provider}: a rejected pin is final for the session: later calls fail at once without reading the specifier again`, async () => {
+for (const provider of ['tor', 'nym'] as const) test(`${provider}: a rejected pin is final for the session: later calls fail at once without reading the specifier again`, async () => {
   const calls: string[] = [];
   let started = 0;
   const warn = console.warn;
@@ -842,20 +847,20 @@ function loggingWorker(lines: string[], reads = { calls: 0, stopped: 0 }) {
 test('a Test reports its steps in order, from our phases and the worker log, and stops reading it after', async () => {
   const reads = { calls: 0, stopped: 0 };
   const loaded = transport(false, () => ({ AnonRpcWorker: loggingWorker([
-    '[00.086] [tor_js::fast_bootstrap] Fast bootstrap: fetching bootstrap.zip...',
-    '[00.821] [tor_dirmgr::bootstrap] 1: Downloading microdescriptors (we are missing 9421)., attempt = 1',
-    '[00.300] Fast bootstrap: fetching bootstrap.zip.zst...', // late: must not rewind
-    '[09.288] [tor_dirmgr] We have enough information to build circuits.',
+    'tor gateway: gateway 0 served /metadata.json (212 bytes) in 86 ms',
+    'tor progress: 0%: connecting to the internet; directory is fetching microdescriptors (0/9421)',
+    'tor gateway: gateway 0 served /metadata.json (212 bytes) in 90 ms', // late: must not rewind
+    'tor progress: 15%: connecting to the internet; directory is usable, fresh until 2026-12-30 21:00:00 UTC, and valid until 2026-12-31 00:00:00 UTC',
   ], reads) }));
   const steps: string[] = [];
-  const result = await loaded.tor.probeTorGateway(GATEWAY, 5_000, 'tor-js', (step) => steps.push(step));
+  const result = await loaded.tor.probeTorGateway(GATEWAY, 5_000, 'tor', (step) => steps.push(step));
   expect(result).toEqual({ ok: true });
   expect(steps).toEqual(['loading', 'specifier', 'starting', 'directory', 'relays', 'circuit', 'checking']);
   expect(reads.stopped).toBe(1);
   for (const step of steps) expect(loaded.tor.TOR_PROBE_STEP_TEXT[step as keyof typeof loaded.tor.TOR_PROBE_STEP_TEXT]).toBeTruthy();
 });
 
-test('on a device the provider and the Test name Tor, not tor-js', () => {
+test('the provider is named Tor on a device and on the web', () => {
   const device = load('config/tor.ts', {
     process: { env: {} },
     navigator: { product: 'ReactNative' },
@@ -865,9 +870,9 @@ test('on a device the provider and the Test name Tor, not tor-js', () => {
     },
   }) as typeof settings;
   expect(device.TOR_ON_DEVICE).toBe(true);
-  expect(device.TOR_OFF.provider).toBe('tor-js');
-  expect(device.TOR_PROVIDERS.map(p => [p.id, p.label])).toEqual([['tor-js', 'Tor']]);
-  expect(settings.TOR_PROVIDERS.map(p => [p.id, p.label])).toEqual([['tor-js', 'tor-js'], ['nym', 'Nym'], ['nox', 'Nox (demo)']]);
+  expect(device.TOR_OFF.provider).toBe('tor');
+  expect(device.TOR_PROVIDERS.map(p => [p.id, p.label])).toEqual([['tor', 'Tor']]);
+  expect(settings.TOR_PROVIDERS.map(p => [p.id, p.label])).toEqual([['tor', 'Tor'], ['nym', 'Nym'], ['nox', 'Nox (demo)']]);
   // Nym and Nox are anon-rpc workers; a device runs Arti, so a saved choice
   // naming either reads as off there rather than running something else.
   for (const provider of ['nym', 'nox']) {
@@ -888,15 +893,15 @@ test('on a device the provider and the Test name Tor, not tor-js', () => {
 
 test('overlapping Tests each follow only their own worker log', async () => {
   const workers = [
-    loggingWorker(['Downloading microdescriptors (we are missing 1)']),
-    loggingWorker(['We have enough information to build circuits.']),
+    loggingWorker(['tor progress: 0%: connecting to the internet; directory is fetching microdescriptors (0/1)']),
+    loggingWorker(['tor progress: 15%: connecting to the internet; directory is usable']),
   ];
   const loaded = transport(false, () => ({ AnonRpcWorker: workers.shift() }));
   const a: string[] = [];
   const b: string[] = [];
   await Promise.all([
-    loaded.tor.probeTorGateway(GATEWAY, 5_000, 'tor-js', (s) => a.push(s)),
-    loaded.tor.probeTorGateway(GATEWAY, 5_000, 'tor-js', (s) => b.push(s)),
+    loaded.tor.probeTorGateway(GATEWAY, 5_000, 'tor', (s) => a.push(s)),
+    loaded.tor.probeTorGateway(GATEWAY, 5_000, 'tor', (s) => b.push(s)),
   ]);
   expect({ a, b }).toEqual({
     a: ['loading', 'specifier', 'starting', 'relays', 'checking'],
@@ -915,7 +920,7 @@ test('the app client (no Test) never reads the worker log', async () => {
   expect(reads.calls).toBe(0);
 });
 
-test('the tor-js package is gone; anon-rpc fetches the client by hash instead', () => {
+test('no Tor client package is a dependency; anon-rpc fetches the client by hash instead', () => {
   const pkg = JSON.parse(source('package.json')) as { dependencies: Record<string, string> };
   expect(pkg.dependencies['tor-js']).toBeUndefined();
   expect(pkg.dependencies['@0xbow/anon-rpc-rs-browser-harness']).toBeDefined();
@@ -1219,7 +1224,7 @@ describe('isolation groups over the worker pool', () => {
       deadlines.restore();
     }
 
-    for (const provider of ['nox', 'tor-js'] as const) {
+    for (const provider of ['nox', 'tor'] as const) {
       const { tor } = transport(true, () => ({ AnonRpcWorker: class {
         ready = Promise.resolve();
         close() {}
@@ -1235,7 +1240,7 @@ describe('isolation groups over the worker pool', () => {
     }
   });
 
-  test('on the web one tor-js worker carries every group, each under its own isolation key, whatever the budget', async () => {
+  test('on the web one Tor worker carries every group, each under its own isolation key, whatever the budget', async () => {
     const workers: { keys: (string | undefined)[]; closed: boolean }[] = [];
     const module = { AnonRpcWorker: class {
       ready = Promise.resolve();
@@ -1307,6 +1312,218 @@ describe('isolation groups over the worker pool', () => {
   const EXIT_FAILURE = () => Object.assign(new Error('Failed to connect: remote stream error'), { code: 'CONNECTION', torKind: 'RemoteStreamError' });
   const answer = (url: string) => Response.json(url.includes('torproject') ? { IsTor: true } : { result: '0x1' });
 
+  // Google's front end answers some Tor exits with this page in front of a
+  // Cloud Run service, which never sees the request.
+  const GOOGLE_403 = '<!DOCTYPE html>\n<html lang=en>\n  <meta charset=utf-8>\n  <title>Error 403 (Forbidden)!!1</title>\n'
+    + '  <a href=//www.google.com/><span id=logo aria-label=Google></span></a>\n  <p><b>403.</b> <ins>That’s an error.</ins>\n'
+    + '  <p>Your client does not have permission to get URL <code>/relayer/request</code> from this server.  <ins>That’s all we know.</ins>\n';
+  const html = (body: string, status: number) => new Response(body, { status, headers: { 'content-type': 'text/html; charset=UTF-8' } });
+  /** A keyed worker that answers each call with `reply`, recording its URL, key and body. */
+  function refusing(reply: (url: string, call: number, key?: string) => Response | Promise<Response>) {
+    const calls: { url: string; key?: string; body: string }[] = [];
+    const module = { AnonRpcWorker: class {
+      ready = Promise.resolve();
+      close() {}
+      fetch = async (url: string, init?: AnonInit) => {
+        const key = init?.anonOptions?.isolationKey;
+        calls.push({ url, key, body: init?.body ? new TextDecoder().decode(init.body as Uint8Array) : '' });
+        return reply(url, calls.filter((call) => call.url === url).length, key);
+      };
+    } };
+    return { calls, loaded: transport(true, () => module, { cores: 12 }) };
+  }
+  const rpcBody = (method: string) => JSON.stringify({ jsonrpc: '2.0', id: 1, method, params: [] });
+
+  test('a refusal from Google\'s front end sends the call again on a new circuit, a withdrawal included, at most TOR_EXIT_REFUSAL_RETRIES times', async () => {
+    const relay = 'https://relayer.example/relayer/request';
+    const { calls, loaded } = refusing((url, call) =>
+      url === relay && call <= 2 ? html(GOOGLE_403, 403) : url === relay ? Response.json({ success: true }) : html(GOOGLE_403, 403));
+    const retries = loaded.tor.TOR_EXIT_REFUSAL_RETRIES;
+    expect(retries).toBeGreaterThan(0);
+    expect(retries).toBeLessThanOrEqual(3);
+    const end = loaded.tor.beginTorOperationScope();
+    const body = JSON.stringify({ withdrawal: { processooor: '0x01' }, proof: '0x02' });
+    const sent = await loaded.tor.torFetchFor('relayer', relay)!(relay, { method: 'POST', body, redirect: 'error' });
+    end();
+    expect(await sent.json()).toEqual({ success: true });
+    const relayed = calls.filter((call) => call.url === relay);
+    expect(relayed.map((call) => call.body)).toEqual([body, body, body]);
+    expect(relayed[0].key).toBe('operation:1');
+    for (const call of relayed.slice(1)) expect(call.key).toMatch(/^[0-9a-f]{32}$/);
+    expect(new Set(relayed.map((call) => call.key)).size).toBe(3);
+
+    // A refusal on every exit: the call goes out 1 + retries times, and the
+    // caller gets the last refusal with its body. Other groups keep their keys.
+    const asp = 'https://asp.example/public/events';
+    const refused = await loaded.tor.torFetchFor('asp', asp)!(asp, { redirect: 'error' });
+    expect(refused.status).toBe(403);
+    expect(await refused.text()).toContain('Error 403 (Forbidden)!!1');
+    expect(calls.filter((call) => call.url === asp)).toHaveLength(1 + retries);
+    const rpc = 'https://rpc.example/';
+    await loaded.tor.torFetchFor('rpc', '')!(rpc, { method: 'POST', body: rpcBody('eth_blockNumber'), redirect: 'error' }).catch(() => {});
+    expect(calls.find((call) => call.url === rpc)?.key).toBe('public:rpc');
+  });
+
+  test('a Test retries a reset connection on a new circuit, on the page\'s client and on one of its own', async () => {
+    // Some exits reset check.torproject.org at once. A reset is no exit
+    // failure by torKind, so the key moves only because the Test moves it.
+    for (const own of [false, true]) {
+      const { calls, loaded } = refusing((url, call) => {
+        if (call <= 2) throw new Error('TLS transport: the connection was reset');
+        return answer(url);
+      });
+      if (!own) await loaded.tor.torFetchFor('rpc', '')!('https://rpc.example/', { method: 'POST', body: rpcBody('eth_call'), redirect: 'error' }).catch(() => {});
+      const before = calls.length;
+      expect(await loaded.tor.probeTorGateway(own ? GATEWAY.replace('12298', '12299') : GATEWAY, 5_000, 'tor')).toEqual({ ok: true });
+      const keys = calls.slice(before).map((call) => call.key);
+      expect(keys).toHaveLength(3);
+      expect(new Set(keys).size).toBe(3);
+    }
+  });
+
+  test('calls refused on one circuit move their group once, and every retry shares the new key', async () => {
+    const CONCURRENT = 10;
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    let first = 0;
+    const { calls, loaded } = refusing(async (_url, _call, key) => {
+      if (key !== 'public:rpc') return Response.json({ jsonrpc: '2.0', id: 1, result: '0x1' });
+      // Hold every first answer until all the calls are on the refused circuit.
+      if (++first === CONCURRENT) release();
+      await held;
+      return html(GOOGLE_403, 403);
+    });
+    const rpc = loaded.tor.torFetchFor('rpc', '')!;
+    const answers = await Promise.all(Array.from({ length: CONCURRENT }, (_, i) =>
+      rpc(`https://rpc.example/${i}`, { method: 'POST', body: rpcBody('eth_blockNumber'), redirect: 'error' })));
+    expect(answers.map((answer) => answer.status)).toEqual(new Array(CONCURRENT).fill(200));
+    const retried = calls.filter((call) => call.key !== 'public:rpc').map((call) => call.key);
+    expect(retried).toHaveLength(CONCURRENT);
+    expect(new Set(retried).size).toBe(1);
+    expect(retried[0]).toMatch(/^[0-9a-f]{32}$/);
+  });
+
+  test('a group whose last retry is refused leaves that circuit too, so its next call starts on a new one', async () => {
+    const asp = 'https://asp.example/public/events';
+    const { calls, loaded } = refusing(() => html(GOOGLE_403, 403));
+    const send = loaded.tor.torFetchFor('asp', asp)!;
+    expect((await send(asp, { redirect: 'error' })).status).toBe(403);
+    const refused = calls.map((call) => call.key);
+    expect(new Set(refused).size).toBe(1 + loaded.tor.TOR_EXIT_REFUSAL_RETRIES);
+    await send(asp, { redirect: 'error' });
+    expect(refused).not.toContain(calls[refused.length].key);
+  });
+
+  test('a 429 to a chain read goes again on a new circuit; the service\'s own 403, another HTML 403, and any other 429 go out once', async () => {
+    const { calls, loaded } = refusing((url, call) => {
+      if (url.endsWith('/read')) return call === 1 ? Response.json({ error: 'rate limited' }, { status: 429 }) : Response.json({ jsonrpc: '2.0', id: 1, result: '0x1' });
+      if (url.endsWith('/own-403')) return Response.json({ error: 'forbidden' }, { status: 403 });
+      if (url.endsWith('/other-html')) return html('<html><body><h1>403 Forbidden</h1></body></html>', 403);
+      if (url.endsWith('/follows')) return html(GOOGLE_403, 403);
+      return Response.json({ error: 'rate limited' }, { status: 429 });
+    });
+    const rpc = loaded.tor.torFetchFor('rpc', '')!;
+    const read = await rpc('https://rpc.example/read', { method: 'POST', body: `[${rpcBody('eth_call')},${rpcBody('eth_getLogs')}]`, redirect: 'error' });
+    expect(read.status).toBe(200);
+    const reads = calls.filter((call) => call.url.endsWith('/read'));
+    expect(reads.map((call) => call.key?.length)).toEqual(['public:rpc'.length, 32]);
+
+    const once: [string, RequestInit, number][] = [
+      // A broadcast is not repeated on a 429, nor is a relayer call or a GET,
+      // which the ASP's own backoff handles.
+      ['https://rpc.example/send', { method: 'POST', body: rpcBody('eth_sendRawTransaction'), redirect: 'error' }, 429],
+      ['https://relayer.example/v1/quote', { method: 'POST', body: '{"amount":"1"}', redirect: 'error' }, 429],
+      ['https://asp.example/limited', { redirect: 'error' }, 429],
+      ['https://relayer.example/own-403', { method: 'POST', body: '{}', redirect: 'error' }, 403],
+      ['https://relayer.example/other-html', { method: 'POST', body: '{}', redirect: 'error' }, 403],
+      // A followed redirect is several requests, and an earlier hop may have
+      // taken effect.
+      ['https://relayer.example/follows', { method: 'POST', body: '{}' }, 403],
+    ];
+    for (const [url, init, status] of once) {
+      const response = await rpc(url, init);
+      expect([url, response.status]).toEqual([url, status]);
+      expect((await response.text()).length).toBeGreaterThan(0);
+      expect(calls.filter((call) => call.url === url).map((call) => call.key)).toEqual([reads[1].key]);
+    }
+  });
+
+  // Cloudflare answers with this in front of an endpoint that challenges Tor.
+  const CHALLENGE = () => new Response('<!DOCTYPE html><html lang="en-US"><head><title>Just a moment...</title></head></html>',
+    { status: 403, headers: { 'content-type': 'text/html; charset=UTF-8', 'cf-mitigated': 'challenge' } });
+  const REFUSING = 'https://refuses-tor.example/v2/secret-key';
+
+  test('an endpoint that challenges Tor is asked once, on the circuit in use, and the next endpoint answers', async () => {
+    const { calls, loaded } = refusing((url) => url === REFUSING ? CHALLENGE() : Response.json({ jsonrpc: '2.0', id: 1, result: '0x10' }));
+    const client = viem.createPublicClient({ transport: loaded.policedFallback([REFUSING, 'https://accepts-tor.example/']) });
+    expect(await client.getBlockNumber()).toBe(16n);
+    expect(calls.map((call) => [call.url, call.key])).toEqual([[REFUSING, 'public:rpc'], ['https://accepts-tor.example/', 'public:rpc']]);
+    // A challenge comes from the front end, so a broadcast never reached the endpoint and may go to the next.
+    await client.request({ method: 'eth_sendRawTransaction', params: ['0x02'] });
+    expect(calls.slice(2).map((call) => call.url)).toEqual([REFUSING, 'https://accepts-tor.example/']);
+  });
+
+  test('an empty 403 to a chain read is the provider refusing this exit, so the read goes again on a new circuit', async () => {
+    // Alchemy's front end answers this way on about one exit in ten.
+    const empty = () => new Response(null, { status: 403 });
+    const { calls, loaded } = refusing((url, call) => call === 1 || url.endsWith('/always') ? empty() : Response.json({ jsonrpc: '2.0', id: 1, result: '0x1' }));
+    const rpc = loaded.tor.torFetchFor('rpc', '')!;
+    const post = (url: string, method: string) => rpc(url, { method: 'POST', body: rpcBody(method), redirect: 'error' });
+    expect((await post('https://rpc.example/read', 'eth_call')).status).toBe(200);
+    expect(calls.map((call) => call.key?.length)).toEqual(['public:rpc'.length, 32]);
+    // The form that saves a custom endpoint sets no redirect mode. Its check is a read too, so it goes again as well.
+    const form = refusing((_, call) => call === 1 ? empty() : Response.json({ jsonrpc: '2.0', id: 1, result: '0x1' }));
+    const check = form.loaded.tor.torFetchFor('rpc', '')!;
+    expect((await check('https://rpc.example/read', { method: 'POST', body: rpcBody('eth_chainId') })).status).toBe(200);
+    // The price list is a GET from the same front end.
+    const web = refusing((_, call) => call === 1 ? empty() : Response.json({ data: [] }));
+    expect((await web.loaded.tor.torFetchFor('web', '')!('https://prices.example/')).status).toBe(200);
+    expect(web.calls).toHaveLength(2);
+    // Refused on every exit, the read stops after its retries. A broadcast is never repeated.
+    expect((await post('https://rpc.example/always', 'eth_call')).status).toBe(403);
+    expect(calls.filter((call) => call.url.endsWith('/always'))).toHaveLength(1 + loaded.tor.TOR_EXIT_REFUSAL_RETRIES);
+    expect((await post('https://rpc.example/send', 'eth_sendRawTransaction')).status).toBe(403);
+    expect(calls.filter((call) => call.url.endsWith('/send'))).toHaveLength(1);
+  });
+
+  test('when every endpoint challenges Tor, each is asked once and the error names the host, not its path or page', async () => {
+    const other = 'https://also-refuses.example/';
+    for (const urls of [[REFUSING], [other, REFUSING]]) {
+      const { calls, loaded } = refusing(CHALLENGE);
+      const client = viem.createPublicClient({ transport: loaded.policedFallback(urls) });
+      const error = await client.getBlockNumber({ cacheTime: 0 }).catch((e: unknown) => e) as { details?: string };
+      expect(calls.map((call) => call.url)).toEqual(urls);
+      expect(error.details).toBe('refuses-tor.example refuses requests over Tor right now. Try again later, or choose another endpoint.');
+    }
+    // A sender outside viem gets the same words rather than a page to parse.
+    const { loaded } = refusing(CHALLENGE);
+    const sent = await loaded.tor.torFetchFor('rpc', '')!(REFUSING, { method: 'POST', body: rpcBody('eth_call'), redirect: 'error' }).catch((e: unknown) => e);
+    expect(sent).toBeInstanceOf(loaded.tor.TorRefusedError);
+    expect(String(sent)).not.toContain('secret-key');
+  });
+
+  test('a refusal reads the same on a phone, where Response has no static json', async () => {
+    const { json } = Response;
+    Reflect.set(Response, 'json', undefined);
+    try {
+      const { calls, loaded } = refusing(CHALLENGE);
+      const client = viem.createPublicClient({ transport: loaded.policedFallback([REFUSING]) });
+      const error = await client.getBlockNumber({ cacheTime: 0 }).catch((e: unknown) => e) as { details?: string };
+      expect(calls).toHaveLength(1);
+      expect(error.details).toContain('refuses-tor.example refuses requests over Tor right now.');
+    } finally {
+      Reflect.set(Response, 'json', json);
+    }
+  });
+
+  test('app code reads a chain through its whole endpoint list, so a refused first endpoint is not the last', () => {
+    const files = ['services/public-association-set.web.ts', 'services/wallet-tokens-onchain.ts', 'services/embedded-wallet/connector.ts',
+      'components/home/action-hub.tsx', 'components/wallet-tokens-provider.tsx', 'config/embedded.ts'];
+    for (const file of files) {
+      expect([file, source(file).match(/policedHttp\(|\brpcUrl\b/g)]).toEqual([file, null]);
+    }
+  });
+
   test('each draft and each Test goes out under a key of its own, which an exit failure moves to a new circuit', async () => {
     const keys: (string | undefined)[] = [];
     let failures = 0;
@@ -1324,7 +1541,7 @@ describe('isolation groups over the worker pool', () => {
     await draft('https://rpc.example/b');
     draft.close();
     failures = 2;
-    expect(await loaded.tor.probeTorGateway(GATEWAY, 5_000, 'tor-js')).toEqual({ ok: true });
+    expect(await loaded.tor.probeTorGateway(GATEWAY, 5_000, 'tor')).toEqual({ ok: true });
     expect(keys.slice(0, 3)).toEqual(['draft:1', 'draft:1', 'draft:2']);
     expect(keys).toHaveLength(5);
     for (const key of keys.slice(3)) expect(key).toMatch(/^[0-9a-f]{32}$/);
@@ -1357,8 +1574,8 @@ describe('isolation groups over the worker pool', () => {
       fetch = async (url: string, init?: AnonInit) => { keys.push(init?.anonOptions?.isolationKey); return answer(url); };
     } }), { cores: 12 });
     await loaded.tor.torFetchFor('rpc', '')!('https://rpc.example/page', {});
-    expect(await loaded.tor.probeTorGateway(GATEWAY, 5_000, 'tor-js')).toEqual({ ok: true });
-    const draft = loaded.tor.createTorFetch(GATEWAY, 'tor-js');
+    expect(await loaded.tor.probeTorGateway(GATEWAY, 5_000, 'tor')).toEqual({ ok: true });
+    const draft = loaded.tor.createTorFetch(GATEWAY, 'tor');
     await draft('https://rpc.example/draft');
     draft.close();
     await loaded.tor.torFetchFor('rpc', '')!('https://rpc.example/after', {});
@@ -1372,15 +1589,15 @@ describe('isolation groups over the worker pool', () => {
     const skew = () => Object.assign(new Error('bootstrap blocked: clock skew'), { code: 'network-error', torKind: 'ClockSkew' });
     for (const failure of [skew, () => new Error('start failed', { cause: skew() })]) {
       const device = () => ({ ReplacingWorker: class { close() {} fetch = async () => { throw failure(); }; } });
-      expect(await transport(false, device, { device: true }).tor.probeTorGateway(GATEWAY, 5_000, 'tor-js')).toEqual({ ok: false, message: CLOCK });
+      expect(await transport(false, device, { device: true }).tor.probeTorGateway(GATEWAY, 5_000, 'tor')).toEqual({ ok: false, message: CLOCK });
       const page = transport(true, device, { device: true }).tor.torFetchFor('rpc', '')!('https://rpc.example/', {});
       expect(String(await page.catch((error: unknown) => error))).toContain(CLOCK);
       const web = transport(false, () => ({ AnonRpcWorker: class { ready = Promise.reject(failure()); close() {} fetch = record; } }));
-      expect(await web.tor.probeTorGateway(GATEWAY, 5_000, 'tor-js')).toEqual({ ok: false, message: CLOCK });
+      expect(await web.tor.probeTorGateway(GATEWAY, 5_000, 'tor')).toEqual({ ok: false, message: CLOCK });
     }
     // Any other start failure keeps its message.
     const other = () => ({ ReplacingWorker: class { close() {} fetch = async () => { throw new Error('bootstrap failed'); }; } });
-    expect(await transport(false, other, { device: true }).tor.probeTorGateway(GATEWAY, 5_000, 'tor-js')).toEqual({ ok: false, message: 'Could not reach the anon-rpc network.' });
+    expect(await transport(false, other, { device: true }).tor.probeTorGateway(GATEWAY, 5_000, 'tor')).toEqual({ ok: false, message: 'Could not reach the anon-rpc network.' });
     function record() { return Promise.resolve(Response.json({})); }
   });
 

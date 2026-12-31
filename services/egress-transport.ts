@@ -14,10 +14,10 @@
  * batches, so a batched provider cannot smuggle a refused call inside a
  * legitimate batch.
  */
-import { http, stringify, type HttpTransport, type HttpTransportConfig } from 'viem';
+import { fallback, http, stringify, type HttpTransport, type HttpTransportConfig, type Transport } from 'viem';
 
 import { assertEgressAllowed, EgressRefusedError } from '@/services/egress-policy';
-import { rpcTimeoutMs, torFetchFor } from '@/services/tor-fetch';
+import { ENDPOINT_REFUSES_TOR, rpcTimeoutMs, torFetchFor, TorRefusedError } from '@/services/tor-fetch';
 import { rpcSubject } from '@/services/tor-groups';
 
 type RpcArgs = { method: string; params?: unknown };
@@ -59,9 +59,14 @@ export function policedHttp(url?: string, config?: HttpTransportConfig): HttpTra
         // sends or looks up a transaction over that transaction's
         // (services/tor-groups.ts).
         const send = torFetchFor('rpc', body ?? '', rpcSubject(body)) ?? config?.fetchFn ?? fetch;
-        return send(input, {
-          ...init, redirect: 'error', credentials: 'omit', referrerPolicy: 'no-referrer',
-        });
+        try {
+          return await send(input, {
+            ...init, redirect: 'error', credentials: 'omit', referrerPolicy: 'no-referrer',
+          });
+        } catch (error) {
+          if (error instanceof TorRefusedError) return refusedAnswer(body, error);
+          throw error;
+        }
       },
     });
     // Tor's first call to a host builds its route across the network, which
@@ -84,4 +89,24 @@ export function policedHttp(url?: string, config?: HttpTransportConfig): HttpTra
       request,
     };
   }) as HttpTransport;
+}
+
+/**
+ * A refusal in the form of a JSON-RPC error. viem wraps anything a fetch throws
+ * in an HttpRequestError, which it sends to the same endpoint three times more.
+ * An error answer with a code it doesn't know goes straight to the next
+ * endpoint in a `fallback`, or to the caller with this message.
+ */
+function refusedAnswer(body: string | null, refusal: TorRefusedError): Response {
+  const answer = (call: { id?: unknown }) => ({
+    jsonrpc: '2.0', id: call?.id ?? null, error: { code: ENDPOINT_REFUSES_TOR, message: refusal.message },
+  });
+  const sent = JSON.parse(body ?? 'null') as { id?: unknown } | { id?: unknown }[];
+  // React Native's Response has no static json().
+  return new Response(JSON.stringify(Array.isArray(sent) ? sent.map(answer) : answer(sent)), { headers: { 'content-type': 'application/json' } });
+}
+
+/** A chain's endpoints in preference order: each call goes to the first, and on to the next when one fails. */
+export function policedFallback(urls: readonly string[], config?: HttpTransportConfig): Transport {
+  return urls.length > 1 ? fallback(urls.map((url) => policedHttp(url, { ...config, retryCount: 0 }))) : policedHttp(urls[0], config);
 }

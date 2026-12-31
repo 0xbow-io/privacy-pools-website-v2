@@ -3,7 +3,7 @@ import type { Address, Hash } from '@privacy-pools-v2/sdk';
 import { getChainConfig } from '@/config/chains';
 import { ASP_URL, LEGACY_CONFIG } from '@/config/env';
 import { VIEM_CHAIN_BY_ID } from '@/config/wagmi-chain-map';
-import { policedHttp } from './egress-transport';
+import { policedFallback } from './egress-transport';
 import { FetchHTTPClient } from './egress-http-client';
 import { resolveConfiguredEntrypoint } from './pool-entrypoint';
 import { approvedLabelCache, normalizeHashString } from './public-asp-cache';
@@ -46,7 +46,7 @@ export async function getVerifiedPoolAssociationSetLeaves(chainId: number): Prom
     const http = new FetchHTTPClient('asp', ASP_URL);
     const leavesUrl = `${ASP_URL.replace(/\/$/, '')}/association-set/leaves?chainId=${chainId}&entrypoint=${entrypoint.toLowerCase()}`;
     const client = !LEGACY_CONFIG && chain ? createPublicClient({
-      chain: VIEM_CHAIN_BY_ID[chainId], transport: policedHttp(chain.rpcUrl),
+      chain: VIEM_CHAIN_BY_ID[chainId], transport: policedFallback(chain.rpcUrls),
     }) : undefined;
     const poolKey = `${chainId}:${(configured ?? '').toLowerCase()}`;
     return await approvedLabelCache.verify(chainId, poolKey, () => worker.verify({

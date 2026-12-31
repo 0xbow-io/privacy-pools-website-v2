@@ -1,4 +1,4 @@
-import { policedHttp } from '@/services/egress-transport';
+import { policedFallback } from '@/services/egress-transport';
 // A wagmi connector that exposes the embedded wallet as a first-class
 // connected account. This is the integration keystone: because the embedded
 // account is a wagmi connector, every existing ppv2 flow — useAccount,
@@ -57,10 +57,10 @@ type RequestArgs = { method: string; params?: unknown };
 type Provider = { request: (args: RequestArgs) => Promise<unknown> };
 
 /**
- * Build the embedded wagmi connector. `transports` maps chainId → RPC URL so
+ * Build the embedded wagmi connector. `rpcUrls` maps chainId → RPC URLs so
  * the local wallet client can broadcast.
  */
-export function embeddedConnector(params: { rpcUrls: Record<number, string> }) {
+export function embeddedConnector(params: { rpcUrls: Record<number, readonly string[]> }) {
   const { rpcUrls } = params;
 
   return createConnector<Provider>((config) => {
@@ -70,10 +70,10 @@ export function embeddedConnector(params: { rpcUrls: Record<number, string> }) {
       return chain;
     }
 
-    function rpcFor(chainId: number): string {
-      const url = rpcUrls[chainId];
-      if (!url) throw new Error(`No RPC configured for chainId ${chainId}`);
-      return url;
+    function transportFor(chainId: number) {
+      const urls = rpcUrls[chainId];
+      if (!urls?.length) throw new Error(`No RPC configured for chainId ${chainId}`);
+      return policedFallback(urls);
     }
 
     function makeProvider(chainId: number): Provider {
@@ -82,8 +82,8 @@ export function embeddedConnector(params: { rpcUrls: Record<number, string> }) {
         const p = (params ?? []) as any[];
         const account = privateKeyToAccount(activeWallet.privateKey);
         const chain = chainById(chainId);
-        const wallet = createWalletClient({ account, chain, transport: policedHttp(rpcFor(chainId)) });
-        const pub = createPublicClient({ chain, transport: policedHttp(rpcFor(chainId)) });
+        const wallet = createWalletClient({ account, chain, transport: transportFor(chainId) });
+        const pub = createPublicClient({ chain, transport: transportFor(chainId) });
 
         switch (method) {
           case 'eth_accounts':

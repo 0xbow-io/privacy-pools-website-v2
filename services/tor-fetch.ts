@@ -43,18 +43,21 @@ import {
 } from '@/config/tor';
 import { abortReason, anySignal, composeSignals, throwIfAborted, timeoutSignal } from '@/services/abort-signal';
 import { assertEgressAllowed } from '@/services/egress-policy';
-import { TorUnavailableError } from '@/services/tor-errors';
+import { ENDPOINT_REFUSES_TOR, TorRefusedError, TorUnavailableError } from '@/services/tor-errors';
 import { beginTorOperation, noteTorQuotes, torGroupFor, type TorParty, type TorSubject } from '@/services/tor-groups';
 import type * as BrowserHarness from '@0xbow/anon-rpc-rs-browser-harness';
 import type * as NativeHarness from '@0xbow/anon-rpc-rs-react-native';
 
-export { TorUnavailableError };
+export { ENDPOINT_REFUSES_TOR, TorRefusedError, TorUnavailableError };
 
 /** The harness: the browser package on the web, the native SDK's on a device. */
 type Harness = typeof BrowserHarness | typeof NativeHarness;
 
 /** A ReplacingWorker, or a WorkerPool group: a fetch over one route at a time. */
 type TorClient = Pick<BrowserHarness.WorkerGroup, 'fetch' | 'close'>;
+
+/** A draft's or Test's client. `newCircuit` moves its later calls to a new key; one that takes no keys has none. */
+type DraftClient = TorClient & { newCircuit?: () => void };
 
 /** A fetch over Tor. */
 export type TorFetch = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -137,7 +140,7 @@ export type TorProbeStep = 'loading' | 'specifier' | 'starting' | 'directory' | 
 export const TOR_PROBE_STEP_TEXT: Record<TorProbeStep, string> = {
   loading: 'Loading anon-rpc',
   specifier: 'Reading the client from the chain',
-  // A device runs Arti, not tor-js, and only ever reaches this step and the
+  // A device runs the native client, and only ever reaches this step and the
   // last: the specifier and directory steps come from the web lane.
   starting: TOR_ON_DEVICE ? 'Starting Tor' : 'Starting the client',
   directory: 'Downloading the network directory',
@@ -148,11 +151,11 @@ export const TOR_PROBE_STEP_TEXT: Record<TorProbeStep, string> = {
 
 const STEP_ORDER: TorProbeStep[] = ['loading', 'specifier', 'starting', 'directory', 'relays', 'circuit', 'checking'];
 
-/** tor-js's own bootstrap log lines, mapped to the step they mark. */
+/** The Tor worker's own bootstrap log lines, mapped to the step they mark. */
 export function workerLogStep(line: string): TorProbeStep | null {
-  if (/Fast bootstrap: fetching/.test(line)) return 'directory';
-  if (/Looking for a consensus|Downloading microdescriptors/.test(line)) return 'relays';
-  if (/enough information to build circuits|Bootstrap complete/.test(line)) return 'circuit';
+  if (/^tor gateway: gateway \d+ served \/metadata\.json/.test(line)) return 'directory';
+  if (/^tor progress: .*directory is fetching microdescriptors/.test(line)) return 'relays';
+  if (/^tor progress: .*directory is usable/.test(line)) return 'circuit';
   return null;
 }
 
@@ -181,7 +184,7 @@ async function importHarness(signal: AbortSignal): Promise<Harness> {
   try {
     // The only two runtime references in the repo, both bare dynamic imports,
     // so a user who never turns anon-rpc on never loads either. On a device the
-    // client is Arti compiled into the app (@0xbow/anon-rpc-rs-react-native,
+    // client is compiled into the app (@0xbow/anon-rpc-rs-react-native,
     // AnonRpcWorker.tor()): same worker shape, no gateway, no specifier, no
     // bundle.
     return await withAbort<Harness>(
@@ -205,7 +208,7 @@ function clientTarget(providerId: TorProviderId, gatewayUrl: string): { provider
 
 /**
  * One web client, started and ready; `onStep` hears its steps after
- * 'loading'. A device's ReplacingWorker starts Arti itself.
+ * 'loading'. A device's ReplacingWorker starts its client itself.
  */
 async function loadClient(
   module: typeof BrowserHarness,
@@ -365,7 +368,7 @@ const operationEnded = () => new TorUnavailableError('The operation this request
 
 /**
  * The page's isolation groups, started on first use. A worker that isolates
- * by key (Arti on a device, tor-js on the web) carries every group, each
+ * by key (Tor, on a device and on the web) carries every group, each
  * under an isolation key of its own: separate circuits and TLS sessions.
  * Otherwise a WorkerPool gives each group a worker of its own. The promise is
  * cached, not its result, so senders starting at once share one import; a
@@ -410,7 +413,7 @@ function budgetedGroup(key: string): string {
 
 /**
  * One worker carries every group under its own isolation key where it can: a
- * device's Arti client does, and on the web a worker the harness knows to act
+ * device's Tor client does, and on the web a worker the harness knows to act
  * on `anonOptions.isolationKey` (anon-rpc §9.3).
  */
 async function startGroups(): Promise<Groups> {
@@ -462,8 +465,8 @@ function firstAnswerDeadline(client: TorClient): TorClient {
 /**
  * The isolation key a group's requests carry. A group moves to a new key, and
  * so to a new circuit, when its circuit's exit fails, by the harness's
- * isTorExitFailure on the `torKind` tor-js and the native Tor client report:
- * Arti keeps handing out a circuit whose exit stopped opening streams until it expires
+ * isTorExitFailure on the `torKind` the Tor clients report:
+ * they follow Arti, which keeps handing out a circuit whose exit stopped opening streams until it expires
  * as dirty, ten minutes on, so retrying on the same key fails the same way
  * (https://gitlab.torproject.org/tpo/core/arti/-/issues/1001). The harness
  * leaves this to the application, and gives it `torKind` to decide by.
@@ -473,10 +476,14 @@ function isolationKeyFor(group: string): string {
 }
 
 /**
- * Move `group` to a new key: 16 random bytes in hex. Native isolation keys are
- * 1 to 256 bytes, so a suffix on the group's own key could outgrow one.
+ * Move `group` off the key `left` to a new key: 16 random bytes in hex. Native
+ * isolation keys are 1 to 256 bytes, so a suffix on the group's own key could
+ * outgrow one. A group that has already moved off `left`, for another call
+ * that failed on the same circuit, stays on its new key, so calls that fail
+ * together move it once and retry together on one new circuit.
  */
-function moveToNewCircuit(group: string): void {
+function leaveCircuit(group: string, left: string): void {
+  if (isolationKeyFor(group) !== left) return;
   const random = (globalThis as { crypto?: { getRandomValues?: (b: Uint8Array) => Uint8Array } }).crypto;
   if (!random?.getRandomValues) throw new TorUnavailableError('No secure random source for an isolation key.');
   const bytes = random.getRandomValues(new Uint8Array(16));
@@ -489,7 +496,10 @@ function moveToNewCircuit(group: string): void {
  * that follows redirects goes again only when repeating it is harmless.
  */
 function repeatable(init: RequestInit | undefined): boolean {
-  if (init?.redirect === 'error' || init?.redirect === 'manual') return true;
+  return init?.redirect === 'error' || init?.redirect === 'manual' || reads(init);
+}
+
+function reads(init: RequestInit | undefined): boolean {
   const method = (init?.method ?? 'GET').toUpperCase();
   return method === 'GET' || method === 'HEAD';
 }
@@ -497,25 +507,108 @@ function repeatable(init: RequestInit | undefined): boolean {
 /**
  * `replacing`'s fetch for `group`, under the group's isolation key. An exit
  * failure moves the group to a new key; a call whose exit failed goes once
- * more when it can go out twice.
+ * more when it can go out twice. An answer that refuses the exit moves it too,
+ * and the call goes again, up to TOR_EXIT_REFUSAL_RETRIES times. Either way the
+ * group leaves only the circuit the call used (leaveCircuit).
  */
 function keyedFetch(module: Harness, replacing: AnonFetcher, group: string): TorClient['fetch'] {
   return async (url, init) => {
-    const send = () => replacing.fetch(url, { ...init, anonOptions: { isolationKey: isolationKeyFor(group) } })
-      .catch((error: unknown) => {
-        if (module.isTorExitFailure(error)) moveToNewCircuit(group);
+    // The key the last send went out under: the circuit a failure or a refusal leaves.
+    let used = isolationKeyFor(group);
+    const send = () => {
+      const key = used = isolationKeyFor(group);
+      return replacing.fetch(url, { ...init, anonOptions: { isolationKey: key } }).catch((error: unknown) => {
+        if (module.isTorExitFailure(error)) leaveCircuit(group, key);
         throw error;
       });
-    try {
-      return await send();
-    } catch (error) {
-      // An aborted call rejects with its caller's reason, untouched.
-      if (init?.signal?.aborted) throw error;
-      if (!module.isTorExitFailure(error) || !repeatable(init)) throw clockSkewError(error) ?? error;
-      return send();
+    };
+    const attempt = async () => {
+      try {
+        return await send();
+      } catch (error) {
+        // An aborted call rejects with its caller's reason, untouched.
+        if (init?.signal?.aborted) throw error;
+        if (!module.isTorExitFailure(error) || !repeatable(init)) throw clockSkewError(error) ?? error;
+        return send();
+      }
+    };
+    for (let retries = TOR_EXIT_REFUSAL_RETRIES; ; retries--) {
+      const { response, refused } = await exitRefusal(await attempt(), init);
+      if (!refused) return response;
+      // The last refusal too, so the group's next call starts elsewhere.
+      leaveCircuit(group, used);
+      if (retries === 0) return response;
+      await response.body?.cancel().catch(() => {});
     }
   };
 }
+
+/**
+ * Whether `response` refuses the exit rather than the call, so the call can go
+ * again from another exit. Reads the body of an HTML or untyped 403 to tell,
+ * and then returns the response rebuilt around it. Three answers count:
+ *
+ * - Google's front end answers many Tor exits with its own error page in front
+ *   of a Cloud Run service such as the relayer. The page comes from the front
+ *   end in place of the service, so the request never reached the service, and
+ *   any call can go again, a relayed withdrawal included. A followed redirect
+ *   is the exception: an earlier hop may have reached a server. The relayer's
+ *   own 403 is JSON and never matches.
+ * - A 429 to JSON-RPC reads only. A public endpoint limits by the exit's
+ *   address, and a read changes nothing, so it is safe to repeat. A broadcast
+ *   is never repeated, a relayer's 429 is the relayer's own answer, and the
+ *   ASP's is left to its backoff (services/asp-backoff.ts).
+ * - An empty 403 with no content type, to a GET or to JSON-RPC reads. Alchemy's
+ *   front end answers so on some exits, to every call, for every chain and for
+ *   its prices: 5 of 48 exits (2026-12-30), while the others answered.
+ */
+async function exitRefusal(response: Response, init: RequestInit | undefined): Promise<{ response: Response; refused: boolean }> {
+  if (response.status === 429) return { response, refused: chainReadsOnly(init?.body) };
+  if (response.status !== 403) return { response, refused: false };
+  const type = response.headers.get('content-type');
+  const read = type === null && (reads(init) || chainReadsOnly(init?.body));
+  if (!read && !(repeatable(init) && /text\/html/i.test(type ?? ''))) return { response, refused: false };
+  const text = await response.text();
+  return {
+    response: new Response(text, { status: response.status, statusText: response.statusText, headers: response.headers }),
+    refused: read ? text === '' : text.includes(GOOGLE_FRONT_END_403),
+  };
+}
+
+/**
+ * Whether Cloudflare answered with a challenge page in place of the host
+ * behind it. It challenges Tor for minutes at a time on every circuit, so the
+ * call doesn't go again on another one (measured 2026-12-30).
+ */
+function challenged(response: Response): boolean {
+  return response.status === 403 && response.headers.get('cf-mitigated') === 'challenge';
+}
+
+/** The title of the 403 page Google's front end serves in place of the service behind it. */
+const GOOGLE_FRONT_END_403 = '<title>Error 403 (Forbidden)!!1</title>';
+
+/** Whether `body` is a JSON-RPC call, or a batch of them, that only reads the chain. */
+function chainReadsOnly(body: RequestInit['body']): boolean {
+  const text = typeof body === 'string' ? body : body instanceof Uint8Array ? new TextDecoder().decode(body) : '';
+  try {
+    const parsed: unknown = JSON.parse(text);
+    const calls: unknown[] = Array.isArray(parsed) ? parsed : [parsed];
+    return calls.length > 0 && calls.every((call) => {
+      const { jsonrpc, method } = (call ?? {}) as { jsonrpc?: unknown; method?: unknown };
+      return jsonrpc === '2.0' && typeof method === 'string' && CHAIN_READS.has(method);
+    });
+  } catch {
+    return false;
+  }
+}
+
+/** JSON-RPC methods that only read. Anything else, a broadcast above all, is not repeated after a 429. */
+const CHAIN_READS: ReadonlySet<string> = new Set([
+  'eth_blockNumber', 'eth_call', 'eth_chainId', 'eth_estimateGas', 'eth_feeHistory', 'eth_gasPrice',
+  'eth_getBalance', 'eth_getBlockByHash', 'eth_getBlockByNumber', 'eth_getCode', 'eth_getLogs',
+  'eth_getStorageAt', 'eth_getTransactionByHash', 'eth_getTransactionCount', 'eth_getTransactionReceipt',
+  'eth_maxPriorityFeePerGas', 'net_version',
+]);
 
 /** A ReplacingWorker, which takes the harness's per-call options (anon-rpc §9.3). */
 type AnonFetcher = { fetch: BrowserHarness.AnonFetch };
@@ -620,8 +713,9 @@ async function sendOver(
     // ends a streamed body, so a timeout still ends a probe that has its
     // headers but not its answer. It sends one empty User-Agent in place of
     // the caller's (anon-rpc §9.1).
+    let response: Response;
     try {
-      return await client.fetch(request.url, {
+      response = await client.fetch(request.url, {
         method: request.method,
         headers: Object.fromEntries(request.headers.entries()),
         body,
@@ -631,6 +725,9 @@ async function sendOver(
     } catch (error) {
       throw pinRefusalError(error) ?? error;
     }
+    if (!challenged(response)) return response;
+    await response.body?.cancel().catch(() => {});
+    throw new TorRefusedError(new URL(request.url).host);
   } finally {
     // Where release does anything (React Native), the native client has
     // already buffered the whole response, so no body is left to abort.
@@ -644,7 +741,7 @@ async function sendOver(
  *
  * The first call to a host over Tor pays for a cold route: name resolution,
  * then TCP and TLS, all across the network. On Android Chrome with Nym that
- * took 16 to 35 s per host, and 3 to 17 s with Arti on a device, where a
+ * took 16 to 35 s per host, and 3 to 17 s with Tor on a device, where a
  * direct call takes well under one (2026-10-17). A 5 or 10 s timeout aborts
  * every such call, viem's retries queue the same cold calls again, and on a
  * slower client that backlog never clears: in a five-minute run on Android not
@@ -659,7 +756,7 @@ export function rpcTimeoutMs(configured: number | undefined): number | undefined
  * Clients for one sender: the harness's ReplacingWorker starts the first on
  * the first call and a new one once the one in use has failed, since a worker
  * that has failed stays failed (anon-rpc §5, §7). A client that takes keys
- * (tor-js, Arti) builds its own routes again, and an exit failure moves its key
+ * (Tor) builds its own routes again, and an exit failure moves its key
  * (keyedFetch). A client that doesn't take keys (Nym, Nox) is also replaced,
  * for a new route, once the one in use stops carrying calls. A Nym client
  * keeps the route it picks at boot, and 7 of 79 boots (2026-10-19) drew one
@@ -686,23 +783,25 @@ async function replacingClient(
   providerId: TorProviderId,
   signal: AbortSignal,
   onStep?: (step: TorProbeStep) => void,
-): Promise<TorClient> {
+): Promise<DraftClient> {
   const target = clientTarget(providerId, gatewayUrl);
   onStep?.('loading');
   const module = await importHarness(signal);
   const timeouts = { callTimeoutMs: TOR_ROUTE_DEADLINE_MS, readyTimeoutMs: TOR_PROBE_TIMEOUT_MS };
   if (TOR_ON_DEVICE) {
-    // The native SDK starts Arti itself: the Test can name the start and the
+    // The native SDK starts Tor itself: the Test can name the start and the
     // ready, not the steps between.
     onStep?.('starting');
     const replacing = new (module as typeof NativeHarness).ReplacingWorker({ start: { tor: {} }, ...timeouts });
-    const send = keyedFetch(module, replacing, draftKey());
+    const key = draftKey();
+    const send = keyedFetch(module, replacing, key);
     return {
       fetch: async (url, init) => {
         const response = await send(url, init);
         onStep?.('checking');
         return response;
       },
+      newCircuit: () => leaveCircuit(key, isolationKeyFor(key)),
       close: () => replacing.close(),
     };
   }
@@ -723,8 +822,10 @@ async function replacingClient(
   });
   // The harness counts a keyed call toward no route, so a worker that doesn't
   // take keys carries none.
-  const send = web.knownWorker(target.provider.id).isolatesByKey ? keyedFetch(module, replacing, draftKey()) : replacing.fetch;
-  return { fetch: send, close: () => replacing.close() };
+  const close = () => replacing.close();
+  if (!web.knownWorker(target.provider.id).isolatesByKey) return { fetch: replacing.fetch, close };
+  const key = draftKey();
+  return { fetch: keyedFetch(module, replacing, key), newCircuit: () => leaveCircuit(key, isolationKeyFor(key)), close };
 }
 
 /**
@@ -740,7 +841,7 @@ async function draftClient(
   providerId: TorProviderId,
   signal: AbortSignal,
   onStep?: (step: TorProbeStep) => void,
-): Promise<TorClient> {
+): Promise<DraftClient> {
   const draft = validateTorGatewayFor(providerId, gatewayUrl);
   const active = validateTorGatewayFor(ACTIVE_TOR_SETTINGS.provider, ACTIVE_TOR_SETTINGS.gatewayUrl);
   const page = TOR_IN_FORCE && providerId === ACTIVE_TOR_SETTINGS.provider && draft.ok && active.ok
@@ -751,8 +852,9 @@ async function draftClient(
     // A pool gives each group a worker of its own: public reads share one.
     // The group is looked up on each call, since a pool can close it and
     // start another under the same key.
-    const key = group.keyed ? draftKey() : 'public:rpc';
-    return { fetch: (url, init) => group(key).fetch(url, init), close: () => {} };
+    if (!group.keyed) return { fetch: (url, init) => group('public:rpc').fetch(url, init), close: () => {} };
+    const key = draftKey();
+    return { fetch: (url, init) => group(key).fetch(url, init), newCircuit: () => leaveCircuit(key, isolationKeyFor(key)), close: () => {} };
   }
   return replacingClient(gatewayUrl, providerId, signal, onStep);
 }
@@ -761,7 +863,7 @@ let draftKeys = 0;
 const draftKey = () => `draft:${++draftKeys}`;
 
 /**
- * A client start that Arti reports blocked by the device clock, as an error
+ * A client start that Tor reports blocked by the device clock, as an error
  * the user can act on; null for any other failure.
  */
 function clockSkewError(error: unknown): TorUnavailableError | null {
@@ -805,10 +907,10 @@ export async function probeTorGateway(
   const { signal, release } = composeSignals([
     timeoutSignal(timeoutMs), ...(callerSignal ? [callerSignal] : []),
   ]);
-  let clients: TorClient | undefined;
+  let clients: DraftClient | undefined;
   try {
     clients = await draftClient(gatewayUrl, providerId, signal, onStep);
-    if (providerId !== 'tor-js') return await probeMixnet(clients, signal);
+    if (providerId !== 'tor') return await probeMixnet(clients, signal);
     // check.torproject.org is the canonical "am I on Tor" endpoint and is the
     // library's own example, so it exercises a real circuit rather than just
     // the gateway handshake.
@@ -822,7 +924,7 @@ export async function probeTorGateway(
     return {
       ok: false,
       message: error instanceof TorUnavailableError ? error.message
-        : !TOR_ON_DEVICE && providerId === 'tor-js' ? 'Could not reach that gateway.'
+        : !TOR_ON_DEVICE && providerId === 'tor' ? 'Could not reach that gateway.'
           : 'Could not reach the anon-rpc network.',
     };
   } finally {
@@ -839,7 +941,7 @@ export async function probeTorGateway(
  */
 export const MIXNET_PROBE_URL = 'https://ethereum-rpc.publicnode.com';
 
-async function probeMixnet(clients: TorClient, signal: AbortSignal): Promise<{ ok: true } | { ok: false; message: string }> {
+async function probeMixnet(clients: DraftClient, signal: AbortSignal): Promise<{ ok: true } | { ok: false; message: string }> {
   const body = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'eth_chainId', params: [] });
   const headers = { 'content-type': 'application/json' };
   assertEgressAllowed('rpc', { method: 'POST', url: MIXNET_PROBE_URL, headers, body });
@@ -857,13 +959,15 @@ async function probeMixnet(clients: TorClient, signal: AbortSignal): Promise<{ o
  * lasts; a client that fails to start ends the Test.
  *
  * A client that fails its first call is likely to fail every call, and
- * `clients` replaces it at that failure (see replacingClient), so the retry
+ * `clients` replaces it at that failure (see replacingClient). A client that
+ * takes keys is kept, and the Test moves to a new circuit, since an exit that
+ * check.torproject.org resets would reset every retry. Either way the retry
  * goes out on a new route. Reporting the first failure would call a working
  * network unreachable. An attempt unanswered TOR_ROUTE_DEADLINE_MS after its
  * client is ready has failed too, as it would in the app. An answer, valid or
  * not, is never retried, and its body is read under the Test's own deadline.
  */
-async function probeFetch(clients: TorClient, url: string, init: RequestInit, signal: AbortSignal): Promise<Response> {
+async function probeFetch(clients: DraftClient, url: string, init: RequestInit, signal: AbortSignal): Promise<Response> {
   for (let attempt = 1; ; attempt++) {
     try {
       return await clients.fetch(url, { ...init, signal });
@@ -873,6 +977,7 @@ async function probeFetch(clients: TorClient, url: string, init: RequestInit, si
       const refused = pinRefusalError(error);
       if (refused) throw refused;
       if (signal.aborted || attempt >= PROBE_ATTEMPTS || error instanceof TorUnavailableError) throw error;
+      clients.newCircuit?.();
     }
   }
 }
@@ -894,6 +999,18 @@ const PROBE_ATTEMPTS = 3;
  * most 61 s (2026-10-19).
  */
 export const TOR_PROBE_TIMEOUT_MS = 180_000;
+
+/**
+ * How many times a call goes again after an answer that refuses its exit
+ * (exitRefusal), each time on a new circuit. On Sepolia over Tor
+ * (2026-12-24), Google's front end refused 18 of 32 calls to the relayer from
+ * one client and 24 of 32 from another. If each new exit is refused at those
+ * rates, a call still fails after three new circuits about 1 time in 10 or 1
+ * in 3, against 1 in 2 or 3 in 4 with none. Each retry builds a circuit and a
+ * TLS session and asks a server that has just refused once more, so the
+ * limit stays small. The caller's own timeout still bounds the whole call.
+ */
+export const TOR_EXIT_REFUSAL_RETRIES = 3;
 
 /** See rpcTimeoutMs. The slowest call that still answered took 52 s. */
 export const TOR_RPC_TIMEOUT_MS = 90_000;
