@@ -17,7 +17,7 @@ import {
 } from '@/services/v1-move/one-step';
 import { keepOneStepNote } from '@/services/v1-move/one-step-note';
 import { migrateCallData, OwnMoveNotSent, ownMoveQuote, sendOwnMove, type OwnMoveDeps } from '@/services/v1-move/own-send';
-import { decodePendingMoves, encodePendingMoves, isUnderWay, PENDING_MOVE_LIMIT_MS, type PendingMove } from '@/services/v1-move/pending';
+import { decodePendingMoves, encodePendingMoves, isUnderWay, oneTimeShare, PENDING_MOVE_LIMIT_MS, type PendingMove } from '@/services/v1-move/pending';
 import { moveSteps, type MoveProgress } from '@/services/v1-move/steps';
 import { quoteV1Withdrawal, readV1Quote, sendV1Withdrawal, V1RelayerError, type V1Quote } from '@/services/v1-move/relayer';
 import { treesMatch } from '@/services/v1-move/roots';
@@ -431,6 +431,17 @@ describe('what a reload keeps', () => {
     // A prompt that was never answered does not block another try.
     expect(isUnderWay(own, own.startedAt)).toBe(true);
     expect(isUnderWay({ ...own, hash: undefined }, own.startedAt)).toBe(false);
+  });
+
+  test('two parts at one one-time address each take only their own', () => {
+    const first: PendingMove = { ...move, signer: WHO };
+    const rest: PendingMove = { ...first, published: 10n, received: 6n };
+    expect([oneTimeShare([first, rest], first), oneTimeShare([first, rest], rest)]).toEqual([5n, 6n]);
+    // The last one there takes everything, so nothing is left behind.
+    expect(oneTimeShare([{ ...first, shielded: true }, rest], rest)).toBeNull();
+    expect(oneTimeShare([first], first)).toBeNull();
+    expect(oneTimeShare([first, { ...rest, chainId: 10 }], first)).toBeNull();
+    expect(oneTimeShare([first, { ...rest, recipient: ROUTER }], first)).toBeNull();
   });
 
   test('one that cannot be read does not take the others with it', () => {

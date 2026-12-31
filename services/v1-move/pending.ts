@@ -48,6 +48,16 @@ export function isUnderWay(move: PendingMove, now: number): boolean {
   return now - move.startedAt <= PENDING_MOVE_LIMIT_MS;
 }
 
+/**
+ * How much of a one-time address belongs to `move`. Parts of one v1 deposit share an
+ * address, so while another part waits there each takes only its own. Null for all of it.
+ */
+export function oneTimeShare(moves: readonly PendingMove[], move: PendingMove): bigint | null {
+  const shared = moves.some((one) => one.published !== move.published && one.chainId === move.chainId && !one.shielded
+    && one.recipient !== null && one.recipient.toLowerCase() === move.recipient?.toLowerCase());
+  return shared ? move.received : null;
+}
+
 /** Named one by one, so a note can never get in. */
 export function encodePendingMoves(moves: readonly PendingMove[]): string {
   return JSON.stringify(moves.map(({ chainId, symbol, received, recipient, published, startedAt, shielded, sender, hash, spent, to, signer, shieldTx }) => (

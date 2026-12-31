@@ -20,8 +20,9 @@ import { resolveYieldNamespace } from '@/services/yield-namespace';
 /** A refusal whose message is written for the user. */
 export class OneStepRefusal extends Error {}
 
+/** The app's own relayer. A test one can stand in for this move only, never for anything else sent on Ethereum. */
 export function oneStepRelayerUrl(): string {
-  const url = getChainConfig(V1_ONE_STEP_CHAIN_ID)?.relayerBaseUrl;
+  const url = process.env.EXPO_PUBLIC_V1_MOVE_RELAYER_URL?.trim() || getChainConfig(V1_ONE_STEP_CHAIN_ID)?.relayerBaseUrl;
   if (!url) throw new OneStepRefusal('No relayer is configured for this network.');
   return url;
 }

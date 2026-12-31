@@ -15,8 +15,8 @@ import { recordOwnAction } from '@/services/own-actions-store';
 import { L1_DATA_FEE_WEI, oneTimeFees, oneTimeGasReserve, TRANSFER_GAS } from '@/services/v1-move/one-time-gas';
 import { OneTimeRefusal, prepareOneTimeShield } from '@/services/v1-move/one-time-shield';
 import { keepOneStepNote, type NoteStore } from '@/services/v1-move/one-step-note';
-import type { PendingMove } from '@/services/v1-move/pending';
-import { putPendingMove } from '@/services/v1-move/pending-store';
+import { oneTimeShare, type PendingMove } from '@/services/v1-move/pending';
+import { putPendingMove, readPendingMoves } from '@/services/v1-move/pending-store';
 import type { OneTimeTx } from '@/services/v1-move/types';
 
 export type OneTimeKeys = ReturnType<typeof useV1Move>['oneTime'];
@@ -96,17 +96,19 @@ export function useOneTimeShield(pending: PendingMove & { recipient: Address }, 
       const earlier = pending.shieldTx && await client.getTransactionReceipt({ hash: pending.shieldTx })
         .catch((err: Error) => { if (err.name === 'TransactionReceiptNotFoundError') return null; throw err; });
       if (earlier && earlier.status === 'success') { onDone(earlier.transactionHash); return; }
+      const share = oneTimeShare(readPendingMoves(), pending);
+      const upTo = (value: bigint) => (share !== null && share < value ? share : value);
       if (kind === 'return') {
         const gas = (await client.estimateGas({ account: recipient, to: signer, value: 1n }).catch(() => TRANSFER_GAS)) * 6n / 5n;
         const spare = gas * gasPrice * 2n + (chainId === 1 ? 0n : L1_DATA_FEE_WEI);
         const fees = oneTimeFees({ spare, gas, gasPrice, chainId });
         if (balance <= spare || !fees) throw new OneTimeRefusal('Not enough there to pay for sending it.');
         if (alive.current) setProgress('Sending');
-        await send(client, { to: signer, value: balance - spare, nonce, gas, ...fees });
+        await send(client, { to: signer, value: upTo(balance - spare), nonce, gas, ...fees });
         if (alive.current) onReturned();
         return;
       }
-      const budget = balance - oneTimeGasReserve(gasPrice, chainId);
+      const budget = upTo(balance - oneTimeGasReserve(gasPrice, chainId));
       if (budget <= 0n) throw new OneTimeRefusal('Not enough there to pay the gas right now. Try again when gas is lower.');
       const session = await openSession();
       if (!alive.current) return;
