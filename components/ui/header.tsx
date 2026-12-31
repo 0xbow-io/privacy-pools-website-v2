@@ -17,6 +17,8 @@ import { Colors } from '@/constants/theme';
 import { ActivePoolSelection, applyPoolSelection } from '@/config/pool-profile';
 import { buildStagingPoolMenuOptions } from '@/services/staging-pool-menu';
 import { SEPOLIA_DEFAULT_POOL_ADDRESS, INTERNAL_TOOLS_ENABLED } from '@/config/env';
+import { MOVE_FROM_V1_ENABLED } from '@/config/v1-move';
+import { v1MoveAvailable } from '@/services/v1-move/public-feed';
 import { ACTIVE_DEPLOYMENTS, ACTIVE_DEPLOYMENTS_BY_CHAIN } from '@/config/environments';
 import { ACTIVE_APP_ENVIRONMENT, IS_STAGING_ONLY_HOST, applyAppEnvironment } from '@/config/app-environment';
 import apiClient from '@/services/api-client';
@@ -56,7 +58,6 @@ import { ContactsModal } from '@/components/contacts/contacts-modal';
 import { activeCustomRpcUrl } from '@/config/custom-rpc';
 import { TOR_IN_FORCE, TOR_ON_DEVICE } from '@/config/tor';
 import { NotificationCenter } from '@/components/ui/notification-center';
-import { AccountKeyExportModal } from '@/components/account-key-export-modal';
 import { ErrorReportsModal, useErrorReportsEnabled } from '@/components/error-reports-modal';
 import { errorReportsMenuLabel } from '@/services/error-reports-setting';
 import { AccountKeyToMobileModal } from '@/components/account-key-to-mobile-modal';
@@ -116,6 +117,7 @@ export const navItems: NavItem[] = [
   // Menu-only: reachable, but not advertised in the top bar as a headline
   // feature alongside the core surfaces.
   { label: 'Payroll', href: '/payroll', menuOnly: true },
+  ...(MOVE_FROM_V1_ENABLED && Platform.OS === 'web' && v1MoveAvailable() ? [{ label: 'Move from v1', href: '/move-from-v1', menuOnly: true }] : []),
 ];
 
 // Shared destination glyphs for the mobile bottom-bar More drawer.
@@ -125,6 +127,7 @@ export const NAV_MENU_ICONS: Partial<Record<string, IconName>> = {
   Explore: "compass",
   Ecosystem: "planet",
   Payroll: "cash",
+  'Move from v1': "arrow-right",
 };
 
 export function Header({ overlay = false }: { overlay?: boolean }) {
@@ -175,11 +178,11 @@ export function Header({ overlay = false }: { overlay?: boolean }) {
     (c) => isChainSelectable(c.id, isDebugEnabled) || activeChainId === c.id,
   );
   const { openAccounting } = useAccounting();
-  const { openViewingKey } = useViewingKeyModal();
+  const { openViewingKey, openExportKeys } = useViewingKeyModal();
   const connectActiveWallet = useConnectActiveWallet();
   const {
     keysReady, identityMode, sessionAddress, signOutAccountKey,
-    passkeyActive,
+    passkeyActive, viewOnly,
   } = usePoolSession();
   // Wallet-less session via imported account key: drives the same actions
   // button/dropdown as a wallet connection (with a reduced item set).
@@ -238,7 +241,6 @@ export function Header({ overlay = false }: { overlay?: boolean }) {
   const displayAddress = connectedIsNonEvm && isConnected ? address : (sessionAddress ?? address);
   const [ensResult, setEnsResult] = useState<{ address: typeof displayAddress; name: string | null } | null>(null);
   const ensName = !connectedIsNonEvm && ensResult !== null && ensResult.address === displayAddress ? ensResult.name : null;
-  const [exportKeyOpen, setExportKeyOpen] = useState(false);
   const [errorReportsOpen, setErrorReportsOpen] = useState(false);
   const errorReportsEnabled = useErrorReportsEnabled();
   const [exportToMobileOpen, setExportToMobileOpen] = useState(false);
@@ -465,7 +467,7 @@ export function Header({ overlay = false }: { overlay?: boolean }) {
 
   const tightHeader = width < 400 || (menuActive && width < 480);
   const accountLabel = displayAddress
-    ? `${ensName ?? truncateAddress(displayAddress)}${keySession ? ' · key' : ''}`
+    ? `${ensName ?? truncateAddress(displayAddress)}${viewOnly ? ' · view' : keySession ? ' · key' : ''}`
     : '';
 
   return (
@@ -492,7 +494,7 @@ export function Header({ overlay = false }: { overlay?: boolean }) {
           // nw-keep(measured-or-inset): the logo side mirrors the MEASURED actions-cluster width so the nav is on the page axis (see navCenteringLeftWidth)
           style={Platform.OS !== 'web' && navLeftWidth !== undefined ? { width: navLeftWidth } : undefined}
         >
-          <Pressable className="interaction-feedback h-[41px] w-[41px] shrink-0 flex-row items-center justify-center rounded-control" onPress={() => navigateTo('/')}>
+          <Pressable className="interaction-feedback h-[41px] w-[41px] shrink-0 flex-row items-center justify-center rounded-control" testID="header-logo" onPress={() => navigateTo('/', 'logo')}>
             <Logo width={35} height={35} variant={colorScheme === 'dark' ? 'white' : 'black'} />
             {ACTIVE_APP_ENVIRONMENT === 'staging' && (
               <View pointerEvents="none" className="absolute bottom-[-7px] left-[-5px] right-[-5px] items-center">
@@ -507,7 +509,7 @@ export function Header({ overlay = false }: { overlay?: boolean }) {
             cluster extra space when needed. Native retains measured flex centering. */}
         <View className="min-w-0 flex-1 flex-row items-center justify-center">
         <NavbarTabs items={visibleNavItems} pathname={pathname} viewportWidth={width}
-          onNavigate={navigateTo}
+          onNavigate={href => navigateTo(href, href === '/' ? 'pools' : undefined)}
           onLayout={Platform.OS !== 'web' ? (e) => setNavContentWidth(Math.round(e.nativeEvent.layout.width)) : undefined} />
         </View>
 
@@ -763,16 +765,15 @@ export function Header({ overlay = false }: { overlay?: boolean }) {
                           </Text>
                         </MenuOption>
                       )}
-                      {/* A passkey session has no wallet signature to export as an account key,
-                          and neither has a Varial session (the EVM account key
-                          it would export does not exist). */}
-                      {!passkeyActive && !(connectedIsStellar && !keySession) && (
+                      {/* EVM keys only: a Sui or Varial session derives its own. */}
+                      {!(connectedIsNonEvm && !keySession) && (
                       <MenuOption
-                        onPress={() => { setActionsDropdownOpen(false); setExportKeyOpen(true); }}
+                        onPress={() => { setActionsDropdownOpen(false); openExportKeys(); }}
+                        testID="menu-export-keys"
                       >
                         <AppIcon name="key" size={16} color={colors.text} />
                         <Text className="font-pp-sans text-[14px] text-text">
-                          Export Account Key
+                          Export Keys
                         </Text>
                       </MenuOption>
                       )}
@@ -793,7 +794,7 @@ export function Header({ overlay = false }: { overlay?: boolean }) {
                       {/* Web only: the phone makes the code, this shows the QR.
                           exportAccountKey needs an EVM wallet or an imported key,
                           so a Sui or Varial wallet session gets no row. */}
-                      {Platform.OS === 'web' && !passkeyActive && !(connectedIsNonEvm && !keySession) && (
+                      {Platform.OS === 'web' && !passkeyActive && !viewOnly && !(connectedIsNonEvm && !keySession) && (
                       <MenuOption
                         onPress={() => { setActionsDropdownOpen(false); setExportToMobileOpen(true); }}
                         testID="menu-export-key-to-mobile"
@@ -816,6 +817,7 @@ export function Header({ overlay = false }: { overlay?: boolean }) {
                         </Text>
                       </MenuOption>
                       )}
+                      {!viewOnly && (
                       <MenuOption
                         accessibilityRole="button" testID="wallet-consolidate-notes"
                         onPress={() => { setActionsDropdownOpen(false); openConsolidation(); }}
@@ -823,6 +825,7 @@ export function Header({ overlay = false }: { overlay?: boolean }) {
                         <AppIcon name="layers-intersect" size={16} color={colors.text} />
                         <Text className="font-pp-sans text-[14px] text-text">Consolidate notes</Text>
                       </MenuOption>
+                      )}
                       {/* Notes backup: export/import the local note store —
                           the recovery path for a browser or device change.
                           EVM wallet sessions bind to the wagmi address, so a
@@ -1048,7 +1051,6 @@ export function Header({ overlay = false }: { overlay?: boolean }) {
         </View>
       </View>
 
-      <AccountKeyExportModal visible={exportKeyOpen} onClose={() => setExportKeyOpen(false)} />
       <ErrorReportsModal visible={errorReportsOpen} onClose={() => setErrorReportsOpen(false)} />
       {contactsOpen ? <ContactsModal visible onClose={() => setContactsOpen(false)} /> : null}
       {/* Mounted only while open: closing unmounts it, so the code, key and QR go with it. */}

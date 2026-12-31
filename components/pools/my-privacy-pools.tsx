@@ -17,6 +17,7 @@ import { useRouter, type Href } from 'expo-router';
 import { CardHeading, Card, CardCount, LedgerHeadingRow } from '@/components/ui/card';
 import { ProgressIndicator } from '@/components/ui/progress-indicator';
 import { ArrowAction } from '@/components/ui/card-action';
+import { MoveFromV1Action } from '@/components/pools/move-from-v1-action';
 import { AwaitingSignInRow, useStartShielding } from '@/components/pools/my-pools-onboarding';
 import { Skeleton } from '@/components/ui/skeleton';
 import { approxUnderlyingText, displayTokenSymbol, isShareSymbol } from '@/services/share-display';
@@ -91,7 +92,7 @@ export function MyPrivacyPools() {
   const { isLoading: notesLoading, notes } = useNotes();
   // An active keystore sync is also a loading state for the figures: a just
   // signed-in account shows 0 for several seconds while discovery runs.
-  const { isSyncing, isInitializing, sessionResuming, isInitialized, keysReady, error: sessionError, sessionAddress, sessionTarget, keystoreIdentityStatus } = usePoolSession();
+  const { isSyncing, isInitializing, sessionResuming, isInitialized, keysReady, error: sessionError, sessionAddress, sessionTarget, keystoreIdentityStatus, viewOnly } = usePoolSession();
   const sessionChainId = useSessionChainId();
   // Same flow the receipt page runs; the notes are already in the local store, so
   // the link is not needed to anchor them, only to have got them here.
@@ -331,7 +332,7 @@ export function MyPrivacyPools() {
   return (
     <View ref={cardRef} onLayout={measureCard} testID="my-privacy-pools-card" className="gap-[14px] overflow-visible z-[100]">
       {!isSui && !isStellar && activeChainId === sessionChainId && !isInitializing && !sessionResuming && keysReady && keystoreIdentityStatus === 'incompatible' ? (
-        <AccountUnlockNotice network={getChainConfig(sessionChainId)?.displayName ?? 'this network'} />
+        <AccountUnlockNotice network={getChainConfig(sessionChainId)?.displayName ?? 'this network'} viewOnly={viewOnly} />
       ) : null}
       <FinishSetupBanner />
 
@@ -365,9 +366,11 @@ export function MyPrivacyPools() {
       <Card noPadding overflowVisible testID="private-balance-card" className={`${myPoolsCardInset(width)} ${pendingPools.length > 0 ? 'pb-[8px]' : unsignedEmpty ? 'pb-[12px]' : 'pb-[16px]'}`}>
         <LedgerHeadingRow summary={!unsignedEmpty} keepActionsInline>
           <CardHeading title="My private balance" />
+          {unsignedEmpty && <MoveFromV1Action />}
           {!unsignedEmpty && (sessionLocked || noHoldings || (!isSui && !isStellar)) && <BalanceHeaderActions>
+            <MoveFromV1Action />
             {sessionLocked ? <CardSignInButton retry={keyInitFailed} onPress={keyInitFailed ? retryKeyInit : openSeedDerivationModal} /> : <>
-              {!noHoldings && keysReady && sessionAddress && balancePools.length > 0 && <ConsolidationAction
+              {!noHoldings && !viewOnly && keysReady && sessionAddress && balancePools.length > 0 && <ConsolidationAction
                 pools={balancePools.filter(pool => supportedEvmChainIds.includes(pool.chainId))}
                 activeChainId={activeChainId} activeNotes={notes} owner={sessionAddress} onPress={openConsolidation} />}
               {noHoldings ? <ArrowAction primary testID="shield-first" onPress={startShielding}

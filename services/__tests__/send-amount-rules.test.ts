@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseUnits } from 'viem';
 
-import { capText, feeMovedUp, feeOverflowsCap, overCapReason, sendFeeMode, stableSendMax } from '../send-amount-rules';
+import { capText, feeMovedUp, feeOverflowsCap, noteCapsBind, overCapReason, sendFeeMode, stableSendMax } from '../send-amount-rules';
 import { resolveEffectiveReceiveExact } from '../withdraw-quotes';
 
 const ROOT = join(new URL('.', import.meta.url).pathname, '..', '..');
@@ -49,6 +49,16 @@ describe('DEV-437: the cap beside a rejected amount reads smaller than it', () =
     expect(overCapReason(u('50'), u('36.5'))).toBe('note-caps');
     expect(overCapReason(u('36.5'), u('36.5'))).toBe('balance');
   });
+  test('a figure clamped to the note cap still says why (QA 2026-12-16)', () => {
+    const e = (v: string) => parseUnits(v, 18);
+    // 0.27639 ETH held, one transfer covers 0.08216: the hub clamps to the cap.
+    expect(noteCapsBind(e('0.08216'), e('0.08216'), e('0.27639'))).toBe(true);
+    expect(noteCapsBind(e('0.1'), e('0.08216'), e('0.27639'))).toBe(true);
+    expect(noteCapsBind(e('0.05'), e('0.08216'), e('0.27639'))).toBe(false);
+    // The whole balance fits one transfer: nothing to explain.
+    expect(noteCapsBind(e('0.27639'), e('0.27639'), e('0.27639'))).toBe(false);
+    expect(noteCapsBind(0n, 0n, e('0.27639'))).toBe(false);
+  });
 });
 
 describe('DEV-490: a full-balance send just works, ticked or not', () => {
@@ -72,8 +82,9 @@ describe('DEV-490: a full-balance send just works, ticked or not', () => {
   test('an exact-cap Max is gross either way', () => {
     expect(gross(true, u('36.502932'))).toBe(true);
   });
-  test('the form says so, with what the recipient gets', () => {
-    expect(src).toContain('The relayer fee comes out of this amount. The recipient receives');
+  test('the form explains the deduction and shows the net in the recipient card', () => {
+    expect(src).toContain('The relayer fee${formFee} comes out of the amount you entered.');
+    expect(src).toContain('coinFigure(recipientAmountWei) : formatUnits(recipientAmountWei, selectedDecimals)');
   });
 });
 

@@ -1,5 +1,7 @@
+import { Platform } from 'react-native';
 import type { Hash } from '@privacy-pools-v2/sdk';
 import { LEGACY_CONFIG } from '@/config/env';
+import { createAllPoolRead, createFirstAssociationSets, findPool, findPoolRoot } from '@/services/all-pool-asp-read';
 import { createBulkLabelCache } from '@/services/bulk-label-cache';
 import {
   feedLabelDecisions,
@@ -105,12 +107,29 @@ export function feedAssociationSet(chainId: number | string): string {
 // Async chunks can evaluate this module more than once. Share one cache so
 // concurrent SDK and public queries reuse the same fetch and persisted snapshot.
 const LEAF_CACHE_FLAG = '__ppv2LeafCache';
+
+// Every pool's root and decisions in one request each, shared by the chains' feeds. A pool the answer leaves
+// out, or a gateway without the route, falls back to that pool's own request.
+const allPoolRoots = createAllPoolRead(async () => {
+  const { default: apiClient } = await import('@/services/api-client');
+  return (await apiClient.getAllAssociationSetRoots()).roots;
+});
+const allPoolDecisions = createAllPoolRead(async () => {
+  const { default: apiClient } = await import('@/services/api-client');
+  return (await apiClient.getAllLabelDecisions()).pools;
+});
+const firstAssociationSets = createFirstAssociationSets(async () => {
+  const { default: apiClient } = await import('@/services/api-client');
+  return (await apiClient.getAllAssociationSets()).pools;
+});
 export const approvedLabelCache = ((): ReturnType<typeof createBulkLabelCache> => {
   const existing = (globalThis as Record<string, unknown>)[LEAF_CACHE_FLAG];
   if (existing) return existing as ReturnType<typeof createBulkLabelCache>;
   const created = createBulkLabelCache({
     fetchRoot: async (chainId: number) => {
       const entrypoint = await resolveConfiguredEntrypoint(chainId).catch(() => undefined);
+      const shared = entrypoint ? findPoolRoot(await allPoolRoots(), chainId, entrypoint) : null;
+      if (shared !== null) return shared;
       const { default: apiClient } = await import('@/services/api-client');
       const res = await apiClient.getAssociationSetRoot(String(chainId), entrypoint);
       return res?.root !== undefined && res.root !== null ? String(res.root) : null;
@@ -126,9 +145,24 @@ export const approvedLabelCache = ((): ReturnType<typeof createBulkLabelCache> =
   return created;
 })();
 
+/**
+ * The root of the set this chain's readers get now. On a device with a saved
+ * copy it is known as soon as the root probe confirms that copy, while the
+ * page's own download still runs. The feed's state is unchanged until then, so
+ * the grid retries a failed download at the same instants on every device.
+ */
+export function readableAssociationRoot(chainId: number): string | undefined {
+  return approvedLabelCache.readableRoot(chainId)
+    ?? feedData(publicFeeds.read<string | null>(feedAssociationSet(chainId))) ?? undefined;
+}
+
+export const onSavedAssociationSet = approvedLabelCache.onSavedServed;
+
 function associationSetLeafSource(chainId: number, entrypoint: string | undefined) {
   return {
-    getLeaves: async () => {
+    getLeaves: async (root: string | null) => {
+      const first = entrypoint && root !== null ? await firstAssociationSets.leaves(chainId, entrypoint, root) : null;
+      if (first) return first;
       const { default: apiClient } = await import('@/services/api-client');
       const response = await apiClient.getAssociationSetLeaves(String(chainId), entrypoint);
       return response.leaves;
@@ -150,9 +184,21 @@ export async function getPoolAssociationSetLeaves(chainId: number): Promise<read
  * that asks the ASP for it once the grid runs. Resolves to the root it holds.
  */
 export async function refreshPoolAssociationSet(chainId: number): Promise<string | null> {
+  // It names no pool, so it need not wait for the entrypoints.
+  firstAssociationSets.start();
   const entrypoint = await resolveConfiguredEntrypoint(chainId).catch(() => undefined);
   const poolKey = `${chainId}:${(entrypoint ?? '').toLowerCase()}`;
   const { root } = await approvedLabelCache.refresh(associationSetLeafSource(chainId, entrypoint), chainId, poolKey);
+  // Hash the set as soon as it lands, for every client alike, so a balance
+  // pass finds its root ready. Local work: it sends nothing. Only the web has a
+  // worker for it: elsewhere it would hold up the app's only thread, so the
+  // first balance pass hashes the set instead.
+  const held = approvedLabelCache.heldLeafList(chainId, poolKey);
+  if (Platform.OS === 'web' && held?.length) {
+    void import('@/services/shared-merkle-root')
+      .then(({ sharedMerkleRoot }) => sharedMerkleRoot(held as readonly Hash[]))
+      .catch(() => {});
+  }
   return root;
 }
 
@@ -199,8 +245,9 @@ export async function bulkApprovedLabels(
  * The ONLY thing in the app that requests /labels/*. It is called by the public
  * feed scheduler on a fixed grid and by nothing else — see
  * services/label-decision-feed.ts for why, and services/public-feeds.ts for the
- * registration. Both routes are fetched together so a half-snapshot ("rejected
- * landed, poi-required did not") cannot exist.
+ * registration. Every pool's decisions come from one shared /labels/decisions
+ * request; a pool it leaves out fetches its two routes together, so a
+ * half-snapshot ("rejected landed, poi-required did not") cannot exist.
  */
 export async function fetchPoolLabelDecisions(chainId: number): Promise<LabelDecisions> {
   if (LEGACY_CONFIG) return { rejected: [], poiRequired: [], entrypoint: null };
@@ -208,6 +255,14 @@ export async function fetchPoolLabelDecisions(chainId: number): Promise<LabelDec
   // No pool scope means no request: a chain-wide /labels call would be a
   // different question than the one we are allowed to ask.
   if (!entrypoint) throw new Error('ASP label decisions unavailable');
+  const shared = findPool(await allPoolDecisions(), chainId, entrypoint);
+  if (shared && Array.isArray(shared.rejected) && Array.isArray(shared.poiRequired)) {
+    return {
+      rejected: shared.rejected.map(normalizeHashString),
+      poiRequired: shared.poiRequired.map(normalizeHashString),
+      entrypoint,
+    };
+  }
   const { default: apiClient } = await import('@/services/api-client');
   const [rejected, poiRequired] = await Promise.all([
     apiClient.getRejectedLabels(String(chainId), entrypoint),

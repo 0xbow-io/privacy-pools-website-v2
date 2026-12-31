@@ -44,6 +44,7 @@ try {
   // must bypass the early hero, including when checking storage throws.
   for (const [path, storage] of [
     ['/?action=withdraw'], ['/#tx=fixture'], ['/ecosystem'], ['/portfolio'], ['/explore'], ['/chains/ethereum/usdc'],
+    ['/?env=prod', 'localStorage'], ['/?env=staging', 'sessionStorage'], ['/?env=prod&action=send'],
     ['/', 'localStorage'], ['/', 'sessionStorage'], ['/', 'blocked'],
   ]) {
     const page = await browser.newPage();
@@ -58,6 +59,15 @@ try {
     assert.equal(await page.locator('#landing-document').isVisible(), false, path);
     const showBootBrand = path !== '/ecosystem' && storage !== 'blocked';
     assert.equal(await page.locator('#app-boot .boot-brand').isVisible(), showBootBrand, path);
+    await page.close();
+  }
+
+  for (const env of ['prod', 'staging']) {
+    const page = await browser.newPage();
+    await page.route('**/*.js', route => route.abort());
+    await page.goto(new URL(`/?env=${env}`, base).href);
+    const card = await page.locator('#landing-document .boot-card').boundingBox();
+    assert.ok(card && card.x >= 0 && card.x + card.width <= page.viewportSize().width, env);
     await page.close();
   }
 

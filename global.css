@@ -231,6 +231,9 @@ html .interaction-focus-border:focus-visible { border-color: var(--pp-text-secon
   .menu-state-arrow { transition: transform 90ms cubic-bezier(.2, .8, .2, 1); }
 }
 
+/* Keep the address and its button on the same line in wrapping metadata. */
+.copyable-address { display: inline-block; white-space: nowrap; }
+
 /* COPY FEEDBACK: keep both glyphs mounted. After the 1500ms confirmation,
    crossfade back over 160ms rather than replacing the check in one frame. */
 .copy-feedback > span { grid-area: 1 / 1; display: flex; transform-origin: center; }

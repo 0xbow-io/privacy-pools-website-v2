@@ -8,7 +8,9 @@ import { estimatedUsdLabel } from '@/services/estimated-usd';
 import type { ShareBalanceDisplay } from '@/services/share-balance-display';
 import { InlineFigureSkeleton } from './share-figure';
 import { InfoHint } from './info-hint';
-import { AmountPanelLabel, AmountValue } from './action-controls';
+import { ACTION_CARD_LABEL } from './action-card-styles';
+import { SummaryRow } from './modal-parts';
+import { OperationPanels, AmountPanelLabel, AmountValue } from './action-controls';
 
 /** Itemized fees and review details. SummaryRow owns each label/value pair. */
 export function SummaryDetails({ children, testID }: Pick<ViewProps, 'children' | 'testID'>) {
@@ -40,24 +42,42 @@ export function OperationSummary({ label, amount, accessory, receipt = false, in
   );
 }
 
+/** One chain, or both when the operation ends on another one. */
+export function pendingChainText(source: string | null | undefined, destination: string | null | undefined): string | null {
+  return source && destination ? `${source} to ${destination}` : source ?? destination ?? null;
+}
+
+/** What a running operation is doing with the money: where it goes and on which chain. */
+export function PendingDetails({ rows, testID }: { rows: { label: string; value: string | null | undefined }[]; testID?: string }) {
+  return (
+    <SummaryDetails>
+      {rows.filter((row) => !!row.value).map((row) => (
+        <SummaryRow key={row.label} label={row.label} testID={testID ? `${testID}-${row.label.toLowerCase()}` : undefined}>
+          <Text className="min-w-0 shrink font-pp-sans-medium text-[14px] leading-[20px] text-text">{row.value}</Text>
+        </SummaryRow>
+      ))}
+    </SummaryDetails>
+  );
+}
+
 export function DepositSwapSummary({ quote }: { quote: {
   inputAmountText: string;
   inputAmountUSD: string | null;
   depositAmountText: string;
 } }) {
   return (
-    <View className="w-full">
+    <OperationPanels>
       <OperationSummary input label="You pay (estimated)" amount={quote.inputAmountText}>
         {!!quote.inputAmountUSD && <Text className="font-pp-sans text-[14px] text-text-secondary">{cardAmount(quote.inputAmountUSD)}</Text>}
       </OperationSummary>
       <PairOutput><OperationSummary label="You shield" amount={quote.depositAmountText} /></PairOutput>
-    </View>
+    </OperationPanels>
   );
 }
 
 /**
- * A submitted swap: what went in and on which chain, and what comes out and
- * where. The caller labels the output as estimated until it has settled, and
+ * A submitted swap in one compact panel: what went in and on which chain, and
+ * what comes out and where. The caller labels the output as estimated until it has settled, and
  * leaves it out when nothing arrived as a note.
  */
 export function SwapResultSummary({ inputLabel, inputText, inputWhere, outputLabel, outputText, outputWhere }: {
@@ -66,15 +86,21 @@ export function SwapResultSummary({ inputLabel, inputText, inputWhere, outputLab
   inputWhere: string;
   outputLabel?: string;
   outputText?: string;
-  outputWhere?: string;
+  outputWhere?: ReactNode;
 }) {
-  const where = (text?: string) => !!text && <Text className="font-pp-sans text-[14px] text-text-secondary">{text}</Text>;
+  const row = (label: string, text: string, where?: ReactNode) => (
+    <View className="w-full flex-row items-start justify-between gap-[12px]">
+      <Text className={`${ACTION_CARD_LABEL} max-w-[50%]`}>{label}</Text>
+      <View className="min-w-0 flex-1 items-end">
+        <AmountValue receipt selectable numberOfLines={0} testID="operation-summary-amount" className="w-full text-right">{text}</AmountValue>
+        {!!where && <Text className="text-right font-pp-sans text-[13px] leading-[18px] text-text-secondary">{where}</Text>}
+      </View>
+    </View>
+  );
   return (
-    <View className="w-full" testID="swap-result-summary">
-      <OperationSummary input label={inputLabel} amount={inputText}>{where(inputWhere)}</OperationSummary>
-      {outputLabel && outputText && (
-        <PairOutput><OperationSummary label={outputLabel} amount={outputText}>{where(outputWhere)}</OperationSummary></PairOutput>
-      )}
+    <View className="w-full gap-[8px] rounded-inner bg-background-secondary px-[14px] py-[10px]" testID="swap-result-summary">
+      {row(inputLabel, inputText, inputWhere)}
+      {outputLabel && outputText && row(outputLabel, outputText, outputWhere)}
     </View>
   );
 }

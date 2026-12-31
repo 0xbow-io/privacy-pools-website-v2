@@ -18,7 +18,7 @@ const feedReady = (ready: (cid: number) => boolean = () => true) => ({
   setSweptManager() {},
   discoveriesRef: { current: new WeakMap() },
   earliestScanOptions, noteManager: undefined, limitSiblingDiscoveryRef: { current: createChainLimiter() }, siblingFlightsRef: { current: new WeakMap() },
-  SNAPSHOT_READY_WAIT_MS: 0, deferredPrimaryRef: { current: null as unknown },
+  SNAPSHOT_READY_WAIT_MS: 0, SNAPSHOT_LOADING_WAIT_MS: 0, deferredPrimaryRef: { current: null as unknown },
   // The sweep records what it scanned for the grid pass; covered by snapshot-request-timing.
   heldScanFingerprint: async () => ({ held: null, fingerprint: null }), markSnapshotScanned() {},
 });
@@ -288,7 +288,7 @@ for (const pause of ['primary', 'build', 'discovery', 'export', 'none']) {
     const wait = (stage: string) => stage === pause ? new Promise<void>(resolve => { release = resolve; reached(); }) : Promise.resolve();
     const run = compile(`${code}; return syncAllChains;`, {
       useCallback: (fn: unknown) => fn, sweepChains, allChainsFlightsRef: { current: new WeakMap() }, ...feedReady(), setSyncChainsLeft: () => {}, committedSessionRef, batchSessionParamsRef, deriveEpochRef,
-      poolSession: null, sessionTarget: null, effectiveAddress: 'wallet-a', chainId: 1,
+      poolSession: null, sessionTarget: null, effectiveAddress: 'wallet-a', chainId: 1, PAYER_ONLY_SESSIONS: new WeakSet(),
       supportedChainIds: [1, 10], getChainConfig: () => ({ chainType: 'evm' }),
       queryableEvmChainIds: () => [1, 10],
       syncFromSnapshot: async () => { await wait('primary'); return {}; },
@@ -539,8 +539,24 @@ test('a forced sweep queued on an old session never adopts replacement managers 
   finish();
   expect(await initial).toBeNull();
   expect(await forced).toBeNull();
-  expect(h.scans).toEqual([1]);
-  expect(h.counts).toEqual([2]); // Neither old caller clears the new session's UI.
+  expect(h.ranges).toEqual([]); // The forced range never ran.
+  expect(h.counts).toEqual([2, 1]); // Chain 10 finished before the switch. Neither old caller clears the new session's UI.
+});
+
+test('the other chains do not wait for the active one', async () => {
+  const h = sessionHarness();
+  let finish!: () => void;
+  h.env.syncFromSnapshot = async () => { await new Promise<void>(r => { finish = r; }); h.scans.push(1); return {}; };
+  const { syncAllChains } = h.load();
+  const sweep = syncAllChains();
+  await tick();
+  expect(h.scans).toEqual([10]);
+  expect(h.busy()).toBe(true);
+  finish();
+  await sweep;
+  expect(h.scans).toEqual([10, 1]);
+  expect(h.counts.at(-1)).toBe(0);
+  expect(h.busy()).toBe(false);
 });
 
 test('a stale callback cannot join a new account sweep or return its result', async () => {
@@ -553,8 +569,9 @@ test('a stale callback cannot join a new account sweep or return its result', as
 
 test('an identity switch during snapshot wait cannot run primary discovery or overwrite a deferral', async () => {
   const h = sessionHarness();
-  let finish!: (ready: boolean) => void;
-  h.env.waitForFeed = () => new Promise<boolean>(r => { finish = r; });
+  const waiting: ((ready: boolean) => void)[] = [];
+  const finish = (ready: boolean) => { for (const settle of waiting) settle(ready); };
+  h.env.waitForFeed = () => new Promise<boolean>(r => { waiting.push(r); });
   const { syncAllChains } = h.load();
   const pending = syncAllChains({ fromBlock: '0x1' });
   h.replace();
@@ -654,7 +671,7 @@ function gridHarness() {
     backgroundSnapshotsRef: { current: new WeakMap() }, feedHasData, snapshotActivityFingerprint, snapshotScanComplete, feedData,
     loadStoredAccountExport: () => ({ syncCursor: '0x100' }),
     isSupportedEvmChainId: () => true,
-    feedAssociationSet: (cid: number) => `association-set:${cid}`,
+    readableAssociationRoot: (cid: number) => feedData(env.publicFeeds.read(`association-set:${cid}`) as never),
     feedLabelDecisions: (cid: number) => `label-decisions:${cid}`,
     loadHeldSnapshot: async (_cid: number) => state.data,
     publicFeeds: { read: (key: string) => key.startsWith('event-snapshot:')

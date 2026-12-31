@@ -3,10 +3,10 @@ import { LOADING_FIGURE } from '@/services/token-format';
 import { cardAmount } from '@/services/my-pools-display';
 import { DialogActionContext } from './dialog-actions';
 import { DialogButton } from './dialog-button';
-import { InlineAction } from './inline-action';
+import { AppIcon } from './app-icon';
 import { forwardRef, useContext, useState, type ReactNode } from 'react';
 import { Pressable, Text, TextInput, View, type PressableProps, type ViewProps, type TextProps, type TextInputProps } from 'react-native';
-import { actionButtonClass, actionButtonTextClass, actionCardSpacing, actionAmountFontSize, COMPACT_BUTTON_FACE, NEUTRAL_CONTROL_FACE, ACTION_CARD_LABEL_TYPE, ACTION_CARD_HEADER, ACTION_CARD_LABEL } from './action-card-styles';
+import { OPERATION_PANEL_GAP, actionButtonClass, actionButtonTextClass, actionCardSpacing, actionAmountFontSize, COMPACT_BUTTON_FACE, NEUTRAL_CONTROL_FACE, ACTION_CARD_LABEL_TYPE, ACTION_CARD_HEADER, ACTION_CARD_LABEL } from './action-card-styles';
 import { WEB_NO_OUTLINE } from './web-style-shims';
 import { useTheme } from '@/components/theme-provider';
 import { Colors } from '@/constants/theme';
@@ -27,6 +27,11 @@ export function ActionButton({ children, disabled = false, busy = false, compact
     className={`${actionButtonClass(unavailable, compact)} ${className}`}>
     <Text className={actionButtonTextClass(unavailable)}>{children}</Text>
   </Pressable>;
+}
+
+/** Group adjacent amount, output and detail panels independently of the surrounding dialog. */
+export function OperationPanels({ children, testID }: Pick<ViewProps, 'children' | 'testID'>) {
+  return <View testID={testID} className={`w-full ${OPERATION_PANEL_GAP}`}>{children}</View>;
 }
 
 /** Amount content and financial behavior stay with the form; panel geometry stays here. */
@@ -98,17 +103,23 @@ export const AmountInput = forwardRef<TextInput, TextInputProps & { compact: boo
     style={[WEB_NO_OUTLINE, { fontSize, lineHeight: Math.ceil(fontSize * 1.16) }, style]} />;
 });
 
-export function AmountValue({ compact, secondary = false, summary = false, className = '', children, style, onLayout, ...props }: TextProps & { compact: boolean; secondary?: boolean; summary?: boolean }) {
+export function AmountValue({ compact = false, receipt = false, secondary = false, summary = false, className = '', children, style, onLayout, ...props }: TextProps & { compact?: boolean; receipt?: boolean; secondary?: boolean; summary?: boolean }) {
   const [fieldWidth, setFieldWidth] = useState(0);
   const amount = typeof children === 'string' || typeof children === 'number' ? cardAmount(String(children)) : '';
+  const loading = amount.includes(LOADING_FIGURE);
+  const display = loading || !amount ? amount : localizeFigures(amount);
+  const maxSize = receipt ? 16 : actionAmountFontSize(compact);
+  const typography = receipt ? 'leading-[22px] text-text'
+    : summary ? 'text-[14px] text-text-secondary'
+    : `leading-[38px] tracking-[-1px] ${secondary ? 'text-text-secondary' : 'text-text'}`;
   return <Text numberOfLines={1} {...props}
     onLayout={summary || !amount ? onLayout : event => {
       event.nativeEvent.layout.width > 0 && setFieldWidth(Math.round(event.nativeEvent.layout.width));
       onLayout?.(event);
     }}
     // nw-keep(measured-or-inset): outputs use the same measured fitting as editable amounts, including on web.
-    style={[!summary ? { fontSize: fitAmountFontSize(amount, fieldWidth, actionAmountFontSize(compact)) } : undefined, style]}
-    className={`font-pp-sans-medium ${summary ? 'text-[14px] text-text-secondary' : `leading-[38px] tracking-[-1px] ${secondary ? 'text-text-secondary' : 'text-text'}`} ${className}`}>{amount.includes(LOADING_FIGURE) ? <FigureText text={amount} /> : amount ? localizeFigures(amount) : children}</Text>;
+    style={[!summary ? { fontSize: fitAmountFontSize(receipt ? display : amount, fieldWidth, maxSize) } : undefined, style]}
+    className={`font-pp-sans-medium ${typography} ${className}`}>{loading ? <FigureText text={amount} /> : display || children}</Text>;
 }
 
 /** Muted presets may still explain a limit when pressed; only disabled prevents activation. */
@@ -122,8 +133,13 @@ export function AmountPreset({ children, onCard = false, selected = false, muted
   </Pressable>;
 }
 
-export function RecipientToggle({ children, expanded, ...props }: Omit<ActionButtonProps, 'busy' | 'compact' | 'className'> & { expanded: boolean }) {
-  return <InlineAction panelLabel {...props} accessibilityState={{ ...props.accessibilityState, expanded }}>{children}</InlineAction>;
+export function RecipientToggle({ children, expanded, accessibilityState, ...props }: Omit<ActionButtonProps, 'busy' | 'compact' | 'className'> & { expanded: boolean }) {
+  const { colorScheme } = useTheme();
+  return <Pressable hitSlop={8} {...props} accessibilityRole="button" accessibilityState={{ ...accessibilityState, expanded }} aria-expanded={expanded}
+    className="interaction-surface interaction-focus min-h-[32px] flex-row items-center justify-center gap-[6px] rounded-control px-[11px] py-[4px] active:bg-control-pressed">
+    {!expanded && <AppIcon name="pencil" size={14} color={Colors[colorScheme].text} />}
+    <Text className={`${ACTION_CARD_LABEL_TYPE} text-text`}>{children}</Text>
+  </Pressable>;
 }
 
 /** A 38px action centered on the standard 20px card title line. */

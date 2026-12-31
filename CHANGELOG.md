@@ -2,6 +2,35 @@
 
 All notable changes to the Privacy Pools v2 web app are documented in this file.
 
+## [1.10.1] - 2026-12-29
+
+### Added
+- Move from v1: a button on My Pools opens a screen that moves your v1 deposits to v2 (#217).
+- Export Keys: pick any key of the account to export. A new view-only key signs in to a read-only account that sees balances and history but cannot spend (#198).
+- Explore: filter all transactions on phones too, filter by asset, and sort by amount (#210).
+- Shield for another address without signing in: connect any wallet, pick a registered recipient, and sign only the deposit (#180, #184).
+
+### Fixed
+- Move from v1 warns when an amount is uncommon in the v1 pool and offers a common one, and keeps less about a finished move on your device (#221).
+- Swap: the submitted screen is shorter, says when live tracking has stopped, and addresses can be copied (#183).
+- Send clears the estimated recipient amount when the amount is empty, and says why an amount was lowered to the one-transfer limit (#175).
+- The registration and fee notice before a claim or a note import follows the current wallet and import, not an earlier one (#181).
+- Cancelling a registration transaction in the wallet no longer marks the wallet as ready for payments (#182).
+- A spent note no longer shows as unspent when the ASP is missing its withdrawal, and notes load much faster on quiet networks such as Citrea (#197).
+- Opening the site without a wallet shows the landing page straight away, with no flash of an empty My Pools, and it loads about 440 KB less JavaScript (#188).
+- A reload asks the ASP for the same data as a first visit, so it does not show when you last opened the app (#204, #205).
+- The transaction of a recovered spend is found again when the pool data loads late (#206).
+- Shield and Register say so when the wallet already has a request open, instead of showing a raw error (#189).
+- Balances show sooner after a page load: fewer requests, and every chain syncs at the same time. The yield total no longer drops and climbs back on a reload (#207).
+- Signing in is faster, most of all on a slow connection: the key registries of every chain come in one request, ahead of the larger downloads (#209).
+- Transactions: asset logos keep one size on desktop, and swap amounts stay on one line in narrow cards (#211).
+- The Edit recipient button is easier to see (#213, #219).
+- Pending screens say where the money goes (#215).
+- Shield shows the vetting fee once, with its amount and rate, and Send and Withdraw explain fees and limits once (#216).
+- Max on Shield leaves room for gas when the wallet has no ETH and pays gas in the token (#214).
+- Changing the form while a deposit is being prepared cancels it, so old details are never submitted (#184).
+- Dependency advisories fixed (#199, #203, #212, #218).
+
 ## [1.10.0] - 2026-12-25
 
 ### Added

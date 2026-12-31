@@ -8,6 +8,7 @@ const SOURCE = readFileSync(
 
 function ctaDisabled(env: {
   previewWallet: boolean;
+  viewOnly: boolean;
   a: string;
   walletConnected: boolean;
   walletBalanceLoading: boolean;
@@ -20,6 +21,7 @@ function ctaDisabled(env: {
   shieldPricing: boolean;
   shieldDepositsPaused: boolean;
   directVaultDisabled: boolean;
+  payerPreparing?: boolean;
 }): boolean {
   const match = SOURCE.match(/const ctaDisabled = ([\s\S]*?);\n/);
   if (!match) throw new Error('ctaDisabled is gone or was reshaped: update this guard');
@@ -30,6 +32,7 @@ function ctaDisabled(env: {
 
 const BASE = {
   previewWallet: false,
+  viewOnly: false,
   a: 'shield',
   walletConnected: true,
   walletBalanceLoading: false,
@@ -42,9 +45,15 @@ const BASE = {
   shieldPricing: false,
   shieldDepositsPaused: false,
   directVaultDisabled: false,
+  payerPreparing: false,
 };
 
 
+
+test('a shield building its payer-only session disables the CTA (no double press)', () => {
+  expect(ctaDisabled({ ...BASE, payerPreparing: true })).toBe(true);
+  expect(ctaDisabled({ ...BASE, a: 'withdraw', payerPreparing: true })).toBe(false);
+});
 
 test('a shield still pricing its conversion disables the CTA', () => {
   expect(ctaDisabled({ ...BASE, shieldPricing: true })).toBe(true);
@@ -104,4 +113,8 @@ test('a direct Shield waits for the connected wallet balance', () => {
   expect(ctaDisabled({ ...BASE, walletBalanceLoading: true, crossPayShield: true })).toBe(false);
   expect(ctaDisabled({ ...BASE, walletBalanceLoading: true, walletConnected: false })).toBe(false);
   expect(ctaDisabled({ ...BASE, walletBalanceLoading: true, a: 'send' })).toBe(false);
+});
+
+test('a view-only account disables every action', () => {
+  for (const a of ['shield', 'withdraw', 'send', 'swap', 'request']) expect(ctaDisabled({ ...BASE, a, viewOnly: true })).toBe(true);
 });

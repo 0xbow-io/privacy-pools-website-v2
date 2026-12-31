@@ -5,7 +5,7 @@ import { UtilityDialog } from '@/components/ui/utility-dialog';
 import { ProgressIndicator } from '@/components/ui/progress-indicator';
 
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
-import { View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 import { useAccount, useConfig, useDisconnect } from 'wagmi';
 import { getAccount } from 'wagmi/actions';
 
@@ -14,6 +14,7 @@ import { KeySourceChangedError } from '@/components/sdk-provider';
 import { AccountUnlockHelp } from '@/components/account-unlock-help';
 import { useChainRouter } from '@/hooks/use-chain-router';
 import { peekAutoSignArm, shouldAutoSignAfterConnect, subscribeAutoSignArm, takeAutoSignArm } from '@/services/auto-sign-after-connect';
+import { canOpenShieldFor, openShieldFor } from '@/services/shield-for-intent';
 import { isCoinbaseWalletIdentity, resolveWalletIdentity } from '@/services/wallet-signature-timeout';
 import { passkeySecondaryChoice, type PasskeyPick } from '@/services/passkey-unlock-plan';
 import { BASE_APP_NOTICE_BODY, BASE_APP_NOTICE_TITLE, BASE_APP_USE_ANOTHER_WALLET, isBaseAppCannotSign } from '@/services/base-app-passkey-choice';
@@ -94,6 +95,9 @@ export function SeedDerivationModalProvider({ children }: { children: React.Reac
   // run before React re-renders, so a render-time mirror would still read
   // "closed" for the second call. Set/cleared alongside every setIsOpen.
   const isOpenRef = useRef(false);
+  // Nobody's action is waiting on this sign-in (it opened after a connect, or
+  // from a plain Sign in button), so it may offer the one thing that needs none.
+  const [openedBare, setOpenedBare] = useState(false);
 
   // Wallet gone → nothing to prompt for, and any pending continuation dies
   // with it. Keys becoming ready also closes the modal, but deliberately
@@ -124,6 +128,7 @@ export function SeedDerivationModalProvider({ children }: { children: React.Reac
     // nothing would happen. A fresh open (closed prompt) still starts clean.
     if (options?.onSigned) onSignedRef.current = options.onSigned;
     else if (!isOpenRef.current) onSignedRef.current = null;
+    setOpenedBare(onSignedRef.current === null);
     isOpenRef.current = true;
     setIsOpen(true);
   }, []);
@@ -164,6 +169,19 @@ export function SeedDerivationModalProvider({ children }: { children: React.Reac
     isOpenRef.current = false;
     onSignedRef.current = null;
   }, [pending, slowSign]);
+
+  // Leave the sign-in for the Shield card. Unlike Close this works while the
+  // wallet still shows its request: that attempt is abandoned, exactly as when a
+  // slow one is closed, and a signature that lands later still unlocks.
+  const leaveForShieldFor = useCallback(() => {
+    signAttemptRef.current += 1;
+    setPending(false);
+    setSlowSign(false);
+    setIsOpen(false);
+    isOpenRef.current = false;
+    onSignedRef.current = null;
+    openShieldFor();
+  }, []);
 
   // passkeyPick: the explicit passkey choice under the Sign in button
   // (services/passkey-unlock-plan.ts). Passed straight through, so the tap
@@ -330,14 +348,14 @@ export function SeedDerivationModalProvider({ children }: { children: React.Reac
   return (
     <SeedDerivationModalContext.Provider value={{ openSeedDerivationModal, closeSeedDerivationModal, isOpen }}>
       {children}
-      <SeedDerivationDialog isOpen={isOpen} closeSeedDerivationModal={closeSeedDerivationModal} pending={pending} slowSign={slowSign} signatureReceived={signatureReceived} passkeyActive={passkeyActive} isSmartWallet={isSmartWallet} showBaseNotice={showBaseNotice} errorMessage={errorMessage} error={error} switchWallet={switchWallet} handleSign={handleSign} walletReconnecting={walletReconnecting} passkeySecondary={passkeySecondary} offerPasskeyInstead={offerPasskeyInstead} takePasskeyOffer={takePasskeyOffer} />
+      <SeedDerivationDialog isOpen={isOpen} closeSeedDerivationModal={closeSeedDerivationModal} pending={pending} slowSign={slowSign} signatureReceived={signatureReceived} passkeyActive={passkeyActive} isSmartWallet={isSmartWallet} showBaseNotice={showBaseNotice} errorMessage={errorMessage} error={error} switchWallet={switchWallet} handleSign={handleSign} walletReconnecting={walletReconnecting} passkeySecondary={passkeySecondary} offerPasskeyInstead={offerPasskeyInstead} takePasskeyOffer={takePasskeyOffer} onShieldFor={isOpen && openedBare && !nonEvmChain && canOpenShieldFor() ? leaveForShieldFor : undefined} />
     </SeedDerivationModalContext.Provider>
   );
 }
 
 
 /** Presentation only; the provider retains signing, cancellation and wallet ownership. */
-export function SeedDerivationDialog({ isOpen, closeSeedDerivationModal, pending, slowSign, signatureReceived = false, passkeyActive, isSmartWallet, showBaseNotice, errorMessage, error, switchWallet, handleSign, walletReconnecting, passkeySecondary, offerPasskeyInstead, takePasskeyOffer }: {
+export function SeedDerivationDialog({ isOpen, closeSeedDerivationModal, pending, slowSign, signatureReceived = false, passkeyActive, isSmartWallet, showBaseNotice, errorMessage, error, switchWallet, handleSign, walletReconnecting, passkeySecondary, offerPasskeyInstead, takePasskeyOffer, onShieldFor }: {
   isOpen: boolean; closeSeedDerivationModal: () => void; pending: boolean; slowSign: boolean;
   signatureReceived?: boolean;
   passkeyActive: boolean; isSmartWallet: boolean; showBaseNotice: boolean;
@@ -345,6 +363,8 @@ export function SeedDerivationDialog({ isOpen, closeSeedDerivationModal, pending
   handleSign: (pick?: PasskeyPick, opts?: { tap?: boolean }) => void;
   walletReconnecting: boolean; passkeySecondary: { pick: PasskeyPick; label: string } | null;
   offerPasskeyInstead: boolean; takePasskeyOffer: () => void;
+  /** Set when the Shield card is there to take a deposit for another address. */
+  onShieldFor?: () => void;
 }) {
   return (
       <UtilityDialog footer={<>
@@ -396,6 +416,13 @@ export function SeedDerivationDialog({ isOpen, closeSeedDerivationModal, pending
               <DialogText className="text-center">
                 No answer yet. Open your wallet app to approve, or close and sign in later.
               </DialogText>
+            )}
+
+            {onShieldFor && (
+              <Pressable onPress={onShieldFor} accessibilityRole="button" testID="seed-derivation-shield-for"
+                className="min-h-[44px] items-center justify-center">
+                <Text className="font-pp-sans-medium text-[14px] leading-[20px] text-primary underline">Shield for someone else without signing in</Text>
+              </Pressable>
             )}
 
       </UtilityDialog>

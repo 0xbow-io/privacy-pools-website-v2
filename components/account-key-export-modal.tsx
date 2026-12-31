@@ -24,9 +24,11 @@ const MASKED_KEY = Array.from({ length: 44 }, () => '••••').join(' ');
 export function AccountKeyExportModal({
   visible,
   onClose,
+  onBack,
 }: {
   visible: boolean;
   onClose: () => void;
+  onBack?: () => void;
 }) {
   const { exportAccountKey } = usePoolSession();
   const [result, setResult] = useState<{ source: typeof exportAccountKey; key: string } | null>(null);
@@ -71,27 +73,34 @@ export function AccountKeyExportModal({
     }
   }, [accountKey]);
 
-  return <AccountKeyExportDialog visible={visible} onClose={onClose} accountKey={accountKey} error={error} copied={copied} revealed={revealed} onReveal={() => setRevealed(v => !v)} onCopy={copy} />;
+  return <AccountKeyExportDialog visible={visible} onClose={onClose} onBack={onBack} accountKey={accountKey} error={error} copied={copied} revealed={revealed} onReveal={() => setRevealed(v => !v)} onCopy={copy} />;
 }
 
 /** Keeps masking and display separate from key derivation and source ownership. */
-export function AccountKeyExportDialog({ visible, onClose, accountKey, error, copied, revealed, onReveal, onCopy }: {
+export function AccountKeyExportDialog({
+  visible, onClose, accountKey, error, copied, revealed, onReveal, onCopy, onBack,
+  title = 'Export account key',
+  name = 'account key',
+  intro = 'Use this key to sign in on another device without a wallet.',
+  warning = 'Anyone with it can spend your balance and read all past and future notes.',
+}: {
   visible: boolean; onClose: () => void; accountKey: string | null; error: string | null; copied: boolean; revealed: boolean; onReveal: () => void; onCopy: () => void;
+  onBack?: () => void; title?: string; name?: string; intro?: string; warning?: string;
 }) {
   const { colorScheme } = useTheme();
   const colors = Colors[colorScheme];
   return (
     <UtilityDialog footer={<>
-            <DialogButton onPress={onClose}>Cancel</DialogButton>
+            <DialogButton onPress={onBack ?? onClose}>{onBack ? 'Back' : 'Cancel'}</DialogButton>
             <DialogButton variant="primary" onPress={onCopy}
               disabled={!accountKey}>{copied ? 'Copied' : 'Copy key'}</DialogButton>
-           </>} visible={visible} onClose={onClose} title="Export account key">
+           </>} visible={visible} onClose={onClose} title={title}>
           <DialogText >
-            Use this key to sign in on another device without a wallet.
+            {intro}
           </DialogText>
           <DialogNotice tone="danger" title="Keep this key private">
             <DialogText>
-              Anyone with it can spend your balance and read all past and future notes.
+              {warning}
             </DialogText>
           </DialogNotice>
           {error ? (
@@ -99,7 +108,7 @@ export function AccountKeyExportDialog({ visible, onClose, accountKey, error, co
           ) : (
             <View className="gap-[6px]">
               {accountKey ? (
-                <View className="self-end"><InlineAction onPress={onReveal} accessibilityLabel={revealed ? 'Hide account key' : 'Reveal account key'} trailing={
+                <View className="self-end"><InlineAction onPress={onReveal} accessibilityLabel={`${revealed ? 'Hide' : 'Reveal'} ${name}`} trailing={
                   /* nw-keep(data-color): reveal icon uses the secondary theme token. */
                   <AppIcon name={revealed ? 'eye-off' : 'eye'} size={16} color={colors.textSecondary} />
                 }>{revealed ? 'Hide' : 'Reveal'}</InlineAction></View>

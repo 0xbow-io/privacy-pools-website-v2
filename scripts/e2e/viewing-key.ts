@@ -13,7 +13,7 @@
 import { createPublicClient, http } from 'viem';
 import { SEPOLIA_DEFAULT_POOL } from '../../config/sepolia-deployment';
 import { sepolia } from 'viem/chains';
-import { accountFromKey, bodyText, clickButton, openApp, signIn, sleep, unlockIfPrompted, waitForText } from './lib';
+import { LOCKED_ACCOUNT_TEXT, accountFromKey, bodyText, clickButton, openApp, signIn, sleep, unlockIfPrompted, waitForText } from './lib';
 import { envValue } from './funding';
 
 const aKey = envValue('E2E_ACCOUNT_A_PK') ?? envValue('DEV_PK');
@@ -47,7 +47,7 @@ try {
   // The overview needs the derived key: raise the unlock via a gated action.
   await clickButton(app.page, 'My balances');
   await sleep(1500);
-  if (/Sign in to sync/i.test(await bodyText(app.page))) { await clickButton(app.page, 'Sign in'); await sleep(1500); }
+  if (LOCKED_ACCOUNT_TEXT.test(await bodyText(app.page))) { await clickButton(app.page, 'Sign in'); await sleep(1500); }
   await unlockIfPrompted(app.page);
   const built = Date.now() + 120_000;
   while (Date.now() < built && !/session built/.test(app.appLogs.join('\n'))) await sleep(2000);

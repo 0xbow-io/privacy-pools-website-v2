@@ -6,8 +6,9 @@ import {
   PaymentRequestStorageAdapter,
   createEvmPoolSession,
   EvmSwapChainAdapter,
+  InMemoryStorageService,
 } from '@privacy-pools-v2/sdk';
-import { ACTIVE_DEPLOYMENTS_BY_CHAIN } from '@/config/environments';
+import { createPayerOnlyKeystoreManager } from '@/services/payer-deposit';
 import type {
   Address,
   IKeystoreManager,
@@ -38,10 +39,8 @@ import { routeOwnKeystoreReads } from '@/services/keystore-registry-reads';
 import { keystoreScopeAddress } from '@/services/keystore-scope';
 import { createSdkConsoleLogger } from '@/services/sdk-logger';
 import { buildReshieldDestinationKeys } from '@/services/reshield-destination';
-import { createPublicClient, fallback } from 'viem';
-import { policedHttp } from '@/services/egress-transport';
 import { getConfiguredYieldDeployments, getYieldDeploymentsForChain } from '@/config/yield';
-import { probeYieldVault } from '@/services/yield-vault-probe';
+import { checkYieldVault } from '@/services/yield-vault-check';
 import { getSwapProcessorAddress, INTENT_SWAPS_ENABLED, LIFI_API_KEY } from '@/config/intent-swaps';
 import { getSdkStorageService, migratePaymentRequestStateToOwner, migratePaymentRequestStateToV2Shape } from '@/services/sdk-storage';
 import { swapDepositSlippage } from '@/services/swap-flows';
@@ -64,7 +63,8 @@ export interface CreatePoolSessionParams {
   entrypointAddress: Address;
   poolAddress: Address;
   keystoreAddress: Address;
-  keystoreManager: IKeystoreManager;
+  /** Required, except on a `payerOnly` session, which never holds keys. */
+  keystoreManager?: IKeystoreManager;
   noteManager: INoteManager;
   circuitArtifacts: ICircuitArtifacts;
   deploymentBlock?: number;
@@ -82,6 +82,14 @@ export interface CreatePoolSessionParams {
    * transfer). See `createRelayerlessInteractor`.
    */
   withoutRelayers?: boolean;
+  /**
+   * A session for a wallet that is NOT signed in, used only to shield for
+   * another registered address (services/payer-deposit.ts). It holds no keys
+   * (`keystoreManager` is ignored and every key read throws), persists
+   * nothing, and does not touch the owner's stored payment requests, which
+   * belong to the signed-in account and must not be migrated or reset here.
+   */
+  payerOnly?: boolean;
   /**
    * Cross-chain swap-and-deposit (SDK ≥ eecb069b): the chain the PAY token and
    * the wallet live on, while this session's pool (and therefore the deposit)
@@ -137,13 +145,15 @@ export async function createPoolSession(params: CreatePoolSessionParams) {
     entrypointAddress,
     poolAddress,
     keystoreAddress,
-    keystoreManager,
     noteManager,
     circuitArtifacts,
     deploymentBlock,
     relayerProcessorAddress,
     withoutRelayers,
+    payerOnly,
   } = params;
+  const keystoreManager = payerOnly ? createPayerOnlyKeystoreManager() : params.keystoreManager;
+  if (!keystoreManager) throw new Error('A pool session needs the account keys.');
 
   const cryptoService = createCryptoService();
   const hashService = await createHashService();
@@ -213,12 +223,21 @@ export async function createPoolSession(params: CreatePoolSessionParams) {
   // SDK 3a3f5f9 namespaced the payment-request storage key by owner.
   // Re-key any records the old SDK wrote under the un-namespaced key so
   // they're not orphaned after the upgrade. One-time, best-effort.
-  await migratePaymentRequestStateToOwner(chainId, ownerAddress);
-  // v2.0 migration: backfill noteAddressHashes / drop paymentPrivKey on
-  // records the pre-v2.0 SDK wrote, or loadFromStorage() below rejects the
-  // whole blob and the recovery path resets the store.
-  await migratePaymentRequestStateToV2Shape(chainId, ownerAddress);
-  const paymentRequestStorageAdapter = new PaymentRequestStorageAdapter(chainId, getSdkStorageService(), ownerAddress);
+  // A payer-only session skips all of this: it has no viewing key to re-derive
+  // request keys from, and the recovery path below would CLEAR the signed-in
+  // account's stored requests. It gets an in-memory store nobody reads.
+  if (!payerOnly) {
+    await migratePaymentRequestStateToOwner(chainId, ownerAddress);
+    // v2.0 migration: backfill noteAddressHashes / drop paymentPrivKey on
+    // records the pre-v2.0 SDK wrote, or loadFromStorage() below rejects the
+    // whole blob and the recovery path resets the store.
+    await migratePaymentRequestStateToV2Shape(chainId, ownerAddress);
+  }
+  const paymentRequestStorageAdapter = new PaymentRequestStorageAdapter(
+    chainId,
+    payerOnly ? new InMemoryStorageService() : getSdkStorageService(),
+    ownerAddress,
+  );
   const paymentRequestService: IPaymentRequestService = new PaymentRequestService({
     ownerAddress,
     cryptoService,
@@ -229,7 +248,7 @@ export async function createPoolSession(params: CreatePoolSessionParams) {
     keystoreManager,
     storageAdapter: paymentRequestStorageAdapter,
   });
-  try {
+  if (!payerOnly) try {
     await paymentRequestService.loadFromStorage();
   } catch (err) {
     // `loadFromStorage` throws `InvalidStorageStateError` when the
@@ -265,53 +284,11 @@ export async function createPoolSession(params: CreatePoolSessionParams) {
   // the deposit falls back to a plain shield. An RPC failure records
   // 'unreachable', which is also treated as unusable: a vault we cannot verify
   // is a vault we do not route money into, and session creation carries on.
-  const configuredYields = getConfiguredYieldDeployments(chainId);
+  // The keyless session starts on a Shield press. It may attach the deployments
+  // the background grid verified, but must never trigger a round of vault RPCs.
+  const configuredYields = payerOnly ? [] : getConfiguredYieldDeployments(chainId);
   for (const configuredYield of configuredYields) {
-    const chainCfg = getChainConfig(chainId);
-    const rpcUrls = (chainCfg?.rpcUrls ?? (chainCfg?.rpcUrl ? [chainCfg.rpcUrl] : [])).filter(Boolean);
-    // Bounded on purpose (kimi review of 7483ea3): with viem's defaults a hung
-    // endpoint costs 10s, a TimeoutError carries no numeric code so the WHOLE
-    // fallback walk is retried 3 more times, and Sepolia lists 4 URLs, which is
-    // ~160s added to session init in the worst case. 5s per URL, no retries:
-    // ~20s worst case, and 'unreachable' is the (closed) answer either way.
-    const probeClient = rpcUrls.length > 0
-      ? createPublicClient({
-        transport: fallback(rpcUrls.map((url) => policedHttp(url, { timeout: 5_000 })), { retryCount: 0 }),
-      })
-      : null;
-    const expectedPool = ACTIVE_DEPLOYMENTS_BY_CHAIN[chainId];
-    const verdict = await probeYieldVault(
-      chainId,
-      configuredYield,
-      async (address) => (probeClient ? probeClient.getCode({ address: address as `0x${string}` }) : undefined),
-      // Structural check: the router must wrap this share and deposit into
-      // this chain's Entrypoint + PoolVault. Without a client or a known pool
-      // there is nothing to compare against, and the probe reads unreachable.
-      probeClient && expectedPool
-        ? {
-            expected: { entrypoint: expectedPool.entrypoint, poolVault: expectedPool.pool },
-            readRouter: async (router) => {
-              const [vault, entrypoint, poolVault] = await Promise.all((['VAULT', 'ENTRYPOINT', 'POOL_VAULT'] as const).map((fn) =>
-                probeClient.readContract({
-                  address: router as `0x${string}`,
-                  abi: [{ type: 'function', name: fn, stateMutability: 'view', inputs: [], outputs: [{ type: 'address' }] }] as const,
-                  functionName: fn,
-                }) as Promise<string>));
-              // NATIVE_MODE is read on its own and tolerated when it reverts: a
-              // router deployed before that getter existed is an ERC-20 router,
-              // and routerMatches reads an absent value as exactly that. A
-              // native-mode deployment needs `true` here, so an unreadable
-              // answer fails that config closed while leaving ppUSDC alone.
-              const nativeMode = await probeClient.readContract({
-                address: router as `0x${string}`,
-                abi: [{ type: 'function', name: 'NATIVE_MODE', stateMutability: 'view', inputs: [], outputs: [{ type: 'bool' }] }] as const,
-                functionName: 'NATIVE_MODE',
-              }).then((v) => v as boolean).catch(() => undefined);
-              return { vault, entrypoint, poolVault, nativeMode };
-            },
-          }
-        : undefined,
-    );
+    const verdict = await checkYieldVault(chainId, configuredYield);
     if (verdict !== 'ok') {
       console.warn(
         `[PoolSession] Yield disabled for chain ${chainId}: vault probe returned '${verdict}'`

@@ -39,10 +39,12 @@ export function myPoolsMenuPlacement({ x, y, anchorWidth, anchorHeight, viewport
 
 /** Give wide summaries room for a pair of token amounts without crowding actions. */
 export const myPoolsSummaryAmountWidth = (width: number) => {
-  const track = width >= 440 ? Math.floor(width * 0.50) : Math.min(160, Math.floor(width * (width < 320 ? 0.47 : 0.46)));
+  // Reserve 152px for transaction identity and 66px for the menu and gaps.
+  if (width >= 440) return Math.min(320, width - 218);
+  const track = Math.min(160, Math.floor(width * (width < 320 ? 0.47 : 0.46)));
   // Take the menu clearance from the amount track to preserve the transaction text guide.
   return width < 320 ? Math.max(126, track - 12) : track - 18;
 };
 
 /** Give a swap its own line when two marked amounts and a spaced arrow cannot share the summary column. */
-export const myPoolsSwapNeedsOwnLine = (width: number) => width < MY_POOLS_SUMMARY_WIDTH && myPoolsSummaryAmountWidth(width) < 244;
+export const myPoolsSwapNeedsOwnLine = (width: number) => width < MY_POOLS_SUMMARY_WIDTH && myPoolsSummaryAmountWidth(width) < 300;

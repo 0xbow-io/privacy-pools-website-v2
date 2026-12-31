@@ -4,7 +4,7 @@
 // already-visible balance disappear. This asserts the total stays on screen with
 // a Syncing marker instead.
 //   SAFEWRAP_WHITELIST_PORTS=9999 safewrap env E2E_NO_DEBUG=1 bun scripts/e2e/balance-during-sync.ts
-import { accountFromKey, openApp, signIn, sleep, bodyText, waitForText, waitForShieldedBalance } from './lib';
+import { LOCKED_ACCOUNT_TEXT, accountFromKey, openApp, signIn, sleep, bodyText, waitForText, waitForShieldedBalance } from './lib';
 import { envValue } from './funding';
 
 const BASE = process.env.PROBE_URL || 'http://localhost:8081';
@@ -60,7 +60,7 @@ try {
   }
   await sleep(1500);
   const signedIn = await waitForText(p, /My private balance/i, 60_000);
-  const stillGated = /Sign in to sync/i.test(await bodyText(p));
+  const stillGated = LOCKED_ACCOUNT_TEXT.test(await bodyText(p));
   record('the balances panel is open and signed in before sampling', !!signedIn && !stillGated,
     stillGated ? 'page still shows "Sign in to sync"' : signedIn ? 'hero present' : 'hero never rendered');
 

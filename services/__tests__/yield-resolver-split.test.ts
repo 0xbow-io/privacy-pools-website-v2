@@ -61,6 +61,10 @@ const VERIFIED_CALLS: Record<string, Record<string, { calls: number; why: string
       calls: 2,
       why: 'the render-time yield memo and the live re-read at the moment money moves. Both decide whether a deposit is BUILT through the router. The deposit-for refusal reads the memo (native-aware) since 2026-09-18.',
     },
+    'services/v1-move/one-step-deposit.ts': {
+      calls: 1,
+      why: 'picks the router the one-transaction move from v1 is built through, at the moment it is built.',
+    },
   },
   'getYieldDeploymentForAsset': {
     'components/withdraw-modal-provider.tsx': {
@@ -70,7 +74,7 @@ const VERIFIED_CALLS: Record<string, Record<string, { calls: number; why: string
     // Read-only accrued values now use configured per-vault public rates.
   },
   'getYieldDeploymentsForChain': {
-    'components/deposit-modal-provider.tsx': {
+    'services/yield-namespace.ts': {
       calls: 1,
       why: 'Legacy SDK namespace selection before preparing a yield deposit must have exactly one verified deployment.',
     },
@@ -99,6 +103,8 @@ const SURFACES = [
   'components/ui/token-select-sheet.tsx',
   'components/deposit-modal-provider.tsx',
   'components/withdraw-modal-provider.tsx',
+  'services/yield-namespace.ts',
+  'services/v1-move/one-step-deposit.ts',
   'services/shield-pools.ts',
   'services/shield-pay-routing.ts',
   'config/tokens.ts',
