@@ -3447,6 +3447,7 @@ export function ActionHub({
     const { symbol: pageTargetSymbol, pending, balanceView: pageBalanceView, pendingView: pagePendingView } = pageFigures[a];
     const privateBalanceLoading = poolsLoading || (keysReady && !data.holdingsReady) || pageBalanceView.loading;
     const hasPendingShieldBalance = !privateBalanceLoading && pending > 0;
+    const showShieldOutput = a === 'shield' && !isSuiChain && !!shieldDisplayPool;
     const shieldBalance = a === 'shield' && (
       <HoverHint
         hint={hasPendingShieldBalance ? (pagePendingView.loading ? 'Pending.' : `+${cardAmount(pagePendingView.text)} pending.`) : null}
@@ -3962,7 +3963,7 @@ export function ActionHub({
                   : cardAmount(pageBalanceView.text))} />
               </AmountMetadata>}
             </Pressable>
-            {a === 'shield' ? (isSui ? shieldBalance : null) : pending > 0 ? (
+            {a === 'shield' ? (showShieldOutput ? null : shieldBalance) : pending > 0 ? (
               <View className="flex-row items-center gap-[4px]">
                 <Pill tone="warning" label={pagePendingView.loading ? 'Pending' : `+${groupThousands(cardAmount(pagePendingView.text))} pending`} />
               </View>
@@ -4052,7 +4053,7 @@ export function ActionHub({
       {/* Destination pool as the OUT card (Uniswap pair, 2026-08-18): the
           amount card above is the pay side, this is what lands in the pool,
           Picking a pool on another chain switches the chain first. */}
-      {a === 'shield' && !shieldBusy && !isSuiChain && shieldDisplayPool && (
+      {showShieldOutput && !shieldBusy && (
         <PairOutput precedingGap={8}>
           <AmountPanel compact={tight} output className={shortPhone ? '!gap-[4px] !py-[5px] !px-[10px]' : undefined}>
             {/* Recipient control, matched amount/selector row, then value and balance. */}
@@ -4131,7 +4132,7 @@ export function ActionHub({
           link, and the hint under the field says so while typing. Collapsed by
           default; collapsing clears it so a half-typed address can never be
           forwarded from a hidden field. */}
-      {a === 'shield' && (!shieldPool || isSui) && !isSuiChain && !shieldBusy && (
+      {a === 'shield' && !showShieldOutput && !isSuiChain && !shieldBusy && (
         <View className="gap-[8px]">
           <View className="flex-row items-center gap-[8px]">
             <Text className="flex-1 font-pp-sans text-[13px] text-text-secondary">
