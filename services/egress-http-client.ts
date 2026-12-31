@@ -1,6 +1,7 @@
 import type { IHTTPClient, HTTPRequestOptions } from '@privacy-pools-v2/sdk';
 import type { EgressIntent } from '@/services/egress-policy';
 import { policedFetch } from '@/services/egress-fetch';
+import { httpAnswerError } from '@/services/http-answer';
 
 /** SDK HTTP adapter; checks the exact headers and serialized body it sends. */
 export class FetchHTTPClient implements IHTTPClient {
@@ -27,15 +28,7 @@ export class FetchHTTPClient implements IHTTPClient {
         headers: { ...options?.headers },
         signal: controller.signal,
       }, this.intent);
-      if (!response.ok) {
-        // Read the response body into the error: on HTTP/2 statusText is empty,
-        // so without the body a relayer/ASP 400 surfaces as a useless "HTTP 400:".
-        // The body carries the actual reason (validation issues, simulate revert).
-        const errorBody = await response.text().catch(() => undefined);
-        // Join only non-empty parts so an empty statusText never yields "HTTP 400: ".
-        const detail = [response.statusText, errorBody?.slice(0, 500)].filter(Boolean).join(': ');
-        throw new Error(`HTTP ${response.status}${detail ? `: ${detail}` : ''}`);
-      }
+      if (!response.ok) throw await httpAnswerError(response);
       return (await response.json()) as T;
     } finally {
       clearTimeout(timeoutId);
@@ -55,15 +48,7 @@ export class FetchHTTPClient implements IHTTPClient {
         body: JSON.stringify(body),
         signal: controller.signal,
       }, this.intent);
-      if (!response.ok) {
-        // Read the response body into the error: on HTTP/2 statusText is empty,
-        // so without the body a relayer/ASP 400 surfaces as a useless "HTTP 400:".
-        // The body carries the actual reason (validation issues, simulate revert).
-        const errorBody = await response.text().catch(() => undefined);
-        // Join only non-empty parts so an empty statusText never yields "HTTP 400: ".
-        const detail = [response.statusText, errorBody?.slice(0, 500)].filter(Boolean).join(': ');
-        throw new Error(`HTTP ${response.status}${detail ? `: ${detail}` : ''}`);
-      }
+      if (!response.ok) throw await httpAnswerError(response);
       return (await response.json()) as T;
     } finally {
       clearTimeout(timeoutId);
@@ -87,15 +72,7 @@ export class FetchHTTPClient implements IHTTPClient {
         headers: { ...options?.headers },
         signal: controller.signal,
       }, this.intent);
-      if (!response.ok) {
-        // Read the response body into the error: on HTTP/2 statusText is empty,
-        // so without the body a relayer/ASP 400 surfaces as a useless "HTTP 400:".
-        // The body carries the actual reason (validation issues, simulate revert).
-        const errorBody = await response.text().catch(() => undefined);
-        // Join only non-empty parts so an empty statusText never yields "HTTP 400: ".
-        const detail = [response.statusText, errorBody?.slice(0, 500)].filter(Boolean).join(': ');
-        throw new Error(`HTTP ${response.status}${detail ? `: ${detail}` : ''}`);
-      }
+      if (!response.ok) throw await httpAnswerError(response);
       const buf = await response.arrayBuffer();
       return new Uint8Array(buf);
     } finally {

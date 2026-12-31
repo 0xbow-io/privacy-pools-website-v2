@@ -63,6 +63,7 @@ describe('share-name guard rules', () => {
       'Share',
       'Recipient: 0x5afc…bd64\nShare this link so the recipient can claim the funds.',
       'Recipient: 0x5afc…1234\nShare this link so the recipient can claim the funds.',
+      'Recipient: 0x5afc\u2060…\u20601234\u00a0\nShare this link so the recipient can claim the funds.',
       'Share this request. The payer fulfills it with a private transfer.',
       'Share a link, get paid privately.',
       'Never share this code.',

@@ -1,3 +1,4 @@
+import { isErrorPageAnswer } from '@/services/http-answer';
 import { approxUnderlyingText } from '@/services/share-display';
 import { formatShortfallAmount } from '@/services/relayed-payment-shortfall';
 // How a failed transfer attempt is classified, and why it matters.
@@ -120,14 +121,15 @@ export function relayerAnswerFallbackMessage(flow: RelayFlow): string {
  * and Withdraw showed them raw as "Failed to get fee quote: Failed to fetch"
  * (Pack L-a, 2026-08-27). Only for use where the failing call IS the relayer
  * quote: an RPC "network error" elsewhere must not be blamed on the relayer,
- * which is why the classifier itself stays narrow.
+ * which is why the classifier itself stays narrow. A gateway's error page is
+ * the same outage: a quote moves nothing, whatever the relayer behind it did.
  */
 export function nameRelayerTransportFailure(error: unknown): Error {
   const message = error instanceof Error ? error.message : String(error);
   if (isRelayerUnreachable(message) || isRelayerRefusal(message) || isConfirmedRevert(message)) {
     return error instanceof Error ? error : new Error(message);
   }
-  if (/failed to fetch|load failed|network ?error|network request failed|fetch failed|ECONNREFUSED|ECONNRESET|ETIMEDOUT|ENOTFOUND|timed? ?out/i.test(message)) {
+  if (isErrorPageAnswer(message) || /failed to fetch|load failed|network ?error|network request failed|fetch failed|ECONNREFUSED|ECONNRESET|ETIMEDOUT|ENOTFOUND|timed? ?out/i.test(message)) {
     return new Error(`Relayer quote failed to fetch: ${message}`);
   }
   return error instanceof Error ? error : new Error(message);
@@ -184,6 +186,11 @@ export function relayerRateLimitedMessage(flow: 'withdrawal' | 'transfer' | 'swa
 export function isRelayerUnreachable(message: string): boolean {
   if (isConfirmedRevert(message)) return false;
   return /failed to quote|relayers failed|relayer.{0,40}failed to fetch/i.test(message);
+}
+
+/** The user-facing sentence for isRelayerUnreachable while pricing, with the flow named. */
+export function relayerUnreachableMessage(flow: 'withdrawal' | 'transfer' | 'payment', message: string): string {
+  return `Could not reach the relayer to price this ${flow}, so nothing was sent and your balance is unchanged. Try again in a moment. (${message.split('\n')[0]})`;
 }
 
 /**

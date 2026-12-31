@@ -19,6 +19,7 @@ import {
   selectToken, awaitNativeDeposit, accountNotes, forceUnlock,
 } from './lib';
 import { envValue, mintEphemeral } from './funding';
+import { recipientLine } from './recipient-line';
 
 const aKey = envValue('E2E_ACCOUNT_A_PK') ?? envValue('DEV_PK');
 const bKey = envValue('E2E_ACCOUNT_B_PK') ?? envValue('DEV_PK2');
@@ -102,8 +103,7 @@ try {
   const said = payer.appLogs.slice(logFrom).join('\n');
   record('payer keeps no recipient note', !/Persisted pending deposit note|Updated note with block timestamp/.test(said) && /Deposit for another address confirmed and stamped/.test(said),
     /stamped/.test(said) ? 'no own-note write; outgoing tx stamped' : 'stamp log missing or a note was persisted');
-  const recipientLabel = `Recipient: ${B.address.slice(0, 6)}…${B.address.slice(-4)}`;
-  const receipt = payer.page.getByText(new RegExp('^' + recipientLabel + '$', 'i')).filter({ visible: true });
+  const receipt = payer.page.getByText(recipientLine(B.address)).filter({ visible: true });
   await receipt.first().waitFor({ timeout: 30_000 });
   record('payer success copy names the recipient', true, 'receipt identifies the intended recipient');
   await payer.shot('depfor-success');
