@@ -152,6 +152,39 @@ export function maxShieldAmountWei(input: {
   return max;
 }
 
+/** Gas of an ERC-20 approval, on the high side (a proxy token such as USDC uses about 56,000). */
+export const APPROVAL_GAS_UNITS = 80_000n;
+
+/**
+ * What Max leaves of an ERC-20 pay token when the wallet cannot pay the gas in
+ * the chain's own coin. Some wallets then take it in the token itself, once for
+ * the approval and once for the deposit, so shielding the whole balance leaves
+ * nothing for the second transaction.
+ *
+ * Null when nothing has to be left: the coin covers the gas, or the amount
+ * cannot be worked out (a price or a balance is not known yet). Only Max uses
+ * it. A typed amount is never refused for it, because a wallet may also pay the
+ * gas for the user.
+ */
+export function tokenGasReserveWei(input: {
+  nativeBalanceWei: bigint | null | undefined;
+  gasPriceWei: bigint | null | undefined;
+  chainId?: number | null;
+  nativeUsd: number | null | undefined;
+  tokenUsd: number | null | undefined;
+  nativeDecimals: number;
+  tokenDecimals: number;
+}): bigint | null {
+  const { nativeBalanceWei, gasPriceWei, chainId, nativeUsd, tokenUsd } = input;
+  if (nativeBalanceWei == null || gasPriceWei == null || !nativeUsd || !tokenUsd) return null;
+  if (!(nativeUsd > 0 && tokenUsd > 0)) return null;
+  const cost = walletTxCostWei({ gasUnits: DEPOSIT_GAS_BUDGET + APPROVAL_GAS_UNITS, gasPriceWei, chainId });
+  if (nativeBalanceWei >= cost) return null;
+  const nativeAmount = Number((cost * NATIVE_GAS_RESERVE_PCT) / 100n) / 10 ** input.nativeDecimals;
+  const units = Math.ceil((nativeAmount * nativeUsd / tokenUsd) * 10 ** input.tokenDecimals);
+  return Number.isFinite(units) && units > 0 ? BigInt(units) : null;
+}
+
 /**
  * EIP-1559: tip = max(node suggestion, chain floor); maxFee = 2 x base fee +
  * tip, the same shape wallets and viem use, so a wallet does not flag it.

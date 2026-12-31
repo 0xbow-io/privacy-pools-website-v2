@@ -5541,18 +5541,20 @@ export function WithdrawModalProvider({ children }: { children: React.ReactNode 
                       <View className="gap-[4px]">
                         <FieldFeedback>
                           {isSwapExit
-                            ? `One withdraw + swap can spend ${spendableLabel(formatUnits(availableWei, selectedTokenDecimals), selectedToken, chainId)} (up to ${WITHDRAW_MAX_INPUTS} notes per proof). The rest of your ${spendableLabel(formatUnits(currentBalance.active, selectedTokenDecimals), selectedToken, chainId)} balance needs another transaction`
-                            : `One withdrawal can spend ${spendableLabel(formatUnits(availableWei, selectedTokenDecimals), selectedToken, chainId)} (up to ${WITHDRAW_MAX_INPUTS} notes per proof). The rest of your ${spendableLabel(formatUnits(currentBalance.active, selectedTokenDecimals), selectedToken, chainId)} balance needs another transaction`}
+                            ? `One withdraw + swap can spend ${spendableLabel(formatUnits(availableWei, selectedTokenDecimals), selectedToken, chainId)} (up to ${WITHDRAW_MAX_INPUTS} notes per proof). Withdrawing the rest takes another transaction`
+                            : `One withdrawal can spend ${spendableLabel(formatUnits(availableWei, selectedTokenDecimals), selectedToken, chainId)} (up to ${WITHDRAW_MAX_INPUTS} notes per proof). Withdrawing the rest takes another transaction`}
                           {batchEnabled && !isSwapExit
                             ? ', or use 100% to withdraw everything.'
                             : singleProofMaxInputWei > 0n
-                              ? `, so enter ${spendableLabel(formatUnits(singleProofMaxInputWei, tokenDecimalsForDisplay), selectedToken, chainId)} now and repeat for the rest.`
+                              ? '.'
                               : '. The relayer fee currently consumes that one-proof cap.'}
                         </FieldFeedback>
                         {singleProofMaxInputWei > 0n ? (
                           <Pressable onPress={() => applyShareAmount(formatUnits(singleProofMaxInputWei, tokenDecimalsForDisplay))}>
                             <Text className="text-[12px] underline text-text font-pp-medium">
-                              {`Use ${spendableLabel(formatUnits(singleProofMaxInputWei, tokenDecimalsForDisplay), selectedToken, chainId)}`}
+                              {singleProofMaxInputWei === availableWei
+                                ? 'Use this amount'
+                                : `Use ${spendableLabel(formatUnits(singleProofMaxInputWei, tokenDecimalsForDisplay), selectedToken, chainId)}`}
                             </Text>
                           </Pressable>
                         ) : null}

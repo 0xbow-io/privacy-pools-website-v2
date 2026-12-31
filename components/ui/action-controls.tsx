@@ -3,7 +3,7 @@ import { LOADING_FIGURE } from '@/services/token-format';
 import { cardAmount } from '@/services/my-pools-display';
 import { DialogActionContext } from './dialog-actions';
 import { DialogButton } from './dialog-button';
-import { InlineAction } from './inline-action';
+import { AppIcon } from './app-icon';
 import { forwardRef, useContext, useState, type ReactNode } from 'react';
 import { Pressable, Text, TextInput, View, type PressableProps, type ViewProps, type TextProps, type TextInputProps } from 'react-native';
 import { OPERATION_PANEL_GAP, actionButtonClass, actionButtonTextClass, actionCardSpacing, actionAmountFontSize, COMPACT_BUTTON_FACE, NEUTRAL_CONTROL_FACE, ACTION_CARD_LABEL_TYPE, ACTION_CARD_HEADER, ACTION_CARD_LABEL } from './action-card-styles';
@@ -127,8 +127,14 @@ export function AmountPreset({ children, onCard = false, selected = false, muted
   </Pressable>;
 }
 
-export function RecipientToggle({ children, expanded, ...props }: Omit<ActionButtonProps, 'busy' | 'compact' | 'className'> & { expanded: boolean }) {
-  return <InlineAction panelLabel {...props} accessibilityState={{ ...props.accessibilityState, expanded }}>{children}</InlineAction>;
+/** Same face as the asset selector on the output panel, so it reads as a button. */
+export function RecipientToggle({ children, expanded, accessibilityState, ...props }: Omit<ActionButtonProps, 'busy' | 'compact' | 'className'> & { expanded: boolean }) {
+  const { colorScheme } = useTheme();
+  return <Pressable hitSlop={8} {...props} accessibilityRole="button" accessibilityState={{ ...accessibilityState, expanded }} aria-expanded={expanded}
+    className="interaction-surface interaction-focus min-h-[32px] flex-row items-center justify-center gap-[6px] rounded-control bg-output-control-surface px-[11px] py-[4px] active:bg-control-pressed">
+    {!expanded && <AppIcon name="pencil" size={14} color={Colors[colorScheme].text} />}
+    <Text className={`${ACTION_CARD_LABEL_TYPE} text-text`}>{children}</Text>
+  </Pressable>;
 }
 
 /** A 38px action centered on the standard 20px card title line. */
