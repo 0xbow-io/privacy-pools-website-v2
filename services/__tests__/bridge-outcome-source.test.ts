@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { swapResultNextStep } from '../swap-outcome-copy';
 
 const ROOT = join(new URL('.', import.meta.url).pathname, '..', '..');
 const read = (path: string) => readFileSync(join(ROOT, path), 'utf8');
@@ -50,8 +51,13 @@ describe('a bridge verdict is never taken from the status alone', () => {
   test('the swap success screen has a state for funds paid to the fallback address', () => {
     const source = read('components/swap-modal-provider.tsx');
     expect(source).toContain("'recovered'");
-    // And it must stop promising the note in that state.
-    expect(source).toMatch(/!\(delivery\?\.status === 'recovered' \|\| delivery\?\.status === 'failed'\)/);
+    expect(source).toContain('const resultNextStep = swapResultNextStep({');
+    expect(source).toContain('{resultNextStep && (');
+    for (const status of ['recovered', 'failed'] as const) {
+      for (const recipient of ['self', 'registered', 'blind'] as const) {
+        expect(swapResultNextStep({ crossChain: true, recipient, delivery: { status } })).toBeNull();
+      }
+    }
   });
 
 });

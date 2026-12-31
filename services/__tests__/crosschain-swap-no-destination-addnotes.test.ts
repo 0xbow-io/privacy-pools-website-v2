@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
+import { swapResultNextStep } from '../swap-outcome-copy';
 import { join } from 'node:path';
 
 // A cross-chain swap's destination note does not exist until the bridge
@@ -47,7 +48,8 @@ describe('cross-chain delivery does not time a scan to this user\'s deposit', ()
     expect(poller()).not.toMatch(/syncChainNotes|discoverNotes|syncAllChains|syncFromSnapshot|refreshNotes|addNotes|commitments\(|getCommitmentTimestamp/);
   });
   test('the delivered copy says the note shows after the next sync', () => {
-    expect(src).toContain("' Shows there after the next sync.'");
+    expect(swapResultNextStep({ crossChain: true, recipient: 'self', delivery: { status: 'done' } }))
+      .toBe('Your new note will appear after the next sync and can be spent once approved.');
   });
   test('no stranded-note bookkeeping remains', () => {
     expect(src).not.toMatch(/strandedNoteRef/);
