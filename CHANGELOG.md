@@ -23,6 +23,7 @@ All notable changes to the Privacy Pools v2 web app are documented in this file.
 - Transactions: asset logos keep one size on desktop, and swap amounts stay on one line in narrow cards (#211).
 - The Edit recipient button is easier to see (#213).
 - Shield shows the vetting fee once, with its amount and rate, and Send and Withdraw explain fees and limits once (#216).
+- Max on Shield leaves room for gas when the wallet has no ETH and pays gas in the token (#214).
 - Changing the form while a deposit is being prepared cancels it, so old details are never submitted (#184).
 - Dependency advisories fixed (#199, #203, #212).
 
