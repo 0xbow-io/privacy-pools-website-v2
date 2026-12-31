@@ -3300,9 +3300,11 @@ export function SwapModalProvider({ children }: { children: React.ReactNode }) {
                   </SummaryRow>
                   {/* Named for the leg that charges it. The Entrypoint takes
                       it on the DEPOSIT, so it is in the deposited token. */}
-                  <SummaryRow label={<>Pool vetting fee</>}>
-                    <BalanceAmount view={balanceDisplay(formatUnits(BigInt(reshieldSnapshot.estimate.vettingFee), (reshieldSwapUnits ?? reshieldSnapshot.outputToken).decimals), (reshieldSwapUnits ?? reshieldSnapshot.outputToken).symbol, reshieldSnapshot.destinationChainId)} className="text-[14px] text-text font-pp-regular" />
-                  </SummaryRow>
+                  {BigInt(reshieldSnapshot.estimate.vettingFee) > 0n && (
+                    <SummaryRow label={<>Pool vetting fee</>}>
+                      <BalanceAmount view={balanceDisplay(formatUnits(BigInt(reshieldSnapshot.estimate.vettingFee), (reshieldSwapUnits ?? reshieldSnapshot.outputToken).decimals), (reshieldSwapUnits ?? reshieldSnapshot.outputToken).symbol, reshieldSnapshot.destinationChainId)} className="text-[14px] text-text font-pp-regular" />
+                    </SummaryRow>
+                  )}
                   {/* Expected destination output left after deposit costs. */}
                   {(reshieldSnapshot.destinationChainId !== chainId || (reshieldHeldBackWei !== null && reshieldHeldBackWei > 0n)) && (
                     <View className="flex-row flex-wrap items-center justify-between gap-[8px]" testID="reshield-dust-row">

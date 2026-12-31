@@ -3447,6 +3447,7 @@ export function ActionHub({
     const { symbol: pageTargetSymbol, pending, balanceView: pageBalanceView, pendingView: pagePendingView } = pageFigures[a];
     const privateBalanceLoading = poolsLoading || (keysReady && !data.holdingsReady) || pageBalanceView.loading;
     const hasPendingShieldBalance = !privateBalanceLoading && pending > 0;
+    const showShieldOutput = a === 'shield' && !isSuiChain && !!shieldDisplayPool;
     const shieldBalance = a === 'shield' && (
       <HoverHint
         hint={hasPendingShieldBalance ? (pagePendingView.loading ? 'Pending.' : `+${cardAmount(pagePendingView.text)} pending.`) : null}
@@ -3488,6 +3489,21 @@ export function ActionHub({
     // panel — a full swap left the tall zone mostly empty. A failed tx
     // bounces the provider's step back to the form, restoring the controls.
     const shieldBusy = a === 'shield' && depositFlow.inlineActive && winWidth > 540 && depositFlow.step === 'loading';
+    const shieldFeeLabel = (() => {
+      if (a !== 'shield' || isSui || shieldBusy || vettingFeeBps == null || vettingFeeBps <= 0) return null;
+      const rate = `${(vettingFeeBps / 100).toLocaleString('en-US', { maximumFractionDigits: 2 })}%`;
+      const amount = parseFloat(pageAmount) || 0;
+      if (amount <= 0) return `Vetting fee ${rate}`;
+      // Cross-pay takes the fee from the converted amount, in the destination asset.
+      if (crossPayShield) {
+        if (shieldQuote.status !== 'ok' || shieldQuote.toAmount == null || !shieldFundingUnits) return `Vetting fee ${rate}`;
+        const symbol = displayTokenSymbol(shieldFundingUnits.symbol);
+        const fee = (shieldQuote.toAmount * BigInt(vettingFeeBps)) / 10_000n;
+        return `Estimated vetting fee ${formatCopyAmount(parseFloat(formatUnits(fee, shieldFundingUnits.decimals)), symbol, 'up')} ${symbol} (${rate})`;
+      }
+      const symbol = displayTokenSymbol(pageTargetSymbol);
+      return `Vetting fee ${formatCopyAmount(amount * (vettingFeeBps / 10_000), symbol, 'up')} ${symbol} (${rate})`;
+    })();
     // The provider owns the quote, amount and receipt after entry.
     const withdrawBusy = a === 'withdraw' && withdrawInline && withdrawStep !== 'withdraw';
     const swapBusy = a === 'swap' && swapInline && !swapInlineSend && swapStep !== 'input';
@@ -3962,7 +3978,7 @@ export function ActionHub({
                   : cardAmount(pageBalanceView.text))} />
               </AmountMetadata>}
             </Pressable>
-            {a === 'shield' ? (isSui ? shieldBalance : null) : pending > 0 ? (
+            {a === 'shield' ? (showShieldOutput ? null : shieldBalance) : pending > 0 ? (
               <View className="flex-row items-center gap-[4px]">
                 <Pill tone="warning" label={pagePendingView.loading ? 'Pending' : `+${groupThousands(cardAmount(pagePendingView.text))} pending`} />
               </View>
@@ -4052,7 +4068,7 @@ export function ActionHub({
       {/* Destination pool as the OUT card (Uniswap pair, 2026-08-18): the
           amount card above is the pay side, this is what lands in the pool,
           Picking a pool on another chain switches the chain first. */}
-      {a === 'shield' && !shieldBusy && !isSuiChain && shieldDisplayPool && (
+      {showShieldOutput && !shieldBusy && (
         <PairOutput precedingGap={8}>
           <AmountPanel compact={tight} output className={shortPhone ? '!gap-[4px] !py-[5px] !px-[10px]' : undefined}>
             {/* Recipient control, matched amount/selector row, then value and balance. */}
@@ -4102,11 +4118,11 @@ export function ActionHub({
             {/* Footer mirrors the pay card's balance row: fee picture on the
                 left, the one-tap own-pool suggestion on the right (with a
                 manual pick armed we offer, never auto-switch — QA 2026-08-18). */}
-            {!isStellar && ((vettingFeeBps != null && vettingFeeBps > 0) || shieldPoolSuggestion) && (
-              <View className="flex-row flex-nowrap items-center justify-between gap-[8px]">
-                {vettingFeeBps != null && vettingFeeBps > 0 ? (
-                  <Text numberOfLines={1} className="min-w-0 shrink font-pp-sans text-[13px] leading-[18px] text-text-secondary">
-                    {`Vetting fee ${(vettingFeeBps / 100).toLocaleString('en-US', { maximumFractionDigits: 2 })}%`}
+            {!isStellar && (shieldFeeLabel || shieldPoolSuggestion) && (
+              <View className="flex-row flex-wrap items-center justify-between gap-[8px]">
+                {shieldFeeLabel ? (
+                  <Text className="max-w-full font-pp-sans text-[13px] leading-[18px] text-text-secondary">
+                    {shieldFeeLabel}
                   </Text>
                 ) : <View />}
                 {shieldPoolSuggestion && (
@@ -4131,7 +4147,7 @@ export function ActionHub({
           link, and the hint under the field says so while typing. Collapsed by
           default; collapsing clears it so a half-typed address can never be
           forwarded from a hidden field. */}
-      {a === 'shield' && (!shieldPool || isSui) && !isSuiChain && !shieldBusy && (
+      {a === 'shield' && !showShieldOutput && !isSuiChain && !shieldBusy && (
         <View className="gap-[8px]">
           <View className="flex-row items-center gap-[8px]">
             <Text className="flex-1 font-pp-sans text-[13px] text-text-secondary">
@@ -4461,32 +4477,6 @@ export function ActionHub({
               : active.key === 'shield' ? (!(Number(pageAmount) > 0) ? 'Enter an amount' : `${active.cta} ${displayTokenSymbol(pageTargetSymbol)}`) : needsConnection ? 'Connect wallet' : active.cta}
 
       </ActionButton>
-
-      {/* Below the CTA (Uniswap-style info line): what leaves the wallet on
-          the form is omitted; retain the absolute vetting fee. Same-token: total =
-          amount + fee on top. Cross-pay: the wallet spends the entered pay
-          amount 1:1 and the fee comes out of the CONVERTED amount, so the fee
-          is the quote's ≈ figure. */}
-      {a === 'shield' && !shieldBusy && !isSui && vettingFeeBps != null && (() => {
-        const amt = parseFloat(pageAmount) || 0;
-        const feeText = vettingFeeBps === 0
-          ? null
-          : amt <= 0
-            ? `Vetting fee 0 ${displayTokenSymbol(pageTargetSymbol)}`
-            : crossPayShield
-              ? (shieldQuote.status === 'ok' && shieldQuote.toAmount != null && shieldPool
-                ? `Estimated vetting fee ${formatCopyAmount(parseFloat(formatUnits((shieldQuote.toAmount * BigInt(vettingFeeBps)) / 10_000n, shieldPool.decimals)), displayTokenSymbol(shieldPool.symbol), 'up')} ${displayTokenSymbol(shieldPool.symbol)}`
-                : null)
-              : `Vetting fee ${formatCopyAmount(amt * (vettingFeeBps / 10000), displayTokenSymbol(pageTargetSymbol), 'up')} ${displayTokenSymbol(pageTargetSymbol)}`;
-        if (!feeText) return null;
-        return (
-          <View className="flex-row flex-nowrap items-center justify-between gap-[8px] px-[2px]">
-            {feeText ? (
-              <Text numberOfLines={1} className="font-pp-sans text-[12px] text-text-muted">{feeText}</Text>
-            ) : null}
-          </View>
-        );
-      })()}
 
       </>
       )}

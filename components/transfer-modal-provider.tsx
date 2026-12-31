@@ -1540,7 +1540,8 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
   // payout), and both treat the entered amount as gross and take their own
   // relayer fee out of it. Applying the plain-transfer fee guard here refused a
   // full balance with advice ("uncheck ...") the screen cannot follow.
-  const relayFeeExceeds = !isSwapSend && !sendExactActive && relayTotalWithFee != null && relayTotalWithFee > maxSpendableWei;
+  const relayFeeExceeds = !isSwapSend && !sendExactActive && relayTotalWithFee != null
+    && enteredAmountWei <= maxSpendableWei && relayTotalWithFee > maxSpendableWei;
   const relayFeeMaxSend = relayFeeCeiled != null && maxSpendableWei > relayFeeCeiled
     ? ((maxSpendableWei - relayFeeCeiled) / feeDisplayGrain) * feeDisplayGrain
     : 0n;
@@ -3810,6 +3811,12 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
       ? `${getChainConfig(SUI_TESTNET_ID)?.explorerUrl ?? 'https://testnet.suivision.xyz'}/txblock/${txHash}`
       : getExplorerTxUrl(explorerChainId, txHash))
     : '';
+  // The output card shows the net. A fee error already names the required fee.
+  const formFee = shownFeeWei != null && enteredAmountWei > 0n && !sendExactBelowFee && !relayFeeExceeds
+    ? ` (${feeFigure(shownFeeWei)})` : '';
+  const feeExplanation = maxGrossIntent || !receiveExact
+    ? `The relayer fee${formFee} comes out of the amount you entered.`
+    : `The relayer fee${formFee} is added on top of the amount you entered.`;
   // The amount the RECIPIENT gets, which is what every confirmation surface
   // should name: in send-exact mode the typed figure is the debit, not the
   // delivery, and showing the typed figure on the review and success screens
@@ -4060,8 +4067,8 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
                     // the cap too: the hub clamps a typed figure to it.
                     <Text className="text-[12px] mt-[4px] text-text-secondary font-pp-regular" testID="transfer-note-cap-notice">
                       One transfer combines up to {TRANSFER_MAX_INPUTS} notes from{' '}
-                      {TRANSFER_MAX_LABELS} deposits. The most you can send at once is{' '}
-                      {noteFigure(maxSpendableWei, { enteredWei: enteredAmountWei })}.
+                      {TRANSFER_MAX_LABELS} deposits.
+                      {enteredAmountWei === maxSpendableWei && ` The most you can send at once is ${noteFigure(maxSpendableWei, { enteredWei: enteredAmountWei })}.`}
                     </Text>
                   )}
                 </View>
@@ -4076,7 +4083,7 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
                   <SwapPairCard
                     expanded={receiveSelectorOpen}
                     borderless={inlineHubActive}
-                    label={isSwapSend ? 'Estimated recipient amount' : 'Recipient receives'}
+                    label={isSwapSend || sendExactActive ? 'Estimated recipient amount' : 'Recipient receives'}
                     symbol={isSwapSend && receiveAsset ? receiveAsset.symbol : selectedSymbol}
                     chainId={sendChainId}
                     onPress={() => { if (receiveAsAvailable) setReceiveSelectorOpen(true); }}
@@ -4200,10 +4207,6 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
                       when the route isn't live, rather than disappearing. */}
                 {!isSui && (
                 <View className="w-full mt-[4px] gap-[6px]">
-                  {/* Fee transparency (QA 2026-08-17): the relayer fee rides
-                      ON TOP of the amount — say so on the form, before any
-                      guard or relay can. Red once amount + fee stops fitting
-                      the spendable balance. */}
                   {/* Net-vs-gross, same control and copy as Withdraw. Only the
                       relayed path has a relayer fee to divide, so the disclosed
                       path and swap-sends do not show it. Unchecking is what
@@ -4212,9 +4215,7 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
                     // A max entry has nothing left to add a fee on top of, so
                     // the toggle is moot: state the real semantics (as Withdraw does).
                     <Text className="text-[12px] leading-[16px] text-text-secondary font-pp-regular" testID="send-fee-comes-out">
-                      {relayFeeCeiled != null
-                        ? `The relayer fee comes out of this amount. The recipient receives about ${noteFigure(recipientAmountWei)}.`
-                        : 'The relayer fee comes out of this amount.'}
+                      {feeExplanation}
                     </Text>
                   ) : !isSui && !isSwapSend && hideAddress ? (
                     <View className="gap-[3px]">
@@ -4227,12 +4228,7 @@ export function TransferModalProvider({ children }: { children: React.ReactNode 
                         <Text className="text-[13px] text-text font-pp-regular">Recipient receives the exact amount</Text>
                       </Pressable>
                       <Text className="text-[12px] leading-[16px] text-text-secondary font-pp-regular">
-                        {(() => {
-                          const fee = shownFeeWei != null && enteredAmountWei > 0n ? ` (${feeFigure(shownFeeWei)})` : '';
-                          return receiveExact
-                            ? `The relayer fee${fee} is added on top of the amount you entered.`
-                            : `Sends exactly what you entered: the relayer fee${fee} comes out of it, so the recipient receives ${relayFeeCeiled != null && enteredAmountWei > 0n ? noteFigure(recipientAmountWei) : 'a little less'}.`;
-                        })()}
+                        {feeExplanation}
                       </Text>
                     </View>
                   ) : null}
