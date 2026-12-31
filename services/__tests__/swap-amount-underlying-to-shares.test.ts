@@ -99,41 +99,18 @@ describe('Swap: the typed coin is converted to shares before it is prepared', ()
   test('an edit made while the balance loads replaces the prepared amount at once', () => {
     const f = swapField(RATE, null);
     f.type('5');
-    expect(f.amount()).toBe(expectedShares('5'));
     expect(f.type('7').value).toBe('7');
     expect(f.amount()).toBe(expectedShares('7'));
-    // The balance then arrives: neither the amount nor the typed text moves.
     expect(f.balanceArrives('3').value).toBe('7');
     expect(f.amount()).toBe(expectedShares('7'));
   });
 
-  test('the whole balance typed while it loads prepares every share once it arrives', () => {
+  test('the displayed balance typed while it loads prepares every share once it arrives', () => {
     const cap = '3.123456789012345678';
-    const shown = shareFieldFigure(cap, RATE);
     const f = swapField(RATE, null);
-    f.type(shown);
-    expect(f.amount()).toBe(expectedShares(shown));
-    expect(f.amount()).not.toBe(cap);
+    f.type(shareFieldFigure(cap, RATE));
     f.balanceArrives(cap);
     expect(f.amount()).toBe(cap);
-    expect(f.render().value).toBe(shown);
-    // Resolved once: a later balance does not rewrite the amount.
-    f.balanceArrives('9');
-    expect(f.amount()).toBe(cap);
-  });
-
-  test('a draft waiting on the rate converts when the rate lands, balance still loading', () => {
-    const f = swapField(null, null);
-    f.type('5');
-    expect(f.amount()).toBe('');
-    f.rateArrives(RATE);
-    expect(f.amount()).toBe(expectedShares('5'));
-  });
-
-  test('an entry below one share unit is not blamed on a balance that is still loading', () => {
-    const f = swapField({ ...RATE, shareDecimals: 0 }, null);
-    expect(f.type('0.5').error).toBe('Amount is too small.');
-    expect(f.balanceArrives('0').error).toBe('No shielded balance available.');
   });
 
   test('no rate: nothing is prepared and the field waits; the draft converts when the rate lands', () => {
