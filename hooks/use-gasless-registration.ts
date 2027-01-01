@@ -275,6 +275,7 @@ export function useGaslessRegistration(options?: {
     candidate: FeeNoteCandidate,
     owner: SdkAddress,
     extraGas: boolean,
+    registering: boolean,
   ): Promise<
     | { ok: true; notes: FeeNoteCandidate; feeWei: bigint; payoutWei: bigint; gasTopUpWei: bigint | null }
     | { ok: false; reason: 'too-small' | 'unavailable'; feeWei?: bigint }
@@ -287,6 +288,8 @@ export function useGaslessRegistration(options?: {
         candidate.tokenId as Hex,
         owner as Hex,
         extraGas,
+        undefined,
+        registering,
       );
     } catch (err) {
       // The relayer refuses what it cannot profitably relay with a specific
@@ -325,7 +328,7 @@ export function useGaslessRegistration(options?: {
     // understates what leaves the pool. Decided here, before anything is shown.
     const converged = await convergeFeeOnlyQuote({
       initialQuote: quote,
-      quoteFor: (amountWei) => getQuote(chainId, amountWei.toString(), candidate.tokenId as Hex, owner as Hex, extraGas),
+      quoteFor: (amountWei) => getQuote(chainId, amountWei.toString(), candidate.tokenId as Hex, owner as Hex, extraGas, undefined, registering),
       onRefused: (err) => log('info', 'GaslessRegistration', 'Fee-only re-quote refused while pricing', err),
     });
     if (!feeOnlyQuoteFits(converged, candidate.totalWei)) {
@@ -692,7 +695,7 @@ export function useGaslessRegistration(options?: {
     let sawOutage = false;
     let minimum: { tokenId: string; feeWei: bigint } | null = null;
     for (const candidate of live) {
-      let priced = await priceCandidate(candidate, owner, extraGas);
+      let priced = await priceCandidate(candidate, owner, extraGas, mode === 'register');
       let planExtraGas = extraGas;
       // A top-up that is missing or too small to finish setup is not worth
       // paying for. For a plain registration, fall back to one without it (the
@@ -715,7 +718,7 @@ export function useGaslessRegistration(options?: {
             quotedTopUpWei: priced.ok ? priced.gasTopUpWei?.toString() ?? null : null,
             shortfallWei: topUpShortfallWei.toString(),
           });
-          priced = await priceCandidate(candidate, owner, false);
+          priced = await priceCandidate(candidate, owner, false, mode === 'register');
           planExtraGas = false;
         }
       }
@@ -902,6 +905,8 @@ export function useGaslessRegistration(options?: {
       plan.tokenId as Hex,
       owner as Hex,
       plan.extraGas,
+      undefined,
+      plan.mode === 'register',
     );
     // ONLY the first quote's rejection is an answer about this balance: the
     // relayer refuses what it cannot profitably relay, and at the full value
