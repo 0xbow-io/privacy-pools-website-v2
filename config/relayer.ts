@@ -2,6 +2,7 @@ import type { Address, Hex } from '@/services/sdk-types';
 import { SEPOLIA_POOL_ADDRESS } from '@/config/env';
 import {
   CURRENT_RELAY,
+  CURRENT_RELAYER_SIGNER,
   RELAY_PROCESSOR_BY_VAULT,
   resolveSepoliaRelayerBaseUrl,
 } from '@/config/relayer-eras';
@@ -32,11 +33,12 @@ import { ACTIVE_DEPLOYMENTS_BY_CHAIN } from '@/config/environments';
 // 2026-06-09. If transfers start reverting with PoolVault_ProofContextMismatch
 // again, first check whether the relayer flipped the transfer route again.
 
-// EOA the relayer backend signs from on Sepolia. It is the on-chain caller for
-// the TRANSFER route (direct PoolVault.transact), so it is the transfer
-// processor. Also the default fee-recipient surfaced in the withdrawal review UI.
-export const SEPOLIA_RELAYER_SIGNER_ADDRESS =
-  '0x4Ba5fF376865b370790A56276C63e7984DCFf1f7' as Address;
+// EOA the selected pool's relayer signs from on Sepolia (each era has its own
+// relayer, see config/relayer-eras.ts). It is the on-chain caller for the
+// TRANSFER route (direct PoolVault.transact), so it is the transfer processor.
+// Also the default fee-recipient surfaced in the withdrawal review UI.
+export const SEPOLIA_RELAYER_SIGNER_ADDRESS = (RELAY_PROCESSOR_BY_VAULT[SEPOLIA_POOL_ADDRESS.toLowerCase()]?.signer ??
+  CURRENT_RELAYER_SIGNER) as Address;
 
 // Resolve from the effective vault, including explicit env overrides, so the
 // relay URL and proof processor always follow the same deployment as the pool.
@@ -62,6 +64,15 @@ export const SEPOLIA_TRANSFER_PROCESSOR_ADDRESS: Address =
     ? SEPOLIA_RELAY_PROCESSOR_ADDRESS
     : SEPOLIA_RELAYER_SIGNER_ADDRESS;
 export const SEPOLIA_WITHDRAWAL_PROCESSOR_ADDRESS: Address = SEPOLIA_RELAY_PROCESSOR_ADDRESS;
+
+// Signers the selected era's relayer posted transfers from before its current
+// one. Only for reading history: proofs bind SEPOLIA_TRANSFER_PROCESSOR_ADDRESS.
+// Empty when the era routes transfers through the relay contract, since its
+// signer was never the transfer caller then.
+const SEPOLIA_PAST_TRANSFER_CALLERS: readonly string[] =
+  selectedRelayEra && selectedRelayEra.transfersViaSignerEoa === false
+    ? []
+    : (selectedRelayEra?.pastSigners ?? []).map((a) => a.toLowerCase());
 
 // ---------------------------------------------------------------------------
 // Per-chain resolvers.
@@ -101,14 +112,19 @@ export function getTransferProcessorAddress(chainId: number): Address {
  * Was a Transacted log with this caller submitted on the relayer's TRANSFER
  * route (services/transact-shape.ts says why that matters)? False when the
  * chain's transfer and withdrawal processors are the same address, since the
- * caller then cannot tell the routes apart.
+ * caller then cannot tell the routes apart. On Sepolia the era's past signers
+ * count too, so logs posted before a relayer signer rotation keep their route.
  */
 export function isTransferRouteCaller(caller: unknown, chainId: number | undefined): boolean {
   // Snapshot data is not validated per field, and this runs during render.
   if (typeof caller !== 'string' || chainId === undefined) return false;
   const transfer = getTransferProcessorAddress(chainId).toLowerCase();
-  if (transfer === getWithdrawalProcessorAddress(chainId).toLowerCase()) return false;
-  return caller.toLowerCase() === transfer;
+  const withdrawal = getWithdrawalProcessorAddress(chainId).toLowerCase();
+  if (transfer === withdrawal) return false;
+  const c = caller.toLowerCase();
+  if (c === transfer) return true;
+  if (chainId !== 11155111 || ACTIVE_DEPLOYMENTS_BY_CHAIN[chainId] || c === withdrawal) return false;
+  return SEPOLIA_PAST_TRANSFER_CALLERS.includes(c);
 }
 
 /** The relayer's signer EOA — also the default fee receiver shown in review UIs. */
